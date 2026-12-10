@@ -16,7 +16,7 @@ internal static class ArchivePath
     {
         zip = inner = "";
         if (string.IsNullOrEmpty(path)) return false;
-        var p = path.Replace('/', '\\');
+        var p = Paths.Plain(path).Replace('/', '\\');
         if (!(p.Length >= 2 && p[1] == ':') && !p.StartsWith(@"\\", StringComparison.Ordinal)) return false;
         var from = 0;
         while (true)

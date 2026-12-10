@@ -18,11 +18,15 @@ internal sealed class Lister : IDisposable
     private const string ListScript = """
         param($p)
         $r = Resolve-Path -LiteralPath $p -ErrorAction Stop | Select-Object -First 1
-        $items = @(Get-ChildItem -LiteralPath $r.Path -Force -ErrorAction SilentlyContinue -ErrorVariable gciErr)
+        # File-system paths without the provider prefix pwsh adds on shares without a drive letter
+        # (Microsoft.PowerShell.Core\FileSystem::\\server\share); a share's root has no parent.
+        $path = if ($r.Provider.Name -eq 'FileSystem') { $r.ProviderPath } else { $r.Path }
+        $parent = if ($path -match '^\\\\[^\\]+\\[^\\]+\\?$') { '' } else { Split-Path -Path $path -Parent }
+        $items = @(Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue -ErrorVariable gciErr)
         [pscustomobject]@{
-            Path     = $r.Path
+            Path     = $path
             Provider = $r.Provider.Name
-            Parent   = Split-Path -Path $r.Path -Parent
+            Parent   = $parent
             Items    = $items
             Errors   = $gciErr.Count
         }

@@ -133,6 +133,7 @@ Background jobs:
 
 Zip archives open like folders (Enter on a `.zip`):
 - Paths continue past the archive's name, as in TC: `C:\dir\backup.zip\sub\file.txt`. `ArchivePath.TrySplit` (`Archive.cs`) splits at the first existing `.zip` file, and `Lister.List/Read/DirSize` hand those paths to `Archive`, which reads them with `System.IO.Compression`. Folders may exist only implicitly, through entry names.
+- On a share without a drive letter, pwsh reports locations as `Microsoft.PowerShell.Core\FileSystem::\\server\share\…`. The bridge strips that prefix (`Paths.Plain`) in listings (ListScript uses `ProviderPath`), `prompt`/`loc`/`hello` locations and `ArchivePath.TrySplit`, so the app only sees `\\server\share\…` and zips there open.
 - The listing has provider `"Archive"` and `archive` (the zip file). pwsh cannot enter an archive, so `syncShell` keeps the shell in the archive's folder. The `loc` handler ignores the echo of our own cd (`samePath(e.path, shellLocation)`), or the panel would follow the shell out of the archive.
 - Operations are typed commands, like everything else: binary cmdlets in `ArchiveCmdlets.cs`, exported because `init.ps1` imports the DLL as a module.
   - `Copy-`/`Move-`/`Remove-`/`Rename-`/`Invoke-PcArchiveItem` and `New-PcArchiveFolder`.

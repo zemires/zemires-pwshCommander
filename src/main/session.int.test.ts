@@ -155,6 +155,23 @@ describe('PwshSession + bridge', () => {
       await expect(s.request('list', { path: join(zip, 'nope') })).rejects.toThrow(/Not found/)
     }, 20000)
 
+    it('lists folders and archives on a share without a drive letter, without the provider prefix', async (ctx) => {
+      // The temporary folder through the administrative share: \\localhost\C$\…
+      const unc = (p: string): string => `\\\\localhost\\${p[0]}$${p.slice(2)}`
+      if (!existsSync(unc(dir))) return ctx.skip()
+      const share = await s.request('list', { path: `Microsoft.PowerShell.Core\\FileSystem::${unc(join(dir, 'zout'))}` })
+      expect(share).toMatchObject({ provider: 'FileSystem', path: unc(join(dir, 'zout')), parent: unc(dir) })
+      expect(share.items.map((i) => i.n)).toContain('pack.zip')
+      const root = await s.request('list', { path: `Microsoft.PowerShell.Core\\FileSystem::${unc(zip)}` })
+      expect(root).toMatchObject({ provider: 'Archive', path: unc(zip), archive: unc(zip) })
+      expect(root.items.map((i) => i.n)).toEqual(['zsrc'])
+      // A cd typed onto the share reports the plain path to the panels.
+      const loc = waitFor(s, 'loc')
+      await typed(`Set-Location -LiteralPath ${q(unc(dir))}`)
+      expect((await loc).path).toBe(unc(dir))
+      await typed(`Set-Location -LiteralPath ${q(dir)}`)
+    }, 20000)
+
     it('reads and sizes entries inside an archive', async () => {
       const head = await s.request('read', { path: join(zip, 'zsrc', 'deep', 'two.txt') })
       expect(head.text).toBe('second')

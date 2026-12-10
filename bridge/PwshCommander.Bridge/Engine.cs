@@ -48,6 +48,7 @@ public static class Engine
         Jobs.Init(o => _pipe?.Send(o));
         Progress.Init(o => _pipe?.Send(o));
         Selection.Register(globalSessionState.PSVariable);
+        location = Paths.Plain(location);
         _lastLocation = location;
         _pipe.StartReading(OnMessage);
         _pipe.Send(new { t = "hello", pid = Environment.ProcessId, psVersion, location });
@@ -186,6 +187,7 @@ public static class Engine
         }
         _inReadLine = true;
         Progress.Clear();
+        location = Paths.Plain(location);
         _pipe?.Send(new { t = "prompt", location, success = lastRunStatus });
         if (!Queue.IsEmpty || _savedBuffer is not null) { _wakePending = false; Wake(); }
     }
@@ -254,6 +256,7 @@ public static class Engine
 
     public static void OnLocation(string path, string provider)
     {
+        if (provider == "FileSystem") path = Paths.Plain(path);
         if (string.Equals(path, _lastLocation, StringComparison.OrdinalIgnoreCase)) return;
         _lastLocation = path;
         _pipe?.Send(new { t = "loc", path, provider });
