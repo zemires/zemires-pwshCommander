@@ -93,6 +93,12 @@ Behavior:
 
 The Settings dialog (`Settings.tsx`, gear top right or Ctrl+,) edits the font fields. It previews through `store.previewConfig` and writes only on Save (`IPC.saveConfig` patches the raw file). List row height and column widths derive from the font size in `lib/layout.ts` and reach CSS as variables set in `App.tsx`. The terminal applies font changes live via `term.options` plus a re-fit.
 
+Command progress:
+- Progress from the main session (Write-Progress, Invoke-WebRequest, Copy-Item…) is drawn by the app, bottom right (`ProgressStack.tsx`), not by the terminal.
+- Cmdlets report progress straight to the host, so `Progress.Install` (`Progress.cs`) swaps a forwarding wrapper (`ProgressUI`) into the private field `InternalHostUserInterface._externalUI`. It forwards every member except `WriteProgress`.
+- Records are keyed by sourceId:ActivityId, nested by ParentActivityId, coalesced to one `progress` event per 120 ms, removed on `Completed`, and all cleared at the next prompt.
+- If a pwsh version changes that field, `init.ps1` warns and the terminal draws progress as before. The integration tests check that transcripts and Write-Host still work through the wrapper.
+
 Background jobs:
 - "As job" types `Start-PcJob Copy|Move|Recycle|Delete <paths> [dest]` (defined in `init.ps1`). It resolves the paths up front and runs a `Start-ThreadJob` that reports `Write-Progress`. Copy expands folders into files and streams files over 32 MB, so progress follows bytes. A cancelled copy removes its partial file.
 - `Jobs.cs` watches every job in the session, including ones the user starts. `init.ps1` hands it `Get-Job` at each prompt, because only the pipeline thread may run cmdlets. A timer then polls state and the last progress record while anything runs, and sends `jobs` events with the 10 newest.

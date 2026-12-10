@@ -75,6 +75,21 @@ export interface JobInfo {
   ended: number
 }
 
+/** An active progress record of a command in the main session (Write-Progress & cmdlets). */
+export interface ProgressBar {
+  /** sourceId:activityId */
+  key: string
+  /** Nesting under its ParentActivityId (0 = top level). */
+  depth: number
+  activity: string
+  status: string
+  operation: string | null
+  /** -1 = unknown */
+  percent: number
+  /** -1 = unknown */
+  seconds: number
+}
+
 /** Requests the app sends, keyed by op, with their reply payloads. */
 export interface BridgeOps {
   list: { args: { path: string }; reply: Listing }
@@ -98,6 +113,8 @@ export type BridgeEvent =
   | { t: 'busy' }
   /** The 10 most recent jobs, sent whenever their state or progress changes. */
   | { t: 'jobs'; jobs: JobInfo[] }
+  /** All active progress bars of the running command; [] when it completes or the prompt returns. */
+  | { t: 'progress'; bars: ProgressBar[] }
   | { t: 'loc'; path: string; provider: string }
   | { t: 'log'; level: string; message: string }
   | { t: 'exit'; code: number }

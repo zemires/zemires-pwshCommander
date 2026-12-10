@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, JobInfo } from '../shared/protocol'
+import type { BridgeEvent, JobInfo, ProgressBar } from '../shared/protocol'
 
 const bridgeDir = resolve(__dirname, '../../resources/bridge')
 
@@ -172,6 +172,69 @@ describe('PwshSession + bridge', () => {
     const r = await s.request('dirSize', { path: root })
     expect(r).toEqual({ size: 1240, files: 3, dirs: 2 })
     await expect(s.request('dirSize', { path: join(root, 'one.bin') })).rejects.toThrow(/Not a folder/)
+  })
+
+  describe('progress', () => {
+    it('sends nested progress bars to the app and removes completed ones', async () => {
+      const seen: ProgressBar[][] = []
+      const on = (e: BridgeEvent): void => {
+        if (e.t === 'progress') seen.push(e.bars)
+      }
+      s.on('event', on)
+      const r = await s.request('run', {
+        kind: 'typed',
+        script: [
+          "Write-Progress -Id 1 -Activity Outer -Status 'step one' -PercentComplete 30",
+          'Write-Progress -Id 2 -ParentId 1 -Activity Inner -CurrentOperation file.txt -SecondsRemaining 9 -PercentComplete 50',
+          'Start-Sleep -Milliseconds 700',
+          'Write-Progress -Id 2 -Activity Inner -Completed',
+          'Start-Sleep -Milliseconds 700',
+          'Write-Progress -Id 1 -Activity Outer -Completed',
+          'Start-Sleep -Milliseconds 500',
+        ].join('; '),
+      })
+      s.off('event', on)
+      expect(r?.success).toBe(true)
+      const both = seen.find((b) => b.length === 2)
+      expect(both?.map((b) => [b.activity, b.depth, b.percent])).toEqual([
+        ['Outer', 0, 30],
+        ['Inner', 1, 50],
+      ])
+      expect(both?.[0].status).toBe('step one')
+      expect(both?.[1]).toMatchObject({ operation: 'file.txt', seconds: 9 })
+      const afterInner = seen.findIndex((b) => b.length === 1 && b[0].activity === 'Outer')
+      expect(afterInner).toBeGreaterThan(seen.indexOf(both!))
+      expect(seen.at(-1)).toEqual([])
+    }, 20000)
+
+    it('clears bars of a command that never completed them at the prompt', async () => {
+      const cleared = new Promise<void>((res) => {
+        let had = false
+        const on = (e: BridgeEvent): void => {
+          if (e.t !== 'progress') return
+          if (e.bars.length > 0) had = true
+          else if (had) {
+            s.off('event', on)
+            res()
+          }
+        }
+        s.on('event', on)
+      })
+      await s.request('run', { kind: 'typed', script: "Write-Progress -Activity Dangling -PercentComplete 10; Start-Sleep -Milliseconds 400" })
+      await cleared
+    }, 20000)
+
+    it('keeps the rest of the host working through the wrapper', async () => {
+      const t = join(dir, 'transcript.txt')
+      const r = await s.request('run', {
+        kind: 'typed',
+        script: `Start-Transcript -LiteralPath '${t}' | Out-Null; Write-Host -ForegroundColor Red 'hosted-red'; 'transcribed-line'; Stop-Transcript | Out-Null`,
+      })
+      expect(r?.success).toBe(true)
+      const text = readFileSync(t, 'utf8')
+      expect(text).toContain('transcribed-line')
+      expect(text).toContain('hosted-red')
+    }, 20000)
   })
 
   it('reads a file head for the viewer', async () => {

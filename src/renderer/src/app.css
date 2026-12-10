@@ -342,6 +342,40 @@ kbd {
 .topbar-button:hover { background: var(--surface-raised); color: var(--text-strong); }
 .topbar-button svg { width: 15px; height: 15px; }
 
+/* ---------------------------------------------------------------- command progress (bottom right) */
+.progress-stack {
+  position: fixed;
+  right: 14px;
+  bottom: 40px; /* above the function-key bar */
+  z-index: 40;
+  width: min(360px, 45vw);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none; /* never blocks the terminal underneath */
+}
+.progress-card {
+  padding: 8px 10px 9px;
+  background: color-mix(in srgb, var(--surface-card) 94%, transparent);
+  border: 1px solid var(--border-hairline);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  animation: progress-in 0.15s var(--ease-in-out);
+}
+@keyframes progress-in { from { opacity: 0; transform: translateY(6px); } }
+.progress-line { display: flex; align-items: baseline; gap: var(--sp-2); }
+.progress-activity { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); font-weight: var(--fw-semibold); }
+.progress-pct { color: var(--accent); font-variant-numeric: tabular-nums; font-size: var(--fs-caption); }
+.progress-status, .progress-meta { font-size: var(--fs-caption); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress-status { margin-top: 2px; }
+.progress-meta { display: flex; gap: var(--sp-2); margin-top: 4px; }
+.progress-op { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.progress-bar { margin-top: 6px; height: 4px; border-radius: 2px; background: var(--border-hairline); overflow: hidden; }
+.progress-bar span { display: block; height: 100%; background: var(--accent); transition: width 0.1s linear; }
+.progress-bar.is-indeterminate span { width: 30%; animation: job-slide 1.2s var(--ease-in-out) infinite; }
+.progress-more { align-self: flex-end; font-size: var(--fs-caption); color: var(--text-muted); }
+
 /* ---------------------------------------------------------------- jobs dropdown */
 .jobs { position: relative; }
 .jobs-button { position: relative; overflow: hidden; }

@@ -3,6 +3,7 @@ import { Panel } from './Panel'
 import { Terminal } from './Terminal'
 import { DialogHost } from './Dialogs'
 import { JobsButton } from './Jobs'
+import { ProgressStack } from './ProgressStack'
 import { store } from './store'
 import { useStore } from './useStore'
 import { chord, printable } from './lib/keys'
@@ -135,6 +136,7 @@ export function App(): React.JSX.Element {
         ))}
       </nav>
 
+      <ProgressStack />
       <DialogHost />
     </div>
   )

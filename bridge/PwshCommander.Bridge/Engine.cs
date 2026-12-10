@@ -44,6 +44,7 @@ public static class Engine
         _lister = new Lister();
         _icons = new Icons();
         Jobs.Init(o => _pipe?.Send(o));
+        Progress.Init(o => _pipe?.Send(o));
         Selection.Register(globalSessionState);
         _lastLocation = location;
         _pipe.StartReading(OnMessage);
@@ -154,6 +155,7 @@ public static class Engine
             Reply(id, true, new { success = lastRunStatus }, null);
         }
         _inReadLine = true;
+        Progress.Clear();
         _pipe?.Send(new { t = "prompt", location, success = lastRunStatus });
         if (!Queue.IsEmpty || _savedBuffer is not null) { _wakePending = false; Wake(); }
     }

@@ -20,6 +20,11 @@ Import-Module (Join-Path $PSScriptRoot 'PwshCommander.Bridge.dll')
     (Get-Location).Path,
     $PSVersionTable.PSVersion.ToString())
 
+# Progress bars of commands go to the app (bottom right) instead of the terminal.
+$__pcProgress = [PwshCommander.Bridge.Progress]::Install($Host)
+if ($__pcProgress -ne 'ok') { Write-Warning "pwshCommander: progress stays in the terminal ($__pcProgress)." }
+Remove-Variable __pcProgress
+
 # cd typed in the terminal → the active panel follows.
 $ExecutionContext.InvokeCommand.LocationChangedAction = {
     param($sender, $e)

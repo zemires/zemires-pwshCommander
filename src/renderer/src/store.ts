@@ -1,4 +1,4 @@
-import type { BridgeEvent, DriveInfo, Entry, FileHead, JobInfo, PanelSnapshot } from '@shared/protocol'
+import type { BridgeEvent, DriveInfo, Entry, FileHead, JobInfo, PanelSnapshot, ProgressBar } from '@shared/protocol'
 import { isJobActive } from './lib/jobs'
 import type { Config, CustomCommand } from '@shared/config'
 import { DEFAULT_CONFIG } from '@shared/config'
@@ -72,6 +72,8 @@ export interface State {
   /** The session's 10 most recent PowerShell jobs, newest first. */
   jobs: JobInfo[]
   jobsOpen: boolean
+  /** Progress bars of the command running in the terminal, shown bottom right. */
+  progress: ProgressBar[]
 }
 
 const emptyPanel = (): Panel => ({
@@ -148,6 +150,7 @@ class Store {
     message: null,
     jobs: [],
     jobsOpen: false,
+    progress: [],
   }
   keymap = buildKeymap({})
   /** Rows visible per panel; set by the panel component, used for PageUp/PageDown. */
@@ -210,7 +213,8 @@ class Store {
       case 'prompt':
         this.cmdDirty = false
         this.shellLocation = e.location
-        this.set({ busy: false })
+        // The command ended: bars it never completed (Ctrl+C, errors) go too.
+        this.set({ busy: false, progress: [] })
         // Location changes arrive as 'loc' events; here we only refresh what the command may have changed.
         void this.reload('left')
         void this.reload('right')
@@ -235,6 +239,9 @@ class Store {
         break
       case 'jobs':
         this.onJobs(e.jobs)
+        break
+      case 'progress':
+        this.set({ progress: e.bars })
         break
     }
   }
