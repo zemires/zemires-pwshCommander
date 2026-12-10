@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PwshSession } from './session'
-import { IPC, type IconRequest, type LastPaths } from '../shared/ipc'
+import { IPC, type AppInfo, type IconRequest, type LastPaths } from '../shared/ipc'
 import { DEFAULT_CONFIG, mergeConfig, type Config } from '../shared/config'
 import { buildUserKeys } from '../shared/keysfile'
 import type { BridgeOp, PanelSnapshot } from '../shared/protocol'
@@ -165,6 +165,21 @@ ipcMain.on(IPC.saveLastPaths, (_e, paths: LastPaths) => {
   } catch (e) {
     console.error('Could not save session.json:', e)
   }
+})
+
+ipcMain.handle(
+  IPC.about,
+  (): AppInfo => ({
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+  }),
+)
+// Only web links: the renderer must not be able to launch programs through this.
+ipcMain.handle(IPC.openUrl, async (_e, url: string) => {
+  if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) links can be opened')
+  await shell.openExternal(url)
 })
 
 // Shell icons come from the bridge (SHGetFileInfo inside pwsh): Electron's app.getFileIcon

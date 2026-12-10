@@ -192,6 +192,16 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
         >
           Open config.json
         </button>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => {
+            cancel()
+            store.dispatch('about')
+          }}
+        >
+          About
+        </button>
         <span className="spacer" />
         <button type="button" className="btn" onClick={cancel}>
           Cancel

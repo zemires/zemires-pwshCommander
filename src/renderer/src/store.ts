@@ -84,6 +84,7 @@ export type Dialog =
   | { kind: 'menu'; title: string; items: MenuItem[]; filter: boolean }
   | { kind: 'viewer'; title: string; head: FileHead | null; error: string | null }
   | { kind: 'settings'; title: string }
+  | { kind: 'about'; title: string }
 
 export interface State {
   ready: boolean
@@ -175,6 +176,7 @@ export const ACTION_TITLES: Record<string, string> = {
   toggleHidden: 'Show / hide hidden files',
   toggleTerminal: 'Focus terminal / panels',
   settings: 'Settings',
+  about: 'About pwshCommander',
   jobs: 'Background jobs',
   quickFilter: 'Quick filter',
   quickSearch: 'Quick search',
@@ -1032,6 +1034,7 @@ class Store {
     toggleTerminal: () => this.setFocus(this.state.focus === 'terminal' ? 'panel' : 'terminal'),
     openConfig: () => void window.pc.openConfig(),
     settings: () => this.openDialog({ kind: 'settings', title: 'Settings' }),
+    about: () => this.openDialog({ kind: 'about', title: 'About pwshCommander' }),
     jobs: () => this.toggleJobs(),
     quickFilter: () => this.openQuick('filter'),
     quickSearch: () => this.openQuick('search'),

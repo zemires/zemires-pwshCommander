@@ -549,6 +549,24 @@ kbd {
 .menu-list li.is-current kbd { color: var(--accent); }
 .menu-empty { color: var(--text-muted); cursor: default; }
 
+.dialog-about { width: min(460px, 92vw); }
+.about { display: flex; flex-direction: column; gap: var(--sp-3); }
+.about-head { display: flex; align-items: center; gap: var(--sp-3); }
+.about-logo { width: 56px; height: 56px; flex: none; }
+.about-name { margin: 0; font-size: var(--fs-body-lg); font-weight: var(--fw-semibold); color: var(--text-strong); }
+.about-version { margin: 2px 0 0; font-size: var(--fs-small); color: var(--text-muted); }
+.about-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--sp-3); margin: 0; font-size: var(--fs-small); }
+.about-facts dt { color: var(--text-muted); }
+.about-facts dd { margin: 0; color: var(--text-body); }
+.about-facts a { color: var(--text-accent); text-decoration: none; }
+.about-facts a:hover, .about-facts a:focus-visible { text-decoration: underline; }
+.about-copyright { margin: 0; font-size: var(--fs-small); color: var(--text-body); }
+.about-notices { font-size: var(--fs-caption); color: var(--text-muted); }
+.about-notices summary { cursor: pointer; color: var(--text-body); }
+.about-notices ul { margin: var(--sp-2) 0; padding-left: var(--sp-4); }
+.about-notices li span { color: var(--text-faint); }
+.about-notices p { margin: 0; }
+
 .viewer { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .viewer-meta { margin: 0 0 var(--sp-2); font-size: var(--fs-caption); color: var(--text-muted); }
 .viewer-text {

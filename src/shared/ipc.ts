@@ -17,7 +17,17 @@ export const IPC = {
   shellMenu: 'shell:menu',
   lastPaths: 'state:lastPaths',
   saveLastPaths: 'state:saveLastPaths',
+  about: 'app:about',
+  openUrl: 'app:openUrl',
 } as const
+
+/** Versions shown in the About dialog. */
+export interface AppInfo {
+  version: string
+  electron: string
+  chrome: string
+  node: string
+}
 
 /** The panels' folders when the app last ran (%APPDATA%\pwshCommander\session.json). */
 export interface LastPaths {
@@ -44,6 +54,10 @@ export interface PcApi {
   lastPaths(): Promise<LastPaths>
   /** Remember the panels' folders for the next start. */
   saveLastPaths(paths: LastPaths): void
+  /** App and runtime versions for the About dialog. */
+  about(): Promise<AppInfo>
+  /** Open an http(s) link in the default browser. */
+  openUrl(url: string): Promise<void>
   /** Windows shell icons as data URLs, keyed like the requests ("" when there is none). */
   icons(requests: IconRequest[]): Promise<Record<string, string>>
   /** Open %APPDATA%\pwshCommander\keys.ps1 in the default editor. */

@@ -22,7 +22,7 @@
 #   toggleSelect toggleSelectSize selectUp selectDown selectMask deselectMask invertSelection selectAll
 #   deselectAll reread view edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
-#   toggleHidden toggleTerminal commandPalette settings jobs quickFilter quickSearch clearFilter
+#   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys editKeys
 
 # ---------------------------------------------------------------- cursor and navigation

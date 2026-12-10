@@ -4,6 +4,7 @@ import { useStore } from './useStore'
 import { formatBytes } from './lib/entries'
 import { languageFor } from './lib/languages'
 import { Settings } from './Settings'
+import { About } from './About'
 
 export function DialogHost(): React.JSX.Element | null {
   const d = useStore((s) => s.dialog)
@@ -24,6 +25,7 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'menu' && <Menu d={d} close={close} />}
         {d.kind === 'viewer' && <Viewer d={d} close={close} />}
         {d.kind === 'settings' && <Settings close={close} />}
+        {d.kind === 'about' && <About close={close} />}
       </div>
     </div>
   )
