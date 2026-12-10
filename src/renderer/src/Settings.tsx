@@ -163,7 +163,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
           <input
             className="input"
             list="font-families"
-            placeholder="Caskaydia Cove (default)"
+            placeholder="Cascadia Mono (default)"
             value={draft.terminalFontFamily}
             spellCheck={false}
             onChange={(e) => update('terminalFontFamily', e.target.value)}

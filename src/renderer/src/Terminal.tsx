@@ -35,7 +35,10 @@ const THEME: ITheme = {
 
 // Installed Nerd Font variants supply prompt glyphs (oh-my-posh, starship) after the chosen font.
 const FALLBACK =
-  '"CaskaydiaCove Nerd Font", "CaskaydiaCove NF", "CaskaydiaMono Nerd Font", "Cascadia Code NF", "Cascadia Code", Consolas, monospace'
+  '"CaskaydiaCove Nerd Font", "CaskaydiaCove NF", "CaskaydiaMono Nerd Font", "Cascadia Code NF", "Cascadia Mono", "Cascadia Code", Consolas, monospace'
+
+/** The default terminal font: ships with Windows 11 (and Windows Terminal). */
+export const DEFAULT_TERMINAL_FONT = 'Cascadia Mono'
 
 interface FontOptions {
   fontFamily: string
@@ -44,12 +47,13 @@ interface FontOptions {
   fontWeight: 300 | 'normal'
 }
 
-/** "" = design-system font (Caskaydia Cove, variable weight, used at 300 like --text-terminal). */
+/**
+ * "" = Cascadia Mono. "Caskaydia Cove" is the design system's variable webfont, which is not in the
+ * repository: where a local copy sits in design-system/fonts it loads and is used at weight 300.
+ */
 function fontOptions(family: string, fontSize: number, lineHeight: number): FontOptions {
-  const f = family.trim()
-  return f
-    ? { fontFamily: fontStack(f, FALLBACK), fontSize, lineHeight, fontWeight: 'normal' }
-    : { fontFamily: `"Caskaydia Cove", ${FALLBACK}`, fontSize, lineHeight, fontWeight: 300 }
+  const f = family.trim() || DEFAULT_TERMINAL_FONT
+  return { fontFamily: fontStack(f, FALLBACK), fontSize, lineHeight, fontWeight: /^["']?caskaydia cove["']?$/i.test(f) ? 300 : 'normal' }
 }
 
 /** Wait for a web font so xterm measures the right cell size. Installed fonts resolve immediately. */

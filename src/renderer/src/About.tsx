@@ -12,7 +12,7 @@ const NOTICES: [string, string][] = [
   ['xterm.js', 'MIT'],
   ['node-pty', 'MIT'],
   ['highlight.js', 'BSD-3-Clause'],
-  ['Stack Sans Text, Caskaydia Cove fonts', 'SIL Open Font License 1.1'],
+  ['Stack Sans Text font', 'SIL Open Font License 1.1'],
 ]
 
 export function About({ close }: { close: () => void }): React.JSX.Element {

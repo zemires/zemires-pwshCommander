@@ -18,7 +18,7 @@ export interface Config {
   listFontSize: number
   /** Show the Windows shell icon of each file and folder. */
   showIcons: boolean
-  /** Terminal font. "" = design-system font (Caskaydia Cove) with Nerd Font fallbacks. */
+  /** Terminal font. "" = Cascadia Mono, with Nerd Font fallbacks for prompt glyphs. */
   terminalFontFamily: string
   terminalFontSize: number
   /** Terminal line height as a multiple of the font size. */
