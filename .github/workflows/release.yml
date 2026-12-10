@@ -1,0 +1,98 @@
+# Release: pushing a tag like v0.2.0 builds the Windows installer and publishes a GitHub release with
+# pwshCommander-Setup-<version>.exe and a zip of the unpacked app. The tag must match package.json's
+# version. A manual run (Actions → Release → Run workflow) builds and checks the same way and keeps the
+# files as a workflow artifact, without making a release.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write # gh release create
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.18.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      # The bridge targets net8.0-windows; any newer SDK builds it.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Check the tag against package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            Write-Error "Tag $env:GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          }
+
+      # postinstall downloads the Electron binary.
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck, lint, unit tests
+        run: |
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+
+      # Real pwsh under ConPTY with the built bridge (the runner has PowerShell 7).
+      - name: Integration tests
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          pnpm test:int
+
+      # The Caskaydia Cove webfont is local-only, so the build warns that its URL stays unresolved.
+      - name: Build installer
+        run: pnpm dist
+
+      - name: Collect files
+        id: files
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $setup = "dist/pwshCommander-Setup-$version.exe"
+          $zip = "dist/pwshCommander-$version-win-x64.zip"
+          if (-not (Test-Path $setup)) { Write-Error "Missing $setup"; exit 1 }
+          Compress-Archive -Path dist/win-unpacked/* -DestinationPath $zip
+          "setup=$setup" >> $env:GITHUB_OUTPUT
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pwshCommander-${{ github.ref_name }}
+          path: |
+            ${{ steps.files.outputs.setup }}
+            ${{ steps.files.outputs.zip }}
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $flags = @('--generate-notes', '--title', "pwshCommander $env:GITHUB_REF_NAME")
+          if ($env:GITHUB_REF_NAME -like '*-*') { $flags += '--prerelease' } # v0.2.0-beta.1
+          gh release create $env:GITHUB_REF_NAME '${{ steps.files.outputs.setup }}' '${{ steps.files.outputs.zip }}' @flags

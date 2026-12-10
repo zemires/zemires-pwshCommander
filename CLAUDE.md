@@ -22,6 +22,7 @@ pwshCommander: a Windows two-panel file manager (Total Commander style) whose en
   - `npmRebuild: false`, because node-pty's prebuilds are used.
   - Renderer libraries are devDependencies since Vite bundles them; only node-pty is a runtime dependency.
   - Not code-signed. Target machines need PowerShell 7 on PATH.
+- Release: bump `version` in package.json, commit, then push a tag `v<version>`. `.github/workflows/release.yml` (windows-latest) runs typecheck, lint, unit and integration tests and `pnpm dist`, then creates the GitHub release with the installer and a zip of `win-unpacked` (a tag with `-`, e.g. `v0.2.0-beta.1`, makes a prerelease). The tag must equal the package version. A manual run builds the same and keeps the files as a workflow artifact only. Actions are pinned to commit SHAs.
 - `pnpm test`: unit tests (vitest, pure renderer logic in `src/renderer/src/lib`).
 - `pnpm test:int`: integration tests. They spawn real `pwsh.exe` under ConPTY with the built bridge. Run these after any change to the bridge, `init.ps1` or `session.ts`.
 - Single test: `pnpm exec vitest run -t "copies via"`. Add `--config vitest.int.config.ts` for integration tests.
