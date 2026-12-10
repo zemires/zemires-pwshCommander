@@ -22,6 +22,8 @@ export interface Panel {
   loading: boolean
   error: string | null
   renaming: boolean
+  /** Folder sizes calculated with Space, by name: null while calculating. Cleared on navigation. */
+  dirSizes: ReadonlyMap<string, number | null>
 }
 
 export interface MenuItem {
@@ -84,6 +86,7 @@ const emptyPanel = (): Panel => ({
   loading: true,
   error: null,
   renaming: false,
+  dirSizes: new Map(),
 })
 
 /** Labels for the command palette. */
@@ -93,6 +96,7 @@ export const ACTION_TITLES: Record<string, string> = {
   copy: 'Copy',
   move: 'Move / rename',
   rename: 'Rename in place',
+  toggleSelectSize: 'Select and calculate folder size',
   mkdir: 'New folder',
   delete: 'Delete (Recycle Bin)',
   deletePermanent: 'Delete permanently',
@@ -119,6 +123,13 @@ export const ACTION_TITLES: Record<string, string> = {
   clearJobs: 'Clear finished jobs',
   openConfig: 'Open config.json',
   root: 'Go to root',
+}
+
+/** Keep calculated folder sizes for folders that still exist after a re-list. */
+function keepExisting(sizes: ReadonlyMap<string, number | null>, items: Entry[]): ReadonlyMap<string, number | null> {
+  if (sizes.size === 0) return sizes
+  const dirs = new Set(items.filter((i) => i.d).map((i) => i.n))
+  return new Map([...sizes].filter(([n]) => dirs.has(n)))
 }
 
 class Store {
@@ -288,6 +299,7 @@ class Store {
         loading: false,
         error: null,
         renaming: false,
+        dirSizes: samePath(p.path, l.path) ? keepExisting(p.dirSizes, l.items) : new Map(),
       })
       if (side === this.state.active && opts.cd !== false) this.syncShell()
     } catch (err) {
@@ -313,7 +325,15 @@ class Store {
       if (cursor < 0) cursor = Math.min(cur.cursor, entries.length - 1)
       const names = new Set(l.items.map((x) => x.n))
       const selected = new Set([...cur.selected].filter((n) => names.has(n)))
-      this.setPanel(side, { raw: l.items, entries, cursor: Math.max(0, cursor), selected, parent: l.parent, provider: l.provider })
+      this.setPanel(side, {
+        raw: l.items,
+        entries,
+        cursor: Math.max(0, cursor),
+        selected,
+        parent: l.parent,
+        provider: l.provider,
+        dirSizes: keepExisting(cur.dirSizes, l.items),
+      })
     } catch {
       if (token !== this.loadToken[side]) return
       if (p.parent) void this.load(side, p.parent, { cd: side === this.state.active })
@@ -474,6 +494,30 @@ class Store {
     this.setPanel(side, { selected })
   }
 
+  /** Space on a folder: calculate its total size in the background and show it in the Size column. */
+  private calcDirSize(side: Side, index: number): void {
+    const p = this.state[side]
+    const e = p.entries[index]
+    if (!e || e === UP || !e.d || p.provider !== 'FileSystem' || p.dirSizes.get(e.n) === null) return
+    const dir = p.path
+    const put = (size: number | null | undefined): void => {
+      const cur = this.state[side]
+      if (!samePath(cur.path, dir)) return // navigated away meanwhile
+      const dirSizes = new Map(cur.dirSizes)
+      if (size === undefined) dirSizes.delete(e.n)
+      else dirSizes.set(e.n, size)
+      this.setPanel(side, { dirSizes })
+    }
+    put(null)
+    window.pc
+      .request('dirSize', { path: joinPath(dir, e.n) })
+      .then((r) => put(r.size))
+      .catch((err: Error) => {
+        put(undefined)
+        this.flash(err.message)
+      })
+  }
+
   private selectWhere(pred: (e: Entry) => boolean, on: boolean): void {
     const p = this.panel()
     const selected = new Set(p.selected)
@@ -522,6 +566,14 @@ class Store {
     toggleSelect: () => {
       this.toggle(this.state.active, this.panel().cursor)
       this.moveCursor(this.panel().cursor + 1)
+    },
+    /** Space (TC): like Ins, and a folder under the cursor also gets its size calculated. */
+    toggleSelectSize: () => {
+      const side = this.state.active
+      const cursor = this.panel().cursor
+      this.toggle(side, cursor)
+      this.calcDirSize(side, cursor)
+      this.moveCursor(cursor + 1)
     },
     selectDown: () => {
       this.toggle(this.state.active, this.panel().cursor)

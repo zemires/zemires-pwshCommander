@@ -80,6 +80,8 @@ export interface BridgeOps {
   list: { args: { path: string }; reply: Listing }
   drives: { args: Record<string, never>; reply: DriveInfo[] }
   read: { args: { path: string; max?: number }; reply: FileHead }
+  /** Recursive size of a folder (no junctions followed, unreadable parts skipped). */
+  dirSize: { args: { path: string }; reply: { size: number; files: number; dirs: number } }
   run: { args: { script: string; kind: RunKind }; reply: { success?: boolean } | null }
   cd: { args: { path: string }; reply: { superseded?: boolean } | null }
   /** Shell icons as PNG data URLs keyed like the requests ("" = none). */

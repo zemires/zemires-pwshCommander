@@ -63,6 +63,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         top={i * ROW}
         isCursor={i === p.cursor}
         isSelected={p.selected.has(e.n)}
+        dirSize={e.d ? p.dirSizes.get(e.n) : undefined}
         renaming={p.renaming && i === p.cursor}
       />,
     )
@@ -79,7 +80,13 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     const sel = p.selected.has(e.n)
     if (e.d) {
       dirs++
-      if (sel) selDirs++
+      // Folder sizes calculated with Space count like TC: in the totals and the selection.
+      const size = p.dirSizes.get(e.n) ?? 0
+      bytes += size
+      if (sel) {
+        selDirs++
+        selBytes += size
+      }
     } else {
       files++
       bytes += e.s
@@ -140,6 +147,8 @@ interface RowProps {
   top: number
   isCursor: boolean
   isSelected: boolean
+  /** Calculated folder size: undefined = not calculated, null = calculating. */
+  dirSize: number | null | undefined
   renaming: boolean
 }
 
@@ -154,7 +163,15 @@ function RowIcon({ icon }: { icon: string }): React.JSX.Element {
   return <img className="c-icon" src={icon} alt="" draggable={false} />
 }
 
-const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSelected, renaming }: RowProps) {
+function sizeCell(e: Entry, dirSize: number | null | undefined): React.JSX.Element | string {
+  if (e === UP) return ''
+  if (!e.d) return formatSize(e.s)
+  if (dirSize === null) return <span className="size-pending" aria-label="calculating">…</span>
+  if (dirSize === undefined) return <span className="size-dir">{'<DIR>'}</span>
+  return formatSize(dirSize)
+}
+
+const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSelected, dirSize, renaming }: RowProps) {
   const [base, ext] = splitExt(e)
   const cls =
     'row' +
@@ -181,7 +198,7 @@ const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSe
           {icon !== null && <RowIcon icon={icon} />}
           <span className="c-name">{e === UP ? '..' : e.d ? e.n : base}</span>
           <span className="c-ext">{ext}</span>
-          <span className="c-size">{e === UP ? '' : e.d ? '<DIR>' : formatSize(e.s)}</span>
+          <span className="c-size">{sizeCell(e, dirSize)}</span>
           <span className="c-time">{formatTime(e.m)}</span>
           <span className="c-attr">{e.a.replace('a', '')}</span>
         </>

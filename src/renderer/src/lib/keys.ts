@@ -64,7 +64,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
   Tab: 'switchPanel',
   'Shift+Tab': 'switchPanel',
   Ins: 'toggleSelect',
-  Space: 'toggleSelect',
+  Space: 'toggleSelectSize',
   'Shift+Up': 'selectUp',
   'Shift+Down': 'selectDown',
   'Num+': 'selectMask',

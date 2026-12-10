@@ -149,7 +149,8 @@ html, body, #root {
 .row.is-hidden .c-icon { opacity: 0.8; }
 
 .row.is-dir .c-name { color: var(--text-strong); font-weight: var(--fw-medium); }
-.row.is-dir .c-size { color: var(--text-faint); font-size: 0.85em; }
+.size-dir { color: var(--text-faint); font-size: 0.85em; }
+.size-pending { color: var(--accent); animation: pulse 1s var(--ease-in-out) infinite; }
 .row.is-hidden { opacity: 0.55; }
 
 .row.is-selected .c-name,

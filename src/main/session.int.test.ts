@@ -163,6 +163,17 @@ describe('PwshSession + bridge', () => {
     }, 30000)
   })
 
+  it('calculates a folder size recursively, hidden files included', async () => {
+    const root = join(dir, 'sized')
+    mkdirSync(join(root, 'a', 'b'), { recursive: true })
+    writeFileSync(join(root, 'one.bin'), Buffer.alloc(1000))
+    writeFileSync(join(root, 'a', 'b', 'two.bin'), Buffer.alloc(234))
+    writeFileSync(join(root, 'a', '.hidden'), Buffer.alloc(6))
+    const r = await s.request('dirSize', { path: root })
+    expect(r).toEqual({ size: 1240, files: 3, dirs: 2 })
+    await expect(s.request('dirSize', { path: join(root, 'one.bin') })).rejects.toThrow(/Not a folder/)
+  })
+
   it('reads a file head for the viewer', async () => {
     const h = await s.request('read', { path: join(dir, 'a.txt') })
     expect(h.text).toBe('hello')

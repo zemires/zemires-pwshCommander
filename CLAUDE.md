@@ -68,7 +68,7 @@ Sync rules in `store.ts`:
 
 TC defaults are defined in `src/renderer/src/lib/keys.ts` (`DEFAULT_KEYS`):
 - F3–F8, Shift+F6
-- Ins/Space, Num+/Num-/Num*
+- Ins/Space, Num+/Num-/Num*. Space on a folder also calculates its size (`dirSize` op, .NET enumeration in `Lister.cs`, no junctions followed). The result shows in the Size column and the status totals, and is kept per panel until it navigates away.
 - Alt+F1/F2, Ctrl+R
 - Ctrl+Left/Right, Ctrl+U
 - Ctrl+Enter, Ctrl+P

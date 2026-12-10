@@ -85,6 +85,9 @@ public static class Engine
                 var max = m.TryGetProperty("max", out var mx) ? mx.GetInt32() : 1 << 20;
                 Background(id, () => _lister!.Read(Str("path"), max));
                 break;
+            case "dirSize":
+                Background(id, () => _lister!.DirSize(Str("path")));
+                break;
             case "icons":
                 var items = m.GetProperty("items").Clone();
                 _icons!.Get(items).ContinueWith(t =>

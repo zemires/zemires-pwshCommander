@@ -161,6 +161,33 @@ internal sealed class Lister : IDisposable
         return new { path = full, size = len, truncated = len > read, binary, text };
     }
 
+    /// <summary>
+    /// Total bytes used by a folder (Space on a directory, like TC). Counts hidden and system files,
+    /// does not follow junctions or symlinked folders (no double counting, no loops) and skips what it
+    /// cannot read. Raw .NET enumeration: Get-ChildItem -Recurse is an order of magnitude slower here.
+    /// </summary>
+    public object DirSize(string path)
+    {
+        var result = Run("param($p) Convert-Path -LiteralPath $p -ErrorAction Stop", path);
+        var full = result.Count > 0 ? result[0].BaseObject as string : null;
+        if (full is null || !Directory.Exists(full)) throw new InvalidOperationException("Not a folder: " + path);
+
+        var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        long files = 0, dirs = 0;
+        var walk = new System.IO.Enumeration.FileSystemEnumerable<long>(full, (ref System.IO.Enumeration.FileSystemEntry e) =>
+        {
+            if (e.IsDirectory) { dirs++; return 0; }
+            files++;
+            return e.Length;
+        }, opts)
+        {
+            ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0,
+        };
+        long size = 0;
+        foreach (var n in walk) size += n;
+        return new { size, files, dirs };
+    }
+
     public void Dispose() => _pool.Dispose();
 }
 
