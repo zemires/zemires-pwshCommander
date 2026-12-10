@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PwshSession } from './session'
-import { IPC, type IconRequest } from '../shared/ipc'
+import { IPC, type IconRequest, type LastPaths } from '../shared/ipc'
 import { DEFAULT_CONFIG, mergeConfig, type Config } from '../shared/config'
 import { buildUserKeys } from '../shared/keysfile'
 import type { BridgeOp, PanelSnapshot } from '../shared/protocol'
@@ -11,6 +11,7 @@ import type { BridgeOp, PanelSnapshot } from '../shared/protocol'
 const configDir = join(app.getPath('appData'), 'pwshCommander')
 const configPath = join(configDir, 'config.json')
 const keysPath = join(configDir, 'keys.ps1')
+const sessionPath = join(configDir, 'session.json')
 
 /** The user's keys.ps1, created from the shipped default (plus legacy config.json keys/commands) if missing. */
 function ensureKeysFile(): string {
@@ -146,6 +147,24 @@ ipcMain.handle(IPC.saveConfig, (_e, patch: Partial<Config>) => {
   mkdirSync(configDir, { recursive: true })
   writeFileSync(configPath, JSON.stringify(next, null, 2))
   return mergeConfig(next)
+})
+
+// The panels' folders, kept apart from config.json so navigating never rewrites the user's settings.
+ipcMain.handle(IPC.lastPaths, (): LastPaths => {
+  try {
+    const s = JSON.parse(readFileSync(sessionPath, 'utf8')) as Partial<LastPaths>
+    return { left: typeof s.left === 'string' ? s.left : '', right: typeof s.right === 'string' ? s.right : '' }
+  } catch {
+    return { left: '', right: '' }
+  }
+})
+ipcMain.on(IPC.saveLastPaths, (_e, paths: LastPaths) => {
+  try {
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(sessionPath, JSON.stringify({ left: paths.left, right: paths.right }, null, 2))
+  } catch (e) {
+    console.error('Could not save session.json:', e)
+  }
 })
 
 // Shell icons come from the bridge (SHGetFileInfo inside pwsh): Electron's app.getFileIcon

@@ -2,9 +2,10 @@
 // Key mappings, commands and the item menu live in keys.ps1 (resources/keys.ps1 is the default).
 
 export interface Config {
-  /** Starting folders. Empty = user profile. */
+  /** Starting folders when the last run's folder (session.json) is gone. Empty = user profile. */
   leftPath: string
   rightPath: string
+  /** List hidden and system files and folders (Ctrl+H toggles it). */
   showHidden: boolean
   /** Editor command for F4. `{path}` is replaced by the quoted path. */
   editor: string
@@ -29,7 +30,7 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   leftPath: '',
   rightPath: '',
-  showHidden: true,
+  showHidden: false,
   editor: 'Start-Process notepad.exe -ArgumentList {path}',
   editorInTerminal: false,
   terminalHeight: 0.4,

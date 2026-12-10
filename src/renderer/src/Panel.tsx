@@ -111,7 +111,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     >
       <header className="panel-path" title={p.path}>
         <span className="panel-provider">{p.provider === 'FileSystem' ? '' : p.provider}</span>
-        <span className="panel-path-text">{p.path || '…'}</span>
+        {/* rtl puts the ellipsis on the left (the end of a long path stays visible); the bdi keeps the
+            path itself left-to-right, or trailing punctuation moves ("C:\" would show as "\:C"). */}
+        <span className="panel-path-text">
+          <bdi dir="ltr">{p.path || '…'}</bdi>
+        </span>
         {p.filter && !p.quick && (
           <span className="panel-filter" title="Quick filter (Ctrl+S to edit, Esc to clear)">
             {p.filter}

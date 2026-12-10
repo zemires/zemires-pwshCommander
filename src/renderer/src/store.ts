@@ -11,6 +11,7 @@ import type {
 } from '@shared/protocol'
 import { isJobActive } from './lib/jobs'
 import type { Config } from '@shared/config'
+import type { LastPaths } from '@shared/ipc'
 import { DEFAULT_CONFIG } from '@shared/config'
 import {
   UP,
@@ -245,6 +246,31 @@ class Store {
   private setPanel(side: Side, patch: Partial<Panel>): void {
     this.set({ [side]: { ...this.state[side], ...patch } } as Partial<State>)
     this.scheduleSelection()
+    if (patch.path !== undefined) this.rememberPaths()
+  }
+
+  /** The panels' folders from the last run; null once the start folders are open. */
+  private lastPaths: LastPaths | null = { left: '', right: '' }
+  private savedPaths = ''
+
+  /** Saves the panels' folders for the next start (only after the start folders are open). */
+  private rememberPaths(): void {
+    if (this.lastPaths) return
+    const paths: LastPaths = { left: this.state.left.path, right: this.state.right.path }
+    const key = `${paths.left}\n${paths.right}`
+    if (key === this.savedPaths) return
+    this.savedPaths = key
+    window.pc.saveLastPaths(paths)
+  }
+
+  /** Opens the first folder that lists: the last run's, the configured start folder, then home. */
+  private async openStart(side: Side, candidates: string[], opts: { cd?: boolean } = {}): Promise<void> {
+    const seen = new Set<string>()
+    for (const path of candidates) {
+      if (!path || seen.has(path.toLowerCase())) continue
+      seen.add(path.toLowerCase())
+      if (await this.load(side, path, { ...opts, quiet: true })) return
+    }
   }
 
   panel(side: Side = this.state.active): Panel {
@@ -254,7 +280,8 @@ class Store {
   // ------------------------------------------------------------------ startup & bridge events
 
   async init(): Promise<void> {
-    const config = await window.pc.getConfig()
+    const [config, last] = await Promise.all([window.pc.getConfig(), window.pc.lastPaths()])
+    this.lastPaths = last
     this.set({ config, terminalHeight: config.terminalHeight, showHidden: config.showHidden })
     window.pc.onEvent((e) => this.onEvent(e))
   }
@@ -271,8 +298,15 @@ class Store {
         this.shellLocation = e.location
         this.set({ ready: true, psVersion: e.psVersion })
         const c = this.state.config
-        void this.load('right', c.rightPath || this.home || e.location, { cd: false })
-        void this.load('left', c.leftPath || e.location)
+        const last = this.lastPaths ?? { left: '', right: '' }
+        const home = this.home || e.location
+        void Promise.all([
+          this.openStart('right', [last.right, c.rightPath, home], { cd: false }),
+          this.openStart('left', [last.left, c.leftPath, home]),
+        ]).then(() => {
+          this.lastPaths = null
+          this.rememberPaths()
+        })
         break
       }
       case 'prompt':
@@ -388,12 +422,13 @@ class Store {
 
   // ------------------------------------------------------------------ loading
 
-  async load(side: Side, path: string, opts: { focusName?: string; cd?: boolean } = {}): Promise<void> {
+  /** Lists a folder into a panel. Resolves false when it could not be listed (quiet: without a message). */
+  async load(side: Side, path: string, opts: { focusName?: string; cd?: boolean; quiet?: boolean } = {}): Promise<boolean> {
     const token = ++this.loadToken[side]
     this.setPanel(side, { loading: true })
     try {
       const l = await window.pc.request('list', { path })
-      if (token !== this.loadToken[side]) return
+      if (token !== this.loadToken[side]) return false
       const p = this.state[side]
       // The quick filter belongs to the folder it was typed in.
       const filter = samePath(p.path, l.path) ? p.filter : ''
@@ -419,10 +454,12 @@ class Store {
         quick: samePath(p.path, l.path) ? p.quick : null,
       })
       if (side === this.state.active && opts.cd !== false) this.syncShell()
+      return true
     } catch (err) {
-      if (token !== this.loadToken[side]) return
+      if (token !== this.loadToken[side]) return false
       this.setPanel(side, { loading: false })
-      this.flash((err as Error).message)
+      if (!opts.quiet) this.flash((err as Error).message)
+      return false
     }
   }
 
@@ -521,14 +558,28 @@ class Store {
   /** Apply settings for live preview without saving them. */
   previewConfig(patch: Partial<Config>): void {
     this.set({ config: { ...this.state.config, ...patch } })
+    if (patch.showHidden !== undefined) this.applyHidden(patch.showHidden)
   }
 
   async saveConfig(patch: Partial<Config>): Promise<void> {
     try {
       const config = await window.pc.saveConfig(patch)
       this.set({ config })
+      this.applyHidden(config.showHidden)
     } catch (e) {
       this.flash(`Could not save settings: ${(e as Error).message}`)
+    }
+  }
+
+  /** Shows or hides hidden items in both panels, keeping the cursor on its item. */
+  private applyHidden(show: boolean): void {
+    if (show === this.state.showHidden) return
+    this.set({ showHidden: show })
+    for (const s of ['left', 'right'] as const) {
+      const p = this.state[s]
+      const name = p.entries[p.cursor]?.n
+      const entries = this.arrange(p.raw, p.sort, p.parent, p.filter)
+      this.setPanel(s, { entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
     }
   }
 
@@ -969,15 +1020,8 @@ class Store {
     sortExt: () => this.sortBy('ext'),
     sortTime: () => this.sortBy('time'),
     sortSize: () => this.sortBy('size'),
-    toggleHidden: () => {
-      this.set({ showHidden: !this.state.showHidden })
-      for (const s of ['left', 'right'] as const) {
-        const p = this.state[s]
-        const name = p.entries[p.cursor]?.n
-        const entries = this.arrange(p.raw, p.sort, p.parent, p.filter)
-        this.setPanel(s, { entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
-      }
-    },
+    // The choice is saved, like the Settings checkbox.
+    toggleHidden: () => void this.saveConfig({ showHidden: !this.state.showHidden }),
 
     hotlist: () => {
       const side = this.state.active

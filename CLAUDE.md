@@ -104,10 +104,12 @@ Behavior:
 ## User configuration
 
 `%APPDATA%\pwshCommander\config.json` is merged over `DEFAULT_CONFIG` (`src/shared/config.ts`); `mergeConfig` clamps values to `LIMITS` and maps the legacy `fontSize` to `terminalFontSize`. Keys and commands are no longer here (see keys.ps1 under Keyboard; `mergeConfig` drops the old fields). It holds:
-- `hotlist`, `editor` (`{path}` placeholder), `editorInTerminal`, start paths and `showHidden`.
+- `hotlist`, `editor` (`{path}` placeholder), `editorInTerminal`, start paths and `showHidden` (default false; the Settings checkbox and Ctrl+H both save it).
+
+The panels' folders are kept in `%APPDATA%\pwshCommander\session.json` (`IPC.lastPaths`/`saveLastPaths`), apart from config.json so navigating never rewrites settings. The store saves them whenever a panel's path changes, once the start folders are open. At start each panel tries, quietly, its last folder, then `leftPath`/`rightPath`, then home (`openStart`).
 - Fonts: `listFontFamily` / `listFontSize` / `showIcons`, `terminalFontFamily` / `terminalFontSize` / `terminalLineHeight` (`""` family = design-system font).
 
-The Settings dialog (`Settings.tsx`, gear top right or Ctrl+,) edits the font fields. It previews through `store.previewConfig` and writes only on Save (`IPC.saveConfig` patches the raw file). List row height and column widths derive from the font size in `lib/layout.ts` and reach CSS as variables set in `App.tsx`. The terminal applies font changes live via `term.options` plus a re-fit.
+The Settings dialog (`Settings.tsx`, gear top right or Ctrl+,) edits the font fields and `showHidden`. It previews through `store.previewConfig` and writes only on Save (`IPC.saveConfig` patches the raw file). List row height and column widths derive from the font size in `lib/layout.ts` and reach CSS as variables set in `App.tsx`. The terminal applies font changes live via `term.options` plus a re-fit.
 
 Command progress:
 - Progress from the main session (Write-Progress, Invoke-WebRequest, Copy-Item…) is drawn by the app, bottom right (`ProgressStack.tsx`), not by the terminal.
@@ -132,7 +134,7 @@ Zip archives open like folders (Enter on a `.zip`):
 - Shift+Enter in the pack and unpack dialogs runs them as jobs: `Start-PcJob Pack|Unpack|Extract` (Extract copies entries out of an archive). The thread job imports the bridge module and runs the same cmdlets, whose `Write-Progress` the jobs dropdown shows.
 - Inside archives there are no copy/move/delete jobs, edit (F4) or find (Alt+F7), and delete is permanent.
 
-The F3 viewer highlights text files with highlight.js (`lib/highlight.ts`, core plus a chosen set of languages). `lib/languages.ts` maps the file name to a language without loading highlight.js; the viewer imports `highlight.ts` lazily, so it is a separate chunk. Texts over 1 MB stay plain, since highlighting runs on the UI thread. Colors are `.hljs-*` rules in `App.css` from the terminal's ANSI palette, with light-theme variants.
+The F3 viewer highlights text files with highlight.js (`lib/highlight.ts`, core plus a chosen set of languages). `lib/languages.ts` maps the file name to a language without loading highlight.js; the viewer imports `highlight.ts` lazily, so it is a separate chunk. Texts over 1 MB stay plain, since highlighting runs on the UI thread. Colors are `.hljs-*` rules in `app.css` from the terminal's ANSI palette, with light-theme variants.
 
 File icons come from the bridge's `icons` op (`Icons.cs`, `SHGetFileInfo` on a dedicated STA thread, PNG data URLs). Electron's `app.getFileIcon` gives no folder icons. `lib/icons.ts` keys them by extension, so only exe/lnk/ico-like files and read-only/system folders fetch their own icon.
 

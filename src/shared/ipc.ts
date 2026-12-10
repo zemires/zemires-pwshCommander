@@ -15,7 +15,15 @@ export const IPC = {
   icons: 'icons:get',
   openKeys: 'keys:open',
   shellMenu: 'shell:menu',
+  lastPaths: 'state:lastPaths',
+  saveLastPaths: 'state:saveLastPaths',
 } as const
+
+/** The panels' folders when the app last ran (%APPDATA%\pwshCommander\session.json). */
+export interface LastPaths {
+  left: string
+  right: string
+}
 
 export type { IconRequest } from './protocol'
 
@@ -32,6 +40,10 @@ export interface PcApi {
   openConfig(): Promise<void>
   /** Persist a partial config to config.json (other keys in the file are kept). Returns the merged config. */
   saveConfig(patch: Partial<Config>): Promise<Config>
+  /** The panels' folders from the last run (empty strings when unknown). */
+  lastPaths(): Promise<LastPaths>
+  /** Remember the panels' folders for the next start. */
+  saveLastPaths(paths: LastPaths): void
   /** Windows shell icons as data URLs, keyed like the requests ("" when there is none). */
   icons(requests: IconRequest[]): Promise<Record<string, string>>
   /** Open %APPDATA%\pwshCommander\keys.ps1 in the default editor. */

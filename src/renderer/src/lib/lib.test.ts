@@ -13,6 +13,19 @@ import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd } from './ps'
 import { languageFor } from './languages'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
 
+describe('hidden files setting', () => {
+  it('hides hidden items unless the config says otherwise', () => {
+    expect(mergeConfig(null).showHidden).toBe(false)
+    expect(mergeConfig({ showHidden: true }).showHidden).toBe(true)
+    const items: Entry[] = [
+      { n: 'a', d: false, s: 0, m: 0, a: '' },
+      { n: '.git', d: true, s: 0, m: 0, a: 'h' },
+    ]
+    expect(sortEntries(items, { key: 'name', desc: false }, false).map((e) => e.n)).toEqual(['a'])
+    expect(sortEntries(items, { key: 'name', desc: false }, true).map((e) => e.n)).toEqual(['.git', 'a'])
+  })
+})
+
 describe('viewer syntax highlighting', () => {
   it('picks the language from the extension or the file name', () => {
     expect(languageFor('C:\\x\\Script.PS1')).toBe('powershell')

@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { LIMITS, type Config } from '@shared/config'
 import { store } from './store'
 
-type FontKeys = 'listFontFamily' | 'listFontSize' | 'showIcons' | 'terminalFontFamily' | 'terminalFontSize' | 'terminalLineHeight'
+type FontKeys =
+  | 'listFontFamily'
+  | 'listFontSize'
+  | 'showIcons'
+  | 'showHidden'
+  | 'terminalFontFamily'
+  | 'terminalFontSize'
+  | 'terminalLineHeight'
 type Draft = Pick<Config, FontKeys>
 type NumKey = 'listFontSize' | 'terminalFontSize' | 'terminalLineHeight'
 
@@ -45,6 +52,7 @@ const pick = (c: Config): Draft => ({
   listFontFamily: c.listFontFamily,
   listFontSize: c.listFontSize,
   showIcons: c.showIcons,
+  showHidden: c.showHidden,
   terminalFontFamily: c.terminalFontFamily,
   terminalFontSize: c.terminalFontSize,
   terminalLineHeight: c.terminalLineHeight,
@@ -141,6 +149,10 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
         <label className="settings-row">
           <span>File icons</span>
           <input type="checkbox" className="checkbox" checked={draft.showIcons} onChange={(e) => update('showIcons', e.target.checked)} />
+        </label>
+        <label className="settings-row">
+          <span>Hidden files and folders</span>
+          <input type="checkbox" className="checkbox" checked={draft.showHidden} onChange={(e) => update('showHidden', e.target.checked)} />
         </label>
       </fieldset>
 
