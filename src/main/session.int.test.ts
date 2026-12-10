@@ -158,6 +158,38 @@ describe('PwshSession + bridge', () => {
     }, 20000)
   })
 
+  it('finds files by name and text, inside zip archives too, and keeps them in $found', async () => {
+    const root = join(dir, 'findme')
+    mkdirSync(join(root, 'deep'), { recursive: true })
+    writeFileSync(join(root, 'a.md'), 'Needle here')
+    writeFileSync(join(root, 'deep', 'b.md'), 'no match')
+    writeFileSync(join(root, 'deep', 'c.txt'), 'needle')
+    expect((await s.request('run', { kind: 'typed', script: ps.packCmd(q(join(root, 'deep')), join(root, 'z.zip')) }))?.success).toBe(true)
+    const opts: ps.FindOptions = {
+      name: '*.md;*.txt',
+      nameRegex: false,
+      paths: q(root),
+      depth: -1,
+      archives: true,
+      text: 'needle',
+      caseSensitive: false,
+      wholeWord: true,
+      textRegex: false,
+      notContaining: false,
+    }
+    const report = join(dir, 'found.txt')
+    expect((await s.request('run', { kind: 'typed', script: ps.findCmd(opts) }))?.success).toBe(true)
+    await s.request('run', { kind: 'typed', script: `$found.FullName | Sort-Object | Set-Content -LiteralPath ${q(report)}` })
+    expect(readFileSync(report, 'utf8').trim().split(/\r?\n/)).toEqual(
+      [join(root, 'a.md'), join(root, 'deep', 'c.txt'), join(root, 'z.zip', 'deep', 'c.txt')].sort(),
+    )
+    expect(out).toContain('Directory: ' + root) // listed in the terminal like Get-ChildItem
+    // Depth 0 and case-sensitive text: only the top folder, and "Needle" does not match "needle".
+    await s.request('run', { kind: 'typed', script: ps.findCmd({ ...opts, depth: 0, caseSensitive: true }) + ' | Out-Null' })
+    await s.request('run', { kind: 'typed', script: `@($found).Count | Set-Content -LiteralPath ${q(report)}` })
+    expect(readFileSync(report, 'utf8').trim()).toBe('0')
+  }, 30000)
+
   // The menu itself needs a desktop and a click, so only the failure path is tested here.
   it('rejects a Windows menu for a path that does not exist', async () => {
     await expect(s.request('shellMenu', { paths: [join(dir, 'missing.txt')], x: 0, y: 0, owner: '0' })).rejects.toThrow(/Not a shell item/)

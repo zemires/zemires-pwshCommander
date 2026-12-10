@@ -120,9 +120,50 @@ export function editCmd(template: string, path: string): string {
   return template.includes('{path}') ? template.split('{path}').join(q(path)) : `${template} ${q(path)}`
 }
 
-export function findCmd(pattern: string): string {
-  const filter = /[*?]/.test(pattern) ? pattern : `*${pattern}*`
-  return `Get-ChildItem -LiteralPath $source -Recurse -Filter ${q(filter)} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName`
+/** The Find Files dialog (Alt+F7), like Total Commander's General tab. */
+export interface FindOptions {
+  /** Name masks separated by ';'; masks after '|' exclude ("*.log | old*"). Empty = everything. */
+  name: string
+  /** -Name holds regular expressions (separated by ';' too). */
+  nameRegex: boolean
+  /** Folders to search, a PowerShell expression: quoted paths or $selPaths. */
+  paths: string
+  /** Levels below the folders: -1 = all, 0 = the folders themselves only. */
+  depth: number
+  archives: boolean
+  /** Content search; off when text is ''. */
+  text: string
+  caseSensitive: boolean
+  wholeWord: boolean
+  textRegex: boolean
+  notContaining: boolean
+}
+
+/** The variable that receives the results (Find-PcItem -OutVariable). */
+export const FIND_VARIABLE = 'found'
+
+const list = (items: string[]): string => items.map(q).join(',')
+
+export function findCmd(o: FindOptions): string {
+  const [include = '', exclude = ''] = o.nameRegex ? [o.name] : o.name.split('|', 2)
+  const split = (s: string): string[] => s.split(';').map((x) => x.trim()).filter(Boolean)
+  const names = split(include)
+  const parts = ['Find-PcItem', o.paths]
+  if (names.length && !(names.length === 1 && names[0] === '*')) parts.push(list(names))
+  const excluded = split(exclude)
+  if (excluded.length) parts.push('-Exclude', list(excluded))
+  if (o.nameRegex && names.length) parts.push('-Regex')
+  if (o.depth >= 0) parts.push('-Depth', String(o.depth))
+  if (o.archives) parts.push('-SearchArchive')
+  if (o.text) {
+    parts.push('-Text', q(o.text))
+    if (o.caseSensitive) parts.push('-CaseSensitive')
+    if (o.wholeWord) parts.push('-WholeWord')
+    if (o.textRegex) parts.push('-TextRegex')
+    if (o.notContaining) parts.push('-NotContaining')
+  }
+  parts.push('-OutVariable', FIND_VARIABLE)
+  return parts.join(' ')
 }
 
 /** Text typed into the command line by Ctrl+Enter & co: quote only when needed. */

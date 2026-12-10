@@ -9,9 +9,37 @@ import { iconKey } from './icons'
 import { fontStack, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
-import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd } from './ps'
+import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findCmd, type FindOptions } from './ps'
 import { languageFor } from './languages'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
+
+describe('find files', () => {
+  const base: FindOptions = {
+    name: '',
+    nameRegex: false,
+    paths: "'C:\\src'",
+    depth: -1,
+    archives: false,
+    text: '',
+    caseSensitive: false,
+    wholeWord: false,
+    textRegex: false,
+    notContaining: false,
+  }
+
+  it('builds a Find-PcItem command that keeps the results in $found', () => {
+    expect(findCmd(base)).toBe("Find-PcItem 'C:\\src' -OutVariable found")
+    expect(findCmd({ ...base, name: '*.ts; *.tsx | *.d.ts', depth: 2, archives: true })).toBe(
+      "Find-PcItem 'C:\\src' '*.ts','*.tsx' -Exclude '*.d.ts' -Depth 2 -SearchArchive -OutVariable found",
+    )
+    expect(findCmd({ ...base, paths: '$selPaths', name: '^a|b$', nameRegex: true })).toBe(
+      "Find-PcItem $selPaths '^a|b$' -Regex -OutVariable found",
+    )
+    expect(findCmd({ ...base, text: "it's", caseSensitive: true, wholeWord: true, textRegex: true, notContaining: true })).toBe(
+      "Find-PcItem 'C:\\src' -Text 'it''s' -CaseSensitive -WholeWord -TextRegex -NotContaining -OutVariable found",
+    )
+  })
+})
 
 describe('hidden files setting', () => {
   it('hides hidden items unless the config says otherwise', () => {

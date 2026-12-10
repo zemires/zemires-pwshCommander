@@ -549,6 +549,15 @@ kbd {
 .menu-list li.is-current kbd { color: var(--accent); }
 .menu-empty { color: var(--text-muted); cursor: default; }
 
+.dialog-find { width: min(720px, 94vw); }
+.find { display: flex; flex-direction: column; gap: var(--sp-3); }
+.find-row { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: var(--sp-3); font-size: var(--fs-small); color: var(--text-muted); }
+.find-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px var(--sp-4); padding-left: calc(110px + var(--sp-3)); }
+.find-check { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-small); color: var(--text-body); }
+.find-check.is-disabled { color: var(--text-faint); }
+.find-depth { height: 28px; width: auto; flex: 1; }
+.find code { font: var(--text-code-inline); color: var(--text-accent); }
+
 .dialog-about { width: min(460px, 92vw); }
 .about { display: flex; flex-direction: column; gap: var(--sp-3); }
 .about-head { display: flex; align-items: center; gap: var(--sp-3); }

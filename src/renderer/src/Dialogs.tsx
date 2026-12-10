@@ -5,6 +5,7 @@ import { formatBytes } from './lib/entries'
 import { languageFor } from './lib/languages'
 import { Settings } from './Settings'
 import { About } from './About'
+import { FindDialog } from './FindDialog'
 
 export function DialogHost(): React.JSX.Element | null {
   const d = useStore((s) => s.dialog)
@@ -26,6 +27,7 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'viewer' && <Viewer d={d} close={close} />}
         {d.kind === 'settings' && <Settings close={close} />}
         {d.kind === 'about' && <About close={close} />}
+        {d.kind === 'find' && <FindDialog d={d} close={close} />}
       </div>
     </div>
   )

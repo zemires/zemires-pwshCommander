@@ -12,6 +12,7 @@ import type {
 import { isJobActive } from './lib/jobs'
 import type { Config } from '@shared/config'
 import type { LastPaths } from '@shared/ipc'
+import type { FindOptions } from './lib/ps'
 import { DEFAULT_CONFIG } from '@shared/config'
 import {
   UP,
@@ -85,6 +86,15 @@ export type Dialog =
   | { kind: 'viewer'; title: string; head: FileHead | null; error: string | null }
   | { kind: 'settings'; title: string }
   | { kind: 'about'; title: string }
+  | {
+      kind: 'find'
+      title: string
+      /** The active panel's folder, and its selection (for "Only search in selected"). */
+      folder: string
+      selected: number
+      options: FindOptions
+      onSubmit: (o: FindOptions, onlySelected: boolean) => void
+    }
 
 export interface State {
   ready: boolean
@@ -981,16 +991,7 @@ class Store {
       if (!e || e === UP) return
       this.setPanel(this.state.active, { renaming: true })
     },
-    find: () =>
-      this.panel().provider === 'Archive'
-        ? this.flash('Find does not search inside archives')
-        : this.openDialog({
-        kind: 'input',
-        title: 'Find files',
-        label: `Name or pattern, searched below ${this.panel().path}`,
-        value: '',
-        onSubmit: (v) => v.trim() && this.run(ps.findCmd(v.trim())),
-      }),
+    find: () => this.find(),
 
     drivesLeft: () => this.drives('left'),
     drivesRight: () => this.drives('right'),
@@ -1237,6 +1238,41 @@ class Store {
       value: dest,
       onSubmit: (to) => to.trim() && this.runOnSelection(side, ps.unpackCmd(arg, to.trim())),
       onJob: (to) => to.trim() && this.runOnSelection(side, ps.jobCmd('Unpack', arg, to.trim())),
+    })
+  }
+
+  /** Options of the last search in this session; the dialog opens with them (and the panel's folder). */
+  private lastFind: FindOptions = {
+    name: '',
+    nameRegex: false,
+    paths: '',
+    depth: -1,
+    archives: false,
+    text: '',
+    caseSensitive: false,
+    wholeWord: false,
+    textRegex: false,
+    notContaining: false,
+  }
+
+  /** Alt+F7: results are written to the terminal and kept in $found (Find-PcItem -OutVariable found). */
+  private find(): void {
+    const side = this.state.active
+    const p = this.state[side]
+    if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Find searches file-system folders and zip archives')
+    this.openDialog({
+      kind: 'find',
+      title: 'Find files',
+      folder: p.path,
+      selected: p.selected.size,
+      options: { ...this.lastFind, paths: p.path },
+      onSubmit: (o, onlySelected) => {
+        this.lastFind = o
+        // "Search in" takes several folders separated by ';'.
+        const typed = o.paths.split(';').map((s) => s.trim()).filter(Boolean)
+        const paths = onlySelected && p.selected.size > 0 ? '$selPaths' : typed.map(ps.q).join(',') || ps.q(p.path)
+        void this.run(ps.findCmd({ ...o, paths }))
+      },
     })
   }
 
