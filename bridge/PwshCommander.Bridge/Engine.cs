@@ -197,6 +197,13 @@ public static class Engine
         _pipe?.Send(new { t = "loc", path, provider });
     }
 
+    /// <summary>Key mappings, commands and context menu collected from keys.ps1 (see init.ps1), as JSON.</summary>
+    public static void SendKeys(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        _pipe?.Send(new { t = "keys", def = doc.RootElement.Clone() });
+    }
+
     public static void Reply(string id, bool ok, object? data, string? error) =>
         _pipe?.Send(new { t = "res", id, ok, data, error });
 

@@ -4,22 +4,39 @@ import { Terminal } from './Terminal'
 import { DialogHost } from './Dialogs'
 import { JobsButton } from './Jobs'
 import { ProgressStack } from './ProgressStack'
-import { store } from './store'
+import { ContextMenu } from './ContextMenu'
+import { ACTION_TITLES, store } from './store'
 import { useStore } from './useStore'
 import { altSearchChar, chord, printable } from './lib/keys'
 import { fontStack, listMetrics } from './lib/layout'
 import icon from './design-system/assets/zemires_icon.svg'
 
-const FKEYS: [string, string, string][] = [
-  ['F3', 'View', 'view'],
-  ['F4', 'Edit', 'edit'],
-  ['F5', 'Copy', 'copy'],
-  ['F6', 'Move', 'move'],
-  ['F7', 'NewFolder', 'mkdir'],
-  ['F8', 'Delete', 'delete'],
-  ['Ctrl+O', 'Terminal', 'toggleTerminal'],
-  ['Ctrl+⇧+P', 'Commands', 'commandPalette'],
-]
+/** Short F-key bar labels of UI actions; others use Set-PcKey -Title, the command title or ACTION_TITLES. */
+const FKEY_LABELS: Record<string, string> = {
+  view: 'View',
+  edit: 'Edit',
+  copy: 'Copy',
+  move: 'Move',
+  mkdir: 'NewFolder',
+  delete: 'Delete',
+  reread: 'Reread',
+  rename: 'Rename',
+}
+
+/** F3–F8 as keys.ps1 binds them, then the two app keys. */
+function fkeys(titles: ReadonlyMap<string, string>, commands: { name: string; title?: string | null }[]): [string, string, string][] {
+  const out: [string, string, string][] = []
+  for (let n = 3; n <= 8; n++) {
+    const key = `F${n}`
+    const action = store.keymap.get(key)
+    if (!action) continue
+    const cmd = commands.find((c) => c.name === action)
+    const label = titles.get(key) || FKEY_LABELS[action] || cmd?.title || cmd?.name || ACTION_TITLES[action] || 'PowerShell'
+    out.push([key, label, action])
+  }
+  out.push(['Ctrl+O', 'Terminal', 'toggleTerminal'], ['Ctrl+⇧+P', 'Commands', 'commandPalette'])
+  return out
+}
 
 export function App(): React.JSX.Element {
   const focus = useStore((s) => s.focus)
@@ -29,6 +46,9 @@ export function App(): React.JSX.Element {
   const psVersion = useStore((s) => s.psVersion)
   const message = useStore((s) => s.message)
   const jobsOpen = useStore((s) => s.jobsOpen)
+  const menuOpen = useStore((s) => s.contextMenu !== null)
+  const keyTitles = useStore((s) => s.keyTitles)
+  const keysDef = useStore((s) => s.keysDef)
   const listFontFamily = useStore((s) => s.config.listFontFamily)
   const listFontSize = useStore((s) => s.config.listFontSize)
   const showIcons = useStore((s) => s.config.showIcons)
@@ -46,7 +66,7 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const s = store.get()
-      if (s.dialog || s.jobsOpen || s.focus !== 'panel') return
+      if (s.dialog || s.jobsOpen || s.contextMenu || s.focus !== 'panel') return
       // The rename field and the quick filter/search box handle their own keys.
       if (s[s.active].renaming || s[s.active].quick) return
       const c = chord(e)
@@ -78,8 +98,8 @@ export function App(): React.JSX.Element {
 
   // Panels own keyboard focus whenever the terminal does not (and the jobs dropdown is closed).
   useEffect(() => {
-    if (focus === 'panel' && !jobsOpen) panelsRef.current?.focus()
-  }, [focus, jobsOpen])
+    if (focus === 'panel' && !jobsOpen && !menuOpen) panelsRef.current?.focus()
+  }, [focus, jobsOpen, menuOpen])
 
   const startDrag = (e: React.MouseEvent): void => {
     e.preventDefault()
@@ -137,8 +157,8 @@ export function App(): React.JSX.Element {
       <Terminal />
 
       <nav className="fkeys">
-        {FKEYS.map(([key, label, action]) => (
-          <button key={action} className="fkey" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => store.dispatch(action)}>
+        {fkeys(keyTitles, keysDef?.commands ?? []).map(([key, label, action]) => (
+          <button key={key} className="fkey" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => store.dispatch(action)}>
             <kbd>{key}</kbd>
             {label}
           </button>
@@ -146,6 +166,7 @@ export function App(): React.JSX.Element {
       </nav>
 
       <ProgressStack />
+      <ContextMenu />
       <DialogHost />
     </div>
   )

@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, JobInfo, ProgressBar } from '../shared/protocol'
+import type { BridgeEvent, JobInfo, PcKeysDef, ProgressBar } from '../shared/protocol'
+import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
+import { q } from '../renderer/src/lib/ps'
 
 const bridgeDir = resolve(__dirname, '../../resources/bridge')
 
@@ -28,6 +30,7 @@ describe('PwshSession + bridge', () => {
   let s: PwshSession
   let dir: string
   let out = ''
+  let startupKeys: PcKeysDef | null = null
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'pwshcmd-'))
@@ -36,6 +39,9 @@ describe('PwshSession + bridge', () => {
     writeFileSync(join(dir, "it's.txt"), 'quote')
     s = new PwshSession({ bridgeDir, cwd: dir, cols: 120, rows: 30 })
     s.on('data', (d: string) => (out += d))
+    s.on('event', (e: BridgeEvent) => {
+      if (e.t === 'keys') startupKeys = e.def
+    })
     const hello = waitFor(s, 'hello', 30000)
     await s.start()
     await hello.catch((e: Error) => {
@@ -92,6 +98,68 @@ describe('PwshSession + bridge', () => {
     const bad = await s.request('run', { kind: 'typed', script: `Get-Item -LiteralPath '${join(dir, 'nope')}'` })
     expect(bad?.success).toBe(false)
   }, 20000)
+
+  describe('keys.ps1', () => {
+    const loadKeys = async (path: string): Promise<PcKeysDef> => {
+      const ev = waitFor(s, 'keys')
+      await s.request('run', { kind: 'silent', script: `$global:__pcKeysPath = ${q(path)}; . $__pcLoadKeys` })
+      return (await ev).def
+    }
+
+    it('loads the shipped default at startup: the keymap equals the built-in one', () => {
+      expect(startupKeys).not.toBeNull()
+      const def = startupKeys!
+      expect(def.errors).toEqual([])
+      const km = keymapFromDef(def.keys)
+      expect(km.errors).toEqual([])
+      expect(Object.fromEntries(km.map)).toEqual(Object.fromEntries(defaultKeymap()))
+      expect(def.commands.map((c) => c.name)).toEqual(['zip'])
+      const extract = def.menu.find((m) => m.title === 'Extract here')
+      expect(extract).toMatchObject({ target: 'file', ext: ['zip'] })
+      expect(extract?.script).toContain('Expand-Archive')
+      expect(def.menu.find((m) => m.title === 'Calculate size')).toMatchObject({ target: 'dir', action: 'toggleSelectSize' })
+    })
+
+    it('sends scriptblocks as text that can call functions defined in the file', async () => {
+      const file = join(dir, 'keys-ok.ps1')
+      const result = join(dir, 'hello.txt')
+      writeFileSync(
+        file,
+        [
+          "function Get-PcHello { 'hello from keys.ps1' }",
+          `Set-PcKey ctrl+shift+h -Title 'Hello' -Silent { Get-PcHello | Set-Content -LiteralPath ${q(result)} }`,
+          'Set-PcKey F5 copy',
+          "Add-PcMenuItem 'Hi' -Extension .TXT,md { Get-PcHello }",
+          'Add-PcMenuItem -Separator',
+        ].join('\n'),
+      )
+      const def = await loadKeys(file)
+      expect(def.errors).toEqual([])
+      expect(def.keys).toHaveLength(2)
+      const h = def.keys[0]
+      expect(h).toMatchObject({ chord: 'ctrl+shift+h', title: 'Hello', silent: true, terminal: false })
+      expect(def.menu[0]).toMatchObject({ title: 'Hi', target: 'file', ext: ['txt', 'md'] })
+      expect(def.menu[1]).toMatchObject({ separator: true })
+      await s.request('run', { kind: 'silent', script: h.script! })
+      expect(readFileSync(result, 'utf8').trim()).toBe('hello from keys.ps1')
+    }, 20000)
+
+    it('reports errors of a broken file and keeps the session working', async () => {
+      const file = join(dir, 'keys-bad.ps1')
+      writeFileSync(file, ['Set-PcKey Ctrl+Banana copy', 'Set-PcKey F9 copy -Bogus 1', 'Set-PcKey F2 reread', "throw 'boom'", 'Set-PcKey F3 view'].join('\n'))
+      const def = await loadKeys(file)
+      // Each bad line is reported; the lines after it, even after a throw, still load.
+      expect(def.keys.map((k) => k.chord)).toEqual(['F2', 'F3'])
+      expect(def.errors.join('\n')).toMatch(/Ctrl\+Banana/)
+      expect(def.errors.join('\n')).toMatch(/Bogus/)
+      expect(def.errors.join('\n')).toMatch(/boom \(line 4\)/)
+      const l = await s.request('list', { path: dir })
+      expect(l.items.length).toBeGreaterThan(0)
+      // Back to the shipped file for the tests that follow.
+      const back = await loadKeys(resolve(bridgeDir, '..', 'keys.ps1'))
+      expect(back.errors).toEqual([])
+    }, 20000)
+  })
 
   it('extracts shell icons as PNG data URLs', async () => {
     const r = await s.request('icons', {

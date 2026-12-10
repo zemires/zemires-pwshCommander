@@ -90,6 +90,45 @@ export interface ProgressBar {
   seconds: number
 }
 
+/** What a key, command or menu item does: a UI action id / command name, or PowerShell text. */
+export interface PcBinding {
+  action?: string
+  script?: string
+  title?: string | null
+  /** Run quietly instead of typing it in the terminal. */
+  silent?: boolean
+  /** Move focus to the terminal while it runs. */
+  terminal?: boolean
+}
+
+export interface PcKey extends PcBinding {
+  chord: string
+}
+
+export interface PcCommand {
+  name: string
+  title?: string | null
+  script: string
+  silent?: boolean
+  terminal?: boolean
+}
+
+export interface PcMenuItem extends PcBinding {
+  separator?: boolean
+  /** Lower-case extensions without dot; [] = any. */
+  ext?: string[]
+  target?: 'all' | 'file' | 'dir'
+}
+
+/** Everything keys.ps1 defined (Set-PcKey, Add-PcCommand, Add-PcMenuItem), plus its errors. */
+export interface PcKeysDef {
+  path: string
+  keys: PcKey[]
+  commands: PcCommand[]
+  menu: PcMenuItem[]
+  errors: string[]
+}
+
 /** Requests the app sends, keyed by op, with their reply payloads. */
 export interface BridgeOps {
   list: { args: { path: string }; reply: Listing }
@@ -116,6 +155,8 @@ export type BridgeEvent =
   /** All active progress bars of the running command; [] when it completes or the prompt returns. */
   | { t: 'progress'; bars: ProgressBar[] }
   | { t: 'loc'; path: string; provider: string }
+  /** keys.ps1 was loaded (at startup and on "Reload key mappings"). */
+  | { t: 'keys'; def: PcKeysDef }
   | { t: 'log'; level: string; message: string }
   | { t: 'exit'; code: number }
 

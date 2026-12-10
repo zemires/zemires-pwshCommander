@@ -275,6 +275,39 @@ kbd {
   color: var(--accent);
 }
 
+/* ---------------------------------------------------------------- item context menu (keys.ps1) */
+.ctx-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 200px;
+  max-width: 420px;
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--fs-caption);
+  outline: none;
+}
+.ctx-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: 26px;
+  padding: 0 var(--sp-3);
+  border-radius: 3px;
+  color: var(--text-strong);
+  cursor: default;
+  white-space: nowrap;
+}
+.ctx-item.is-current { background: rgba(0, 182, 241, 0.16); box-shadow: inset 2px 0 0 var(--accent); }
+.ctx-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.ctx-hint { color: var(--text-muted); }
+.ctx-item.is-current .ctx-hint { color: var(--accent); }
+.ctx-sep { height: 1px; margin: 4px 6px; background: var(--border-hairline); }
+
 /* ---------------------------------------------------------------- dialogs */
 .overlay {
   position: fixed;

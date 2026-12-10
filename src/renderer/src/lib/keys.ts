@@ -1,4 +1,5 @@
-// Key chords and the Total Commander default keymap.
+// Key chords, the Total Commander default keymap, and the keymap keys.ps1 defines.
+import type { PcBinding, PcKey } from '@shared/protocol'
 
 export interface KeyLike {
   key: string
@@ -117,6 +118,8 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Ctrl+J': 'jobs',
   'Ctrl+S': 'quickFilter',
   Esc: 'clearFilter',
+  'Shift+F10': 'contextMenu',
+  ContextMenu: 'contextMenu',
 }
 
 /** Keys the app keeps even while the terminal has focus. */
@@ -126,11 +129,72 @@ export const TERMINAL_KEYS: Record<string, string> = {
   'Ctrl+,': 'settings',
 }
 
-export function buildKeymap(user: Record<string, string>): Map<string, string> {
-  const map = new Map(Object.entries(DEFAULT_KEYS))
-  for (const [k, v] of Object.entries(user)) {
-    if (v) map.set(k, v)
-    else map.delete(k)
+const NAMED_CANON = new Map(
+  [
+    'Up', 'Down', 'Left', 'Right', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', 'Esc', 'Tab', 'Space',
+    'Backspace', 'Ins', 'Del', 'ContextMenu',
+  ].map((k) => [k.toLowerCase(), k]),
+)
+
+/**
+ * A chord as keys.ps1 writes it, in the form `chord()` produces: modifiers as Ctrl+Alt+Shift in that
+ * order, letters upper case ("ctrl+q" → "Ctrl+Q", "shift+ctrl+f5" → "Ctrl+Shift+F5"). null if malformed.
+ */
+export function normalizeChord(s: string): string | null {
+  let rest = s.trim()
+  const mods = new Set<string>()
+  for (;;) {
+    const m = /^(ctrl|alt|shift)\+(.+)$/i.exec(rest)
+    if (!m) break
+    mods.add(m[1][0].toUpperCase() + m[1].slice(1).toLowerCase())
+    rest = m[2]
   }
-  return map
+  let key: string
+  if (/^f([1-9]|1\d|2[0-4])$/i.test(rest)) key = rest.toUpperCase()
+  else if (/^num[-+*/]$/i.test(rest)) key = 'Num' + rest[3]
+  else if (NAMED_CANON.has(rest.toLowerCase())) key = NAMED_CANON.get(rest.toLowerCase())!
+  else if (rest.length === 1 && rest !== ' ') key = rest.toUpperCase()
+  else return null
+  return [...['Ctrl', 'Alt', 'Shift'].filter((m) => mods.has(m)), key].join('+')
+}
+
+/** The built-in keymap: used until keys.ps1 has loaded, and when it defines no keys at all. */
+export function defaultKeymap(): Map<string, string> {
+  return new Map(Object.entries(DEFAULT_KEYS))
+}
+
+export interface Keymap {
+  /** chord → UI action id, command name, or "ps:<index into scripts>" */
+  map: Map<string, string>
+  scripts: PcBinding[]
+  /** chord → title given with Set-PcKey -Title */
+  titles: Map<string, string>
+  errors: string[]
+}
+
+/** The keymap keys.ps1 defined. A later Set-PcKey for the same chord wins. */
+export function keymapFromDef(keys: PcKey[]): Keymap {
+  const km: Keymap = { map: new Map(), scripts: [], titles: new Map(), errors: [] }
+  for (const k of keys) {
+    const chord = normalizeChord(k.chord)
+    if (!chord) {
+      km.errors.push(`'${k.chord}' is not a key chord`)
+      continue
+    }
+    if (k.script) {
+      km.scripts.push({ script: k.script, silent: k.silent, terminal: k.terminal, title: k.title })
+      km.map.set(chord, `ps:${km.scripts.length - 1}`)
+    } else if (k.action) km.map.set(chord, k.action)
+    else continue
+    if (k.title) km.titles.set(chord, k.title)
+    else km.titles.delete(chord)
+  }
+  return km
+}
+
+/** Action → its first chord, for hints in menus. */
+export function keyHints(map: Map<string, string>): Map<string, string> {
+  const hints = new Map<string, string>()
+  for (const [chord, action] of map) if (!hints.has(action)) hints.set(action, chord)
+  return hints
 }

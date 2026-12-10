@@ -13,6 +13,7 @@ export const IPC = {
   openConfig: 'config:open',
   saveConfig: 'config:save',
   icons: 'icons:get',
+  openKeys: 'keys:open',
 } as const
 
 export type { IconRequest } from './protocol'
@@ -32,4 +33,6 @@ export interface PcApi {
   saveConfig(patch: Partial<Config>): Promise<Config>
   /** Windows shell icons as data URLs, keyed like the requests ("" when there is none). */
   icons(requests: IconRequest[]): Promise<Record<string, string>>
+  /** Open %APPDATA%\pwshCommander\keys.ps1 in the default editor. */
+  openKeys(): Promise<void>
 }

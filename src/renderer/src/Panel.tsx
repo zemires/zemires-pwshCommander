@@ -103,7 +103,12 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const sortMark = (k: SortKey): string => (p.sort.key === k ? (p.sort.desc ? ' ↓' : ' ↑') : '')
 
   return (
-    <section className={`panel${active ? ' is-active' : ''}${focused ? ' is-focused' : ''}`} onMouseDown={() => store.activate(side)}>
+    <section
+      className={`panel${active ? ' is-active' : ''}${focused ? ' is-focused' : ''}`}
+      data-side={side}
+      onMouseDown={() => store.activate(side)}
+      onContextMenu={(ev) => ev.preventDefault()}
+    >
       <header className="panel-path" title={p.path}>
         <span className="panel-provider">{p.provider === 'FileSystem' ? '' : p.provider}</span>
         <span className="panel-path-text">{p.path || '…'}</span>
@@ -271,10 +276,13 @@ const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSe
       onMouseDown={(ev) => {
         ev.stopPropagation()
         if (ev.button === 0) store.clickRow(side, index, ev.ctrlKey)
-        else if (ev.button === 2) store.clickRow(side, index, true)
       }}
       onDoubleClick={() => store.dispatch('open')}
-      onContextMenu={(ev) => ev.preventDefault()}
+      onContextMenu={(ev) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+        store.openContextMenu(side, index, ev.clientX, ev.clientY)
+      }}
     >
       {renaming ? (
         <RenameInput name={e.n} />

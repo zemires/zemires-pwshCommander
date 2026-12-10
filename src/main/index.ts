@@ -5,10 +5,31 @@ import { join } from 'node:path'
 import { PwshSession } from './session'
 import { IPC, type IconRequest } from '../shared/ipc'
 import { DEFAULT_CONFIG, mergeConfig, type Config } from '../shared/config'
+import { buildUserKeys } from '../shared/keysfile'
 import type { BridgeOp, PanelSnapshot } from '../shared/protocol'
 
 const configDir = join(app.getPath('appData'), 'pwshCommander')
 const configPath = join(configDir, 'config.json')
+const keysPath = join(configDir, 'keys.ps1')
+
+/** The user's keys.ps1, created from the shipped default (plus legacy config.json keys/commands) if missing. */
+function ensureKeysFile(): string {
+  if (existsSync(keysPath)) return keysPath
+  try {
+    const shipped = readFileSync(join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'keys.ps1'), 'utf8')
+    let legacy: Record<string, unknown> = {}
+    try {
+      if (existsSync(configPath)) legacy = JSON.parse(readFileSync(configPath, 'utf8'))
+    } catch {
+      legacy = {}
+    }
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(keysPath, buildUserKeys(shipped, legacy))
+  } catch (e) {
+    console.error('Could not create keys.ps1:', e)
+  }
+  return keysPath
+}
 
 function loadConfig(): Config {
   try {
@@ -76,7 +97,7 @@ function createWindow(): void {
 
 function startSession(cols: number, rows: number): void {
   session?.dispose()
-  const s = new PwshSession({ bridgeDir: bridgeDir(), cwd: homedir(), cols, rows })
+  const s = new PwshSession({ bridgeDir: bridgeDir(), cwd: homedir(), cols, rows, keysPath: ensureKeysFile() })
   session = s
 
   // Coalesce terminal output: one IPC message per event-loop turn instead of per read.
@@ -140,6 +161,10 @@ ipcMain.handle(IPC.openConfig, async () => {
     writeFileSync(configPath, JSON.stringify(DEFAULT_CONFIG, null, 2))
   }
   await shell.openPath(configPath)
+})
+
+ipcMain.handle(IPC.openKeys, async () => {
+  await shell.openPath(ensureKeysFile())
 })
 
 app.whenReady().then(() => {

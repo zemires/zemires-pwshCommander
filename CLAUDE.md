@@ -71,7 +71,15 @@ Sync rules in `store.ts`:
 
 ## Keyboard
 
-TC defaults are defined in `src/renderer/src/lib/keys.ts` (`DEFAULT_KEYS`):
+All key mappings, named commands and the item context menu come from **`keys.ps1`**, a PowerShell DSL the user edits:
+- `resources/keys.ps1` is the shipped default (an extra resource when packaged). On first start, main (`ensureKeysFile`) copies it to `%APPDATA%\pwshCommander\keys.ps1`, carrying over any legacy `config.json` `keys`/`commands` (`src/shared/keysfile.ts`). From then on that file alone defines the keys, so deleting a line unbinds the key.
+- DSL: `Set-PcKey <chord> <action | { PowerShell }> [-Title] [-Silent] [-Terminal]`, `Add-PcCommand <name> { … }`, `Add-PcMenuItem <title> <action | { … }> [-Extension a,b] [-File] [-Directory]`, `Add-PcMenuItem -Separator`. A string is a UI action id (the `actions` in `store.ts`) or a command name. A scriptblock is sent as text and runs typed in the session, with the selection variables available.
+- Loading: `init.ps1` defines the DSL and `$__pcLoadKeys`, and dot-sources it after `startup.ps1`. It runs the file statement by statement from the AST, so each bad line is reported with its line number and the rest still loads. It promotes new functions and variables to global scope, because a reload runs inside the wake handler's function scope. `Publish-PcKeys` → `Engine.SendKeys` → event `{t:'keys', def}`. The path comes from `$env:PWSHCMD_KEYS` (`SessionOptions.keysPath`), else `resources/keys.ps1`.
+- Renderer: `keymapFromDef`/`normalizeChord` (`lib/keys.ts`). Scriptblock keys become `ps:<n>` actions; `store.dispatch` accepts action ids, command names and `ps:<n>`. Errors and unknown actions flash and are written to the terminal. `DEFAULT_KEYS` is only the fallback until keys.ps1 loads, or when it defines no keys. An integration test asserts the shipped file equals it, so change both together.
+- Palette actions "Reload key mappings and menu" (`reloadKeys`, a silent `. $__pcLoadKeys`) and "Edit key mappings" (`editKeys`, `IPC.openKeys`). The F-key bar shows F3–F8 as bound, using `-Title` when given.
+- Item context menu (`ContextMenu.tsx`, `lib/menu.ts` `menuFor`): opened by a right click on a row, by Shift+F10 or by the ContextMenu key. Right-clicking an unselected item makes it the only target; on a selected item the targets are the selection. An entry shows only if every target matches its `-Extension`/`-File`/`-Directory`.
+
+TC defaults (`DEFAULT_KEYS` = the shipped keys.ps1):
 - F3–F8, Shift+F6
 - Ins/Space, Num+/Num-/Num*. Space on a folder also calculates its size (`dirSize` op, .NET enumeration in `Lister.cs`, no junctions followed). The result shows in the Size column and the status totals, and is kept per panel until it navigates away.
 - Alt+F1/F2, Ctrl+R
@@ -92,9 +100,7 @@ Behavior:
 
 ## User configuration
 
-`%APPDATA%\pwshCommander\config.json` is merged over `DEFAULT_CONFIG` (`src/shared/config.ts`); `mergeConfig` clamps values to `LIMITS` and maps the legacy `fontSize` to `terminalFontSize`. It holds:
-- `keys`: chord → action id or `cmd:<name>`; `""` unbinds a key.
-- `commands`: custom PowerShell commands that can use the selection variables.
+`%APPDATA%\pwshCommander\config.json` is merged over `DEFAULT_CONFIG` (`src/shared/config.ts`); `mergeConfig` clamps values to `LIMITS` and maps the legacy `fontSize` to `terminalFontSize`. Keys and commands are no longer here (see keys.ps1 under Keyboard; `mergeConfig` drops the old fields). It holds:
 - `hotlist`, `editor` (`{path}` placeholder), `editorInTerminal`, start paths and `showHidden`.
 - Fonts: `listFontFamily` / `listFontSize` / `showIcons`, `terminalFontFamily` / `terminalFontSize` / `terminalLineHeight` (`""` family = design-system font).
 

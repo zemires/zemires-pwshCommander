@@ -1,0 +1,120 @@
+# pwshCommander key mappings and item context menu.
+#
+# This file is yours: %APPDATA%\pwshCommander\keys.ps1 was copied from the app's default on first start.
+# It is dot-sourced into the pwsh session at startup; run "Reload key mappings" (Ctrl+Shift+P) after editing.
+# It alone defines the keys: delete a line to unbind that key.
+#
+#   Set-PcKey <chord> <action>                 UI action (list below) or a command from Add-PcCommand
+#   Set-PcKey <chord> { PowerShell }           runs in the session, typed in the terminal and kept in history
+#        -Title 'Shown in the F-key bar'  -Silent (not typed)  -Terminal (focus the terminal while it runs)
+#   Add-PcCommand <name> { PowerShell }        named command: command palette, keys and menu can use it
+#   Add-PcMenuItem 'Title' <action|{ PowerShell }> [-Extension zip,7z] [-File] [-Directory]
+#   Add-PcMenuItem -Separator
+#
+# Chords: F1..F12, Shift+F12, Ctrl+Q, Alt+X, Ctrl+Alt+Shift+Del, Num+, Ctrl+\ ... Letters as upper case.
+# An Alt+<character> left unbound starts a quick search with that character.
+#
+# PowerShell bindings see the selection variables: $sel (items), $selPaths, $cur (cursor item),
+# $other / $otherPaths (other panel), $target (other panel's folder), $source (this panel's folder).
+# Functions you define in this file can be called from them.
+#
+# UI actions: cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
+#   toggleSelect toggleSelectSize selectUp selectDown selectMask deselectMask invertSelection selectAll
+#   deselectAll reread view edit copy move rename mkdir delete deletePermanent drivesLeft drivesRight find
+#   openInOther swapPanels nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
+#   toggleHidden toggleTerminal commandPalette settings jobs quickFilter quickSearch clearFilter
+#   contextMenu reloadKeys editKeys
+
+# ---------------------------------------------------------------- cursor and navigation
+Set-PcKey Up cursorUp
+Set-PcKey Down cursorDown
+Set-PcKey PageUp pageUp
+Set-PcKey PageDown pageDown
+Set-PcKey Home home
+Set-PcKey End end
+Set-PcKey Enter open
+Set-PcKey Shift+Enter openWith
+Set-PcKey Backspace parent
+Set-PcKey Ctrl+PageUp parent
+Set-PcKey 'Ctrl+\' root
+Set-PcKey Tab switchPanel
+Set-PcKey Shift+Tab switchPanel
+Set-PcKey Ctrl+Left openInOther
+Set-PcKey Ctrl+Right openInOther
+Set-PcKey Ctrl+U swapPanels
+Set-PcKey Alt+F1 drivesLeft
+Set-PcKey Alt+F2 drivesRight
+Set-PcKey Ctrl+D hotlist
+
+# ---------------------------------------------------------------- selection
+Set-PcKey Ins toggleSelect
+Set-PcKey Space toggleSelectSize
+Set-PcKey Shift+Up selectUp
+Set-PcKey Shift+Down selectDown
+Set-PcKey Num+ selectMask
+Set-PcKey Num- deselectMask
+Set-PcKey Num* invertSelection
+Set-PcKey Ctrl+A selectAll
+Set-PcKey Ctrl+Num+ selectAll
+Set-PcKey Ctrl+Num- deselectAll
+
+# ---------------------------------------------------------------- file operations (F-key bar)
+Set-PcKey F2 reread
+Set-PcKey Ctrl+R reread
+Set-PcKey F3 view
+Set-PcKey F4 edit
+Set-PcKey F5 copy
+Set-PcKey F6 move
+Set-PcKey Shift+F6 rename
+Set-PcKey F7 mkdir
+Set-PcKey F8 delete
+Set-PcKey Del delete
+Set-PcKey Shift+F8 deletePermanent
+Set-PcKey Shift+Del deletePermanent
+Set-PcKey Alt+F7 find
+Set-PcKey Ctrl+V paste
+
+# ---------------------------------------------------------------- command line
+Set-PcKey Ctrl+Enter nameToCmd
+Set-PcKey Ctrl+Shift+Enter pathToCmd
+Set-PcKey Ctrl+P dirToCmd
+
+# ---------------------------------------------------------------- view
+Set-PcKey Ctrl+F3 sortName
+Set-PcKey Ctrl+F4 sortExt
+Set-PcKey Ctrl+F5 sortTime
+Set-PcKey Ctrl+F6 sortSize
+Set-PcKey Ctrl+H toggleHidden
+Set-PcKey Ctrl+S quickFilter
+Set-PcKey Esc clearFilter
+
+# ---------------------------------------------------------------- app
+Set-PcKey Ctrl+O toggleTerminal
+Set-PcKey Ctrl+Shift+P commandPalette
+Set-PcKey 'Ctrl+,' settings
+Set-PcKey Ctrl+J jobs
+Set-PcKey Shift+F10 contextMenu
+Set-PcKey ContextMenu contextMenu
+
+# ---------------------------------------------------------------- your commands
+Add-PcCommand zip -Title 'Compress selection to archive.zip' {
+    Compress-Archive -LiteralPath $selPaths -DestinationPath (Join-Path $target 'archive.zip') -Force
+}
+
+# ---------------------------------------------------------------- right-click menu of panel items
+Add-PcMenuItem 'Open' open
+Add-PcMenuItem 'View' -File view
+Add-PcMenuItem 'Edit' -File edit
+Add-PcMenuItem -Separator
+Add-PcMenuItem 'Copy' copy
+Add-PcMenuItem 'Move' move
+Add-PcMenuItem 'Rename' rename
+Add-PcMenuItem 'Delete' delete
+Add-PcMenuItem -Separator
+Add-PcMenuItem 'Calculate size' -Directory toggleSelectSize
+Add-PcMenuItem 'Extract here' -Extension zip {
+    foreach ($f in $selPaths) { Expand-Archive -LiteralPath $f -DestinationPath $source -Force }
+}
+Add-PcMenuItem 'Compress to archive.zip' zip
+Add-PcMenuItem -Separator
+Add-PcMenuItem 'Path to command line' pathToCmd

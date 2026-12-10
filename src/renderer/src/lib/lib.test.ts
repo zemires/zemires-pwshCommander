@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { Entry } from '@shared/protocol'
+import type { Entry, PcMenuItem } from '@shared/protocol'
+import { buildUserKeys } from '@shared/keysfile'
+import { menuFor } from './menu'
 import { UP, findMatch, formatSize, joinPath, maskToRegExp, quickPattern, samePath, sortEntries, splitExt } from './entries'
 import { cmdLineToken, copyCmd, deleteCmd, editCmd, openCmd, pathsArg, q } from './ps'
-import { altSearchChar, buildKeymap, chord, printable } from './keys'
+import { altSearchChar, chord, defaultKeymap, keyHints, keymapFromDef, normalizeChord, printable } from './keys'
 import { iconKey } from './icons'
 import { fontStack, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
@@ -211,10 +213,80 @@ describe('keys', () => {
     expect(printable(k('c', 'KeyC', { ctrlKey: true }))).toBeNull()
   })
 
-  it('lets users override and unbind keys', () => {
-    const m = buildKeymap({ F3: '', 'Ctrl+Q': 'cmd:zip' })
-    expect(m.has('F3')).toBe(false)
-    expect(m.get('Ctrl+Q')).toBe('cmd:zip')
-    expect(m.get('F5')).toBe('copy')
+  it('normalizes chords from keys.ps1 to the form chord() produces', () => {
+    expect(normalizeChord('ctrl+q')).toBe('Ctrl+Q')
+    expect(normalizeChord('shift+ctrl+f5')).toBe('Ctrl+Shift+F5')
+    expect(normalizeChord('Alt+Shift+Del')).toBe('Alt+Shift+Del')
+    expect(normalizeChord('ctrl+num+')).toBe('Ctrl+Num+')
+    expect(normalizeChord('Ctrl+\\')).toBe('Ctrl+\\')
+    expect(normalizeChord('esc')).toBe('Esc')
+    expect(normalizeChord('Shift+F12')).toBe(chord({ key: 'F12', code: 'F12', ctrlKey: false, altKey: false, shiftKey: true }))
+    expect(normalizeChord('Ctrl+Banana')).toBeNull()
+    expect(normalizeChord('F25')).toBeNull()
+  })
+
+  it('builds the keymap from keys.ps1: actions, PowerShell, titles, last one wins', () => {
+    const km = keymapFromDef([
+      { chord: 'F3', action: 'view' },
+      { chord: 'shift+f12', script: 'Get-FileHash $selPaths', title: 'Hash' },
+      { chord: 'F3', action: 'edit' },
+      { chord: 'Hyper+X', action: 'copy' },
+    ])
+    expect(km.map.get('F3')).toBe('edit')
+    expect(km.map.get('Shift+F12')).toBe('ps:0')
+    expect(km.scripts[0].script).toBe('Get-FileHash $selPaths')
+    expect(km.titles.get('Shift+F12')).toBe('Hash')
+    expect(km.errors).toEqual(["'Hyper+X' is not a key chord"])
+    expect(keyHints(new Map([['F8', 'delete'], ['Del', 'delete']])).get('delete')).toBe('F8')
+    expect(defaultKeymap().get('F5')).toBe('copy')
+  })
+})
+
+describe('item context menu', () => {
+  const f = (n: string): Entry => ({ n, d: false, s: 1, m: 0, a: '' })
+  const d = (n: string): Entry => ({ n, d: true, s: -1, m: 0, a: '' })
+  const defs: PcMenuItem[] = [
+    { separator: true },
+    { title: 'Open', action: 'open', target: 'all', ext: [] },
+    { separator: true },
+    { title: 'Extract', script: 'x', target: 'file', ext: ['zip', '7z'] },
+    { separator: true },
+    { title: 'Size', action: 'toggleSelectSize', target: 'dir', ext: [] },
+    { title: 'View', action: 'view', target: 'file', ext: [] },
+    { separator: true },
+  ]
+  const titles = (targets: Entry[]): (string | null | undefined)[] => menuFor(defs, targets).map((m) => (m.separator ? '-' : m.title))
+
+  it('keeps entries matching every target and tidies separators', () => {
+    expect(titles([f('a.ZIP')])).toEqual(['Open', '-', 'Extract', '-', 'View'])
+    expect(titles([d('src')])).toEqual(['Open', '-', 'Size'])
+    expect(titles([f('a.zip'), f('b.7z')])).toEqual(['Open', '-', 'Extract', '-', 'View'])
+    expect(titles([f('a.zip'), f('b.txt')])).toEqual(['Open', '-', 'View'])
+    expect(titles([f('a.zip'), d('src')])).toEqual(['Open'])
+    expect(titles([])).toEqual([])
+  })
+})
+
+describe('keys.ps1 creation', () => {
+  const shipped = "Set-PcKey F3 view\nSet-PcKey 'Ctrl+\\' root\nAdd-PcCommand zip { x }\n"
+
+  it('copies the default unchanged without legacy settings', () => {
+    expect(buildUserKeys(shipped, {})).toBe(shipped)
+  })
+
+  it('carries over config.json keys and commands', () => {
+    const out = buildUserKeys(shipped, {
+      keys: { F3: '', 'Ctrl+\\': 'cmd:hash', 'Ctrl+Q': 'cmd:zip' },
+      commands: [
+        { name: 'zip', script: 'old' },
+        { name: 'hash', title: "It's a hash", script: 'Get-FileHash $selPaths', kind: 'silent' },
+      ],
+    })
+    expect(out).not.toContain('Set-PcKey F3 view')
+    expect(out).not.toContain("Set-PcKey 'Ctrl+\\' root")
+    expect(out).toContain("Add-PcCommand 'hash' -Title 'It''s a hash' -Silent {\n    Get-FileHash $selPaths\n}")
+    expect(out).toContain("Set-PcKey 'Ctrl+\\' 'hash'")
+    expect(out).toContain("Set-PcKey 'Ctrl+Q' 'zip'")
+    expect(out.match(/Add-PcCommand 'zip'/g)).toBeNull() // the shipped zip is kept, not duplicated
   })
 })

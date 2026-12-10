@@ -211,7 +211,159 @@ function global:Start-PcJob {
     }
 }
 
+# ---------------------------------------------------------------- key mappings and context menu (keys.ps1)
+# keys.ps1 is dot-sourced at global scope and calls the functions below; Publish-PcKeys sends the result
+# to the app. A binding is a UI action id / command name (string) or PowerShell (scriptblock, sent as text
+# and run in this session, so functions defined in keys.ps1 are available to it).
+
+$global:__pcKeysPath = if ($env:PWSHCMD_KEYS) { $env:PWSHCMD_KEYS } else { Join-Path $PSScriptRoot '..\keys.ps1' }
+
+function global:Reset-PcKeys {
+    $global:__pcKeys = @{
+        keys     = [Collections.Generic.List[object]]::new()
+        commands = [Collections.Generic.List[object]]::new()
+        menu     = [Collections.Generic.List[object]]::new()
+        errors   = [Collections.Generic.List[string]]::new()
+    }
+}
+
+function global:ConvertTo-PcBinding($Do, [string]$What) {
+    if ($Do -is [scriptblock]) { return @{ script = $Do.ToString().Trim() } }
+    if ($Do -is [string] -and $Do) { return @{ action = $Do } }
+    throw "${What}: expected an action name or a { scriptblock }, got '$Do'."
+}
+
+<#
+.SYNOPSIS
+Binds a key chord (F5, Shift+F12, Ctrl+Q, Alt+X, Ctrl+Shift+Enter…) to a UI action, a command
+defined with Add-PcCommand, or a PowerShell scriptblock. The selection variables ($sel, $selPaths, $cur,
+$other, $otherPaths, $target, $source) are available to the scriptblock.
+#>
+function global:Set-PcKey {
+    param(
+        [Parameter(Mandatory, Position = 0)][string]$Chord,
+        [Parameter(Mandatory, Position = 1)]$Do,
+        [string]$Title,
+        [switch]$Silent,
+        [switch]$Terminal
+    )
+    $mods = '(Ctrl\+)?(Alt\+)?(Shift\+)?'
+    if ($Chord -notmatch "^$mods(F([1-9]|1[0-9]|2[0-4])|[A-Z0-9]|Up|Down|Left|Right|PageUp|PageDown|Home|End|Enter|Esc|Tab|Space|Backspace|Ins|Del|ContextMenu|Num[-+*/]|[^\sA-Za-z0-9])$") {
+        $__pcKeys.errors.Add("Set-PcKey: '$Chord' is not a key chord (examples: F5, Shift+F12, Ctrl+Q, Alt+Left).")
+        return
+    }
+    try { $b = ConvertTo-PcBinding $Do "Set-PcKey $Chord" } catch { $__pcKeys.errors.Add($_.Exception.Message); return }
+    $b.chord = $Chord; $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
+    $__pcKeys.keys.Add($b)
+}
+
+<#
+.SYNOPSIS
+Defines a named PowerShell command: listed in the command palette, usable as Set-PcKey / Add-PcMenuItem target.
+#>
+function global:Add-PcCommand {
+    param(
+        [Parameter(Mandatory, Position = 0)][string]$Name,
+        [Parameter(Mandatory, Position = 1)][scriptblock]$Script,
+        [string]$Title,
+        [switch]$Silent,
+        [switch]$Terminal
+    )
+    $__pcKeys.commands.Add(@{ name = $Name; title = $Title; script = $Script.ToString().Trim(); silent = [bool]$Silent; terminal = [bool]$Terminal })
+}
+
+<#
+.SYNOPSIS
+Adds an entry to the right-click menu of panel items. -Extension / -File / -Directory limit it to
+matching items; with several selected items it shows only if every one matches.
+#>
+function global:Add-PcMenuItem {
+    param(
+        [Parameter(Position = 0)][string]$Title,
+        [Parameter(Position = 1)]$Do,
+        [string[]]$Extension,
+        [switch]$File,
+        [switch]$Directory,
+        [switch]$Separator,
+        [switch]$Silent,
+        [switch]$Terminal
+    )
+    if ($Separator) { $__pcKeys.menu.Add(@{ separator = $true }); return }
+    if (-not $Title) { $__pcKeys.errors.Add('Add-PcMenuItem: a title is needed.'); return }
+    try { $b = ConvertTo-PcBinding $Do "Add-PcMenuItem '$Title'" } catch { $__pcKeys.errors.Add($_.Exception.Message); return }
+    $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
+    $b.ext = @(foreach ($x in @($Extension)) { if ($x) { $x.TrimStart('.').ToLowerInvariant() } })
+    $b.target = if ($Directory) { 'dir' } elseif ($File -or $b.ext.Count) { 'file' } else { 'all' }
+    $__pcKeys.menu.Add($b)
+}
+
+function global:Publish-PcKeys {
+    $data = @{
+        path     = $__pcKeysPath
+        keys     = @($__pcKeys.keys)
+        commands = @($__pcKeys.commands)
+        menu     = @($__pcKeys.menu)
+        errors   = @($__pcKeys.errors)
+    }
+    [PwshCommander.Bridge.Engine]::SendKeys((ConvertTo-Json $data -Depth 5 -Compress))
+}
+
+# Loads (or reloads: the app's "Reload key mappings") keys.ps1: dot-sourced as `. $__pcLoadKeys`.
+# - Statement by statement, so one bad line (a typo, a throw) is reported with its line number and the
+#   rest of the file still loads.
+# - Reload runs inside the bridge's wake handler (a function scope), so functions and variables the file
+#   defines are promoted to the global scope, where the key's scriptblocks run. At startup this is the
+#   global scope already.
+$global:__pcLoadKeys = {
+    Reset-PcKeys
+    $__pcLeaf = Split-Path -Leaf $__pcKeysPath
+    if (-not (Test-Path -LiteralPath $__pcKeysPath)) {
+        $__pcKeys.errors.Add("$__pcKeysPath not found; using the built-in keys.")
+    }
+    else {
+        $__pcTokens = $null; $__pcParseErrors = $null
+        $__pcAst = [System.Management.Automation.Language.Parser]::ParseFile($__pcKeysPath, [ref]$__pcTokens, [ref]$__pcParseErrors)
+        if ($__pcParseErrors) {
+            foreach ($__pcE in $__pcParseErrors) { $__pcKeys.errors.Add("${__pcLeaf}: $($__pcE.Message) (line $($__pcE.Extent.StartLineNumber))") }
+        }
+        else {
+            $__pcFnBefore = @{}
+            foreach ($__pcF in Get-ChildItem function:) { $__pcFnBefore[$__pcF.Name] = $__pcF.ScriptBlock }
+            $__pcVarBefore = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($__pcV in Get-Variable -Scope 0) { [void]$__pcVarBefore.Add($__pcV.Name) }
+
+            foreach ($__pcStmt in $__pcAst.EndBlock.Statements) {
+                $__pcErrCount = $Error.Count
+                $__pcAt = " (line $($__pcStmt.Extent.StartLineNumber))"
+                try {
+                    . ([scriptblock]::Create($__pcStmt.Extent.Text))
+                    for ($__pcI = $Error.Count - $__pcErrCount - 1; $__pcI -ge 0; $__pcI--) {
+                        $__pcKeys.errors.Add("${__pcLeaf}: $($Error[$__pcI].Exception.Message)$__pcAt")
+                    }
+                }
+                catch { $__pcKeys.errors.Add("${__pcLeaf}: $($_.Exception.Message)$__pcAt") }
+            }
+
+            foreach ($__pcF in Get-ChildItem function:) {
+                if (-not $__pcFnBefore.ContainsKey($__pcF.Name) -or $__pcFnBefore[$__pcF.Name] -ne $__pcF.ScriptBlock) {
+                    Set-Item -LiteralPath "function:global:$($__pcF.Name)" -Value $__pcF.ScriptBlock
+                }
+            }
+            foreach ($__pcV in Get-Variable -Scope 0) {
+                if ($__pcV.Name -notlike '__pc*' -and -not $__pcVarBefore.Contains($__pcV.Name)) {
+                    Set-Variable -Scope Global -Name $__pcV.Name -Value $__pcV.Value
+                }
+            }
+        }
+    }
+    Get-Variable -Scope 0 -Name '__pc*' | Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcLoadKeys' |
+        Remove-Variable -Scope 0 -ErrorAction SilentlyContinue
+    Publish-PcKeys
+}
+
 # User extension point: %APPDATA%\pwshCommander\startup.ps1 is dot-sourced here.
 $__pcStartup = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'pwshCommander\startup.ps1'
 if (Test-Path -LiteralPath $__pcStartup) { . $__pcStartup }
 Remove-Variable __pcStartup -ErrorAction SilentlyContinue
+
+. $__pcLoadKeys

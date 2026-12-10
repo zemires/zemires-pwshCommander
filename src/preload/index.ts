@@ -21,6 +21,7 @@ const api: PcApi = {
   openConfig: () => ipcRenderer.invoke(IPC.openConfig),
   saveConfig: (patch) => ipcRenderer.invoke(IPC.saveConfig, patch),
   icons: (requests) => ipcRenderer.invoke(IPC.icons, requests),
+  openKeys: () => ipcRenderer.invoke(IPC.openKeys),
 }
 
 contextBridge.exposeInMainWorld('pc', api)

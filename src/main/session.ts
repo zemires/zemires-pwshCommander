@@ -12,6 +12,8 @@ export interface SessionOptions {
   cols: number
   rows: number
   shell?: string
+  /** keys.ps1 to load. Default: the shipped one next to the bridge folder. */
+  keysPath?: string
 }
 
 interface Pending {
@@ -51,7 +53,12 @@ export class PwshSession extends EventEmitter {
         cols: this.opts.cols,
         rows: this.opts.rows,
         cwd: this.opts.cwd,
-        env: { ...process.env, PWSHCMD_PIPE: this.pipeName, TERM_PROGRAM: 'pwshCommander' } as Record<string, string>,
+        env: {
+          ...process.env,
+          PWSHCMD_PIPE: this.pipeName,
+          PWSHCMD_KEYS: this.opts.keysPath ?? '',
+          TERM_PROGRAM: 'pwshCommander',
+        } as Record<string, string>,
         useConptyDll: true,
       },
     )

@@ -1,6 +1,16 @@
-import type { BridgeEvent, DriveInfo, Entry, FileHead, JobInfo, PanelSnapshot, ProgressBar } from '@shared/protocol'
+import type {
+  BridgeEvent,
+  DriveInfo,
+  Entry,
+  FileHead,
+  JobInfo,
+  PanelSnapshot,
+  PcBinding,
+  PcKeysDef,
+  ProgressBar,
+} from '@shared/protocol'
 import { isJobActive } from './lib/jobs'
-import type { Config, CustomCommand } from '@shared/config'
+import type { Config } from '@shared/config'
 import { DEFAULT_CONFIG } from '@shared/config'
 import {
   UP,
@@ -14,7 +24,8 @@ import {
   type SortKey,
   type SortSpec,
 } from './lib/entries'
-import { buildKeymap } from './lib/keys'
+import { defaultKeymap, keyHints, keymapFromDef } from './lib/keys'
+import { menuFor } from './lib/menu'
 import * as ps from './lib/ps'
 
 export type Side = 'left' | 'right'
@@ -89,6 +100,26 @@ export interface State {
   jobsOpen: boolean
   /** Progress bars of the command running in the terminal, shown bottom right. */
   progress: ProgressBar[]
+  /** What keys.ps1 defined (null until it has loaded). */
+  keysDef: PcKeysDef | null
+  /** chord → Set-PcKey -Title, for the F-key bar. */
+  keyTitles: ReadonlyMap<string, string>
+  /** The open item context menu (right click, Shift+F10). */
+  contextMenu: ContextMenuState | null
+}
+
+export interface ContextMenuItem {
+  label: string
+  hint?: string
+  separator?: boolean
+  run?: () => void
+}
+
+export interface ContextMenuState {
+  /** Viewport position of the top-left corner (clamped to the window by the component). */
+  x: number
+  y: number
+  items: ContextMenuItem[]
 }
 
 const emptyPanel = (): Panel => ({
@@ -143,6 +174,9 @@ export const ACTION_TITLES: Record<string, string> = {
   quickSearch: 'Quick search',
   clearFilter: 'Clear quick filter',
   clearJobs: 'Clear finished jobs',
+  contextMenu: 'Item menu',
+  editKeys: 'Edit key mappings and menu (keys.ps1)',
+  reloadKeys: 'Reload key mappings and menu',
   openConfig: 'Open config.json',
   root: 'Go to root',
 }
@@ -171,8 +205,13 @@ class Store {
     jobs: [],
     jobsOpen: false,
     progress: [],
+    keysDef: null,
+    keyTitles: new Map(),
+    contextMenu: null,
   }
-  keymap = buildKeymap({})
+  /** chord → UI action id, keys.ps1 command name, or "ps:<n>" (PowerShell from Set-PcKey). */
+  keymap = defaultKeymap()
+  private keyScripts: PcBinding[] = []
   /** Rows visible per panel; set by the panel component, used for PageUp/PageDown. */
   pageSize: Record<Side, number> = { left: 20, right: 20 }
   private listeners = new Set<() => void>()
@@ -209,7 +248,6 @@ class Store {
 
   async init(): Promise<void> {
     const config = await window.pc.getConfig()
-    this.keymap = buildKeymap(config.keys)
     this.set({ config, terminalHeight: config.terminalHeight, showHidden: config.showHidden })
     window.pc.onEvent((e) => this.onEvent(e))
   }
@@ -263,6 +301,42 @@ class Store {
       case 'progress':
         this.set({ progress: e.bars })
         break
+      case 'keys':
+        this.onKeys(e.def)
+        break
+    }
+  }
+
+  /** keys.ps1 loaded: it alone defines the keys, unless it defined none (missing or broken file). */
+  private onKeys(def: PcKeysDef): void {
+    const km = keymapFromDef(def.keys)
+    const errors = [...def.errors, ...km.errors]
+    const known = new Set([...Object.keys(this.actions), ...def.commands.map((c) => c.name)])
+    const check = (action: string | undefined, where: string): void => {
+      if (action && !known.has(action)) errors.push(`unknown action '${action}' (${where})`)
+    }
+    for (const [chord, action] of km.map) if (!action.startsWith('ps:')) check(action, chord)
+    for (const m of def.menu) check(m.action, `menu '${m.title}'`)
+
+    if (km.map.size > 0) {
+      this.keymap = km.map
+      this.keyScripts = km.scripts
+      this.set({ keysDef: def, keyTitles: km.titles })
+    } else if (this.state.keysDef && this.state.keysDef.keys.length > 0) {
+      // A reload of a broken file (syntax error): keep the keys that work until it is fixed.
+      errors.push('no keys defined, keeping the previous ones')
+    } else {
+      this.keymap = defaultKeymap()
+      this.keyScripts = []
+      this.set({ keysDef: def, keyTitles: new Map() })
+      errors.push('no keys defined, using the built-in ones')
+    }
+    if (errors.length > 0) {
+      for (const err of errors) console.warn('[keys.ps1]', err)
+      this.flash(`keys.ps1: ${errors[0]}${errors.length > 1 ? ` (+${errors.length - 1} more, see the terminal)` : ''}`)
+      // The terminal shows pwsh's own errors already; list ours there too.
+      const lines = errors.map((x) => `  ${x}`).join('\n')
+      void this.run(`Write-Warning ${ps.q(`keys.ps1 problems:\n${lines}`)}`, { kind: 'silent' })
     }
   }
 
@@ -434,7 +508,6 @@ class Store {
   async saveConfig(patch: Partial<Config>): Promise<void> {
     try {
       const config = await window.pc.saveConfig(patch)
-      this.keymap = buildKeymap(config.keys)
       this.set({ config })
     } catch (e) {
       this.flash(`Could not save settings: ${(e as Error).message}`)
@@ -623,20 +696,53 @@ class Store {
 
   // ------------------------------------------------------------------ actions
 
+  /** A UI action id, a keys.ps1 command name, or "ps:<n>" (a Set-PcKey scriptblock). */
   dispatch(action: string): void {
-    if (action.startsWith('cmd:')) {
-      const c = this.state.config.commands.find((x) => x.name === action.slice(4))
-      if (c) this.runCustom(c)
-      else this.flash(`Unknown command: ${action}`)
+    if (action.startsWith('ps:')) {
+      const b = this.keyScripts[Number(action.slice(3))]
+      if (b) this.runBinding(b)
       return
     }
     const fn = (this.actions as Record<string, (() => void) | undefined>)[action]
-    if (fn) fn()
+    if (fn) return fn()
+    const c = this.state.keysDef?.commands.find((x) => x.name === action)
+    if (c) this.runBinding(c)
     else this.flash(`Unknown action: ${action}`)
   }
 
-  runCustom(c: CustomCommand): void {
-    this.run(c.script, { terminal: c.terminal, kind: c.kind })
+  /** PowerShell from keys.ps1: typed in the terminal (history), or silent. */
+  runBinding(b: { script?: string; action?: string; silent?: boolean; terminal?: boolean }): void {
+    if (b.action) return this.dispatch(b.action)
+    if (b.script) void this.run(b.script, { terminal: b.terminal, kind: b.silent ? 'silent' : 'typed' })
+  }
+
+  // ------------------------------------------------------------------ item context menu
+
+  /**
+   * Right click on a row (or Shift+F10 at the cursor). An unselected item becomes the only target
+   * (selection cleared, cursor moved), so $sel means what was clicked; a selected one targets the selection.
+   */
+  openContextMenu(side: Side, index: number, x: number, y: number): void {
+    this.activate(side)
+    const p = this.state[side]
+    const e = p.entries[index]
+    if (!e || e === UP) return
+    if (!p.selected.has(e.n)) this.setPanel(side, { selected: new Set(), cursor: index })
+    else if (p.cursor !== index) this.setPanel(side, { cursor: index })
+    const cur = this.state[side]
+    const targets = cur.selected.size > 0 ? cur.entries.filter((x) => cur.selected.has(x.n)) : [e]
+    const hints = keyHints(this.keymap)
+    const items = menuFor(this.state.keysDef?.menu ?? [], targets).map((m) =>
+      m.separator
+        ? { label: '', separator: true }
+        : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => this.runBinding(m) },
+    )
+    if (items.length === 0) return this.flash('No menu entries for this item (keys.ps1: Add-PcMenuItem)')
+    this.set({ contextMenu: { x, y, items } })
+  }
+
+  closeContextMenu(): void {
+    if (this.state.contextMenu) this.set({ contextMenu: null })
   }
 
   private readonly actions = {
@@ -822,14 +928,26 @@ class Store {
     quickSearch: () => this.openQuick('search'),
     clearFilter: () => this.applyFilter(this.state.active, ''),
     clearJobs: () => this.clearJobs(),
+    contextMenu: () => {
+      const side = this.state.active
+      const row = document.querySelector(`.panel[data-side="${side}"] .row.is-cursor`)?.getBoundingClientRect()
+      this.openContextMenu(side, this.panel().cursor, row ? row.left + 24 : 100, row ? row.bottom : 100)
+    },
+    editKeys: () => void window.pc.openKeys(),
+    reloadKeys: () => void this.run('. $__pcLoadKeys', { kind: 'silent' }),
     commandPalette: () => {
-      const keyFor = new Map<string, string>()
-      for (const [k, a] of this.keymap) if (!keyFor.has(a)) keyFor.set(a, k)
+      const keyFor = keyHints(this.keymap)
+      const scripted = [...this.keymap].filter(([, a]) => a.startsWith('ps:'))
       const items: MenuItem[] = [
-        ...this.state.config.commands.map((c) => ({
-          label: c.title ?? c.name,
-          hint: keyFor.get(`cmd:${c.name}`) ?? 'custom',
-          run: () => this.runCustom(c),
+        ...(this.state.keysDef?.commands ?? []).map((c) => ({
+          label: c.title || c.name,
+          hint: keyFor.get(c.name) ?? 'command',
+          run: () => this.runBinding(c),
+        })),
+        ...scripted.map(([chord, a]) => ({
+          label: this.keyScripts[Number(a.slice(3))]?.title || `PowerShell on ${chord}`,
+          hint: chord,
+          run: () => this.dispatch(a),
         })),
         ...Object.entries(ACTION_TITLES).map(([id, label]) => ({ label, hint: keyFor.get(id), run: () => this.dispatch(id) })),
       ]
