@@ -60,10 +60,14 @@ function Confirm({ d, close }: { d: Of<'confirm'>; close: () => void }): React.J
         d.onJob?.()
       }
     : undefined
+  const cancel = (): void => {
+    close()
+    d.onCancel?.()
+  }
   return (
     <div
       onKeyDown={(e) => {
-        if (e.key === 'Escape') close()
+        if (e.key === 'Escape') cancel()
         else if (e.key === 'Enter' && e.shiftKey && job) {
           e.preventDefault()
           job()
@@ -71,9 +75,10 @@ function Confirm({ d, close }: { d: Of<'confirm'>; close: () => void }): React.J
       }}
     >
       <p className="dialog-message">{d.message}</p>
+      {d.detail && <pre className="dialog-detail">{d.detail}</pre>}
       <div className="dialog-actions">
         {job && <JobButton onClick={job} />}
-        <button className="btn" onClick={close}>
+        <button className="btn" onClick={cancel}>
           Cancel
         </button>
         <button ref={ok} className={`btn ${d.danger ? 'btn-danger' : 'btn-primary'}`} onClick={confirm}>

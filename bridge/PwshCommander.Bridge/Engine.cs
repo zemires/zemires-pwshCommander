@@ -47,7 +47,7 @@ public static class Engine
         _icons = new Icons();
         Jobs.Init(o => _pipe?.Send(o));
         Progress.Init(o => _pipe?.Send(o));
-        Selection.Register(globalSessionState);
+        Selection.Register(globalSessionState.PSVariable);
         _lastLocation = location;
         _pipe.StartReading(OnMessage);
         _pipe.Send(new { t = "hello", pid = Environment.ProcessId, psVersion, location });
@@ -172,12 +172,16 @@ public static class Engine
 
     // ---------------------------------------------------------------- called from init.ps1 (pipeline thread)
 
-    public static void EnterReadLine(bool lastRunStatus, string location)
+    /// <param name="errors">$global:Error: errors newer than the marker taken when the command was typed tell
+    /// whether it failed with "access denied", so the app can offer to retry it as administrator.</param>
+    public static void EnterReadLine(bool lastRunStatus, string location, System.Collections.IList? errors = null)
     {
         if (_pendingTypedId is { } id)
         {
             _pendingTypedId = null;
-            Reply(id, true, new { success = lastRunStatus }, null);
+            var denied = Denied(errors, _errorMarker);
+            _errorMarker = null;
+            Reply(id, true, new { success = lastRunStatus, denied }, null);
         }
         _inReadLine = true;
         Progress.Clear();
@@ -196,7 +200,39 @@ public static class Engine
 
     public static MainRequest? Dequeue() => Queue.TryDequeue(out var r) ? r : null;
 
-    public static void MarkTyped(string id) => _pendingTypedId = id;
+    /// <param name="newestError">$global:Error[0] before the command runs (null when empty).</param>
+    public static void MarkTyped(string id, object? newestError = null)
+    {
+        _pendingTypedId = id;
+        _errorMarker = newestError is PSObject p ? p.BaseObject : newestError;
+    }
+
+    private static object? _errorMarker;
+
+    /// <summary>Whether any error newer than <paramref name="marker"/> ($Error is newest first) is "access denied".</summary>
+    internal static bool Denied(System.Collections.IList? errors, object? marker)
+    {
+        if (errors is null) return false;
+        foreach (var e in errors)
+        {
+            if (marker is not null && ReferenceEquals(e, marker)) break;
+            if (IsDenied(e)) return true;
+        }
+        return false;
+    }
+
+    internal static bool IsDenied(object? e)
+    {
+        if (e is PSObject pso) e = pso.BaseObject;
+        var rec = e as ErrorRecord ?? (e as IContainsErrorRecord)?.ErrorRecord;
+        if (rec?.CategoryInfo.Category == ErrorCategory.PermissionDenied) return true;
+        for (var x = rec?.Exception ?? e as Exception; x is not null; x = x.InnerException)
+            if (x is UnauthorizedAccessException) return true;
+        return false;
+    }
+
+    /// <summary>An event to the app (for components that live outside Engine).</summary>
+    internal static void Send(object message) => _pipe?.Send(message);
 
     public static void SaveBuffer(string text, int cursor)
     {

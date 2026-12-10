@@ -141,7 +141,8 @@ export interface BridgeOps {
   read: { args: { path: string; max?: number }; reply: FileHead }
   /** Recursive size of a folder (no junctions followed, unreadable parts skipped). */
   dirSize: { args: { path: string }; reply: { size: number; files: number; dirs: number } }
-  run: { args: { script: string; kind: RunKind }; reply: { success?: boolean } | null }
+  /** Typed: replies at the next prompt; denied = the command failed with "access denied" (offer admin). */
+  run: { args: { script: string; kind: RunKind }; reply: { success?: boolean; denied?: boolean } | null }
   cd: { args: { path: string }; reply: { superseded?: boolean } | null }
   /** Shell icons as PNG data URLs keyed like the requests ("" = none). */
   icons: { args: { items: IconRequest[] }; reply: Record<string, string> }
@@ -177,6 +178,8 @@ export type BridgeEvent =
   | { t: 'loc'; path: string; provider: string }
   /** keys.ps1 was loaded (at startup and on "Reload key mappings"). */
   | { t: 'keys'; def: PcKeysDef }
+  /** The elevated helper of Invoke-PcAdmin started or ended. */
+  | { t: 'admin'; running: boolean }
   | { t: 'log'; level: string; message: string }
   | { t: 'exit'; code: number }
 

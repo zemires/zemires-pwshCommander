@@ -32,6 +32,9 @@ public static class Progress
     private static Timer? _timer;
     private static Action<object>? _send;
 
+    /// <summary>Set in the administrator helper: its progress goes back over its pipe instead.</summary>
+    internal static Action<long, ProgressRecord>? Forward;
+
     internal static void Init(Action<object> send)
     {
         _send = send;
@@ -123,7 +126,8 @@ internal sealed class ProgressUI(PSHostUserInterface inner) : PSHostUserInterfac
 {
     public override void WriteProgress(long sourceId, ProgressRecord record)
     {
-        if (Engine.Connected) Progress.Report(sourceId, record);
+        if (Progress.Forward is { } forward) forward(sourceId, record); // the administrator helper
+        else if (Engine.Connected) Progress.Report(sourceId, record);
         else inner.WriteProgress(sourceId, record);
     }
 

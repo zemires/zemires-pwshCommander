@@ -10,9 +10,19 @@ import { fontStack, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
 import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findCmd, type FindOptions } from './ps'
+import { adminCmd, isAdminCmd } from './ps'
 import { languageFor } from './languages'
 import { mediaType, mediaUrl, mimeFor } from '@shared/media'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
+
+describe('run as administrator', () => {
+  it('wraps a denied command for the elevated helper, once', () => {
+    const cmd = copyCmd("'a.txt'", 'C:\\Program Files\\Tool')
+    expect(adminCmd(cmd)).toBe(`Invoke-PcAdmin { ${cmd} }`)
+    expect(isAdminCmd(adminCmd(cmd))).toBe(true)
+    expect(isAdminCmd(cmd)).toBe(false)
+  })
+})
 
 describe('media viewer', () => {
   it('knows images, video and audio by extension, and which need decoding', () => {

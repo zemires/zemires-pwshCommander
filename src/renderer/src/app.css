@@ -344,6 +344,37 @@ kbd {
 .dialog-message.is-error { color: var(--status-crit); }
 .dialog-label { display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: var(--fs-small); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-4); }
+.dialog-detail {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-2) var(--sp-3);
+  max-height: 8em;
+  overflow: auto;
+  font: var(--text-code-block);
+  color: var(--text-strong);
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--surface-page);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+
+/* The elevated helper runs: commands typed as Invoke-PcAdmin run as administrator without a UAC prompt. */
+.topbar-admin {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 var(--sp-2);
+  font: inherit;
+  font-size: var(--fs-caption);
+  color: var(--status-warn);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--status-warn) 45%, transparent);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.topbar-admin:hover { background: var(--surface-raised); }
+.topbar-admin svg { width: 13px; height: 13px; }
 
 .input {
   height: 32px;

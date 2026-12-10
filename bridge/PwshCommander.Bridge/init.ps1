@@ -38,7 +38,7 @@ function global:PSConsoleHostReadLine {
     Microsoft.PowerShell.Core\Set-StrictMode -Off
     # Jobs started by the last command (Start-PcJob, Start-ThreadJob, &) show up in the jobs dropdown.
     try { [PwshCommander.Bridge.Jobs]::Sync(@(Microsoft.PowerShell.Core\Get-Job)) } catch { }
-    [PwshCommander.Bridge.Engine]::EnterReadLine($lastRunStatus, $ExecutionContext.SessionState.Path.CurrentLocation.Path)
+    [PwshCommander.Bridge.Engine]::EnterReadLine($lastRunStatus, $ExecutionContext.SessionState.Path.CurrentLocation.Path, $global:Error)
     try {
         [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($host.Runspace, $ExecutionContext, $lastRunStatus)
     }
@@ -58,7 +58,8 @@ function global:__PwshCmd_OnWake {
             [PwshCommander.Bridge.Engine]::SaveBuffer($line, $cursor)
             [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
             [Microsoft.PowerShell.PSConsoleReadLine]::Insert($r.Script)
-            [PwshCommander.Bridge.Engine]::MarkTyped($r.Id)
+            # The newest error so far: errors after it belong to this command (access denied → retry as admin).
+            [PwshCommander.Bridge.Engine]::MarkTyped($r.Id, $(if ($global:Error.Count) { $global:Error[0] }))
             [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine()
             return
         }
@@ -84,23 +85,8 @@ Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F24' -BriefDescription 'pwshComm
     __PwshCmd_OnWake
 }
 
-# Helpers available to users and to the UI's generated commands.
-function global:Remove-ItemToRecycleBin {
-    [CmdletBinding(SupportsShouldProcess)]
-    param([Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)][Alias('FullName', 'PSPath')][string[]]$LiteralPath)
-    begin { Add-Type -AssemblyName Microsoft.VisualBasic }
-    process {
-        foreach ($p in $LiteralPath) {
-            $full = Convert-Path -LiteralPath $p
-            if (-not $PSCmdlet.ShouldProcess($full, 'Move to Recycle Bin')) { continue }
-            if (Test-Path -LiteralPath $full -PathType Container) {
-                [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($full, 'OnlyErrorDialogs', 'SendToRecycleBin')
-            } else {
-                [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($full, 'OnlyErrorDialogs', 'SendToRecycleBin')
-            }
-        }
-    }
-}
+# Helpers available to users and to the UI's generated commands (also loaded by the administrator helper).
+. (Join-Path $PSScriptRoot 'helpers.ps1')
 
 # Copy, move or delete as a background thread job that reports progress (the app's "As job" option).
 # Paths are resolved now, against the current location; the job itself sees only absolute paths.

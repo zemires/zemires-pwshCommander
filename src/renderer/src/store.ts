@@ -70,7 +70,11 @@ export type Dialog =
       message: string
       confirmLabel: string
       danger?: boolean
+      /** Shown under the message in the terminal font (a command). */
+      detail?: string
       onConfirm: () => void
+      /** Esc or Cancel. */
+      onCancel?: () => void
       /** Offers "As job" (Shift+Enter): run the operation as a background job instead. */
       onJob?: () => void
     }
@@ -128,6 +132,8 @@ export interface State {
   keyTitles: ReadonlyMap<string, string>
   /** The open item context menu (right click, Shift+F10). */
   contextMenu: ContextMenuState | null
+  /** The elevated helper (Invoke-PcAdmin) is running: commands run as administrator without a UAC prompt. */
+  admin: boolean
 }
 
 export interface ContextMenuItem {
@@ -207,6 +213,8 @@ export const ACTION_TITLES: Record<string, string> = {
   reloadKeys: 'Reload key mappings and menu',
   openConfig: 'Open config.json',
   root: 'Go to root',
+  adminRun: 'Run as administrator… (Invoke-PcAdmin)',
+  stopAdmin: 'Stop administrator helper',
 }
 
 /** Keep calculated folder sizes for folders that still exist after a re-list. */
@@ -236,6 +244,7 @@ class Store {
     keysDef: null,
     keyTitles: new Map(),
     contextMenu: null,
+    admin: false,
   }
   /** chord → UI action id, keys.ps1 command name, or "ps:<n>" (PowerShell from Set-PcKey). */
   keymap = defaultKeymap()
@@ -368,6 +377,9 @@ class Store {
         break
       case 'keys':
         this.onKeys(e.def)
+        break
+      case 'admin':
+        this.set({ admin: e.running })
         break
     }
   }
@@ -634,11 +646,28 @@ class Store {
     }
     return window.pc
       .request('run', { script, kind: opts.kind ?? 'typed' })
-      .then((r) => r?.success !== false)
+      .then((r) => (r?.denied && !ps.isAdminCmd(script) ? this.offerAdmin(script) : r?.success !== false))
       .catch((e: Error) => {
         this.flash(e.message)
         return false
       })
+  }
+
+  /** The command failed with "access denied": offer to run it again in the elevated helper (like TC). */
+  private offerAdmin(script: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.openDialog({
+        kind: 'confirm',
+        title: 'Access denied',
+        message: this.state.admin
+          ? 'This needs administrator rights. Run it again as administrator? (The administrator helper is running: no UAC prompt.)'
+          : 'This needs administrator rights. Run it again as administrator? Windows asks once (UAC); the helper then stays for this session.',
+        detail: script,
+        confirmLabel: 'Retry as administrator',
+        onConfirm: () => resolve(this.run(ps.adminCmd(script))),
+        onCancel: () => resolve(false),
+      })
+    })
   }
 
   /** Run a file operation on the selection; like TC, clear the selection when it succeeds. */
@@ -1052,6 +1081,8 @@ class Store {
     properties: () => void this.openShellMenu(this.state.active, undefined, 0, 0, false, 'properties'),
     editKeys: () => void window.pc.openKeys(),
     reloadKeys: () => void this.run('. $__pcLoadKeys', { kind: 'silent' }),
+    adminRun: () => this.typeToTerminal('Invoke-PcAdmin {  }\x1b[D\x1b[D'),
+    stopAdmin: () => void this.run('Stop-PcAdmin'),
     commandPalette: () => {
       const keyFor = keyHints(this.keymap)
       const scripted = [...this.keymap].filter(([, a]) => a.startsWith('ps:'))

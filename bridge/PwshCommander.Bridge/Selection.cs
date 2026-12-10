@@ -55,6 +55,11 @@ internal static class Selection
         if (msg.TryGetProperty("other", out var o)) _other = PanelState.From(o);
     }
 
+    /// <summary>Both panels in the shape Update reads: the elevated helper gets the same selection variables.</summary>
+    internal static object Snapshot() => new { active = Dto(_active), other = Dto(_other) };
+
+    private static object Dto(PanelState p) => new { dir = p.Dir, provider = p.Provider, selected = p.Selected, cursor = p.Cursor };
+
     private static object? ToItem(string path, string provider)
     {
         if (provider == "FileSystem")
@@ -67,9 +72,9 @@ internal static class Selection
 
     private static object[] Items(PanelState p) => p.Effective.Select(x => ToItem(x, p.Provider)!).ToArray();
 
-    public static void Register(SessionState ss)
+    public static void Register(PSVariableIntrinsics vars)
     {
-        void Add(string name, string desc, Func<object?> get) => ss.PSVariable.Set(new LazyVariable(name, desc, get));
+        void Add(string name, string desc, Func<object?> get) => vars.Set(new LazyVariable(name, desc, get));
 
         Add("sel", "pwshCommander: selected items of the active panel (or the item under the cursor)", () => Items(_active));
         Add("selPaths", "pwshCommander: full paths of $sel", () => _active.Effective);

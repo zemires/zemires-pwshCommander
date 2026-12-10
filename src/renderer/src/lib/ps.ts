@@ -22,6 +22,16 @@ export function pathsArg(names: string[], fullPaths: string[], shellInDir: boole
   return (shellInDir ? names : fullPaths).map(q).join(',')
 }
 
+/** Run a command again in the elevated helper (one UAC prompt per session). */
+export function adminCmd(script: string): string {
+  return `Invoke-PcAdmin { ${script} }`
+}
+
+/** Already runs as administrator: no second offer when it is denied again. */
+export function isAdminCmd(script: string): boolean {
+  return /^\s*Invoke-PcAdmin\b/i.test(script)
+}
+
 export function copyCmd(paths: string, dest: string): string {
   return `Copy-Item -LiteralPath ${paths} -Destination ${q(dest)} -Recurse`
 }

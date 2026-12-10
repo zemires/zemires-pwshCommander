@@ -32,12 +32,15 @@ describe('PwshSession + bridge', () => {
   let dir: string
   let out = ''
   let startupKeys: PcKeysDef | null = null
+  let mainPid = 0
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'pwshcmd-'))
     mkdirSync(join(dir, 'sub'))
     writeFileSync(join(dir, 'a.txt'), 'hello')
     writeFileSync(join(dir, "it's.txt"), 'quote')
+    // Invoke-PcAdmin starts its helper without a UAC prompt (not elevated), so the whole path is testable.
+    process.env.PWSHCMD_ADMIN_NOELEVATE = '1'
     s = new PwshSession({ bridgeDir, cwd: dir, cols: 120, rows: 30 })
     s.on('data', (d: string) => (out += d))
     s.on('event', (e: BridgeEvent) => {
@@ -45,9 +48,11 @@ describe('PwshSession + bridge', () => {
     })
     const hello = waitFor(s, 'hello', 30000)
     await s.start()
-    await hello.catch((e: Error) => {
-      throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
-    })
+    mainPid = (
+      await hello.catch((e: Error) => {
+        throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
+      })
+    ).pid
     await waitFor(s, 'prompt', 30000).catch(() => undefined)
   }, 60000)
 
@@ -377,6 +382,86 @@ describe('PwshSession + bridge', () => {
     const r = await s.request('dirSize', { path: root })
     expect(r).toEqual({ size: 1240, files: 3, dirs: 2 })
     await expect(s.request('dirSize', { path: join(root, 'one.bin') })).rejects.toThrow(/Not a folder/)
+  })
+
+  describe('administrator', () => {
+    const sid = '*$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)'
+
+    it('reports "access denied" of a typed command, and only that', async () => {
+      const locked = join(dir, 'locked')
+      mkdirSync(locked)
+      const deny = `icacls ${q(locked)} /deny "${sid}:(OI)(CI)(W)" | Out-Null`
+      expect((await s.request('run', { kind: 'typed', script: deny }))?.success).toBe(true)
+      try {
+        const r = await s.request('run', { kind: 'typed', script: ps.copyCmd(q(join(dir, 'a.txt')), locked) })
+        expect(r).toMatchObject({ success: false, denied: true })
+        const missing = await s.request('run', { kind: 'typed', script: `Get-Item -LiteralPath ${q(join(dir, 'nope'))}` })
+        expect(missing).toMatchObject({ success: false, denied: false })
+        // An older denied error in $Error does not count for the next command.
+        expect(await s.request('run', { kind: 'typed', script: "'fine'" })).toMatchObject({ success: true, denied: false })
+      } finally {
+        await s.request('run', { kind: 'typed', script: `icacls ${q(locked)} /remove:d "${sid}" | Out-Null` })
+      }
+    }, 30000)
+
+    it('runs Invoke-PcAdmin in the helper: output, warnings, errors, progress, location, selection', async () => {
+      const events: BridgeEvent[] = []
+      const on = (e: BridgeEvent): void => void ((e.t === 'admin' || e.t === 'progress') && events.push(e))
+      s.on('event', on)
+      s.setSelection(
+        { dir, provider: 'FileSystem', selected: [join(dir, 'a.txt')], cursor: join(dir, 'a.txt') },
+        { dir: join(dir, 'sub'), provider: 'FileSystem', selected: [], cursor: null },
+      )
+      await s.request('cd', { path: dir })
+      const mark = out.length
+      const r = await s.request('run', {
+        kind: 'typed',
+        script: [
+          'Invoke-PcAdmin {',
+          ' "helper-pid:$PID loc:$((Get-Location).Path) sel:$($sel.Name) target:$target"',
+          " Write-Warning 'admin-warning'; Write-Host 'admin-host'",
+          " Write-Progress -Activity AdminAct -Status working -PercentComplete 40; Start-Sleep -Milliseconds 600",
+          " Remove-ItemToRecycleBin -LiteralPath nope.txt",
+          '}',
+        ].join('\n'),
+      })
+      s.off('event', on)
+      expect(r?.success).toBe(false) // the error from the helper sets $? like a local one
+      const text = out.slice(mark).replace(new RegExp(String.fromCharCode(27) + '\\[[0-9;?]*[A-Za-z]', 'g'), '')
+      expect(text).toContain(`loc:${dir} sel:a.txt target:${join(dir, 'sub')}`)
+      expect(text).toContain('WARNING: admin-warning')
+      expect(text).toContain('admin-host')
+      expect(text).toMatch(/nope\.txt/)
+      const pid = /helper-pid:(\d+)/.exec(text)?.[1]
+      expect(Number(pid)).toBeGreaterThan(0)
+      expect(Number(pid)).not.toBe(mainPid)
+      expect(events.find((e) => e.t === 'admin')).toEqual({ t: 'admin', running: true })
+      expect(events.some((e) => e.t === 'progress' && e.bars.some((b) => b.activity === 'AdminAct' && b.percent === 40))).toBe(true)
+
+      // The helper stays: the second command runs in the same process.
+      const again = out.length
+      expect((await s.request('run', { kind: 'typed', script: 'Invoke-PcAdmin { "again:$PID" }' }))?.success).toBe(true)
+      expect(out.slice(again)).toContain(`again:${pid}`)
+    }, 40000)
+
+    it('stops a running elevated command on Ctrl+C and ends the helper on Stop-PcAdmin', async () => {
+      const started = Date.now()
+      const run = s.request('run', { kind: 'typed', script: 'Invoke-PcAdmin { Start-Sleep -Seconds 20; "not-reached" }' })
+      await waitFor(s, 'busy')
+      await new Promise((res) => setTimeout(res, 800))
+      s.write('\x03')
+      await run
+      expect(Date.now() - started).toBeLessThan(10000)
+
+      const ended = waitFor(s, 'admin')
+      expect((await s.request('run', { kind: 'typed', script: 'Stop-PcAdmin' }))?.success).toBe(true)
+      expect(await ended).toEqual({ t: 'admin', running: false })
+      // The next call starts a new helper.
+      const mark = out.length
+      expect((await s.request('run', { kind: 'typed', script: 'Invoke-PcAdmin { "restarted" }' }))?.success).toBe(true)
+      expect(out.slice(mark)).toContain('restarted')
+      await s.request('run', { kind: 'typed', script: 'Stop-PcAdmin' })
+    }, 40000)
   })
 
   describe('progress', () => {

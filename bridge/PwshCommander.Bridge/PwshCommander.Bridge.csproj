@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <None Update="init.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="helpers.ps1" CopyToOutputDirectory="PreserveNewest" />
     <!-- UseWPF leaves System.IO out of the implicit usings. -->
     <Using Include="System.IO" />
   </ItemGroup>
