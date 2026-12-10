@@ -1,0 +1,103 @@
+<p align="center"><img src="resources/icon.png" width="96" alt=""></p>
+
+# pwshCommander
+
+A keyboard-first, two-panel file manager for Windows in the style of Total Commander, built around a real **PowerShell 7** session.
+
+Two file panels sit on top and a live `pwsh` terminal sits below; the terminal takes the place of Total Commander's command line. Every action in the UI runs in that session as an ordinary command: copy, move, rename, delete, new folder, open, edit. Each one is echoed and kept in your history, so you can see, repeat and change it. Folder listings come from PowerShell too, so the panels browse any provider: the file system, but also `HKCU:`, `Cert:`, `Env:` and other PowerShell drives.
+
+## Features
+
+- **Total Commander keys** out of the box: F3–F8, Shift+F6, Ins/Space, Num+/Num-/Num*, Alt+F1/F2, Ctrl+R, Ctrl+U, Ctrl+Left/Right, Ctrl+Enter, Ctrl+P, Ctrl+F3…F6, Ctrl+D, Alt+F7 and more.
+- **A real terminal**: full pwsh with PSReadLine, your `$PROFILE`, colours and progress. Printable keys typed in a panel go straight to the command line.
+- **Your selection lives in the session** as variables you can use in any command:
+
+  | Variable | Contains |
+  | --- | --- |
+  | `$sel`, `$selPaths` | the selected items (or the cursor item), and their full paths |
+  | `$cur` | the item at the cursor |
+  | `$other`, `$otherPaths` | the selection of the other panel |
+  | `$source`, `$target` | this panel's folder and the other panel's folder |
+
+  ```powershell
+  Get-FileHash -LiteralPath $selPaths
+  Copy-Item $selPaths -Destination $target
+  ```
+- **Keys, commands and menu in PowerShell**: every key binding, named command and right-click menu entry is defined in one editable script, `keys.ps1` (see below).
+- **Item context menu** on right click or Shift+F10, with entries per file type. Shift+right-click, or Ctrl+Shift+F10, opens the Windows Explorer menu, and Alt+Enter shows Windows Properties.
+- **Quick filter and search**: Ctrl+S hides items that don't match a text or mask (`*.log;*.txt`). Alt+<letter> jumps to the first name starting with that text.
+- **Background jobs**: copy, move and delete can run as PowerShell jobs, with progress and cancel (Ctrl+J). Shift+Enter in the copy, move or delete dialog runs it as a job.
+- **Progress bars** from `Write-Progress`, `Copy-Item`, `Invoke-WebRequest` and so on are drawn by the app.
+- **Folder sizes** on Space, file icons, a command palette (Ctrl+Shift+P), a directory hotlist (Ctrl+D) and font settings (Ctrl+,).
+
+## Requirements
+
+- Windows
+- [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (7.4 or later) with `pwsh` on `PATH`
+
+## Install
+
+Build the installer as described below. It is written to `dist/pwshCommander-Setup-<version>.exe`, and an unpacked app you can run without installing goes to `dist/win-unpacked/`. The builds are not code-signed, so Windows SmartScreen may warn on first start.
+
+## Customise
+
+The app keeps its settings in `%APPDATA%\pwshCommander\`:
+
+| File | Purpose |
+| --- | --- |
+| `keys.ps1` | key bindings, named commands and the item menu. Created from the default on first start, after that it is yours. |
+| `config.json` | hotlist, editor, start folders, hidden files, fonts. The Settings dialog (Ctrl+,) edits the fonts. |
+| `startup.ps1` | optional, dot-sourced into the session after the app has loaded. |
+
+`keys.ps1` is plain PowerShell with three commands:
+
+```powershell
+Set-PcKey F5 copy                                    # a built-in action
+Set-PcKey Shift+F12 -Title 'Hash' {                  # or any PowerShell
+    Get-FileHash -LiteralPath $selPaths
+}
+Add-PcCommand zip -Title 'Compress selection to archive.zip' {
+    Compress-Archive -LiteralPath $selPaths -DestinationPath (Join-Path $target 'archive.zip') -Force
+}
+Add-PcMenuItem 'Extract here' -Extension zip {       # right-click menu, only for .zip files
+    foreach ($f in $selPaths) { Expand-Archive -LiteralPath $f -DestinationPath $source -Force }
+}
+Add-PcMenuItem 'Calculate size' -Directory toggleSelectSize
+Add-PcMenuItem -Separator
+```
+
+A scriptblock runs in the session as if you had typed it (`-Silent` runs it without echo). Functions you define in the file can be called from it. Run **"Edit key mappings"** and then **"Reload key mappings and menu"** from the command palette (Ctrl+Shift+P) to apply changes without restarting. A mistake on one line is reported with its line number, and the rest of the file still loads. The header of the [default file](resources/keys.ps1) lists every built-in action.
+
+## Build from source
+
+You need [Node.js](https://nodejs.org/) 26 or later, [pnpm](https://pnpm.io/) and the [.NET 8 SDK](https://dotnet.microsoft.com/download) (for the small C# bridge that is loaded into pwsh).
+
+```powershell
+pnpm install
+pnpm dev          # run with hot reload
+pnpm dist         # installer in dist/
+pnpm dist:dir     # unpacked app only, in dist/win-unpacked/
+```
+
+Checks:
+
+```powershell
+pnpm typecheck
+pnpm lint
+pnpm test         # unit tests
+pnpm test:int     # integration tests against a real pwsh
+```
+
+Stop a running pwshCommander before `pnpm bridge` / `pnpm dev`: the app's pwsh holds the bridge DLL open.
+
+## How it works
+
+- **Electron main process**: starts `pwsh` under ConPTY (node-pty) and runs a named-pipe server for it.
+- **Renderer**: draws the panels (a virtualised list) and the terminal (xterm.js with WebGL). It turns keys into PowerShell commands.
+- **Bridge**: a C# assembly loaded *inside* your pwsh session. It connects back to the pipe, lists folders on a background runspace pool so the prompt never blocks, and exposes the selection variables. Commands from the UI are injected through PSReadLine on the pipeline thread, exactly as if typed.
+
+See [CLAUDE.md](CLAUDE.md) for the architecture in detail.
+
+## License
+
+[MIT](LICENSE) © 2026 zemires GmbH
