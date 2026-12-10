@@ -147,6 +147,11 @@ export class PwshSession extends EventEmitter {
     if (cols > 0 && rows > 0) this.term?.resize(cols, rows)
   }
 
+  /** The pwsh process (ConPTY's client). */
+  get pid(): number | undefined {
+    return this.term?.pid
+  }
+
   dispose(): void {
     for (const p of this.pending.values()) p.reject(new Error('session closed'))
     this.pending.clear()

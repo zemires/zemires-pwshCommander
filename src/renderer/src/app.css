@@ -488,6 +488,25 @@ kbd {
 .topbar-admin:hover { background: var(--surface-raised); }
 .topbar-admin svg { width: 13px; height: 13px; }
 
+/* A downloaded update: restart to install it. */
+.topbar-update {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 var(--sp-2);
+  font: inherit;
+  font-size: var(--fs-caption);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.topbar-update:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.topbar-update svg { width: 13px; height: 13px; }
+.topbar-updating { font-size: var(--fs-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
 .input {
   height: 32px;
   padding: 0 var(--sp-3);
@@ -712,6 +731,8 @@ kbd {
 .about-facts dd { margin: 0; color: var(--text-body); }
 .about-facts a { color: var(--text-accent); text-decoration: none; }
 .about-facts a:hover, .about-facts a:focus-visible { text-decoration: underline; }
+.about-facts .about-update { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.about-update .btn { height: 24px; padding: 0 var(--sp-3); font-size: var(--fs-caption); }
 .about-copyright { margin: 0; font-size: var(--fs-small); color: var(--text-body); }
 .about-notices { font-size: var(--fs-caption); color: var(--text-muted); }
 .about-notices summary { cursor: pointer; color: var(--text-body); }

@@ -17,6 +17,7 @@ import type { LastPaths } from '@shared/ipc'
 import type { FindOptions } from './lib/ps'
 import { mediaType, mediaUrl, type MediaKind } from '@shared/media'
 import { DEFAULT_CONFIG } from '@shared/config'
+import { updateText, type UpdateState } from '@shared/update'
 import {
   UP,
   findMatch,
@@ -145,6 +146,8 @@ export interface State {
   contextMenu: ContextMenuState | null
   /** The elevated helper (Invoke-PcAdmin) is running: commands run as administrator without a UAC prompt. */
   admin: boolean
+  /** Automatic updates (src/main/updater.ts): the top bar offers a restart once one is downloaded. */
+  update: UpdateState
   /** The Show-PcList popup (Find Files results), shown over the panels. */
   list: ListPopup | null
 }
@@ -242,6 +245,8 @@ export const ACTION_TITLES: Record<string, string> = {
   root: 'Go to root',
   adminRun: 'Run as administrator… (Invoke-PcAdmin)',
   stopAdmin: 'Stop administrator helper',
+  checkUpdate: 'Check for updates',
+  installUpdate: 'Restart to update',
 }
 
 /** Keep calculated folder sizes for folders that still exist after a re-list. */
@@ -272,6 +277,7 @@ class Store {
     keyTitles: new Map(),
     contextMenu: null,
     admin: false,
+    update: { status: 'disabled' },
     list: null,
   }
   /** chord → UI action id, keys.ps1 command name, or "ps:<n>" (PowerShell from Set-PcKey). */
@@ -354,6 +360,8 @@ class Store {
     if (last.leftView) this.setPanel('left', { view: last.leftView })
     if (last.rightView) this.setPanel('right', { view: last.rightView })
     window.pc.onEvent((e) => this.onEvent(e))
+    window.pc.onUpdate((update) => this.set({ update }))
+    void window.pc.updateState().then((update) => this.set({ update }))
   }
 
   /** Called by the terminal once it knows its size. */
@@ -737,6 +745,27 @@ class Store {
         onConfirm: () => resolve(this.run(ps.adminCmd(script))),
         onCancel: () => resolve(false),
       })
+    })
+  }
+
+  /** Palette "Check for updates": the result flashes in the top bar. */
+  private async checkUpdate(): Promise<void> {
+    const update = await window.pc.checkUpdate()
+    this.set({ update })
+    if (update.status === 'ready') this.installUpdate()
+    else this.flash(updateText(update))
+  }
+
+  /** A downloaded update: confirm, since the restart ends the pwsh session and whatever runs in it. */
+  installUpdate(): void {
+    const u = this.state.update
+    if (u.status !== 'ready') return this.flash(updateText(u))
+    this.openDialog({
+      kind: 'confirm',
+      title: 'Restart to update',
+      message: `pwshCommander ${u.version} is ready. Restart now to install it? The PowerShell session ends, with anything still running in it, and starts again in the new version.`,
+      confirmLabel: 'Restart',
+      onConfirm: () => void window.pc.installUpdate(),
     })
   }
 
@@ -1378,6 +1407,8 @@ class Store {
     reloadKeys: () => void this.run('. $__pcLoadKeys', { kind: 'silent' }),
     adminRun: () => this.typeToTerminal('Invoke-PcAdmin {  }\x1b[D\x1b[D'),
     stopAdmin: () => void this.run('Stop-PcAdmin'),
+    checkUpdate: () => void this.checkUpdate(),
+    installUpdate: () => this.installUpdate(),
     commandPalette: () => {
       const keyFor = keyHints(this.keymap)
       const scripted = [...this.keymap].filter(([, a]) => a.startsWith('ps:'))

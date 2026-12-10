@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppInfo } from '@shared/ipc'
+import { updateText } from '@shared/update'
+import { store } from './store'
 import { useStore } from './useStore'
 
 const LOGO = new URL('./design-system/assets/zemires_icon.svg', import.meta.url).href
@@ -12,12 +14,14 @@ const NOTICES: [string, string][] = [
   ['xterm.js', 'MIT'],
   ['node-pty', 'MIT'],
   ['highlight.js', 'BSD-3-Clause'],
+  ['electron-updater', 'MIT'],
   ['Stack Sans Text font', 'SIL Open Font License 1.1'],
 ]
 
 export function About({ close }: { close: () => void }): React.JSX.Element {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const psVersion = useStore((s) => s.psVersion)
+  const update = useStore((s) => s.update)
   const ok = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -62,6 +66,25 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
         <dd>
           PowerShell {psVersion || '…'}
           {info && ` · Electron ${info.electron} · Chromium ${info.chrome} · Node ${info.node}`}
+        </dd>
+        <dt>Updates</dt>
+        <dd className="about-update">
+          {updateText(update)}
+          {update.status === 'ready' ? (
+            <button className="btn" onClick={() => store.dispatch('installUpdate')}>
+              Restart
+            </button>
+          ) : (
+            update.status !== 'disabled' && (
+              <button
+                className="btn"
+                disabled={update.status === 'checking' || update.status === 'downloading'}
+                onClick={() => void window.pc.checkUpdate()}
+              >
+                Check now
+              </button>
+            )
+          )}
         </dd>
       </dl>
 

@@ -45,6 +45,7 @@ export function App(): React.JSX.Element {
   const ready = useStore((s) => s.ready)
   const busy = useStore((s) => s.busy)
   const admin = useStore((s) => s.admin)
+  const update = useStore((s) => s.update)
   const psVersion = useStore((s) => s.psVersion)
   const message = useStore((s) => s.message)
   const jobsOpen = useStore((s) => s.jobsOpen)
@@ -144,6 +145,26 @@ export function App(): React.JSX.Element {
             </svg>
             Admin
           </button>
+        )}
+        {update.status === 'ready' && (
+          <button
+            className="topbar-update"
+            title={`pwshCommander ${update.version} has been downloaded. Click to restart and install it (quitting installs it too).`}
+            tabIndex={-1}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => store.dispatch('installUpdate')}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+              <path d="M21 3v5h-5" />
+            </svg>
+            Update {update.version} · Restart
+          </button>
+        )}
+        {update.status === 'downloading' && (
+          <span className="topbar-updating" title={`Downloading pwshCommander ${update.version}`}>
+            Update {update.version} {update.percent}%
+          </span>
         )}
         <JobsButton />
         <button

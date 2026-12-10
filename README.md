@@ -46,6 +46,8 @@ Two file panels sit on top and a live `pwsh` terminal sits below; the terminal t
 
 Build the installer as described below. It is written to `dist/pwshCommander-Setup-<version>.exe`, and an unpacked app you can run without installing goes to `dist/win-unpacked/`. The builds are not code-signed, so Windows SmartScreen may warn on first start.
 
+**Updates:** the app checks for a new version at start-up and every few hours, downloads it in the background, then shows **Update x · Restart** in the top bar. Restarting (or simply quitting) installs it. The About dialog shows the update status, and "Check for updates" in the command palette checks right away. Only the app's version is sent to the update server.
+
 ## Customise
 
 The app keeps its settings in `%APPDATA%\pwshCommander\`:

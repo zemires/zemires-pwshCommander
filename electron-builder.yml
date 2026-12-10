@@ -38,6 +38,13 @@ asarUnpack:
 # node-pty ships N-API prebuilds; there is no compiler on the build machine.
 npmRebuild: false
 
+# Automatic updates (src/main/updater.ts): electron-builder writes resources/app-update.yml with this URL and
+# the feed (latest.yml, the installer and its .blockmap) into dist/. The release workflow uploads the feed to
+# the blob container behind it. PWSHCMD_UPDATE_URL overrides the URL at run time (tests, a mirror).
+publish:
+  provider: generic
+  url: https://public.zemires.io/pwshCommander-releases/win-x64
+
 win:
   icon: resources/icon.ico
   target:

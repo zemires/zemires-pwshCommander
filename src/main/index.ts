@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PwshSession } from './session'
 import { handleMediaScheme, registerMediaScheme } from './media'
+import { Updater } from './updater'
 import { IPC, parseLastPaths, type AppInfo, type IconRequest, type LastPaths } from '../shared/ipc'
 import { DEFAULT_CONFIG, mergeConfig, type Config } from '../shared/config'
 import { buildUserKeys } from '../shared/keysfile'
@@ -213,11 +214,38 @@ ipcMain.handle(IPC.shellMenu, async (_e, paths: string[], x: number, y: number, 
   return session.request('shellMenu', { paths, x: pt.x, y: pt.y, owner, extended: !!extended, verb: verb ?? '' })
 })
 
+/** Waits until a process has exited (or the timeout passes). */
+async function waitForExit(pid: number | undefined, timeout: number): Promise<void> {
+  const end = Date.now() + timeout
+  while (pid && Date.now() < end) {
+    try {
+      process.kill(pid, 0)
+    } catch {
+      return
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+}
+
+// Before installing, pwsh must be gone: it holds the bridge dll in resources (and ConPTY's OpenConsole.exe
+// runs from app.asar.unpacked). The elevated helper exits when the session's pipe closes.
+const updater = new Updater(async () => {
+  const pid = session?.pid
+  session?.dispose()
+  session = null
+  await waitForExit(pid, 5000)
+  await new Promise((r) => setTimeout(r, 500))
+})
+ipcMain.handle(IPC.updateState, () => updater.current)
+ipcMain.handle(IPC.updateCheck, () => updater.check())
+ipcMain.handle(IPC.updateInstall, () => updater.install())
+
 registerMediaScheme()
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null) // keys like F5, Ctrl+R, Alt belong to the panels, not to a menu
   handleMediaScheme()
   createWindow()
+  updater.start()
 })
 
 app.on('window-all-closed', () => app.quit())

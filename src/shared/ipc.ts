@@ -1,5 +1,6 @@
 import type { BridgeEvent, BridgeOp, BridgeOps, IconRequest, PanelSnapshot } from './protocol'
 import type { Config } from './config'
+import type { UpdateState } from './update'
 
 export const IPC = {
   start: 'session:start',
@@ -19,6 +20,10 @@ export const IPC = {
   saveLastPaths: 'state:saveLastPaths',
   about: 'app:about',
   openUrl: 'app:openUrl',
+  updateState: 'update:state',
+  updateCheck: 'update:check',
+  updateInstall: 'update:install',
+  updateChanged: 'update:changed',
 } as const
 
 /** Versions shown in the About dialog. */
@@ -115,4 +120,10 @@ export interface PcApi {
     extended?: boolean,
     verb?: string,
   ): Promise<{ verb: string | null; invoked: boolean }>
+  /** Automatic updates (src/main/updater.ts). */
+  updateState(): Promise<UpdateState>
+  checkUpdate(): Promise<UpdateState>
+  /** Ends pwsh, quits, installs the downloaded update and starts the new version. */
+  installUpdate(): Promise<void>
+  onUpdate(cb: (state: UpdateState) => void): () => void
 }

@@ -27,6 +27,10 @@ const api: PcApi = {
   icons: (requests) => ipcRenderer.invoke(IPC.icons, requests),
   openKeys: () => ipcRenderer.invoke(IPC.openKeys),
   shellMenu: (paths, x, y, extended, verb) => ipcRenderer.invoke(IPC.shellMenu, paths, x, y, extended, verb),
+  updateState: () => ipcRenderer.invoke(IPC.updateState),
+  checkUpdate: () => ipcRenderer.invoke(IPC.updateCheck),
+  installUpdate: () => ipcRenderer.invoke(IPC.updateInstall),
+  onUpdate: (cb) => subscribe(IPC.updateChanged, cb),
 }
 
 contextBridge.exposeInMainWorld('pc', api)
