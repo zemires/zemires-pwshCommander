@@ -35,7 +35,8 @@ export function deleteCmd(paths: string, permanent: boolean, fileSystem: boolean
   return `Remove-Item -LiteralPath ${paths} -Recurse -Force`
 }
 
-export type JobOp = 'Copy' | 'Move' | 'Recycle' | 'Delete'
+/** Pack/Unpack/Extract: zip archives (Compress-PcArchive, Expand-PcArchive, Copy-PcArchiveItem out of one). */
+export type JobOp = 'Copy' | 'Move' | 'Recycle' | 'Delete' | 'Pack' | 'Unpack' | 'Extract'
 
 /** The same operation as a background thread job with progress (Start-PcJob, defined in init.ps1). */
 export function jobCmd(op: JobOp, paths: string, dest?: string): string {
@@ -45,6 +46,58 @@ export function jobCmd(op: JobOp, paths: string, dest?: string): string {
 /** Removes finished jobs, then refreshes the dropdown (a silent run shows no new prompt). */
 export const CLEAR_JOBS =
   "Get-Job | Where-Object State -in 'Completed','Failed','Stopped' | Remove-Job; [PwshCommander.Bridge.Jobs]::Sync(@(Get-Job))"
+
+// ---------------------------------------------------------------- zip archives
+// Paths into archives continue after the archive's name (C:\dir\backup.zip\sub\file.txt). Operations
+// that touch one use the bridge's *-PcArchiveItem cmdlets, which also handle plain file-system paths.
+
+/** A path that is, or goes through, a .zip file. */
+export function isArchivePath(path: string): boolean {
+  return /\.zip(\\|\/|$)/i.test(path)
+}
+
+export function archiveCopyCmd(paths: string, dest: string, move: boolean): string {
+  return `${move ? 'Move' : 'Copy'}-PcArchiveItem -LiteralPath ${paths} -Destination ${q(dest)}`
+}
+
+export function archiveRemoveCmd(paths: string): string {
+  return `Remove-PcArchiveItem -LiteralPath ${paths}`
+}
+
+export function archiveMkdirCmd(path: string): string {
+  return `New-PcArchiveFolder -Path ${q(path)}`
+}
+
+export function archiveRenameCmd(path: string, newName: string): string {
+  return `Rename-PcArchiveItem -LiteralPath ${q(path)} -NewName ${q(newName)}`
+}
+
+export function archiveOpenCmd(path: string): string {
+  return `Invoke-PcArchiveItem -LiteralPath ${q(path)}`
+}
+
+export function packCmd(paths: string, zip: string): string {
+  return `Compress-PcArchive -LiteralPath ${paths} -DestinationPath ${q(zip)}`
+}
+
+export function unpackCmd(paths: string, dest: string): string {
+  return `Expand-PcArchive -LiteralPath ${paths} -DestinationPath ${q(dest)}`
+}
+
+/**
+ * The archive name Alt+F5 proposes: one item gives its own name (a file without its extension),
+ * several give the name of the folder they are in.
+ */
+export function packName(items: { n: string; d: boolean }[], folder: string): string {
+  const leaf = folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+  let base = items.length === 1 ? items[0].n : leaf
+  if (items.length === 1 && !items[0].d) {
+    const dot = base.lastIndexOf('.')
+    if (dot > 0) base = base.slice(0, dot)
+  }
+  base = base.replace(/[:*?"<>|]/g, '').trim()
+  return `${base || 'archive'}.zip`
+}
 
 export function mkdirCmd(name: string): string {
   return `New-Item -ItemType Directory -Path ${q(name)} | Out-Null`

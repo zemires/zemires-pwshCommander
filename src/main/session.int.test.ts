@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
 import type { BridgeEvent, JobInfo, PcKeysDef, ProgressBar } from '../shared/protocol'
 import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
+import * as ps from '../renderer/src/lib/ps'
 import { q } from '../renderer/src/lib/ps'
 
 const bridgeDir = resolve(__dirname, '../../resources/bridge')
@@ -98,6 +99,64 @@ describe('PwshSession + bridge', () => {
     const bad = await s.request('run', { kind: 'typed', script: `Get-Item -LiteralPath '${join(dir, 'nope')}'` })
     expect(bad?.success).toBe(false)
   }, 20000)
+
+  describe('zip archives', () => {
+    const typed = (script: string) => s.request('run', { kind: 'typed', script })
+    let src: string
+    let zip: string
+
+    beforeAll(() => {
+      src = join(dir, 'zsrc')
+      mkdirSync(join(src, 'deep'), { recursive: true })
+      writeFileSync(join(src, 'one.txt'), 'first')
+      writeFileSync(join(src, 'deep', 'two.txt'), 'second')
+      zip = join(dir, 'zout', 'pack.zip')
+    })
+
+    it('packs with the generated command and lists the archive like a folder', async () => {
+      expect((await typed(ps.packCmd(q(src), zip)))?.success).toBe(true)
+      const root = await s.request('list', { path: zip })
+      expect(root).toMatchObject({ provider: 'Archive', path: zip, parent: join(dir, 'zout'), archive: zip })
+      expect(root.items.map((i) => `${i.n}${i.d ? '/' : ''}`)).toEqual(['zsrc/'])
+      const inner = await s.request('list', { path: join(zip, 'zsrc') })
+      expect(inner.parent).toBe(zip)
+      expect(inner.items.map((i) => `${i.n}${i.d ? '/' : ''}`).sort()).toEqual(['deep/', 'one.txt'])
+      expect(inner.items.find((i) => i.n === 'one.txt')?.s).toBe(5)
+      await expect(s.request('list', { path: join(zip, 'nope') })).rejects.toThrow(/Not found/)
+    }, 20000)
+
+    it('reads and sizes entries inside an archive', async () => {
+      const head = await s.request('read', { path: join(zip, 'zsrc', 'deep', 'two.txt') })
+      expect(head.text).toBe('second')
+      expect(await s.request('dirSize', { path: join(zip, 'zsrc') })).toMatchObject({ size: 11, files: 2 })
+    })
+
+    it('copies in, moves, renames, makes folders and deletes inside an archive', async () => {
+      const z = (...p: string[]): string => join(zip, 'zsrc', ...p)
+      expect((await typed(ps.archiveMkdirCmd(z('new'))))?.success).toBe(true)
+      expect((await typed(ps.archiveCopyCmd(q(join(dir, 'a.txt')), z('new'), false)))?.success).toBe(true)
+      expect((await typed(ps.archiveCopyCmd(q(z('one.txt')), z('deep'), true)))?.success).toBe(true)
+      expect((await typed(ps.archiveRenameCmd(z('deep'), 'renamed')))?.success).toBe(true)
+      const names = async (p: string): Promise<string[]> => (await s.request('list', { path: p })).items.map((i) => i.n).sort()
+      expect(await names(z())).toEqual(['new', 'renamed'])
+      expect(await names(z('new'))).toEqual(['a.txt'])
+      expect(await names(z('renamed'))).toEqual(['one.txt', 'two.txt'])
+      expect((await typed(ps.archiveRemoveCmd(q(z('new', 'a.txt')))))?.success).toBe(true)
+      expect(await names(z('new'))).toEqual([]) // the emptied folder stays
+      // A failing item is an error ($? false), like Copy-Item.
+      expect((await typed(ps.archiveCopyCmd(q(z('renamed')), z('renamed', 'one.txt'), false)))?.success).toBe(false)
+    }, 30000)
+
+    it('copies out of an archive and unpacks whole archives', async () => {
+      const out1 = join(dir, 'zcopy')
+      expect((await typed(ps.archiveCopyCmd(q(join(zip, 'zsrc', 'renamed')), out1, false)))?.success).toBe(true)
+      expect(readFileSync(join(out1, 'renamed', 'two.txt'), 'utf8')).toBe('second')
+      const out2 = join(dir, 'zunpack')
+      expect((await typed(ps.unpackCmd(q(zip), out2)))?.success).toBe(true)
+      expect(readFileSync(join(out2, 'zsrc', 'renamed', 'one.txt'), 'utf8')).toBe('first')
+      expect(existsSync(join(out2, 'zsrc', 'new'))).toBe(true)
+    }, 20000)
+  })
 
   // The menu itself needs a desktop and a click, so only the failure path is tested here.
   it('rejects a Windows menu for a path that does not exist', async () => {
@@ -207,6 +266,28 @@ describe('PwshSession + bridge', () => {
       expect(j.name).toBe(`Copy 2 items → ${dest}`)
       expect(readFileSync(join(dest, 'jobsrc', 'deep', 'er', 'x.txt'), 'utf8')).toBe('x')
       expect(readFileSync(join(dest, 'big.bin')).length).toBe(40 * 2 ** 20)
+    }, 30000)
+
+    it('packs, unpacks and extracts zip archives as jobs', async () => {
+      const src = join(dir, 'jobzip')
+      mkdirSync(join(src, 'in'), { recursive: true })
+      writeFileSync(join(src, 'in', 'f.txt'), 'zipped')
+      const zip = join(dir, 'jobzip.zip')
+      const packed = waitForJob((j) => j.name === `Pack jobzip → ${zip}` && j.state === 'Completed')
+      expect((await s.request('run', { kind: 'typed', script: ps.jobCmd('Pack', q(src), zip) }))?.success).toBe(true)
+      expect((await packed).errors).toBe(0)
+
+      const out = join(dir, 'jobunzip')
+      const unpacked = waitForJob((j) => j.name === `Unpack jobzip.zip → ${out}` && j.state === 'Completed')
+      await s.request('run', { kind: 'typed', script: ps.jobCmd('Unpack', q(zip), out) })
+      expect((await unpacked).errors).toBe(0)
+      expect(readFileSync(join(out, 'jobzip', 'in', 'f.txt'), 'utf8')).toBe('zipped')
+
+      const out2 = join(dir, 'jobextract')
+      const extracted = waitForJob((j) => j.name === `Extract in → ${out2}` && j.state === 'Completed')
+      await s.request('run', { kind: 'typed', script: ps.jobCmd('Extract', q(join(zip, 'jobzip', 'in')), out2) })
+      expect((await extracted).errors).toBe(0)
+      expect(readFileSync(join(out2, 'in', 'f.txt'), 'utf8')).toBe('zipped')
     }, 30000)
 
     it('reports progress records and stops a running job', async () => {

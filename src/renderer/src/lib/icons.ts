@@ -12,12 +12,21 @@ const OWN_ICON = new Set(['exe', 'ico', 'lnk', 'url', 'cur', 'ani', 'msc', 'cpl'
  * Returns null for entries without a file-system icon (other providers).
  */
 export function iconKey(e: Entry, dir: string, provider: string): IconRequest | null {
-  if (provider !== 'FileSystem') return e.d ? DIR : null
+  if (e.d && provider !== 'FileSystem') return DIR
+  // Files inside zip archives get their extension's icon (nothing on disk to ask for its own).
+  if (provider === 'Archive') return extIcon(e.n, joinPath(dir, e.n))
+  if (provider !== 'FileSystem') return null
   const path = joinPath(dir, e.n)
   if (e.d) return e.a.includes('r') || e.a.includes('s') ? { key: path.toLowerCase(), path, kind: 'path' } : DIR
   const dot = e.n.lastIndexOf('.')
   const ext = dot > 0 ? e.n.slice(dot + 1).toLowerCase() : ''
   if (OWN_ICON.has(ext)) return { key: path.toLowerCase(), path, kind: 'path' }
+  return extIcon(e.n, path)
+}
+
+function extIcon(name: string, path: string): IconRequest {
+  const dot = name.lastIndexOf('.')
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
   return { key: ext ? `.${ext}` : 'noext', path, kind: 'ext' }
 }
 

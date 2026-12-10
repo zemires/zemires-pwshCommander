@@ -108,10 +108,34 @@ function global:Remove-ItemToRecycleBin {
 function global:Start-PcJob {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory, Position = 0)][ValidateSet('Copy', 'Move', 'Recycle', 'Delete')][string]$Operation,
+        [Parameter(Mandatory, Position = 0)][ValidateSet('Copy', 'Move', 'Recycle', 'Delete', 'Pack', 'Unpack', 'Extract')][string]$Operation,
         [Parameter(Mandatory, Position = 1)][Alias('FullName', 'PSPath')][string[]]$LiteralPath,
         [Parameter(Position = 2)][string]$Destination
     )
+    # Pack (Compress-PcArchive into the zip $Destination), Unpack (Expand-PcArchive of zip files into the
+    # folder $Destination) and Extract (Copy-PcArchiveItem of entries out of an archive) run the bridge's
+    # archive cmdlets, which report their own progress. Paths may point into archives, which Convert-Path
+    # cannot resolve.
+    if ($Operation -in 'Pack', 'Unpack', 'Extract') {
+        if (-not $Destination) { throw "$Operation needs a destination." }
+        $resolve = { param($p) $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p) }
+        $paths = @(foreach ($p in $LiteralPath) { & $resolve $p })
+        $Destination = & $resolve $Destination
+        $what = if ($paths.Count -eq 1) { Split-Path -Leaf $paths[0] } else { "$($paths.Count) items" }
+        $module = (Get-Module PwshCommander.Bridge).Path
+        Start-ThreadJob -Name "$Operation $what → $Destination" -ArgumentList $Operation, $paths, $Destination, $module -ScriptBlock {
+            param([string]$Operation, [string[]]$Paths, [string]$Destination, [string]$Module)
+            $ProgressPreference = 'Continue'
+            # The assembly is already loaded in this process; importing only makes its cmdlets visible here.
+            Import-Module $Module
+            switch ($Operation) {
+                'Pack' { Compress-PcArchive -LiteralPath $Paths -DestinationPath $Destination }
+                'Unpack' { Expand-PcArchive -LiteralPath $Paths -DestinationPath $Destination }
+                'Extract' { Copy-PcArchiveItem -LiteralPath $Paths -Destination $Destination }
+            }
+        }
+        return
+    }
     $paths = @(foreach ($p in $LiteralPath) { Convert-Path -LiteralPath $p })
     if ($Operation -in 'Copy', 'Move') {
         if (-not $Destination) { throw "$Operation needs a destination." }

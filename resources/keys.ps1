@@ -20,7 +20,7 @@
 #
 # UI actions: cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
 #   toggleSelect toggleSelectSize selectUp selectDown selectMask deselectMask invertSelection selectAll
-#   deselectAll reread view edit copy move rename mkdir delete deletePermanent drivesLeft drivesRight find
+#   deselectAll reread view edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
 #   toggleHidden toggleTerminal commandPalette settings jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys editKeys
@@ -72,6 +72,8 @@ Set-PcKey Del delete
 Set-PcKey Shift+F8 deletePermanent
 Set-PcKey Shift+Del deletePermanent
 Set-PcKey Alt+F7 find
+Set-PcKey Alt+F5 pack                       # selection into a zip archive
+Set-PcKey Alt+F6 unpack                     # selected zip archives (or entries inside one)
 Set-PcKey Ctrl+V paste
 
 # ---------------------------------------------------------------- command line
@@ -117,7 +119,8 @@ Add-PcMenuItem 'Calculate size' -Directory toggleSelectSize
 Add-PcMenuItem 'Extract here' -Extension zip {
     foreach ($f in $selPaths) { Expand-Archive -LiteralPath $f -DestinationPath $source -Force }
 }
-Add-PcMenuItem 'Compress to archive.zip' zip
+Add-PcMenuItem 'Unpack…' -Extension zip unpack
+Add-PcMenuItem 'Pack…' pack
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Path to command line' pathToCmd
 Add-PcMenuItem 'Windows menu…' shellMenu

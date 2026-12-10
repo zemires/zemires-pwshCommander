@@ -35,6 +35,8 @@ export interface Panel {
   path: string
   provider: string
   parent: string | null
+  /** The zip file when the panel shows a folder inside an archive (provider "Archive"), else ''. */
+  archive: string
   raw: Entry[]
   /** Sorted and filtered; includes the ".." row first when there is a parent. */
   entries: Entry[]
@@ -126,6 +128,7 @@ const emptyPanel = (): Panel => ({
   path: '',
   provider: '',
   parent: null,
+  archive: '',
   raw: [],
   entries: [],
   cursor: 0,
@@ -145,6 +148,8 @@ export const ACTION_TITLES: Record<string, string> = {
   edit: 'Edit file',
   copy: 'Copy',
   move: 'Move / rename',
+  pack: 'Pack into zip archive',
+  unpack: 'Unpack zip archives',
   rename: 'Rename in place',
   toggleSelectSize: 'Select and calculate folder size',
   mkdir: 'New folder',
@@ -287,10 +292,14 @@ class Store {
         this.cmdDirty = false
         this.set({ busy: true })
         break
-      case 'loc':
+      case 'loc': {
+        // Our own cd (set optimistically) is no news; that matters inside an archive, where the shell
+        // stays in the archive's folder and the panel must not follow it there.
+        const own = samePath(e.path, this.shellLocation)
         this.shellLocation = e.path
-        if (!samePath(this.panel().path, e.path)) void this.load(this.state.active, e.path, { cd: false })
+        if (!own && !samePath(this.panel().path, e.path)) void this.load(this.state.active, e.path, { cd: false })
         break
+      }
       case 'exit':
         this.set({ ready: false, message: `pwsh exited (code ${e.code}). Close the window or restart the app.` })
         break
@@ -397,6 +406,7 @@ class Store {
         path: l.path,
         provider: l.provider,
         parent: l.parent,
+        archive: l.archive ?? '',
         raw: l.items,
         entries,
         cursor,
@@ -439,6 +449,7 @@ class Store {
         selected,
         parent: l.parent,
         provider: l.provider,
+        archive: l.archive ?? '',
         dirSizes: keepExisting(cur.dirSizes, l.items),
       })
     } catch {
@@ -454,12 +465,17 @@ class Store {
     return parent ? [UP, ...sorted] : sorted
   }
 
-  /** Keep pwsh's location on the active panel's directory (silent, coalesced in the bridge). */
+  /**
+   * Keep pwsh's location on the active panel's directory (silent, coalesced in the bridge). Inside a
+   * zip archive, which pwsh cannot enter, that is the folder holding the archive.
+   */
   private syncShell(): void {
     const p = this.panel()
-    if (!p.path || samePath(p.path, this.shellLocation)) return
-    this.shellLocation = p.path
-    window.pc.request('cd', { path: p.path }).catch((e: Error) => this.flash(e.message))
+    let dir = p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : p.path
+    if (/^[a-z]:$/i.test(dir)) dir += '\\' // "C:" alone would mean the drive's current folder
+    if (!dir || samePath(dir, this.shellLocation)) return
+    this.shellLocation = dir
+    window.pc.request('cd', { path: dir }).catch((e: Error) => this.flash(e.message))
   }
 
   private scheduleSelection(): void {
@@ -657,7 +673,7 @@ class Store {
   private calcDirSize(side: Side, index: number): void {
     const p = this.state[side]
     const e = p.entries[index]
-    if (!e || e === UP || !e.d || p.provider !== 'FileSystem' || p.dirSizes.get(e.n) === null) return
+    if (!e || e === UP || !e.d || (p.provider !== 'FileSystem' && p.provider !== 'Archive') || p.dirSizes.get(e.n) === null) return
     const dir = p.path
     const put = (size: number | null | undefined): void => {
       const cur = this.state[side]
@@ -836,7 +852,9 @@ class Store {
       const e = this.cursorEntry()
       if (!e) return
       if (e === UP) return this.actions.parent()
-      if (e.d) return void this.load(this.state.active, joinPath(p.path, e.n))
+      // Folders, and zip archives, which open like folders.
+      if (e.d || (p.provider === 'FileSystem' && /\.zip$/i.test(e.n))) return void this.load(this.state.active, joinPath(p.path, e.n))
+      if (p.provider === 'Archive') return void this.run(ps.archiveOpenCmd(joinPath(p.path, e.n)))
       if (p.provider !== 'FileSystem') return this.actions.view()
       const { script, terminal } = ps.openCmd(e.n, samePath(p.path, this.shellLocation) ? null : p.path)
       this.run(script, { terminal })
@@ -844,7 +862,8 @@ class Store {
     openWith: () => {
       const e = this.cursorEntry()
       if (!e || e === UP || e.d) return
-      this.run(`Invoke-Item -LiteralPath ${ps.q(joinPath(this.panel().path, e.n))}`)
+      const path = joinPath(this.panel().path, e.n)
+      this.run(this.panel().provider === 'Archive' ? ps.archiveOpenCmd(path) : `Invoke-Item -LiteralPath ${ps.q(path)}`)
     },
     parent: () => {
       const p = this.panel()
@@ -876,12 +895,15 @@ class Store {
     edit: () => {
       const e = this.cursorEntry()
       if (!e || e === UP || e.d) return
+      if (this.panel().provider === 'Archive') return this.flash('Files inside an archive cannot be edited: copy them out first (F5)')
       const c = this.state.config
       this.run(ps.editCmd(c.editor, joinPath(this.panel().path, e.n)), { terminal: c.editorInTerminal })
     },
 
     copy: () => this.transfer('copy'),
     move: () => this.transfer('move'),
+    pack: () => this.pack(),
+    unpack: () => this.unpack(),
     delete: () => this.remove(false),
     deletePermanent: () => this.remove(true),
     mkdir: () => {
@@ -894,8 +916,9 @@ class Store {
         onSubmit: (name) => {
           if (!name.trim()) return
           const p = this.state[side]
-          const target = samePath(p.path, this.shellLocation) ? name.trim() : joinPath(p.path, name.trim())
           this.pendingFocus[side] = name.trim().split(/[\\/]/)[0]
+          if (p.provider === 'Archive') return void this.run(ps.archiveMkdirCmd(joinPath(p.path, name.trim())))
+          const target = samePath(p.path, this.shellLocation) ? name.trim() : joinPath(p.path, name.trim())
           this.run(ps.mkdirCmd(target))
         },
       })
@@ -906,7 +929,9 @@ class Store {
       this.setPanel(this.state.active, { renaming: true })
     },
     find: () =>
-      this.openDialog({
+      this.panel().provider === 'Archive'
+        ? this.flash('Find does not search inside archives')
+        : this.openDialog({
         kind: 'input',
         title: 'Find files',
         label: `Name or pattern, searched below ${this.panel().path}`,
@@ -1008,7 +1033,8 @@ class Store {
     this.setPanel(side, { renaming: false })
     if (!e || e === UP || !newName || newName === e.n) return
     this.pendingFocus[side] = newName
-    this.run(ps.renameCmd(joinPath(p.path, e.n), newName))
+    const path = joinPath(p.path, e.n)
+    this.run(p.provider === 'Archive' ? ps.archiveRenameCmd(path, newName) : ps.renameCmd(path, newName))
   }
 
   cancelRename(): void {
@@ -1041,24 +1067,36 @@ class Store {
     const names = this.targets()
     if (names.length === 0) return
     const side = this.state.active
-    const dest = this.panel(other(side)).path
+    const destPanel = this.panel(other(side))
+    const dest = destPanel.path
     const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
     const arg = this.pathsArg(names)
-    const fs = this.panel().provider === 'FileSystem'
+    const src = this.panel()
+    const fs = src.provider === 'FileSystem'
+    // Into or out of a zip archive: the bridge's archive cmdlets, whose destination is always a folder.
+    const archive = (to: string): boolean => src.provider === 'Archive' || ps.isArchivePath(to)
+    const viaArchive = src.provider === 'Archive' || destPanel.provider === 'Archive'
     this.openDialog({
       kind: 'input',
       title: kind === 'copy' ? `Copy ${what}` : `Move / rename ${what}`,
       label: 'To',
-      value: names.length === 1 && kind === 'move' ? joinPath(dest, names[0]) : dest,
+      value: names.length === 1 && kind === 'move' && !viaArchive ? joinPath(dest, names[0]) : dest,
       onSubmit: (to) => {
-        if (!to.trim()) return
-        this.runOnSelection(side, kind === 'copy' ? ps.copyCmd(arg, to.trim()) : ps.moveCmd(arg, to.trim()))
+        to = to.trim()
+        if (!to) return
+        if (archive(to)) return this.runOnSelection(side, ps.archiveCopyCmd(arg, to, kind === 'move'))
+        this.runOnSelection(side, kind === 'copy' ? ps.copyCmd(arg, to) : ps.moveCmd(arg, to))
       },
-      onJob: fs
-        ? (to) => {
-            if (to.trim()) this.runOnSelection(side, ps.jobCmd(kind === 'copy' ? 'Copy' : 'Move', arg, to.trim()))
-          }
-        : undefined,
+      onJob:
+        fs && !viaArchive
+          ? (to) => {
+              to = to.trim()
+              if (!to) return
+              // Jobs know no archives: a typed archive destination runs in the foreground instead.
+              if (archive(to)) return this.runOnSelection(side, ps.archiveCopyCmd(arg, to, kind === 'move'))
+              this.runOnSelection(side, ps.jobCmd(kind === 'copy' ? 'Copy' : 'Move', arg, to))
+            }
+          : undefined,
     })
   }
 
@@ -1066,7 +1104,8 @@ class Store {
     const names = this.targets()
     if (names.length === 0) return
     const side = this.state.active
-    const fs = this.panel().provider === 'FileSystem'
+    const provider = this.panel().provider
+    const fs = provider === 'FileSystem'
     const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
     const arg = this.pathsArg(names)
     this.openDialog({
@@ -1075,8 +1114,82 @@ class Store {
       message: permanent || !fs ? `Delete ${what} permanently? This cannot be undone.` : `Move ${what} to the Recycle Bin?`,
       confirmLabel: 'Delete',
       danger: permanent || !fs,
-      onConfirm: () => this.runOnSelection(side, ps.deleteCmd(arg, permanent, fs)),
+      onConfirm: () =>
+        this.runOnSelection(side, provider === 'Archive' ? ps.archiveRemoveCmd(arg) : ps.deleteCmd(arg, permanent, fs)),
       onJob: fs ? () => this.runOnSelection(side, ps.jobCmd(permanent ? 'Delete' : 'Recycle', arg)) : undefined,
+    })
+  }
+
+  /** Alt+F5: pack the selection into a zip archive, proposed in the other panel's folder. */
+  private pack(): void {
+    const side = this.state.active
+    const p = this.panel()
+    const names = this.targets()
+    if (names.length === 0) return
+    if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Only files and folders can be packed')
+    const o = this.panel(other(side))
+    // Never propose a zip inside a zip: then the archive goes next to the source.
+    const dir = o.provider === 'FileSystem' ? o.path : p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : p.path
+    const items = p.entries.filter((e) => e !== UP && names.includes(e.n))
+    const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
+    const arg = this.pathsArg(names)
+    this.openDialog({
+      kind: 'input',
+      title: `Pack ${what}`,
+      label: 'Into zip archive (added to if it exists)',
+      value: joinPath(/^[a-z]:$/i.test(dir) ? dir + '\\' : dir, ps.packName(items, p.path)),
+      onSubmit: (to) => {
+        to = to.trim()
+        if (!to) return
+        // The cursor goes to the new archive in the panel that shows its folder.
+        for (const s of [other(side), side]) {
+          if (samePath(this.state[s].path, to.replace(/[\\/][^\\/]*$/, ''))) {
+            this.pendingFocus[s] = to.split(/[\\/]/).pop() ?? null
+            break
+          }
+        }
+        this.runOnSelection(side, ps.packCmd(arg, to))
+      },
+      onJob: (to) => {
+        to = to.trim()
+        if (to) this.runOnSelection(side, ps.jobCmd('Pack', arg, to))
+      },
+    })
+  }
+
+  /**
+   * Alt+F6: unpack. Selected zip files are unpacked into the other panel's folder; inside an archive
+   * the selected entries are copied out there.
+   */
+  private unpack(): void {
+    const side = this.state.active
+    const p = this.panel()
+    const names = this.targets()
+    if (names.length === 0) return
+    const dest = this.panel(other(side)).path
+    const arg = this.pathsArg(names)
+    if (p.provider === 'Archive') {
+      const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
+      return this.openDialog({
+        kind: 'input',
+        title: `Unpack ${what}`,
+        label: 'To folder',
+        value: dest,
+        onSubmit: (to) => to.trim() && this.runOnSelection(side, ps.archiveCopyCmd(arg, to.trim(), false)),
+        onJob: (to) => to.trim() && this.runOnSelection(side, ps.jobCmd('Extract', arg, to.trim())),
+      })
+    }
+    const zips = names.filter((n) => /\.zip$/i.test(n))
+    if (p.provider !== 'FileSystem' || zips.length === 0) return this.flash('Select zip archives to unpack')
+    if (zips.length < names.length) return this.flash('Only zip archives can be unpacked: deselect the other items')
+    const what = zips.length === 1 ? `"${zips[0]}"` : `${zips.length} archives`
+    this.openDialog({
+      kind: 'input',
+      title: `Unpack ${what}`,
+      label: 'To folder',
+      value: dest,
+      onSubmit: (to) => to.trim() && this.runOnSelection(side, ps.unpackCmd(arg, to.trim())),
+      onJob: (to) => to.trim() && this.runOnSelection(side, ps.jobCmd('Unpack', arg, to.trim())),
     })
   }
 

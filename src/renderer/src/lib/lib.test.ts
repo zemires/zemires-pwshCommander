@@ -9,7 +9,36 @@ import { iconKey } from './icons'
 import { fontStack, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
-import { jobCmd } from './ps'
+import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd } from './ps'
+
+describe('zip archives', () => {
+  const e = (n: string, d = false): Entry => ({ n, d, s: 0, m: 0, a: '' })
+
+  it('recognises paths that are or go through a zip file', () => {
+    expect(isArchivePath('C:\\x\\a.zip')).toBe(true)
+    expect(isArchivePath('C:\\x\\A.ZIP\\sub\\f.txt')).toBe(true)
+    expect(isArchivePath('C:\\x\\a.zipper')).toBe(false)
+    expect(isArchivePath('C:\\x\\zip')).toBe(false)
+  })
+
+  it('proposes an archive name from the selection or the folder', () => {
+    expect(packName([e('report.final.txt')], 'C:\\docs')).toBe('report.final.zip')
+    expect(packName([e('src', true)], 'C:\\proj')).toBe('src.zip')
+    expect(packName([e('a.txt'), e('b.txt')], 'C:\\work\\photos\\')).toBe('photos.zip')
+    expect(packName([e('a'), e('b')], 'C:\\')).toBe('C.zip')
+  })
+
+  it('generates the archive commands', () => {
+    expect(packCmd("'a','b'", "D:\\t\\it's.zip")).toBe("Compress-PcArchive -LiteralPath 'a','b' -DestinationPath 'D:\\t\\it''s.zip'")
+    expect(archiveCopyCmd('$selPaths', 'C:\\a.zip\\sub', true)).toBe("Move-PcArchiveItem -LiteralPath $selPaths -Destination 'C:\\a.zip\\sub'")
+  })
+
+  it('gives files inside archives their extension icon', () => {
+    expect(iconKey(e('x.PDF'), 'C:\\a.zip', 'Archive')).toMatchObject({ key: '.pdf', kind: 'ext' })
+    expect(iconKey(e('setup.exe'), 'C:\\a.zip', 'Archive')).toMatchObject({ key: '.exe', kind: 'ext' })
+    expect(iconKey(e('sub', true), 'C:\\a.zip', 'Archive')).toMatchObject({ key: 'dir' })
+  })
+})
 
 describe('quick filter and search', () => {
   const names = (re: RegExp | null, list: string[]): string[] => list.filter((n) => re?.test(n))

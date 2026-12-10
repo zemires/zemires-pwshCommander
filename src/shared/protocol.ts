@@ -21,6 +21,11 @@ export interface Listing {
   parent: string | null
   errors: number
   items: Entry[]
+  /**
+   * Set when the folder is inside a zip archive (provider "Archive"): the archive file. Its path
+   * continues past the archive's name, e.g. C:\dir\backup.zip\sub.
+   */
+  archive?: string
 }
 
 export interface DriveInfo {

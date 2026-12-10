@@ -71,6 +71,8 @@ internal sealed class Lister : IDisposable
 
     public object List(string path)
     {
+        // A folder inside a zip archive (or the archive itself, opened like a folder).
+        if (ArchivePath.TrySplit(path, out var zip, out var inner)) return Archive.List(zip, inner);
         var result = Run(ListScript, path);
         if (result.Count == 0) throw new InvalidOperationException("Path not found: " + path);
         var r = result[0];
@@ -142,6 +144,7 @@ internal sealed class Lister : IDisposable
     /// <summary>Head of a file for the quick viewer (F3). Returns text, or null for binary content.</summary>
     public object Read(string path, int maxBytes)
     {
+        if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0) return Archive.Read(zip, inner, maxBytes);
         var result = Run("param($p) Convert-Path -LiteralPath $p -ErrorAction Stop", path);
         var full = result.Count > 0 ? result[0].BaseObject as string : null;
         if (full is null || !File.Exists(full)) throw new InvalidOperationException("Not a file: " + path);
@@ -149,6 +152,12 @@ internal sealed class Lister : IDisposable
         var len = fs.Length;
         var buf = new byte[(int)Math.Min(len, maxBytes)];
         var read = fs.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
+        return Head(full, len, buf, read);
+    }
+
+    /// <summary>The viewer's reply for the first bytes of a file: text, or binary = true.</summary>
+    internal static object Head(string full, long len, byte[] buf, int read)
+    {
         var binary = false;
         for (var i = 0; i < Math.Min(read, 8000); i++) if (buf[i] == 0) { binary = true; break; }
         string? text = null;
@@ -168,6 +177,7 @@ internal sealed class Lister : IDisposable
     /// </summary>
     public object DirSize(string path)
     {
+        if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0) return Archive.DirSize(zip, inner);
         var result = Run("param($p) Convert-Path -LiteralPath $p -ErrorAction Stop", path);
         var full = result.Count > 0 ? result[0].BaseObject as string : null;
         if (full is null || !Directory.Exists(full)) throw new InvalidOperationException("Not a folder: " + path);

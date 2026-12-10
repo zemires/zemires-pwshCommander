@@ -120,6 +120,18 @@ Background jobs:
 - `Jobs.cs` watches every job in the session, including ones the user starts. `init.ps1` hands it `Get-Job` at each prompt, because only the pipeline thread may run cmdlets. A timer then polls state and the last progress record while anything runs, and sends `jobs` events with the 10 newest.
 - Cancel is the `jobStop` op (`Job.StopJob` off the pipeline thread), so it works while a foreground command runs. The store reloads both panels when a job finishes.
 
+Zip archives open like folders (Enter on a `.zip`):
+- Paths continue past the archive's name, as in TC: `C:\dir\backup.zip\sub\file.txt`. `ArchivePath.TrySplit` (`Archive.cs`) splits at the first existing `.zip` file, and `Lister.List/Read/DirSize` hand those paths to `Archive`, which reads them with `System.IO.Compression`. Folders may exist only implicitly, through entry names.
+- The listing has provider `"Archive"` and `archive` (the zip file). pwsh cannot enter an archive, so `syncShell` keeps the shell in the archive's folder. The `loc` handler ignores the echo of our own cd (`samePath(e.path, shellLocation)`), or the panel would follow the shell out of the archive.
+- Operations are typed commands, like everything else: binary cmdlets in `ArchiveCmdlets.cs`, exported because `init.ps1` imports the DLL as a module.
+  - `Copy-`/`Move-`/`Remove-`/`Rename-`/`Invoke-PcArchiveItem` and `New-PcArchiveFolder`.
+  - `Compress-PcArchive` (Alt+F5 `pack`): it adds to an existing zip.
+  - `Expand-PcArchive` (Alt+F6 `unpack`): inside an archive, `unpack` copies the selected entries out instead.
+  - The store picks them when either panel, or a typed destination (`ps.isArchivePath`), involves an archive. Their destination is always a folder; one item failing does not stop the rest.
+- `ArchiveOps` opens each archive once per operation, in Update mode if it is written. ZipArchive rewrites the whole file on dispose, and buffers entries read from an archive it also writes. It refuses copying onto the same place or a folder into itself. It does not follow junctions.
+- Shift+Enter in the pack and unpack dialogs runs them as jobs: `Start-PcJob Pack|Unpack|Extract` (Extract copies entries out of an archive). The thread job imports the bridge module and runs the same cmdlets, whose `Write-Progress` the jobs dropdown shows.
+- Inside archives there are no copy/move/delete jobs, edit (F4) or find (Alt+F7), and delete is permanent.
+
 File icons come from the bridge's `icons` op (`Icons.cs`, `SHGetFileInfo` on a dedicated STA thread, PNG data URLs). Electron's `app.getFileIcon` gives no folder icons. `lib/icons.ts` keys them by extension, so only exe/lnk/ico-like files and read-only/system folders fetch their own icon.
 
 `%APPDATA%\pwshCommander\startup.ps1` is dot-sourced into the session after the bridge loads. Your normal `$PROFILE` loads too.

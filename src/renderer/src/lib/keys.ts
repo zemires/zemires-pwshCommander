@@ -122,6 +122,8 @@ export const DEFAULT_KEYS: Record<string, string> = {
   ContextMenu: 'contextMenu',
   'Ctrl+Shift+F10': 'shellMenu',
   'Alt+Enter': 'properties',
+  'Alt+F5': 'pack',
+  'Alt+F6': 'unpack',
 }
 
 /** Keys the app keeps even while the terminal has focus. */
