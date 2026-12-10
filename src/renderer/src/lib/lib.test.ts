@@ -3,6 +3,43 @@ import type { Entry } from '@shared/protocol'
 import { formatSize, joinPath, maskToRegExp, samePath, sortEntries, splitExt } from './entries'
 import { cmdLineToken, copyCmd, deleteCmd, editCmd, openCmd, pathsArg, q } from './ps'
 import { buildKeymap, chord, printable } from './keys'
+import { iconKey } from './icons'
+import { fontStack, listMetrics } from './layout'
+import { mergeConfig } from '@shared/config'
+
+describe('icons', () => {
+  it('shares icons by extension, keeps own icons per file', () => {
+    expect(iconKey(e('Report.PDF'), 'C:\\x', 'FileSystem')).toEqual({ key: '.pdf', path: 'C:\\x\\Report.PDF', kind: 'ext' })
+    expect(iconKey(e('README'), 'C:\\x', 'FileSystem')?.key).toBe('noext')
+    expect(iconKey(e('Tool.exe'), 'C:\\x', 'FileSystem')).toEqual({ key: 'c:\\x\\tool.exe', path: 'C:\\x\\Tool.exe', kind: 'path' })
+    expect(iconKey(e('d', true), 'C:\\x', 'FileSystem')?.kind).toBe('dir')
+    expect(iconKey(e('Desktop', true, 0, 0, 'r'), 'C:\\u', 'FileSystem')?.key).toBe('c:\\u\\desktop')
+    expect(iconKey(e('Software', true), 'HKCU:\\', 'Registry')?.kind).toBe('dir')
+    expect(iconKey(e('value'), 'Env:\\', 'Environment')).toBeNull()
+  })
+})
+
+describe('layout & config', () => {
+  it('derives row height and columns from the font size', () => {
+    expect(listMetrics(13, true).row).toBe(21)
+    expect(listMetrics(9, false).row).toBe(18)
+    expect(listMetrics(13, true).columns.startsWith('16px ')).toBe(true)
+    expect(listMetrics(13, false).columns.startsWith('minmax')).toBe(true)
+  })
+
+  it('builds font stacks', () => {
+    expect(fontStack('', 'monospace')).toBe('monospace')
+    expect(fontStack('Fira Code', 'monospace')).toBe('"Fira Code", monospace')
+    expect(fontStack("'X'", 'serif')).toBe("'X', serif")
+  })
+
+  it('migrates fontSize and clamps font settings', () => {
+    const c = mergeConfig({ fontSize: 15, listFontSize: 99, terminalLineHeight: Number.NaN } as never)
+    expect(c.terminalFontSize).toBe(15)
+    expect(c.listFontSize).toBe(24)
+    expect(c.terminalLineHeight).toBe(1)
+  })
+})
 
 const e = (n: string, d = false, s = 0, m = 0, a = ''): Entry => ({ n, d, s, m, a })
 

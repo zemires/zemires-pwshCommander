@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PwshSession } from './session'
-import { IPC } from '../shared/ipc'
+import { IPC, type IconRequest } from '../shared/ipc'
 import { DEFAULT_CONFIG, mergeConfig, type Config } from '../shared/config'
 import type { BridgeOp, PanelSnapshot } from '../shared/protocol'
 
@@ -103,6 +103,28 @@ ipcMain.handle(IPC.request, async (_e, op: BridgeOp, args: Record<string, unknow
   return session.request(op, args as any)
 })
 ipcMain.handle(IPC.config, () => loadConfig())
+ipcMain.handle(IPC.saveConfig, (_e, patch: Partial<Config>) => {
+  // Keep whatever else the user has in the file (comments are not supported by JSON anyway).
+  let raw: Record<string, unknown> = {}
+  try {
+    if (existsSync(configPath)) raw = JSON.parse(readFileSync(configPath, 'utf8'))
+  } catch {
+    raw = {}
+  }
+  const next: Record<string, unknown> = { ...raw, ...patch }
+  delete next.fontSize // superseded by terminalFontSize
+  mkdirSync(configDir, { recursive: true })
+  writeFileSync(configPath, JSON.stringify(next, null, 2))
+  return mergeConfig(next)
+})
+
+// Shell icons come from the bridge (SHGetFileInfo inside pwsh): Electron's app.getFileIcon
+// returns a generic file icon for folders on Windows.
+ipcMain.handle(IPC.icons, async (_e, items: IconRequest[]) => {
+  if (!session) return {}
+  return session.request('icons', { items })
+})
+
 ipcMain.handle(IPC.openConfig, async () => {
   if (!existsSync(configPath)) {
     mkdirSync(configDir, { recursive: true })

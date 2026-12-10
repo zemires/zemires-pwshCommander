@@ -6,6 +6,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { store } from './store'
 import { useStore } from './useStore'
 import { chord, TERMINAL_KEYS } from './lib/keys'
+import { fontStack } from './lib/layout'
 
 // zemires palette for ANSI: warm near-black canvas, cyan stays the brightest accent.
 const THEME: ITheme = {
@@ -32,30 +33,52 @@ const THEME: ITheme = {
   brightWhite: '#f1f2f2',
 }
 
-// Design-system font first; installed Nerd Font variants supply prompt glyphs (oh-my-posh, starship).
-const FONT =
-  '"Caskaydia Cove", "CaskaydiaCove Nerd Font", "CaskaydiaCove NF", "CaskaydiaMono Nerd Font", "Cascadia Code NF", "Cascadia Code", Consolas, monospace'
+// Installed Nerd Font variants supply prompt glyphs (oh-my-posh, starship) after the chosen font.
+const FALLBACK =
+  '"CaskaydiaCove Nerd Font", "CaskaydiaCove NF", "CaskaydiaMono Nerd Font", "Cascadia Code NF", "Cascadia Code", Consolas, monospace'
+
+interface FontOptions {
+  fontFamily: string
+  fontSize: number
+  lineHeight: number
+  fontWeight: 300 | 'normal'
+}
+
+/** "" = design-system font (Caskaydia Cove, variable weight, used at 300 like --text-terminal). */
+function fontOptions(family: string, fontSize: number, lineHeight: number): FontOptions {
+  const f = family.trim()
+  return f
+    ? { fontFamily: fontStack(f, FALLBACK), fontSize, lineHeight, fontWeight: 'normal' }
+    : { fontFamily: `"Caskaydia Cove", ${FALLBACK}`, fontSize, lineHeight, fontWeight: 300 }
+}
+
+/** Wait for a web font so xterm measures the right cell size. Installed fonts resolve immediately. */
+async function loadFont(o: FontOptions): Promise<void> {
+  await document.fonts.load(`${o.fontWeight === 300 ? 300 : 400} ${o.fontSize}px ${o.fontFamily}`).catch(() => undefined)
+}
 
 export function Terminal(): React.JSX.Element {
   const host = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
+  const fitRef = useRef<FitAddon | null>(null)
   const focus = useStore((s) => s.focus)
-  const fontSize = useStore((s) => s.config.fontSize)
+  const fontFamily = useStore((s) => s.config.terminalFontFamily)
+  const fontSize = useStore((s) => s.config.terminalFontSize)
+  const lineHeight = useStore((s) => s.config.terminalLineHeight)
 
   useEffect(() => {
     let disposed = false
     const cleanups: (() => void)[] = []
 
     void (async () => {
-      await document.fonts.load(`${fontSize}px "Caskaydia Cove"`).catch(() => undefined)
+      const c = store.get().config
+      const font = fontOptions(c.terminalFontFamily, c.terminalFontSize, c.terminalLineHeight)
+      await loadFont(font)
       if (disposed || !host.current) return
 
       const term = new XTerm({
-        fontFamily: FONT,
-        fontSize,
-        fontWeight: 300,
+        ...font,
         fontWeightBold: 600,
-        lineHeight: 1.15,
         theme: THEME,
         cursorBlink: true,
         cursorStyle: 'bar',
@@ -65,6 +88,7 @@ export function Terminal(): React.JSX.Element {
       })
       termRef.current = term
       const fit = new FitAddon()
+      fitRef.current = fit
       term.loadAddon(fit)
       term.loadAddon(new Unicode11Addon())
       term.unicode.activeVersion = '11'
@@ -122,10 +146,29 @@ export function Terminal(): React.JSX.Element {
       cleanups.forEach((f) => f())
       termRef.current?.dispose()
       termRef.current = null
+      fitRef.current = null
     }
-    // Font size changes need a restart of the app; the session must not restart on re-render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Created once: the pwsh session must never restart on re-render. Font changes apply below.
   }, [])
+
+  // Live font changes (settings preview): update options, then re-fit so pwsh gets the new size.
+  useEffect(() => {
+    let cancelled = false
+    const font = fontOptions(fontFamily, fontSize, lineHeight)
+    void loadFont(font).then(() => {
+      const t = termRef.current
+      if (cancelled || !t) return
+      if (t.options.fontFamily === font.fontFamily && t.options.fontSize === font.fontSize && t.options.lineHeight === font.lineHeight) return
+      t.options.fontFamily = font.fontFamily
+      t.options.fontSize = font.fontSize
+      t.options.lineHeight = font.lineHeight
+      t.options.fontWeight = font.fontWeight
+      fitRef.current?.fit()
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [fontFamily, fontSize, lineHeight])
 
   useEffect(() => {
     const t = termRef.current

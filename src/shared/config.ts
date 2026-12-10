@@ -23,7 +23,16 @@ export interface Config {
   editorInTerminal: boolean
   /** Terminal share of the window height, 0.15–0.85 */
   terminalHeight: number
-  fontSize: number
+  /** File list font. "" = design-system font (Stack Sans Text). */
+  listFontFamily: string
+  listFontSize: number
+  /** Show the Windows shell icon of each file and folder. */
+  showIcons: boolean
+  /** Terminal font. "" = design-system font (Caskaydia Cove) with Nerd Font fallbacks. */
+  terminalFontFamily: string
+  terminalFontSize: number
+  /** Terminal line height as a multiple of the font size. */
+  terminalLineHeight: number
   /** Chord → action id. Overrides/extends the built-in Total Commander keymap. Use "" to unbind. */
   keys: Record<string, string>
   commands: CustomCommand[]
@@ -38,7 +47,12 @@ export const DEFAULT_CONFIG: Config = {
   editor: 'Start-Process notepad.exe -ArgumentList {path}',
   editorInTerminal: false,
   terminalHeight: 0.4,
-  fontSize: 13,
+  listFontFamily: '',
+  listFontSize: 13,
+  showIcons: true,
+  terminalFontFamily: '',
+  terminalFontSize: 13,
+  terminalLineHeight: 1,
   keys: {},
   commands: [
     {
@@ -50,11 +64,24 @@ export const DEFAULT_CONFIG: Config = {
   hotlist: [],
 }
 
-export function mergeConfig(user: Partial<Config> | null | undefined): Config {
+export const LIMITS = {
+  listFontSize: [9, 24],
+  terminalFontSize: [8, 32],
+  terminalLineHeight: [0.8, 2],
+} as const
+
+const clamp = (v: unknown, [lo, hi]: readonly [number, number], fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback
+
+export function mergeConfig(user: (Partial<Config> & { fontSize?: number }) | null | undefined): Config {
   if (!user || typeof user !== 'object') return { ...DEFAULT_CONFIG }
   return {
     ...DEFAULT_CONFIG,
     ...user,
+    listFontSize: clamp(user.listFontSize, LIMITS.listFontSize, DEFAULT_CONFIG.listFontSize),
+    // `fontSize` was the terminal font size before the settings screen existed.
+    terminalFontSize: clamp(user.terminalFontSize ?? user.fontSize, LIMITS.terminalFontSize, DEFAULT_CONFIG.terminalFontSize),
+    terminalLineHeight: clamp(user.terminalLineHeight, LIMITS.terminalLineHeight, DEFAULT_CONFIG.terminalLineHeight),
     keys: { ...DEFAULT_CONFIG.keys, ...(user.keys ?? {}) },
     commands: Array.isArray(user.commands) ? user.commands : DEFAULT_CONFIG.commands,
     hotlist: Array.isArray(user.hotlist) ? user.hotlist : DEFAULT_CONFIG.hotlist,

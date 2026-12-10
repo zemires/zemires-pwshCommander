@@ -34,6 +34,7 @@ export type Dialog =
   | { kind: 'input'; title: string; label: string; value: string; select?: [number, number]; onSubmit: (v: string) => void }
   | { kind: 'menu'; title: string; items: MenuItem[]; filter: boolean }
   | { kind: 'viewer'; title: string; head: FileHead | null; error: string | null }
+  | { kind: 'settings'; title: string }
 
 export interface State {
   ready: boolean
@@ -92,6 +93,7 @@ export const ACTION_TITLES: Record<string, string> = {
   hotlist: 'Directory hotlist',
   toggleHidden: 'Show / hide hidden files',
   toggleTerminal: 'Focus terminal / panels',
+  settings: 'Settings',
   openConfig: 'Open config.json',
   root: 'Go to root',
 }
@@ -306,6 +308,21 @@ class Store {
 
   openDialog(dialog: Dialog | null): void {
     this.set({ dialog })
+  }
+
+  /** Apply settings for live preview without saving them. */
+  previewConfig(patch: Partial<Config>): void {
+    this.set({ config: { ...this.state.config, ...patch } })
+  }
+
+  async saveConfig(patch: Partial<Config>): Promise<void> {
+    try {
+      const config = await window.pc.saveConfig(patch)
+      this.keymap = buildKeymap(config.keys)
+      this.set({ config })
+    } catch (e) {
+      this.flash(`Could not save settings: ${(e as Error).message}`)
+    }
   }
 
   private cursorEntry(side: Side = this.state.active): Entry | undefined {
@@ -594,11 +611,12 @@ class Store {
     hotlist: () => {
       const side = this.state.active
       const items: MenuItem[] = this.state.config.hotlist.map((path) => ({ label: path, run: () => void this.load(side, path) }))
-      items.push({ label: 'Edit hotlist in config.json…', hint: 'Ctrl+,', run: () => void window.pc.openConfig() })
+      items.push({ label: 'Edit hotlist in config.json…', run: () => void window.pc.openConfig() })
       this.openDialog({ kind: 'menu', title: 'Directory hotlist', items, filter: items.length > 8 })
     },
     toggleTerminal: () => this.setFocus(this.state.focus === 'terminal' ? 'panel' : 'terminal'),
     openConfig: () => void window.pc.openConfig(),
+    settings: () => this.openDialog({ kind: 'settings', title: 'Settings' }),
     commandPalette: () => {
       const keyFor = new Map<string, string>()
       for (const [k, a] of this.keymap) if (!keyFor.has(a)) keyFor.set(a, k)

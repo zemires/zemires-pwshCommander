@@ -2,13 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, type Dialog, type MenuItem } from './store'
 import { useStore } from './useStore'
 import { formatBytes } from './lib/entries'
+import { Settings } from './Settings'
 
 export function DialogHost(): React.JSX.Element | null {
   const d = useStore((s) => s.dialog)
   if (!d) return null
   const close = (): void => store.openDialog(null)
+  // Settings preview live; clicking outside must revert them like Cancel does, so only its own buttons close it.
   return (
-    <div className="overlay" onMouseDown={close}>
+    <div className="overlay" onMouseDown={d.kind === 'settings' ? undefined : close}>
       <div
         className={`dialog dialog-${d.kind}`}
         role="dialog"
@@ -20,6 +22,7 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'input' && <Input d={d} close={close} />}
         {d.kind === 'menu' && <Menu d={d} close={close} />}
         {d.kind === 'viewer' && <Viewer d={d} close={close} />}
+        {d.kind === 'settings' && <Settings close={close} />}
       </div>
     </div>
   )

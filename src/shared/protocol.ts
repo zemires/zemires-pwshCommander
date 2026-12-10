@@ -50,6 +50,14 @@ export interface PanelSnapshot {
 
 export type RunKind = 'typed' | 'silent'
 
+export interface IconRequest {
+  /** Cache key: ".ext", "dir", or a lower-cased full path for items with their own icon. */
+  key: string
+  path: string
+  /** ext: any file with this extension (no disk access). dir: generic folder. path: the item's own icon. */
+  kind: 'ext' | 'dir' | 'path'
+}
+
 /** Requests the app sends, keyed by op, with their reply payloads. */
 export interface BridgeOps {
   list: { args: { path: string }; reply: Listing }
@@ -57,6 +65,8 @@ export interface BridgeOps {
   read: { args: { path: string; max?: number }; reply: FileHead }
   run: { args: { script: string; kind: RunKind }; reply: { success?: boolean } | null }
   cd: { args: { path: string }; reply: { superseded?: boolean } | null }
+  /** Shell icons as PNG data URLs keyed like the requests ("" = none). */
+  icons: { args: { items: IconRequest[] }; reply: Record<string, string> }
 }
 export type BridgeOp = keyof BridgeOps
 

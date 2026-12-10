@@ -93,6 +93,18 @@ describe('PwshSession + bridge', () => {
     expect(bad?.success).toBe(false)
   }, 20000)
 
+  it('extracts shell icons as PNG data URLs', async () => {
+    const r = await s.request('icons', {
+      items: [
+        { key: 'dir', path: 'folder', kind: 'dir' },
+        { key: '.txt', path: join(dir, 'a.txt'), kind: 'ext' },
+        { key: 'pwsh', path: process.env.ComSpec ?? 'C:\\Windows\\System32\\cmd.exe', kind: 'path' },
+      ],
+    })
+    for (const k of ['dir', '.txt', 'pwsh']) expect(r[k]).toMatch(/^data:image\/png;base64,.{100,}/)
+    expect(r.dir).not.toBe(r['.txt'])
+  })
+
   it('reads a file head for the viewer', async () => {
     const h = await s.request('read', { path: join(dir, 'a.txt') })
     expect(h.text).toBe('hello')

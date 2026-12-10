@@ -103,13 +103,14 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Ctrl+H': 'toggleHidden',
   'Ctrl+O': 'toggleTerminal',
   'Ctrl+Shift+P': 'commandPalette',
-  'Ctrl+,': 'openConfig',
+  'Ctrl+,': 'settings',
 }
 
 /** Keys the app keeps even while the terminal has focus. */
 export const TERMINAL_KEYS: Record<string, string> = {
   'Ctrl+O': 'toggleTerminal',
   'Ctrl+Shift+P': 'commandPalette',
+  'Ctrl+,': 'settings',
 }
 
 export function buildKeymap(user: Record<string, string>): Map<string, string> {

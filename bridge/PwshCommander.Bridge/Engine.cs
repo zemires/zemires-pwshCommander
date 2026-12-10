@@ -25,6 +25,7 @@ public static class Engine
 {
     private static Pipe? _pipe;
     private static Lister? _lister;
+    private static Icons? _icons;
     private static readonly ConcurrentQueue<MainRequest> Queue = new();
     private static readonly object QueueLock = new();
     private static volatile bool _inReadLine;
@@ -41,6 +42,7 @@ public static class Engine
         if (_pipe is not null) return;
         _pipe = new Pipe(pipeName);
         _lister = new Lister();
+        _icons = new Icons();
         Selection.Register(globalSessionState);
         _lastLocation = location;
         _pipe.StartReading(OnMessage);
@@ -81,6 +83,14 @@ public static class Engine
             case "read":
                 var max = m.TryGetProperty("max", out var mx) ? mx.GetInt32() : 1 << 20;
                 Background(id, () => _lister!.Read(Str("path"), max));
+                break;
+            case "icons":
+                var items = m.GetProperty("items").Clone();
+                _icons!.Get(items).ContinueWith(t =>
+                {
+                    if (t.IsFaulted) Reply(id, false, null, t.Exception!.InnerException!.Message);
+                    else Reply(id, true, t.Result, null);
+                });
                 break;
             case "run":
                 Enqueue(new MainRequest { Id = id, Kind = Str("kind") == "silent" ? "silent" : "typed", Script = Str("script") });

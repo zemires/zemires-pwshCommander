@@ -5,6 +5,7 @@ import { DialogHost } from './Dialogs'
 import { store } from './store'
 import { useStore } from './useStore'
 import { chord, printable } from './lib/keys'
+import { fontStack, listMetrics } from './lib/layout'
 import icon from './design-system/assets/zemires_icon.svg'
 
 const FKEYS: [string, string, string][] = [
@@ -25,7 +26,18 @@ export function App(): React.JSX.Element {
   const busy = useStore((s) => s.busy)
   const psVersion = useStore((s) => s.psVersion)
   const message = useStore((s) => s.message)
+  const listFontFamily = useStore((s) => s.config.listFontFamily)
+  const listFontSize = useStore((s) => s.config.listFontSize)
+  const showIcons = useStore((s) => s.config.showIcons)
   const panelsRef = useRef<HTMLDivElement>(null)
+  const m = listMetrics(listFontSize, showIcons)
+  const listVars = {
+    '--cols': m.columns,
+    '--row-h': `${m.row}px`,
+    '--icon': `${m.icon}px`,
+    '--list-size': `${m.fontSize}px`,
+    '--list-font': fontStack(listFontFamily, 'var(--font-sans)'),
+  } as React.CSSProperties
 
   // One central keymap for the panels. The terminal handles its own keys (see Terminal.tsx).
   useEffect(() => {
@@ -69,7 +81,10 @@ export function App(): React.JSX.Element {
   }
 
   return (
-    <div className="app" style={{ gridTemplateRows: `auto minmax(0, ${1 - terminalHeight}fr) 5px minmax(0, ${terminalHeight}fr) auto` }}>
+    <div
+      className="app"
+      style={{ ...listVars, gridTemplateRows: `auto minmax(0, ${1 - terminalHeight}fr) 5px minmax(0, ${terminalHeight}fr) auto` }}
+    >
       <div className="topbar">
         <img src={icon} alt="" className="topbar-icon" />
         <span className="topbar-title">pwshCommander</span>
@@ -79,6 +94,19 @@ export function App(): React.JSX.Element {
           <span className="dot" />
           {!ready ? 'starting pwsh…' : busy ? 'running' : `pwsh ${psVersion}`}
         </span>
+        <button
+          className="topbar-button"
+          title="Settings (Ctrl+,)"
+          aria-label="Settings"
+          tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => store.dispatch('settings')}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+          </svg>
+        </button>
       </div>
 
       <div

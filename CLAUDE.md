@@ -35,7 +35,7 @@ There are three processes, plus the pwsh child:
    - `index.ts` coalesces PTY output (one IPC message per tick) and exposes IPC (`src/shared/ipc.ts`).
 2. **Renderer** (`src/renderer`, sandboxed, `window.pc` from the preload):
    - `store.ts` holds all state and every action (TC keymap → action id → PowerShell from `lib/ps.ts`).
-   - `Panel.tsx` is a hand-rolled virtualized list (fixed 22px rows).
+   - `Panel.tsx` is a hand-rolled virtualized list (fixed-height rows, derived from the list font size).
    - `Terminal.tsx` is xterm.js with the WebGL renderer.
 3. **Bridge** (`bridge/PwshCommander.Bridge`, C# `net8.0`, loaded *inside* the user's pwsh):
    - `init.ps1` is **dot-sourced at global scope** on purpose. Its functions and scriptblocks bind to the user's global session state, so a module `.psm1` would break this.
@@ -84,10 +84,15 @@ Behavior:
 
 ## User configuration
 
-`%APPDATA%\pwshCommander\config.json` (opened with Ctrl+,) is merged over `DEFAULT_CONFIG` (`src/shared/config.ts`). It holds:
+`%APPDATA%\pwshCommander\config.json` is merged over `DEFAULT_CONFIG` (`src/shared/config.ts`); `mergeConfig` clamps values to `LIMITS` and maps the legacy `fontSize` to `terminalFontSize`. It holds:
 - `keys`: chord → action id or `cmd:<name>`; `""` unbinds a key.
 - `commands`: custom PowerShell commands that can use the selection variables.
 - `hotlist`, `editor` (`{path}` placeholder), `editorInTerminal`, start paths and `showHidden`.
+- Fonts: `listFontFamily` / `listFontSize` / `showIcons`, `terminalFontFamily` / `terminalFontSize` / `terminalLineHeight` (`""` family = design-system font).
+
+The Settings dialog (`Settings.tsx`, gear top right or Ctrl+,) edits the font fields. It previews through `store.previewConfig` and writes only on Save (`IPC.saveConfig` patches the raw file). List row height and column widths derive from the font size in `lib/layout.ts` and reach CSS as variables set in `App.tsx`. The terminal applies font changes live via `term.options` plus a re-fit.
+
+File icons come from the bridge's `icons` op (`Icons.cs`, `SHGetFileInfo` on a dedicated STA thread, PNG data URLs). Electron's `app.getFileIcon` gives no folder icons. `lib/icons.ts` keys them by extension, so only exe/lnk/ico-like files and read-only/system folders fetch their own icon.
 
 `%APPDATA%\pwshCommander\startup.ps1` is dot-sourced into the session after the bridge loads. Your normal `$PROFILE` loads too.
 
@@ -103,5 +108,5 @@ Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are 
 
 - Pin exact dependency versions (no `^` / `~`).
 - `node-pty` is external in the main build and ships N-API prebuilds, so no compiler is needed.
-- The bridge compiles against `System.Management.Automation` with `ExcludeAssets=runtime`, because the hosting pwsh provides it.
+- The bridge compiles against `System.Management.Automation` and `System.Drawing.Common` with `ExcludeAssets=runtime`, because the hosting pwsh provides both.
 - Quote PowerShell literals with `q()` (TS) or `Engine.Quote` (C#). Both also double typographic single quotes, which PowerShell treats as quotes.
