@@ -1,0 +1,377 @@
+/*
+ * zemires Design System tokens.
+ * Source: "zemires Design System" (claude.ai artifact N6JTekjGEbEtnnuzfgxaVw, project/tokens.css).
+ * Dark is the default theme; light applies via data-theme="light" / "zem-light", the .zem-light class,
+ * or the OS preference when no data-theme is set.
+ */
+
+/* Variable WOFF2 webfonts, weights 200–700 in one file each. */
+/* Stack Sans Text: text and headings. */
+@font-face {
+  font-family: "Stack Sans Text";
+  src: url("./fonts/StackSansText-VariableFont_wght.woff2") format("woff2");
+  font-weight: 200 700;
+  font-style: normal;
+  font-display: swap;
+}
+/* Caskaydia Cove: code, fixed-width data, terminal output. */
+@font-face {
+  font-family: "Caskaydia Cove";
+  src: url("./fonts/CaskaydiaCove-VariableFont_wght.woff2") format("woff2");
+  font-weight: 200 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* ---- Brand palette ---- */
+  --zem-blue: #00b6f1;        /* signature cyan: the dot, the period, the accent */
+  --zem-blue-press: #00a0d6;  /* press / hover on fill */
+  --zem-blue-soft: #33c6f4;   /* hover on text */
+  --zem-black: #28211f;       /* wordmark near-black (warm) */
+  --zem-white: #f1f2f2;       /* off-white */
+  --zem-gray: #e2e0df;        /* icon backplate */
+
+  /* ---- Dark surface ramp (warm near-black) ---- */
+  --zem-ink-900: #141210;
+  --zem-ink-800: #1e1a18;
+  --zem-ink-700: #28211f;
+  --zem-ink-600: #2e2824;
+  --zem-ink-500: #423b36;
+  --zem-muted: #89817b;       /* 4.89:1 on ink-900, 4.51:1 on ink-800 */
+  --zem-muted-2: #4a4540;     /* below 3:1: decorative labels only */
+
+  /* ---- Light surface ramp ---- */
+  --zem-paper: #f0eeec;        /* warm paper page (since 09.11.2026, was #f1f2f2) */
+  --zem-paper-2: #faf8f6;      /* warm-white card: 1.09:1 on the page, so cards keep their hairline border */
+  --zem-paper-border: #d6d0ca; /* warm light border */
+
+  /* ---- Semantic aliases (dark) ---- */
+  --surface-page: var(--zem-ink-900);
+  --surface-card: var(--zem-ink-800);
+  --surface-raised: var(--zem-ink-700);
+  --border-hairline: var(--zem-ink-600);
+  --border-strong: var(--zem-ink-500);
+  /* App chrome (top bar, side navigation): brand black in the light theme too. */
+  --surface-bar: var(--zem-ink-800);
+  --text-on-bar: var(--zem-white);
+
+  --text-strong: var(--zem-white);
+  --text-body: #c9c7c4;
+  --text-muted: var(--zem-muted);
+  --text-faint: var(--zem-muted-2);
+  --text-accent: var(--zem-blue);
+  --text-on-accent: #07151b;
+
+  --accent: var(--zem-blue);
+  --accent-press: var(--zem-blue-press);
+  --accent-soft: var(--zem-blue-soft);
+  --focus-ring: rgba(0, 182, 241, 0.45);
+
+  /* ---- Links (4.5:1+ on page, card and raised in both themes). Underlined in running text;
+     visited colour only for content links (docs, articles), not for app navigation. ---- */
+  --link: var(--zem-blue);
+  --link-hover: var(--zem-blue-soft);
+  --link-active: var(--zem-blue-press);
+  --link-visited: #b597ff;
+  --link-underline: rgba(0, 182, 241, 0.5);
+
+  /* ---- Status (product UI only; always paired with a label or icon) ---- */
+  --status-ok: #5cbf8a;
+  --status-ok-soft: rgba(92, 191, 138, 0.14);
+  --status-warn: #e0a548;
+  --status-warn-soft: rgba(224, 165, 72, 0.14);
+  --status-crit: #f07468;
+  --status-crit-soft: rgba(224, 86, 74, 0.16);
+
+  /* ---- Important surfaces ---- */
+  /* Deep-cyan panel for important content (key finding, decision needed); one or two per view. */
+  --surface-important: #181A1D;
+  --border-important: var(--zem-blue);
+  /* Text, links and icons on surface-important (14.0:1 dark / 7.9:1 light), and secondary text (8.3:1 / 5.2:1). */
+  --text-on-important: var(--text-strong);
+  --text-on-important-muted: #9cc3cf;
+  /* Solid pink spotlight for the single most important item per view. Never white text on it. */
+  --surface-important-strong: #ff4e9b;
+  --border-important-strong: #ff0572;
+  --text-on-highlight-strong: var(--text-on-accent);
+
+  /* ---- Draw colours (drawings, slides, diagrams) ---- */
+  --draw-blue: #00b6f1ff;
+  --draw-pink: #ff4e9bff;
+  --draw-yellow: #ffd93dff;
+  --draw-dark: #1e1e1eff;
+  --draw-light: #f5f5f5ff;
+
+  /* ---- Category / tag pills (Pill color=...): text and 1px border on a soft tint. Categories only, never status. ---- */
+  --tag-blue: var(--draw-blue);
+  --tag-blue-soft: rgba(0, 182, 241, 0.14);
+  --tag-dark-blue: #7aa2ff;
+  --tag-dark-blue-soft: rgba(47, 95, 214, 0.18);
+  --tag-pink: var(--draw-pink);       /* 4.28:1 on surface-raised: prefer another colour there */
+  --tag-pink-soft: rgba(255, 78, 155, 0.14);
+  --tag-yellow: var(--draw-yellow);
+  --tag-yellow-soft: rgba(255, 217, 61, 0.14);
+  --tag-green: #6cc77e;
+  --tag-green-soft: rgba(108, 199, 126, 0.14);
+  --tag-orange: #ff9f45;
+  --tag-orange-soft: rgba(255, 159, 69, 0.14);
+  --tag-purple: #b597ff;
+  --tag-purple-soft: rgba(181, 151, 255, 0.14);
+  --tag-red: #ff7a7a;
+  --tag-red-soft: rgba(255, 122, 122, 0.14);
+
+  /* ---- Typography ---- */
+  --font-sans: "Stack Sans Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: "Caskaydia Cove", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fs-display: 3.5rem;
+  --fs-h1: 2.25rem;
+  --fs-h2: 1.625rem;
+  --fs-h3: 1.25rem;
+  --fs-body-lg: 1.0625rem;
+  --fs-body: 0.9375rem;
+  --fs-small: 0.8125rem;
+  --fs-caption: 0.75rem;
+  --fs-eyebrow: 0.75rem;
+  --lh-tight: 1.1;
+  --lh-snug: 1.3;
+  --lh-normal: 1.55;
+  --lh-relaxed: 1.7;
+  --ls-tight: -0.02em;
+  --ls-normal: 0;
+  --ls-wide: 0.06em;
+  --ls-eyebrow: 0.14em;
+  --text-fs-display: 400 3.5rem/1.4 var(--font-sans);
+  --text-fs-h1: 400 2.25rem/1.4 var(--font-sans);
+  --text-fs-h2: 400 1.625rem/1.4 var(--font-sans);
+  --text-fs-h3: 400 1.25rem/1.4 var(--font-sans);
+  --text-fs-body-lg: 400 1.0625rem/1.4 var(--font-sans);
+  --text-fs-body: 400 0.9375rem/1.4 var(--font-sans);
+  --text-fs-small: 400 0.8125rem/1.4 var(--font-sans);
+  --text-fs-caption: 400 0.75rem/1.4 var(--font-sans);
+  --text-fs-eyebrow: 400 0.75rem/1.4 var(--font-sans);
+  --text-code-inline: 300 0.875em/1.4 var(--font-mono); /* inline code in running text: identifiers, file names, commands; size follows the text */
+  --text-code-block: 300 0.8125rem/1.6 var(--font-mono); /* code blocks and snippets; keep lines under ~100 characters */
+  --text-terminal: 300 0.8125rem/1.5 var(--font-mono);   /* terminal and log output; prompt and errors may use weight 600 */
+
+  /* ---- Spacing (4px base) ---- */
+  --sp-0: 0;
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.5rem;
+  --sp-6: 2rem;
+  --sp-7: 3rem;
+  --sp-8: 4rem;
+  --sp-9: 6rem;
+
+  /* ---- Radii ---- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
+
+  /* ---- Layout ---- */
+  --container: 1120px;
+  --container-narrow: 760px;
+
+  /* ---- Effects ---- */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 18px 50px rgba(0, 0, 0, 0.45);
+  --shadow-glow: 0 0 0 1px rgba(0, 182, 241, 0.25), 0 8px 30px rgba(0, 182, 241, 0.18);
+  --glow-blue: radial-gradient(circle, rgba(0, 182, 241, 0.18) 0%, transparent 70%);
+
+  /* ---- Product tag: which artwork ProductTag shows ---- */
+  --product-tag-white: block;
+  --product-tag-black: none;
+
+  /* ---- Motion ---- */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 360ms;
+
+  color-scheme: dark;
+}
+
+/* ---- Light theme ---- */
+:root[data-theme="light"],
+:root[data-theme="zem-light"],
+.zem-light {
+  --surface-page: var(--zem-paper);
+  --surface-card: var(--zem-paper-2);
+  --surface-raised: #ffffff;
+  --border-hairline: var(--zem-paper-border);
+  --border-strong: #b9b1aa;
+  --surface-bar: var(--zem-black);
+  --text-on-bar: var(--zem-white);
+
+  --text-strong: var(--zem-black);
+  --text-body: #3a3431;
+  --text-muted: #6e6761;
+  --text-faint: #a09a94;
+  /* zem-blue is only ~2.1:1 on paper: use it for large or non-essential text; links use the link tokens. */
+  --text-accent: var(--zem-blue);
+
+  /* Darker cyan for links: zem-blue is 2.1:1 on paper. */
+  --link: #006f94;
+  --link-hover: #00506b;
+  --link-active: #003f55;
+  --link-visited: #6a3fcf;
+  --link-underline: rgba(0, 111, 148, 0.45);
+
+  /* Status and tag pills sit on solid pastel tints. */
+  --status-ok: #145f33;
+  --status-ok-soft: #c6ecd2;
+  --status-warn: #6e4300;
+  --status-warn-soft: #ffdf9e;
+  --status-crit: #9a2a20;
+  --status-crit-soft: #ffd0cb;
+
+  /* Solid cyan important panel with near-black text. */
+  --surface-important: var(--zem-blue);
+  --border-important: #0090c0;
+  --text-on-important: var(--text-on-accent);
+  --text-on-important-muted: #0b3a4a;
+
+  /* Tag text darkens on paper: the bright draw colours are unreadable as text there. */
+  --tag-blue: #005a78;
+  --tag-blue-soft: #c4ecfb;
+  --tag-dark-blue: #1f3a8a;
+  --tag-dark-blue-soft: #d2dcff;
+  --tag-pink: #9e0050;
+  --tag-pink-soft: #ffd0e4;
+  --tag-yellow: #5a4200;
+  --tag-yellow-soft: #ffe270;
+  --tag-green: #165e2c;
+  --tag-green-soft: #c6ecce;
+  --tag-orange: #8a3c06;
+  --tag-orange-soft: #ffd7b0;
+  --tag-purple: #5a32b8;
+  --tag-purple-soft: #e1d5ff;
+  --tag-red: #9c1d14;
+  --tag-red-soft: #ffcdc9;
+
+  --shadow-sm: 0 1px 2px rgba(40, 33, 31, 0.08);
+  --shadow-md: 0 6px 20px rgba(40, 33, 31, 0.12);
+  --shadow-lg: 0 18px 50px rgba(40, 33, 31, 0.18);
+
+  --product-tag-white: none;
+  --product-tag-black: block;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --surface-page: var(--zem-paper);
+    --surface-card: var(--zem-paper-2);
+    --surface-raised: #ffffff;
+    --border-hairline: var(--zem-paper-border);
+    --border-strong: #b9b1aa;
+    --surface-bar: var(--zem-black);
+    --text-on-bar: var(--zem-white);
+
+    --text-strong: var(--zem-black);
+    --text-body: #3a3431;
+    --text-muted: #6e6761;
+    --text-faint: #a09a94;
+    /* zem-blue is only ~2.1:1 on paper: use it for large or non-essential text; links use the link tokens. */
+    --text-accent: var(--zem-blue);
+
+    /* Darker cyan for links: zem-blue is 2.1:1 on paper. */
+    --link: #006f94;
+    --link-hover: #00506b;
+    --link-active: #003f55;
+    --link-visited: #6a3fcf;
+    --link-underline: rgba(0, 111, 148, 0.45);
+
+    /* Status and tag pills sit on solid pastel tints. */
+    --status-ok: #145f33;
+    --status-ok-soft: #c6ecd2;
+    --status-warn: #6e4300;
+    --status-warn-soft: #ffdf9e;
+    --status-crit: #9a2a20;
+    --status-crit-soft: #ffd0cb;
+
+    /* Solid cyan important panel with near-black text. */
+    --surface-important: var(--zem-blue);
+    --border-important: #0090c0;
+    --text-on-important: var(--text-on-accent);
+    --text-on-important-muted: #0b3a4a;
+
+    /* Tag text darkens on paper: the bright draw colours are unreadable as text there. */
+    --tag-blue: #005a78;
+    --tag-blue-soft: #c4ecfb;
+    --tag-dark-blue: #1f3a8a;
+    --tag-dark-blue-soft: #d2dcff;
+    --tag-pink: #9e0050;
+    --tag-pink-soft: #ffd0e4;
+    --tag-yellow: #5a4200;
+    --tag-yellow-soft: #ffe270;
+    --tag-green: #165e2c;
+    --tag-green-soft: #c6ecce;
+    --tag-orange: #8a3c06;
+    --tag-orange-soft: #ffd7b0;
+    --tag-purple: #5a32b8;
+    --tag-purple-soft: #e1d5ff;
+    --tag-red: #9c1d14;
+    --tag-red-soft: #ffcdc9;
+
+    --shadow-sm: 0 1px 2px rgba(40, 33, 31, 0.08);
+    --shadow-md: 0 6px 20px rgba(40, 33, 31, 0.12);
+    --shadow-lg: 0 18px 50px rgba(40, 33, 31, 0.18);
+
+    --product-tag-white: none;
+    --product-tag-black: block;
+
+    color-scheme: light;
+  }
+}
+
+/* ---- Type styles ---- */
+.fs-display { font: var(--text-fs-display); }
+.fs-h1 { font: var(--text-fs-h1); }
+.fs-h2 { font: var(--text-fs-h2); }
+.fs-h3 { font: var(--text-fs-h3); }
+.fs-body-lg { font: var(--text-fs-body-lg); }
+.fs-body { font: var(--text-fs-body); }
+.fs-small { font: var(--text-fs-small); }
+.fs-caption { font: var(--text-fs-caption); }
+.fs-eyebrow { font: var(--text-fs-eyebrow); letter-spacing: var(--ls-eyebrow); }
+.code-inline { font: var(--text-code-inline); font-variant-ligatures: none; }
+.code-block { font: var(--text-code-block); font-variant-ligatures: none; }
+.terminal { font: var(--text-terminal); font-variant-ligatures: none; }
+
+/* ---- Links ----
+ * Zero specificity (:where), so component classes (nav, buttons, tabs) override them.
+ * Visited colour only on content links: add the class "link-content" (docs, articles); app navigation keeps --link.
+ */
+:where(a) {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-underline);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15em;
+  transition: color var(--dur-fast) var(--ease-out), text-decoration-color var(--dur-fast) var(--ease-out);
+}
+:where(a.link-content:visited) { color: var(--link-visited); text-decoration-color: currentColor; }
+:where(a:hover) { color: var(--link-hover); text-decoration-color: currentColor; }
+:where(a:active) { color: var(--link-active); }
+:where(a:focus-visible) { outline: none; border-radius: 2px; box-shadow: 0 0 0 3px var(--focus-ring); text-decoration-color: currentColor; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
+}

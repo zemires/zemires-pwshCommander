@@ -1,0 +1,708 @@
+import type { BridgeEvent, DriveInfo, Entry, FileHead, PanelSnapshot } from '@shared/protocol'
+import type { Config, CustomCommand } from '@shared/config'
+import { DEFAULT_CONFIG } from '@shared/config'
+import { UP, joinPath, maskToRegExp, samePath, sortEntries, type SortKey, type SortSpec } from './lib/entries'
+import { buildKeymap } from './lib/keys'
+import * as ps from './lib/ps'
+
+export type Side = 'left' | 'right'
+export const other = (s: Side): Side => (s === 'left' ? 'right' : 'left')
+
+export interface Panel {
+  path: string
+  provider: string
+  parent: string | null
+  raw: Entry[]
+  /** Sorted and filtered; includes the ".." row first when there is a parent. */
+  entries: Entry[]
+  cursor: number
+  selected: ReadonlySet<string>
+  sort: SortSpec
+  loading: boolean
+  error: string | null
+  renaming: boolean
+}
+
+export interface MenuItem {
+  label: string
+  hint?: string
+  run: () => void
+}
+
+export type Dialog =
+  | { kind: 'confirm'; title: string; message: string; confirmLabel: string; danger?: boolean; onConfirm: () => void }
+  | { kind: 'input'; title: string; label: string; value: string; select?: [number, number]; onSubmit: (v: string) => void }
+  | { kind: 'menu'; title: string; items: MenuItem[]; filter: boolean }
+  | { kind: 'viewer'; title: string; head: FileHead | null; error: string | null }
+
+export interface State {
+  ready: boolean
+  psVersion: string
+  active: Side
+  left: Panel
+  right: Panel
+  focus: 'panel' | 'terminal'
+  busy: boolean
+  dialog: Dialog | null
+  config: Config
+  terminalHeight: number
+  showHidden: boolean
+  message: string | null
+}
+
+const emptyPanel = (): Panel => ({
+  path: '',
+  provider: '',
+  parent: null,
+  raw: [],
+  entries: [],
+  cursor: 0,
+  selected: new Set(),
+  sort: { key: 'name', desc: false },
+  loading: true,
+  error: null,
+  renaming: false,
+})
+
+/** Labels for the command palette. */
+export const ACTION_TITLES: Record<string, string> = {
+  view: 'View file',
+  edit: 'Edit file',
+  copy: 'Copy',
+  move: 'Move / rename',
+  rename: 'Rename in place',
+  mkdir: 'New folder',
+  delete: 'Delete (Recycle Bin)',
+  deletePermanent: 'Delete permanently',
+  drivesLeft: 'Drives: left panel',
+  drivesRight: 'Drives: right panel',
+  find: 'Find files',
+  swapPanels: 'Swap panels',
+  openInOther: 'Open in other panel',
+  reread: 'Reread',
+  selectMask: 'Select by mask',
+  deselectMask: 'Deselect by mask',
+  invertSelection: 'Invert selection',
+  selectAll: 'Select all',
+  deselectAll: 'Deselect all',
+  sortName: 'Sort by name',
+  sortExt: 'Sort by extension',
+  sortTime: 'Sort by time',
+  sortSize: 'Sort by size',
+  hotlist: 'Directory hotlist',
+  toggleHidden: 'Show / hide hidden files',
+  toggleTerminal: 'Focus terminal / panels',
+  openConfig: 'Open config.json',
+  root: 'Go to root',
+}
+
+class Store {
+  state: State = {
+    ready: false,
+    psVersion: '',
+    active: 'left',
+    left: emptyPanel(),
+    right: emptyPanel(),
+    focus: 'panel',
+    busy: false,
+    dialog: null,
+    config: DEFAULT_CONFIG,
+    terminalHeight: DEFAULT_CONFIG.terminalHeight,
+    showHidden: DEFAULT_CONFIG.showHidden,
+    message: null,
+  }
+  keymap = buildKeymap({})
+  /** Rows visible per panel; set by the panel component, used for PageUp/PageDown. */
+  pageSize: Record<Side, number> = { left: 20, right: 20 }
+  private listeners = new Set<() => void>()
+  private loadToken: Record<Side, number> = { left: 0, right: 0 }
+  private pendingFocus: Record<Side, string | null> = { left: null, right: null }
+  private shellLocation = ''
+  private returnFocusOnPrompt = false
+  /** Text was put on the command line from a panel (Ctrl+Enter...): Enter in the panel runs it. */
+  private cmdDirty = false
+  private selectionScheduled = false
+  private home = ''
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+  get = (): State => this.state
+
+  private set(patch: Partial<State>): void {
+    this.state = { ...this.state, ...patch }
+    for (const fn of this.listeners) fn()
+  }
+
+  private setPanel(side: Side, patch: Partial<Panel>): void {
+    this.set({ [side]: { ...this.state[side], ...patch } } as Partial<State>)
+    this.scheduleSelection()
+  }
+
+  panel(side: Side = this.state.active): Panel {
+    return this.state[side]
+  }
+
+  // ------------------------------------------------------------------ startup & bridge events
+
+  async init(): Promise<void> {
+    const config = await window.pc.getConfig()
+    this.keymap = buildKeymap(config.keys)
+    this.set({ config, terminalHeight: config.terminalHeight, showHidden: config.showHidden })
+    window.pc.onEvent((e) => this.onEvent(e))
+  }
+
+  /** Called by the terminal once it knows its size. */
+  async startSession(cols: number, rows: number): Promise<void> {
+    const { home } = await window.pc.start(cols, rows)
+    this.home = home
+  }
+
+  private onEvent(e: BridgeEvent): void {
+    switch (e.t) {
+      case 'hello': {
+        this.shellLocation = e.location
+        this.set({ ready: true, psVersion: e.psVersion })
+        const c = this.state.config
+        void this.load('right', c.rightPath || this.home || e.location, { cd: false })
+        void this.load('left', c.leftPath || e.location)
+        break
+      }
+      case 'prompt':
+        this.cmdDirty = false
+        this.shellLocation = e.location
+        this.set({ busy: false })
+        // Location changes arrive as 'loc' events; here we only refresh what the command may have changed.
+        void this.reload('left')
+        void this.reload('right')
+        if (this.returnFocusOnPrompt) {
+          this.returnFocusOnPrompt = false
+          this.setFocus('panel')
+        }
+        break
+      case 'busy':
+        this.cmdDirty = false
+        this.set({ busy: true })
+        break
+      case 'loc':
+        this.shellLocation = e.path
+        if (!samePath(this.panel().path, e.path)) void this.load(this.state.active, e.path, { cd: false })
+        break
+      case 'exit':
+        this.set({ ready: false, message: `pwsh exited (code ${e.code}). Close the window or restart the app.` })
+        break
+      case 'log':
+        console.warn('[bridge]', e.message)
+        break
+    }
+  }
+
+  // ------------------------------------------------------------------ loading
+
+  async load(side: Side, path: string, opts: { focusName?: string; cd?: boolean } = {}): Promise<void> {
+    const token = ++this.loadToken[side]
+    this.setPanel(side, { loading: true })
+    try {
+      const l = await window.pc.request('list', { path })
+      if (token !== this.loadToken[side]) return
+      const p = this.state[side]
+      const entries = this.arrange(l.items, p.sort, l.parent)
+      const focus = opts.focusName ?? this.pendingFocus[side]
+      this.pendingFocus[side] = null
+      let cursor = 0
+      if (focus) cursor = Math.max(0, entries.findIndex((x) => x.n.toLowerCase() === focus.toLowerCase()))
+      this.setPanel(side, {
+        path: l.path,
+        provider: l.provider,
+        parent: l.parent,
+        raw: l.items,
+        entries,
+        cursor,
+        selected: new Set(),
+        loading: false,
+        error: null,
+        renaming: false,
+      })
+      if (side === this.state.active && opts.cd !== false) this.syncShell()
+    } catch (err) {
+      if (token !== this.loadToken[side]) return
+      this.setPanel(side, { loading: false })
+      this.flash((err as Error).message)
+    }
+  }
+
+  /** Re-list keeping cursor and selection by name. Falls back to the nearest existing parent. */
+  async reload(side: Side): Promise<void> {
+    const p = this.state[side]
+    if (!p.path) return
+    const token = ++this.loadToken[side]
+    try {
+      const l = await window.pc.request('list', { path: p.path })
+      if (token !== this.loadToken[side]) return
+      const cur = this.state[side]
+      const entries = this.arrange(l.items, cur.sort, l.parent)
+      const want = this.pendingFocus[side] ?? cur.entries[cur.cursor]?.n
+      this.pendingFocus[side] = null
+      let cursor = want ? entries.findIndex((x) => x.n.toLowerCase() === want.toLowerCase()) : -1
+      if (cursor < 0) cursor = Math.min(cur.cursor, entries.length - 1)
+      const names = new Set(l.items.map((x) => x.n))
+      const selected = new Set([...cur.selected].filter((n) => names.has(n)))
+      this.setPanel(side, { raw: l.items, entries, cursor: Math.max(0, cursor), selected, parent: l.parent, provider: l.provider })
+    } catch {
+      if (token !== this.loadToken[side]) return
+      if (p.parent) void this.load(side, p.parent, { cd: side === this.state.active })
+    }
+  }
+
+  private arrange(items: Entry[], sort: SortSpec, parent: string | null): Entry[] {
+    const sorted = sortEntries(items, sort, this.state.showHidden)
+    return parent ? [UP, ...sorted] : sorted
+  }
+
+  /** Keep pwsh's location on the active panel's directory (silent, coalesced in the bridge). */
+  private syncShell(): void {
+    const p = this.panel()
+    if (!p.path || samePath(p.path, this.shellLocation)) return
+    this.shellLocation = p.path
+    window.pc.request('cd', { path: p.path }).catch((e: Error) => this.flash(e.message))
+  }
+
+  private scheduleSelection(): void {
+    if (this.selectionScheduled) return
+    this.selectionScheduled = true
+    requestAnimationFrame(() => {
+      this.selectionScheduled = false
+      const snap = (s: Side): PanelSnapshot => {
+        const p = this.state[s]
+        const cur = p.entries[p.cursor]
+        return {
+          dir: p.path,
+          provider: p.provider,
+          selected: [...p.selected].map((n) => joinPath(p.path, n)),
+          cursor: cur && cur !== UP ? joinPath(p.path, cur.n) : null,
+        }
+      }
+      window.pc.setSelection(snap(this.state.active), snap(other(this.state.active)))
+    })
+  }
+
+  // ------------------------------------------------------------------ helpers
+
+  flash(message: string): void {
+    this.set({ message })
+    window.setTimeout(() => {
+      if (this.state.message === message) this.set({ message: null })
+    }, 5000)
+  }
+
+  setFocus(focus: 'panel' | 'terminal'): void {
+    if (this.state.focus !== focus) this.set({ focus })
+  }
+
+  setTerminalHeight(h: number): void {
+    this.set({ terminalHeight: Math.min(0.85, Math.max(0.15, h)) })
+  }
+
+  openDialog(dialog: Dialog | null): void {
+    this.set({ dialog })
+  }
+
+  private cursorEntry(side: Side = this.state.active): Entry | undefined {
+    const p = this.state[side]
+    return p.entries[p.cursor]
+  }
+
+  /** Selected names, or the cursor item (never ".."). */
+  private targets(side: Side = this.state.active): string[] {
+    const p = this.state[side]
+    if (p.selected.size > 0) return p.entries.filter((e) => p.selected.has(e.n)).map((e) => e.n)
+    const c = p.entries[p.cursor]
+    return c && c !== UP ? [c.n] : []
+  }
+
+  private pathsArg(names: string[]): string {
+    const p = this.panel()
+    return ps.pathsArg(
+      names,
+      names.map((n) => joinPath(p.path, n)),
+      samePath(p.path, this.shellLocation),
+    )
+  }
+
+  /** Run in the user's session as a typed command (echoed, in history). */
+  run(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent' } = {}): Promise<boolean> {
+    if (!this.state.ready) return Promise.resolve(false)
+    if (opts.terminal) {
+      this.returnFocusOnPrompt = true
+      this.setFocus('terminal')
+    }
+    return window.pc
+      .request('run', { script, kind: opts.kind ?? 'typed' })
+      .then((r) => r?.success !== false)
+      .catch((e: Error) => {
+        this.flash(e.message)
+        return false
+      })
+  }
+
+  /** Run a file operation on the selection; like TC, clear the selection when it succeeds. */
+  private runOnSelection(side: Side, script: string): void {
+    void this.run(script).then((ok) => {
+      if (ok && this.state[side].selected.size > 0) this.setPanel(side, { selected: new Set() })
+    })
+  }
+
+  pasteToCommandLine(): void {
+    void navigator.clipboard.readText().then((t) => t && this.typeToTerminal(t.replace(/\r?\n$/, '')))
+  }
+
+  /** Text typed while a panel has focus goes to the command line (like TC). */
+  typeToTerminal(text: string): void {
+    this.returnFocusOnPrompt = true
+    this.setFocus('terminal')
+    window.pc.ptyWrite(text)
+  }
+
+  private putOnCommandLine(text: string): void {
+    this.cmdDirty = true
+    window.pc.ptyWrite(text + ' ')
+  }
+
+  // ------------------------------------------------------------------ cursor & selection
+
+  moveCursor(to: number, side: Side = this.state.active): void {
+    const p = this.state[side]
+    const cursor = Math.max(0, Math.min(p.entries.length - 1, to))
+    if (cursor !== p.cursor) this.setPanel(side, { cursor })
+  }
+
+  clickRow(side: Side, index: number, toggle: boolean): void {
+    if (side !== this.state.active) this.activate(side)
+    this.moveCursor(index, side)
+    if (toggle) this.toggle(side, index)
+    this.setFocus('panel')
+  }
+
+  private toggle(side: Side, index: number): void {
+    const p = this.state[side]
+    const e = p.entries[index]
+    if (!e || e === UP) return
+    const selected = new Set(p.selected)
+    if (selected.has(e.n)) selected.delete(e.n)
+    else selected.add(e.n)
+    this.setPanel(side, { selected })
+  }
+
+  private selectWhere(pred: (e: Entry) => boolean, on: boolean): void {
+    const p = this.panel()
+    const selected = new Set(p.selected)
+    for (const e of p.entries) {
+      if (e === UP || !pred(e)) continue
+      if (on) selected.add(e.n)
+      else selected.delete(e.n)
+    }
+    this.setPanel(this.state.active, { selected })
+  }
+
+  activate(side: Side): void {
+    if (this.state.active === side) return
+    this.set({ active: side })
+    this.scheduleSelection()
+    this.syncShell()
+  }
+
+  // ------------------------------------------------------------------ actions
+
+  dispatch(action: string): void {
+    if (action.startsWith('cmd:')) {
+      const c = this.state.config.commands.find((x) => x.name === action.slice(4))
+      if (c) this.runCustom(c)
+      else this.flash(`Unknown command: ${action}`)
+      return
+    }
+    const fn = (this.actions as Record<string, (() => void) | undefined>)[action]
+    if (fn) fn()
+    else this.flash(`Unknown action: ${action}`)
+  }
+
+  runCustom(c: CustomCommand): void {
+    this.run(c.script, { terminal: c.terminal, kind: c.kind })
+  }
+
+  private readonly actions = {
+    cursorUp: () => this.moveCursor(this.panel().cursor - 1),
+    cursorDown: () => this.moveCursor(this.panel().cursor + 1),
+    pageUp: () => this.moveCursor(this.panel().cursor - this.pageSize[this.state.active]),
+    pageDown: () => this.moveCursor(this.panel().cursor + this.pageSize[this.state.active]),
+    home: () => this.moveCursor(0),
+    end: () => this.moveCursor(this.panel().entries.length - 1),
+    switchPanel: () => this.activate(other(this.state.active)),
+
+    toggleSelect: () => {
+      this.toggle(this.state.active, this.panel().cursor)
+      this.moveCursor(this.panel().cursor + 1)
+    },
+    selectDown: () => {
+      this.toggle(this.state.active, this.panel().cursor)
+      this.moveCursor(this.panel().cursor + 1)
+    },
+    selectUp: () => {
+      this.toggle(this.state.active, this.panel().cursor)
+      this.moveCursor(this.panel().cursor - 1)
+    },
+    selectAll: () => this.selectWhere(() => true, true),
+    deselectAll: () => this.setPanel(this.state.active, { selected: new Set() }),
+    invertSelection: () => {
+      const p = this.panel()
+      const selected = new Set<string>()
+      for (const e of p.entries) if (e !== UP && !e.d && !p.selected.has(e.n)) selected.add(e.n)
+      for (const n of p.selected) if (p.entries.find((e) => e.n === n)?.d) selected.add(n)
+      this.setPanel(this.state.active, { selected })
+    },
+    selectMask: () => this.maskDialog(true),
+    deselectMask: () => this.maskDialog(false),
+
+    open: () => {
+      if (this.cmdDirty) {
+        this.cmdDirty = false
+        window.pc.ptyWrite('\r')
+        return
+      }
+      const p = this.panel()
+      const e = this.cursorEntry()
+      if (!e) return
+      if (e === UP) return this.actions.parent()
+      if (e.d) return void this.load(this.state.active, joinPath(p.path, e.n))
+      if (p.provider !== 'FileSystem') return this.actions.view()
+      const { script, terminal } = ps.openCmd(e.n, samePath(p.path, this.shellLocation) ? null : p.path)
+      this.run(script, { terminal })
+    },
+    openWith: () => {
+      const e = this.cursorEntry()
+      if (!e || e === UP || e.d) return
+      this.run(`Invoke-Item -LiteralPath ${ps.q(joinPath(this.panel().path, e.n))}`)
+    },
+    parent: () => {
+      const p = this.panel()
+      if (!p.parent) return
+      const leaf = p.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+      void this.load(this.state.active, p.parent, { focusName: leaf })
+    },
+    root: () => {
+      const p = this.panel()
+      const m = /^(.*?:\\|\\\\[^\\]+\\[^\\]+\\?)/.exec(p.path)
+      if (m) void this.load(this.state.active, m[1])
+    },
+    reread: () => {
+      void this.reload('left')
+      void this.reload('right')
+    },
+
+    view: () => {
+      const p = this.panel()
+      const e = this.cursorEntry()
+      if (!e || e === UP || e.d) return
+      const path = joinPath(p.path, e.n)
+      this.openDialog({ kind: 'viewer', title: path, head: null, error: null })
+      window.pc
+        .request('read', { path, max: 4 * 1024 * 1024 })
+        .then((head) => this.state.dialog?.kind === 'viewer' && this.openDialog({ kind: 'viewer', title: path, head, error: null }))
+        .catch((err: Error) => this.openDialog({ kind: 'viewer', title: path, head: null, error: err.message }))
+    },
+    edit: () => {
+      const e = this.cursorEntry()
+      if (!e || e === UP || e.d) return
+      const c = this.state.config
+      this.run(ps.editCmd(c.editor, joinPath(this.panel().path, e.n)), { terminal: c.editorInTerminal })
+    },
+
+    copy: () => this.transfer('copy'),
+    move: () => this.transfer('move'),
+    delete: () => this.remove(false),
+    deletePermanent: () => this.remove(true),
+    mkdir: () => {
+      const side = this.state.active
+      this.openDialog({
+        kind: 'input',
+        title: 'New folder',
+        label: 'Folder name',
+        value: '',
+        onSubmit: (name) => {
+          if (!name.trim()) return
+          const p = this.state[side]
+          const target = samePath(p.path, this.shellLocation) ? name.trim() : joinPath(p.path, name.trim())
+          this.pendingFocus[side] = name.trim().split(/[\\/]/)[0]
+          this.run(ps.mkdirCmd(target))
+        },
+      })
+    },
+    rename: () => {
+      const e = this.cursorEntry()
+      if (!e || e === UP) return
+      this.setPanel(this.state.active, { renaming: true })
+    },
+    find: () =>
+      this.openDialog({
+        kind: 'input',
+        title: 'Find files',
+        label: `Name or pattern, searched below ${this.panel().path}`,
+        value: '',
+        onSubmit: (v) => v.trim() && this.run(ps.findCmd(v.trim())),
+      }),
+
+    drivesLeft: () => this.drives('left'),
+    drivesRight: () => this.drives('right'),
+    openInOther: () => {
+      const p = this.panel()
+      const e = this.cursorEntry()
+      const path = e && e.d ? (e === UP ? p.parent ?? p.path : joinPath(p.path, e.n)) : p.path
+      void this.load(other(this.state.active), path, { cd: false })
+    },
+    swapPanels: () => {
+      const { left, right } = this.state
+      this.set({ left: right, right: left })
+      this.scheduleSelection()
+      this.syncShell()
+    },
+
+    nameToCmd: () => {
+      const e = this.cursorEntry()
+      if (e && e !== UP) this.putOnCommandLine(ps.cmdLineToken(e.n))
+    },
+    pathToCmd: () => {
+      const e = this.cursorEntry()
+      if (e && e !== UP) this.putOnCommandLine(ps.cmdLineToken(joinPath(this.panel().path, e.n)))
+    },
+    dirToCmd: () => this.putOnCommandLine(ps.cmdLineToken(this.panel().path)),
+    paste: () => this.pasteToCommandLine(),
+
+    sortName: () => this.sortBy('name'),
+    sortExt: () => this.sortBy('ext'),
+    sortTime: () => this.sortBy('time'),
+    sortSize: () => this.sortBy('size'),
+    toggleHidden: () => {
+      this.set({ showHidden: !this.state.showHidden })
+      for (const s of ['left', 'right'] as const) {
+        const p = this.state[s]
+        const name = p.entries[p.cursor]?.n
+        const entries = this.arrange(p.raw, p.sort, p.parent)
+        this.setPanel(s, { entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
+      }
+    },
+
+    hotlist: () => {
+      const side = this.state.active
+      const items: MenuItem[] = this.state.config.hotlist.map((path) => ({ label: path, run: () => void this.load(side, path) }))
+      items.push({ label: 'Edit hotlist in config.json…', hint: 'Ctrl+,', run: () => void window.pc.openConfig() })
+      this.openDialog({ kind: 'menu', title: 'Directory hotlist', items, filter: items.length > 8 })
+    },
+    toggleTerminal: () => this.setFocus(this.state.focus === 'terminal' ? 'panel' : 'terminal'),
+    openConfig: () => void window.pc.openConfig(),
+    commandPalette: () => {
+      const keyFor = new Map<string, string>()
+      for (const [k, a] of this.keymap) if (!keyFor.has(a)) keyFor.set(a, k)
+      const items: MenuItem[] = [
+        ...this.state.config.commands.map((c) => ({
+          label: c.title ?? c.name,
+          hint: keyFor.get(`cmd:${c.name}`) ?? 'custom',
+          run: () => this.runCustom(c),
+        })),
+        ...Object.entries(ACTION_TITLES).map(([id, label]) => ({ label, hint: keyFor.get(id), run: () => this.dispatch(id) })),
+      ]
+      this.openDialog({ kind: 'menu', title: 'Commands', items, filter: true })
+    },
+  }
+
+  commitRename(newName: string): void {
+    const side = this.state.active
+    const p = this.state[side]
+    const e = p.entries[p.cursor]
+    this.setPanel(side, { renaming: false })
+    if (!e || e === UP || !newName || newName === e.n) return
+    this.pendingFocus[side] = newName
+    this.run(ps.renameCmd(joinPath(p.path, e.n), newName))
+  }
+
+  cancelRename(): void {
+    this.setPanel(this.state.active, { renaming: false })
+  }
+
+  private sortBy(key: SortKey): void {
+    const side = this.state.active
+    const p = this.state[side]
+    const sort = { key, desc: p.sort.key === key ? !p.sort.desc : key === 'time' || key === 'size' }
+    const name = p.entries[p.cursor]?.n
+    const entries = this.arrange(p.raw, sort, p.parent)
+    this.setPanel(side, { sort, entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
+  }
+
+  private maskDialog(select: boolean): void {
+    this.openDialog({
+      kind: 'input',
+      title: select ? 'Select files' : 'Deselect files',
+      label: 'Mask (e.g. *.txt *.md)',
+      value: '*.*',
+      onSubmit: (mask) => {
+        const re = maskToRegExp(mask === '*.*' ? '*' : mask)
+        this.selectWhere((e) => !e.d && re.test(e.n), select)
+      },
+    })
+  }
+
+  private transfer(kind: 'copy' | 'move'): void {
+    const names = this.targets()
+    if (names.length === 0) return
+    const side = this.state.active
+    const dest = this.panel(other(side)).path
+    const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
+    const arg = this.pathsArg(names)
+    this.openDialog({
+      kind: 'input',
+      title: kind === 'copy' ? `Copy ${what}` : `Move / rename ${what}`,
+      label: 'To',
+      value: names.length === 1 && kind === 'move' ? joinPath(dest, names[0]) : dest,
+      onSubmit: (to) => {
+        if (!to.trim()) return
+        this.runOnSelection(side, kind === 'copy' ? ps.copyCmd(arg, to.trim()) : ps.moveCmd(arg, to.trim()))
+      },
+    })
+  }
+
+  private remove(permanent: boolean): void {
+    const names = this.targets()
+    if (names.length === 0) return
+    const p = this.panel()
+    const fs = p.provider === 'FileSystem'
+    const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
+    const arg = this.pathsArg(names)
+    this.openDialog({
+      kind: 'confirm',
+      title: permanent || !fs ? 'Delete permanently' : 'Delete',
+      message: permanent || !fs ? `Delete ${what} permanently? This cannot be undone.` : `Move ${what} to the Recycle Bin?`,
+      confirmLabel: 'Delete',
+      danger: permanent || !fs,
+      onConfirm: () => this.runOnSelection(this.state.active, ps.deleteCmd(arg, permanent, fs)),
+    })
+  }
+
+  private drives(side: Side): void {
+    window.pc
+      .request('drives', {})
+      .then((drives: DriveInfo[]) => {
+        const fsFirst = [...drives].sort((a, b) => Number(b.provider === 'FileSystem') - Number(a.provider === 'FileSystem'))
+        const items: MenuItem[] = fsFirst.map((d) => ({
+          label: d.provider === 'FileSystem' ? `${d.name}:  ${d.description ?? ''}`.trim() : `${d.name}:`,
+          hint: d.provider === 'FileSystem' && d.free != null ? `${Math.round(d.free / 2 ** 30)} GB free` : d.provider,
+          run: () => {
+            this.activate(side)
+            void this.load(side, d.path)
+          },
+        }))
+        this.openDialog({ kind: 'menu', title: `Drive: ${side} panel`, items, filter: false })
+      })
+      .catch((e: Error) => this.flash(e.message))
+  }
+}
+
+export const store = new Store()

@@ -1,0 +1,107 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+pwshCommander: a Windows two-panel file manager (Total Commander style) whose engine is a hosted **PowerShell 7** session.
+
+- Two file panels sit on top, and a real pwsh terminal sits below; the terminal replaces TC's command line.
+- **Every UI action runs in that pwsh session** as an ordinary command: copy, move, rename, delete, mkdir, open and edit. Each one is echoed and added to history. Directory listings also come from pwsh (`Get-ChildItem`), so every provider works (FileSystem, Registry, Cert, Env…).
+- Selection variables are live in the session: `$sel`, `$selPaths`, `$cur`, `$other`, `$otherPaths`, `$target` (the inactive panel's dir) and `$source`.
+- Everything is keyboard-first, with Total Commander's default keys. Performance is a primary requirement.
+
+## Commands
+
+- `pnpm install`: if `electron-vite` then says "Electron uninstall", run `node node_modules/electron/install.js`.
+- `pnpm bridge`: build the C# bridge into `resources/bridge`. `dev`, `build` and `test:int` run it for you.
+- `pnpm dev`: run the app with HMR.
+- `pnpm build` then `pnpm start`: production build and preview.
+- `pnpm test`: unit tests (vitest, pure renderer logic in `src/renderer/src/lib`).
+- `pnpm test:int`: integration tests. They spawn real `pwsh.exe` under ConPTY with the built bridge. Run these after any change to the bridge, `init.ps1` or `session.ts`.
+- Single test: `pnpm exec vitest run -t "copies via"`. Add `--config vitest.int.config.ts` for integration tests.
+- `pnpm typecheck`, `pnpm lint` (oxlint).
+
+A running app loads `resources/bridge/PwshCommander.Bridge.dll` into its pwsh, so stop the app before `pnpm bridge`.
+
+## Architecture
+
+There are three processes, plus the pwsh child:
+
+1. **Electron main** (`src/main`):
+   - `session.ts` (`PwshSession`) spawns `pwsh -NoExit -Command ". 'resources/bridge/init.ps1'"` under ConPTY with `node-pty`.
+   - It also runs a per-session named-pipe **server**. The bridge connects back to it using `$env:PWSHCMD_PIPE`.
+   - The protocol is newline-delimited JSON, typed in `src/shared/protocol.ts`.
+   - `index.ts` coalesces PTY output (one IPC message per tick) and exposes IPC (`src/shared/ipc.ts`).
+2. **Renderer** (`src/renderer`, sandboxed, `window.pc` from the preload):
+   - `store.ts` holds all state and every action (TC keymap → action id → PowerShell from `lib/ps.ts`).
+   - `Panel.tsx` is a hand-rolled virtualized list (fixed 22px rows).
+   - `Terminal.tsx` is xterm.js with the WebGL renderer.
+3. **Bridge** (`bridge/PwshCommander.Bridge`, C# `net8.0`, loaded *inside* the user's pwsh):
+   - `init.ps1` is **dot-sourced at global scope** on purpose. Its functions and scriptblocks bind to the user's global session state, so a module `.psm1` would break this.
+
+Threading rule (the earlier prototype at `D:\lolochristen\pwshTerminal` failed on this): **never touch the main runspace from a non-pipeline thread.** While PSReadLine waits at the prompt, the runspace is busy. The design has two lanes:
+
+- **Main lane** (`Engine.cs` + `init.ps1`), used for `run` and `cd`:
+  - Requests are queued.
+  - While PSReadLine is reading (tracked by our `PSConsoleHostReadLine` wrapper), the bridge writes the chord `Ctrl+Alt+Shift+F24` into its own console input buffer (`Native.cs`, `WriteConsoleInput`).
+  - PSReadLine runs our key handler on the pipeline thread, and that handler drains the queue.
+  - `typed` requests run with `RevertLine` / `Insert` / `AcceptLine`, exactly as if the user typed them. The user's partial input is saved and restored afterwards.
+  - The reply is sent when the next prompt arrives, with `success = $?`.
+  - `silent` requests (`cd` from panel navigation, coalesced) are dot-sourced and followed by `InvokePrompt()`.
+  - If a user command is running, requests wait for the next prompt.
+- **Background lane** (`Lister.cs`): a `RunspacePool` in the same process handles `list`, `drives` and `read`. It never blocks the prompt.
+  - It does **not** see PSDrives the user defines in the main session.
+- **Selection:** the app pushes `sel` snapshots and the bridge exposes them as `LazyVariable`s (`PSVariable` subclasses computed on read).
+- **Events back to the app:**
+  - `hello`
+  - `prompt` (the panels reload, keeping cursor and selection by name)
+  - `busy`
+  - `loc` (from `LocationChangedAction`; the active panel follows a terminal `cd`)
+
+Sync rules in `store.ts`:
+- Navigating the *active* panel sends `cd`, which keeps pwsh's location on the active panel.
+- `shellLocation` is set optimistically, so the resulting `loc` event is a no-op.
+- When the shell is in the panel's dir, generated commands use relative names. Selections of more than three items use `$selPaths`.
+
+## Keyboard
+
+TC defaults are defined in `src/renderer/src/lib/keys.ts` (`DEFAULT_KEYS`):
+- F3–F8, Shift+F6
+- Ins/Space, Num+/Num-/Num*
+- Alt+F1/F2, Ctrl+R
+- Ctrl+Left/Right, Ctrl+U
+- Ctrl+Enter, Ctrl+P
+- Ctrl+F3…F6, Ctrl+D, Alt+F7
+
+Extra bindings:
+- Ctrl+O toggles focus between the panels and the terminal.
+- Ctrl+Shift+P opens the command palette.
+
+Behavior:
+- Printable keys typed in a panel go to the terminal, and focus returns to the panel at the next prompt.
+- Keys that must work while the terminal has focus are listed in `TERMINAL_KEYS`. They are intercepted in xterm's custom key handler.
+
+## User configuration
+
+`%APPDATA%\pwshCommander\config.json` (opened with Ctrl+,) is merged over `DEFAULT_CONFIG` (`src/shared/config.ts`). It holds:
+- `keys`: chord → action id or `cmd:<name>`; `""` unbinds a key.
+- `commands`: custom PowerShell commands that can use the selection variables.
+- `hotlist`, `editor` (`{path}` placeholder), `editorInTerminal`, start paths and `showHidden`.
+
+`%APPDATA%\pwshCommander\startup.ps1` is dot-sourced into the session after the bridge loads. Your normal `$PROFILE` loads too.
+
+## Design system
+
+Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are copied from `D:\zemires\zemires-design-authority`, so copy updates over rather than referencing that repo.
+
+- Warm near-black canvas, with cyan `#00b6f1` as the only accent. Cyan marks the cursor, the active panel, selection and focus.
+- Fonts: Stack Sans Text for the UI, Caskaydia Cove for the terminal. Installed Nerd Fonts provide prompt glyphs as a fallback.
+- The terminal's ANSI theme in `Terminal.tsx` is built from the same palette.
+
+## Conventions
+
+- Pin exact dependency versions (no `^` / `~`).
+- `node-pty` is external in the main build and ships N-API prebuilds, so no compiler is needed.
+- The bridge compiles against `System.Management.Automation` with `ExcludeAssets=runtime`, because the hosting pwsh provides it.
+- Quote PowerShell literals with `q()` (TS) or `Engine.Quote` (C#). Both also double typographic single quotes, which PowerShell treats as quotes.

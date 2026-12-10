@@ -1,0 +1,110 @@
+import { useEffect, useRef } from 'react'
+import { Panel } from './Panel'
+import { Terminal } from './Terminal'
+import { DialogHost } from './Dialogs'
+import { store } from './store'
+import { useStore } from './useStore'
+import { chord, printable } from './lib/keys'
+import icon from './design-system/assets/zemires_icon.svg'
+
+const FKEYS: [string, string, string][] = [
+  ['F3', 'View', 'view'],
+  ['F4', 'Edit', 'edit'],
+  ['F5', 'Copy', 'copy'],
+  ['F6', 'Move', 'move'],
+  ['F7', 'NewFolder', 'mkdir'],
+  ['F8', 'Delete', 'delete'],
+  ['Ctrl+O', 'Terminal', 'toggleTerminal'],
+  ['Ctrl+⇧+P', 'Commands', 'commandPalette'],
+]
+
+export function App(): React.JSX.Element {
+  const focus = useStore((s) => s.focus)
+  const terminalHeight = useStore((s) => s.terminalHeight)
+  const ready = useStore((s) => s.ready)
+  const busy = useStore((s) => s.busy)
+  const psVersion = useStore((s) => s.psVersion)
+  const message = useStore((s) => s.message)
+  const panelsRef = useRef<HTMLDivElement>(null)
+
+  // One central keymap for the panels. The terminal handles its own keys (see Terminal.tsx).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const s = store.get()
+      if (s.dialog || s.focus !== 'panel') return
+      if (s[s.active].renaming) return
+      const c = chord(e)
+      if (!c) return
+      const action = store.keymap.get(c)
+      if (action) {
+        e.preventDefault()
+        e.stopPropagation()
+        store.dispatch(action)
+        return
+      }
+      const ch = printable(e)
+      if (ch) {
+        e.preventDefault()
+        store.typeToTerminal(ch)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
+  // Panels own keyboard focus whenever the terminal does not.
+  useEffect(() => {
+    if (focus === 'panel') panelsRef.current?.focus()
+  }, [focus])
+
+  const startDrag = (e: React.MouseEvent): void => {
+    e.preventDefault()
+    const move = (ev: MouseEvent): void => store.setTerminalHeight(1 - ev.clientY / window.innerHeight)
+    const up = (): void => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+
+  return (
+    <div className="app" style={{ gridTemplateRows: `auto minmax(0, ${1 - terminalHeight}fr) 5px minmax(0, ${terminalHeight}fr) auto` }}>
+      <div className="topbar">
+        <img src={icon} alt="" className="topbar-icon" />
+        <span className="topbar-title">pwshCommander</span>
+        <span className="topbar-spacer" />
+        {message && <span className="topbar-message">{message}</span>}
+        <span className={`topbar-status${busy ? ' is-busy' : ''}${ready ? '' : ' is-off'}`}>
+          <span className="dot" />
+          {!ready ? 'starting pwsh…' : busy ? 'running' : `pwsh ${psVersion}`}
+        </span>
+      </div>
+
+      <div
+        ref={panelsRef}
+        className="panels"
+        tabIndex={-1}
+        onMouseDown={() => store.setFocus('panel')}
+      >
+        <Panel side="left" />
+        <Panel side="right" />
+      </div>
+
+      <div className="splitter" onMouseDown={startDrag} role="separator" aria-orientation="horizontal" />
+
+      <Terminal />
+
+      <nav className="fkeys">
+        {FKEYS.map(([key, label, action]) => (
+          <button key={action} className="fkey" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => store.dispatch(action)}>
+            <kbd>{key}</kbd>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <DialogHost />
+    </div>
+  )
+}

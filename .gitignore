@@ -1,0 +1,9 @@
+node_modules/
+out/
+dist/
+resources/bridge/
+bridge/**/bin/
+bridge/**/obj/
+test-results/
+*.log
+.DS_Store

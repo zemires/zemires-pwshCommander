@@ -1,0 +1,167 @@
+using System.Collections;
+using System.Collections.ObjectModel;
+using System.Management.Automation;
+using System.Management.Automation.Runspaces;
+using Microsoft.PowerShell;
+
+namespace PwshCommander.Bridge;
+
+/// <summary>
+/// Background lane: a small runspace pool inside the pwsh process. Listings, drives and
+/// file previews run here so they never wait on (or disturb) the user's prompt, but still
+/// go through PowerShell providers (FileSystem, Registry, Cert, Env, ...).
+/// </summary>
+internal sealed class Lister : IDisposable
+{
+    private readonly RunspacePool _pool;
+
+    private const string ListScript = """
+        param($p)
+        $r = Resolve-Path -LiteralPath $p -ErrorAction Stop | Select-Object -First 1
+        $items = @(Get-ChildItem -LiteralPath $r.Path -Force -ErrorAction SilentlyContinue -ErrorVariable gciErr)
+        [pscustomobject]@{
+            Path     = $r.Path
+            Provider = $r.Provider.Name
+            Parent   = Split-Path -Path $r.Path -Parent
+            Items    = $items
+            Errors   = $gciErr.Count
+        }
+        """;
+
+    private const string DrivesScript = """
+        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias' } |
+            ForEach-Object {
+                [pscustomobject]@{
+                    name = $_.Name; root = $_.Root; provider = $_.Provider.Name
+                    path = $_.Name + ':\'
+                    free = if ($_.Provider.Name -eq 'FileSystem') { [long]$_.Free } else { $null }
+                    used = if ($_.Provider.Name -eq 'FileSystem') { [long]$_.Used } else { $null }
+                    description = $_.Description
+                }
+            }
+        """;
+
+    public Lister()
+    {
+        var iss = InitialSessionState.CreateDefault2();
+        iss.ExecutionPolicy = ExecutionPolicy.Bypass;
+        iss.ThreadOptions = PSThreadOptions.ReuseThread;
+        _pool = RunspaceFactory.CreateRunspacePool(iss);
+        _pool.SetMinRunspaces(1);
+        _pool.SetMaxRunspaces(4);
+        _pool.Open();
+    }
+
+    public void WarmUp()
+    {
+        try { List(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)); } catch { /* best effort */ }
+    }
+
+    private Collection<PSObject> Run(string script, params object[] args)
+    {
+        using var ps = PowerShell.Create();
+        ps.RunspacePool = _pool;
+        ps.AddScript(script);
+        foreach (var a in args) ps.AddArgument(a);
+        var result = ps.Invoke();
+        if (ps.HadErrors && result.Count == 0 && ps.Streams.Error.Count > 0)
+            throw ps.Streams.Error[0].Exception;
+        return result;
+    }
+
+    public object List(string path)
+    {
+        var result = Run(ListScript, path);
+        if (result.Count == 0) throw new InvalidOperationException("Path not found: " + path);
+        var r = result[0];
+        var items = (r.Properties["Items"].Value as IEnumerable) ?? Array.Empty<object>();
+        var entries = new List<Entry>(256);
+        foreach (var o in items)
+        {
+            if (o is not PSObject pso) continue;
+            var e = Map(pso);
+            if (e is not null) entries.Add(e);
+        }
+        var parent = Str(r.Properties["Parent"].Value);
+        return new
+        {
+            path = Str(r.Properties["Path"].Value) ?? path,
+            provider = Str(r.Properties["Provider"].Value) ?? "",
+            parent = string.IsNullOrEmpty(parent) ? null : parent,
+            errors = Convert.ToInt32(r.Properties["Errors"].Value),
+            items = entries,
+        };
+    }
+
+    /// <summary>Pipeline output arrives wrapped in PSObject; unwrap before casting.</summary>
+    private static string? Str(object? o) => (o is PSObject p ? p.BaseObject : o) as string;
+
+    internal static Entry? Map(PSObject pso)
+    {
+        if (pso.BaseObject is FileSystemInfo fsi)
+        {
+            var attrs = fsi.Attributes;
+            var isDir = (attrs & FileAttributes.Directory) != 0;
+            return new Entry(
+                fsi.Name,
+                isDir,
+                isDir ? -1 : ((FileInfo)fsi).Length,
+                new DateTimeOffset(fsi.LastWriteTimeUtc).ToUnixTimeMilliseconds(),
+                AttrString(attrs));
+        }
+        var name = pso.Properties["PSChildName"]?.Value as string;
+        if (string.IsNullOrEmpty(name)) return null;
+        var container = pso.Properties["PSIsContainer"]?.Value is true;
+        return new Entry(name, container, -1, 0, "");
+    }
+
+    private static string AttrString(FileAttributes a)
+    {
+        Span<char> buf = stackalloc char[5];
+        var n = 0;
+        if ((a & FileAttributes.ReadOnly) != 0) buf[n++] = 'r';
+        if ((a & FileAttributes.Hidden) != 0) buf[n++] = 'h';
+        if ((a & FileAttributes.System) != 0) buf[n++] = 's';
+        if ((a & FileAttributes.Archive) != 0) buf[n++] = 'a';
+        if ((a & FileAttributes.ReparsePoint) != 0) buf[n++] = 'l';
+        return new string(buf[..n]);
+    }
+
+    public object Drives()
+    {
+        var list = new List<Dictionary<string, object?>>();
+        foreach (var o in Run(DrivesScript))
+        {
+            var d = new Dictionary<string, object?>();
+            foreach (var p in o.Properties) d[p.Name] = p.Value;
+            list.Add(d);
+        }
+        return list;
+    }
+
+    /// <summary>Head of a file for the quick viewer (F3). Returns text, or null for binary content.</summary>
+    public object Read(string path, int maxBytes)
+    {
+        var result = Run("param($p) Convert-Path -LiteralPath $p -ErrorAction Stop", path);
+        var full = result.Count > 0 ? result[0].BaseObject as string : null;
+        if (full is null || !File.Exists(full)) throw new InvalidOperationException("Not a file: " + path);
+        using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var len = fs.Length;
+        var buf = new byte[(int)Math.Min(len, maxBytes)];
+        var read = fs.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
+        var binary = false;
+        for (var i = 0; i < Math.Min(read, 8000); i++) if (buf[i] == 0) { binary = true; break; }
+        string? text = null;
+        if (!binary)
+        {
+            using var ms = new MemoryStream(buf, 0, read);
+            using var sr = new StreamReader(ms, detectEncodingFromByteOrderMarks: true);
+            text = sr.ReadToEnd();
+        }
+        return new { path = full, size = len, truncated = len > read, binary, text };
+    }
+
+    public void Dispose() => _pool.Dispose();
+}
+
+internal sealed record Entry(string n, bool d, long s, long m, string a);

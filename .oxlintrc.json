@@ -1,0 +1,6 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "import"],
+  "categories": { "correctness": "error" },
+  "ignorePatterns": ["out/**", "dist/**", "node_modules/**", "resources/**", "bridge/**"]
+}

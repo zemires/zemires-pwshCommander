@@ -1,0 +1,42 @@
+{
+  "name": "zemires-pwshcommander",
+  "productName": "pwshCommander",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "out/main/index.js",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "bridge": "dotnet build bridge/PwshCommander.Bridge/PwshCommander.Bridge.csproj -c Release -o resources/bridge --nologo -v q",
+    "dev": "pnpm bridge && electron-vite dev",
+    "build": "pnpm bridge && electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "vitest run",
+    "test:int": "pnpm bridge && vitest run --config vitest.int.config.ts",
+    "lint": "oxlint"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-unicode11": "0.9.0",
+    "@xterm/addon-webgl": "0.19.0",
+    "@xterm/xterm": "6.0.0",
+    "node-pty": "1.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "electron": "45.5.0",
+    "electron-vite": "6.0.0",
+    "oxlint": "1.95.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

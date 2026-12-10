@@ -1,0 +1,24 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC, type PcApi } from '../shared/ipc'
+
+function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
+  const listener = (_e: Electron.IpcRendererEvent, payload: T): void => cb(payload)
+  ipcRenderer.on(channel, listener)
+  return () => {
+    ipcRenderer.removeListener(channel, listener)
+  }
+}
+
+const api: PcApi = {
+  start: (cols, rows) => ipcRenderer.invoke(IPC.start, cols, rows),
+  ptyWrite: (data) => ipcRenderer.send(IPC.ptyWrite, data),
+  ptyResize: (cols, rows) => ipcRenderer.send(IPC.ptyResize, cols, rows),
+  onPtyData: (cb) => subscribe(IPC.ptyData, cb),
+  request: (op, args) => ipcRenderer.invoke(IPC.request, op, args),
+  setSelection: (active, other) => ipcRenderer.send(IPC.selection, active, other),
+  onEvent: (cb) => subscribe(IPC.event, cb),
+  getConfig: () => ipcRenderer.invoke(IPC.config),
+  openConfig: () => ipcRenderer.invoke(IPC.openConfig),
+}
+
+contextBridge.exposeInMainWorld('pc', api)

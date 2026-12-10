@@ -1,0 +1,11 @@
+minimumReleaseAgeExclude:
+  - '@types/node@26.6.11'
+  - '@types/react@19.3.3'
+  - '@vitest/mocker@5.1.2'
+  - '@vitest/spy@5.1.2'
+  - vite@8.4.0
+  - vitest@5.1.2
+  - node-pty@1.1.0
+allowBuilds:
+  electron: true
+  node-pty: true

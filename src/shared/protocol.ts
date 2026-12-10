@@ -1,0 +1,78 @@
+// Wire protocol between the Electron main process and the PwshCommander.Bridge module
+// running inside pwsh. Newline-delimited JSON over a per-session named pipe.
+
+/** One directory entry, kept short on the wire (thousands per listing). */
+export interface Entry {
+  /** name */
+  n: string
+  /** is container */
+  d: boolean
+  /** size in bytes, -1 for containers / unknown */
+  s: number
+  /** last write time, unix ms (0 = unknown) */
+  m: number
+  /** attribute letters: r h s a l */
+  a: string
+}
+
+export interface Listing {
+  path: string
+  provider: string
+  parent: string | null
+  errors: number
+  items: Entry[]
+}
+
+export interface DriveInfo {
+  name: string
+  root: string
+  provider: string
+  path: string
+  free: number | null
+  used: number | null
+  description: string | null
+}
+
+export interface FileHead {
+  path: string
+  size: number
+  truncated: boolean
+  binary: boolean
+  text: string | null
+}
+
+export interface PanelSnapshot {
+  dir: string
+  provider: string
+  selected: string[]
+  cursor: string | null
+}
+
+export type RunKind = 'typed' | 'silent'
+
+/** Requests the app sends, keyed by op, with their reply payloads. */
+export interface BridgeOps {
+  list: { args: { path: string }; reply: Listing }
+  drives: { args: Record<string, never>; reply: DriveInfo[] }
+  read: { args: { path: string; max?: number }; reply: FileHead }
+  run: { args: { script: string; kind: RunKind }; reply: { success?: boolean } | null }
+  cd: { args: { path: string }; reply: { superseded?: boolean } | null }
+}
+export type BridgeOp = keyof BridgeOps
+
+/** Unsolicited events from the bridge. */
+export type BridgeEvent =
+  | { t: 'hello'; pid: number; psVersion: string; location: string }
+  | { t: 'prompt'; location: string; success: boolean }
+  | { t: 'busy' }
+  | { t: 'loc'; path: string; provider: string }
+  | { t: 'log'; level: string; message: string }
+  | { t: 'exit'; code: number }
+
+export interface BridgeReply {
+  t: 'res'
+  id: string
+  ok: boolean
+  data: unknown
+  error: string | null
+}

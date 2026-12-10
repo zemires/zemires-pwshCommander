@@ -1,0 +1,193 @@
+using System.Collections.Concurrent;
+using System.Management.Automation;
+using System.Text.Json;
+
+namespace PwshCommander.Bridge;
+
+/// <summary>A request that must run in the user's main runspace.</summary>
+public sealed class MainRequest
+{
+    public required string Id { get; init; }
+    /// <summary>"typed": run as if the user typed it (echoed, in history). "silent": run quietly, then redraw the prompt.</summary>
+    public required string Kind { get; init; }
+    public required string Script { get; init; }
+    public bool IsCd { get; init; }
+}
+
+/// <summary>
+/// Entry point used by init.ps1. Threading model:
+/// - The pipe reader thread never touches the runspace. Main-lane requests are queued.
+/// - When PSReadLine is waiting for input, we inject a wake chord into the console input
+///   buffer; PSReadLine runs our key handler on the pipeline thread, which drains the queue.
+/// - When a user command is running, requests wait until the next prompt.
+/// </summary>
+public static class Engine
+{
+    private static Pipe? _pipe;
+    private static Lister? _lister;
+    private static readonly ConcurrentQueue<MainRequest> Queue = new();
+    private static readonly object QueueLock = new();
+    private static volatile bool _inReadLine;
+    private static volatile bool _wakePending;
+    private static string? _pendingTypedId;
+    private static string? _savedBuffer;
+    private static int _savedCursor;
+    private static string _lastLocation = "";
+
+    public static bool Connected => _pipe is not null;
+
+    public static void Connect(string pipeName, SessionState globalSessionState, string location, string psVersion)
+    {
+        if (_pipe is not null) return;
+        _pipe = new Pipe(pipeName);
+        _lister = new Lister();
+        Selection.Register(globalSessionState);
+        _lastLocation = location;
+        _pipe.StartReading(OnMessage);
+        _pipe.Send(new { t = "hello", pid = Environment.ProcessId, psVersion, location });
+        ThreadPool.QueueUserWorkItem(_ => _lister.WarmUp());
+    }
+
+    // ---------------------------------------------------------------- pipe → engine
+
+    private static void OnMessage(JsonElement m)
+    {
+        var t = m.GetProperty("t").GetString();
+        switch (t)
+        {
+            case "sel":
+                Selection.Update(m);
+                break;
+            case "req":
+                HandleRequest(m);
+                break;
+        }
+    }
+
+    private static void HandleRequest(JsonElement m)
+    {
+        var id = m.GetProperty("id").GetString()!;
+        var op = m.GetProperty("op").GetString();
+        string Str(string n) => m.TryGetProperty(n, out var v) ? v.GetString() ?? "" : "";
+
+        switch (op)
+        {
+            case "list":
+                Background(id, () => _lister!.List(Str("path")));
+                break;
+            case "drives":
+                Background(id, () => _lister!.Drives());
+                break;
+            case "read":
+                var max = m.TryGetProperty("max", out var mx) ? mx.GetInt32() : 1 << 20;
+                Background(id, () => _lister!.Read(Str("path"), max));
+                break;
+            case "run":
+                Enqueue(new MainRequest { Id = id, Kind = Str("kind") == "silent" ? "silent" : "typed", Script = Str("script") });
+                break;
+            case "cd":
+                Enqueue(new MainRequest { Id = id, Kind = "silent", Script = "Set-Location -LiteralPath " + Quote(Str("path")), IsCd = true });
+                break;
+            default:
+                Reply(id, false, null, "unknown op: " + op);
+                break;
+        }
+    }
+
+    private static void Background(string id, Func<object> work) =>
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try { Reply(id, true, work(), null); }
+            catch (Exception ex) { Reply(id, false, null, (ex.InnerException ?? ex).Message); }
+        });
+
+    private static void Enqueue(MainRequest r)
+    {
+        lock (QueueLock)
+        {
+            if (r.IsCd)
+            {
+                // Only the latest navigation matters: drop queued cd requests.
+                var keep = Queue.Where(q => !q.IsCd).ToList();
+                foreach (var q in Queue.Where(q => q.IsCd)) Reply(q.Id, true, new { superseded = true }, null);
+                Queue.Clear();
+                foreach (var q in keep) Queue.Enqueue(q);
+            }
+            Queue.Enqueue(r);
+        }
+        Wake();
+    }
+
+    private static void Wake()
+    {
+        if (!_inReadLine || _wakePending) return;
+        _wakePending = true;
+        if (!Native.InjectWakeKey()) _wakePending = false;
+    }
+
+    // ---------------------------------------------------------------- called from init.ps1 (pipeline thread)
+
+    public static void EnterReadLine(bool lastRunStatus, string location)
+    {
+        if (_pendingTypedId is { } id)
+        {
+            _pendingTypedId = null;
+            Reply(id, true, new { success = lastRunStatus }, null);
+        }
+        _inReadLine = true;
+        _pipe?.Send(new { t = "prompt", location, success = lastRunStatus });
+        if (!Queue.IsEmpty || _savedBuffer is not null) { _wakePending = false; Wake(); }
+    }
+
+    public static void ExitReadLine()
+    {
+        _inReadLine = false;
+        _pipe?.Send(new { t = "busy" });
+    }
+
+    /// <summary>Called at the start of the wake key handler.</summary>
+    public static void BeginWake() => _wakePending = false;
+
+    public static MainRequest? Dequeue() => Queue.TryDequeue(out var r) ? r : null;
+
+    public static void MarkTyped(string id) => _pendingTypedId = id;
+
+    public static void SaveBuffer(string text, int cursor)
+    {
+        if (_savedBuffer is not null || string.IsNullOrEmpty(text)) return;
+        _savedBuffer = text;
+        _savedCursor = cursor;
+    }
+
+    public static bool HasSavedBuffer => _savedBuffer is not null;
+    public static int SavedCursor => _savedCursor;
+
+    public static string? TakeSavedBuffer()
+    {
+        var s = _savedBuffer;
+        _savedBuffer = null;
+        return s;
+    }
+
+    public static void OnLocation(string path, string provider)
+    {
+        if (string.Equals(path, _lastLocation, StringComparison.OrdinalIgnoreCase)) return;
+        _lastLocation = path;
+        _pipe?.Send(new { t = "loc", path, provider });
+    }
+
+    public static void Reply(string id, bool ok, object? data, string? error) =>
+        _pipe?.Send(new { t = "res", id, ok, data, error });
+
+    /// <summary>PowerShell single-quoted literal. PowerShell also treats typographic single quotes as quotes.</summary>
+    public static string Quote(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length + 2).Append('\'');
+        foreach (var c in s)
+        {
+            sb.Append(c);
+            if (c is '\'' or '‘' or '’' or '‚' or '‛') sb.Append(c);
+        }
+        return sb.Append('\'').ToString();
+    }
+}
