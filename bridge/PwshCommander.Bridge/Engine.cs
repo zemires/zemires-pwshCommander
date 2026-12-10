@@ -26,6 +26,7 @@ public static class Engine
     private static Pipe? _pipe;
     private static Lister? _lister;
     private static Icons? _icons;
+    private static ShellMenu? _shellMenu;
     private static readonly ConcurrentQueue<MainRequest> Queue = new();
     private static readonly object QueueLock = new();
     private static volatile bool _inReadLine;
@@ -96,6 +97,18 @@ public static class Engine
                     if (t.IsFaulted) Reply(id, false, null, t.Exception!.InnerException!.Message);
                     else Reply(id, true, t.Result, null);
                 });
+                break;
+            case "shellMenu":
+                // The Windows (Explorer) context menu; its own STA thread, so it works while a command runs.
+                var paths = m.GetProperty("paths").EnumerateArray().Select(p => p.GetString() ?? "").ToArray();
+                var owner = long.TryParse(Str("owner"), out var h) ? new IntPtr(h) : IntPtr.Zero;
+                (_shellMenu ??= new ShellMenu())
+                    .Show(paths, m.GetProperty("x").GetInt32(), m.GetProperty("y").GetInt32(), owner, m.TryGetProperty("extended", out var ex) && ex.GetBoolean())
+                    .ContinueWith(t =>
+                    {
+                        if (t.IsFaulted) Reply(id, false, null, t.Exception!.InnerException!.Message);
+                        else Reply(id, true, t.Result, null);
+                    });
                 break;
             case "jobStop":
                 // Immediate, even while a foreground command runs: Job.StopJob needs no pipeline thread.

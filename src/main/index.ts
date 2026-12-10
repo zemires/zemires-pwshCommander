@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, screen, shell } from 'electron'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -165,6 +165,17 @@ ipcMain.handle(IPC.openConfig, async () => {
 
 ipcMain.handle(IPC.openKeys, async () => {
   await shell.openPath(ensureKeysFile())
+})
+
+// The Windows context menu is shown by the bridge (IContextMenu inside pwsh, on its own STA thread).
+// It needs physical screen pixels and our HWND, which only main knows.
+ipcMain.handle(IPC.shellMenu, async (_e, paths: string[], x: number, y: number, extended?: boolean) => {
+  if (!session || !win) throw new Error('No session')
+  const b = win.getContentBounds()
+  const pt = screen.dipToScreenPoint({ x: Math.round(b.x + x), y: Math.round(b.y + y) })
+  const hwnd = win.getNativeWindowHandle()
+  const owner = (hwnd.length >= 8 ? hwnd.readBigUInt64LE(0) : BigInt(hwnd.readUInt32LE(0))).toString()
+  return session.request('shellMenu', { paths, x: pt.x, y: pt.y, owner, extended: !!extended })
 })
 
 app.whenReady().then(() => {

@@ -175,6 +175,7 @@ export const ACTION_TITLES: Record<string, string> = {
   clearFilter: 'Clear quick filter',
   clearJobs: 'Clear finished jobs',
   contextMenu: 'Item menu',
+  shellMenu: 'Windows context menu',
   editKeys: 'Edit key mappings and menu (keys.ps1)',
   reloadKeys: 'Reload key mappings and menu',
   openConfig: 'Open config.json',
@@ -741,6 +742,35 @@ class Store {
     this.set({ contextMenu: { x, y, items } })
   }
 
+  /**
+   * The Windows (Explorer) context menu, with the same targets as openContextMenu; on ".." it is the
+   * panel's folder. extended = Shift's extra verbs. Rename is done in place by the app.
+   */
+  async openShellMenu(side: Side, index: number, x: number, y: number, extended = false): Promise<void> {
+    this.closeContextMenu()
+    this.activate(side)
+    const p = this.state[side]
+    if (p.provider !== 'FileSystem') return this.flash('The Windows menu is only available for files and folders')
+    const e = p.entries[index]
+    if (!e) return
+    let paths: string[]
+    if (e === UP) paths = [p.path]
+    else {
+      if (!p.selected.has(e.n)) this.setPanel(side, { selected: new Set(), cursor: index })
+      else if (p.cursor !== index) this.setPanel(side, { cursor: index })
+      const cur = this.state[side]
+      const names = cur.selected.size > 0 ? cur.entries.filter((x) => cur.selected.has(x.n)).map((x) => x.n) : [e.n]
+      paths = names.map((n) => joinPath(cur.path, n))
+    }
+    try {
+      const r = await window.pc.shellMenu(paths, x, y, extended)
+      if (r.verb === 'rename' && !r.invoked) this.actions.rename()
+      else if (r.invoked) this.actions.reread()
+    } catch (err) {
+      this.flash(`Windows menu: ${err instanceof Error ? err.message.replace(/^.*?Error: /, '') : String(err)}`)
+    }
+  }
+
   closeContextMenu(): void {
     if (this.state.contextMenu) this.set({ contextMenu: null })
   }
@@ -932,6 +962,11 @@ class Store {
       const side = this.state.active
       const row = document.querySelector(`.panel[data-side="${side}"] .row.is-cursor`)?.getBoundingClientRect()
       this.openContextMenu(side, this.panel().cursor, row ? row.left + 24 : 100, row ? row.bottom : 100)
+    },
+    shellMenu: () => {
+      const side = this.state.active
+      const row = document.querySelector(`.panel[data-side="${side}"] .row.is-cursor`)?.getBoundingClientRect()
+      void this.openShellMenu(side, this.panel().cursor, row ? row.left + 24 : 100, row ? row.bottom : 100)
     },
     editKeys: () => void window.pc.openKeys(),
     reloadKeys: () => void this.run('. $__pcLoadKeys', { kind: 'silent' }),

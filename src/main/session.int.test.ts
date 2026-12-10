@@ -99,6 +99,11 @@ describe('PwshSession + bridge', () => {
     expect(bad?.success).toBe(false)
   }, 20000)
 
+  // The menu itself needs a desktop and a click, so only the failure path is tested here.
+  it('rejects a Windows menu for a path that does not exist', async () => {
+    await expect(s.request('shellMenu', { paths: [join(dir, 'missing.txt')], x: 0, y: 0, owner: '0' })).rejects.toThrow(/Not a shell item/)
+  })
+
   describe('keys.ps1', () => {
     const loadKeys = async (path: string): Promise<PcKeysDef> => {
       const ev = waitFor(s, 'keys')

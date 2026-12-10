@@ -142,6 +142,15 @@ export interface BridgeOps {
   icons: { args: { items: IconRequest[] }; reply: Record<string, string> }
   /** Stop a job right away (Job.StopJob), without waiting for the prompt. */
   jobStop: { args: { job: number }; reply: Record<string, never> }
+  /**
+   * The Windows (Explorer) context menu for items of one folder, at a point in physical screen pixels.
+   * owner: the app's HWND as a decimal string (gets the foreground back). verb: the chosen command's
+   * canonical verb (null if the menu was dismissed); "rename" is returned uninvoked for the app to do.
+   */
+  shellMenu: {
+    args: { paths: string[]; x: number; y: number; owner: string; extended?: boolean }
+    reply: { verb: string | null; invoked: boolean }
+  }
 }
 export type BridgeOp = keyof BridgeOps
 

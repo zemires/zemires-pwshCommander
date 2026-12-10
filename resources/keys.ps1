@@ -95,6 +95,7 @@ Set-PcKey 'Ctrl+,' settings
 Set-PcKey Ctrl+J jobs
 Set-PcKey Shift+F10 contextMenu
 Set-PcKey ContextMenu contextMenu
+Set-PcKey Ctrl+Shift+F10 shellMenu          # the Windows (Explorer) menu; also Shift+right click
 
 # ---------------------------------------------------------------- your commands
 Add-PcCommand zip -Title 'Compress selection to archive.zip' {
@@ -118,3 +119,4 @@ Add-PcMenuItem 'Extract here' -Extension zip {
 Add-PcMenuItem 'Compress to archive.zip' zip
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Path to command line' pathToCmd
+Add-PcMenuItem 'Windows menu…' shellMenu

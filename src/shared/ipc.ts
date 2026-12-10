@@ -14,6 +14,7 @@ export const IPC = {
   saveConfig: 'config:save',
   icons: 'icons:get',
   openKeys: 'keys:open',
+  shellMenu: 'shell:menu',
 } as const
 
 export type { IconRequest } from './protocol'
@@ -35,4 +36,9 @@ export interface PcApi {
   icons(requests: IconRequest[]): Promise<Record<string, string>>
   /** Open %APPDATA%\pwshCommander\keys.ps1 in the default editor. */
   openKeys(): Promise<void>
+  /**
+   * Show the Windows (Explorer) context menu for file-system paths at a point in the window (CSS px,
+   * client coordinates). Resolves with the chosen verb (null if dismissed); "rename" is left to the app.
+   */
+  shellMenu(paths: string[], x: number, y: number, extended?: boolean): Promise<{ verb: string | null; invoked: boolean }>
 }

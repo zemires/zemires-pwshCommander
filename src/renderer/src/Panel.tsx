@@ -281,7 +281,9 @@ const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSe
       onContextMenu={(ev) => {
         ev.preventDefault()
         ev.stopPropagation()
-        store.openContextMenu(side, index, ev.clientX, ev.clientY)
+        // Shift+right click: the Windows (Explorer) menu with its extended verbs, as in Explorer.
+        if (ev.shiftKey) void store.openShellMenu(side, index, ev.clientX, ev.clientY, true)
+        else store.openContextMenu(side, index, ev.clientX, ev.clientY)
       }}
     >
       {renaming ? (
