@@ -27,6 +27,7 @@ public static class Engine
     private static Lister? _lister;
     private static Icons? _icons;
     private static ShellMenu? _shellMenu;
+    private static Media? _media;
     private static readonly ConcurrentQueue<MainRequest> Queue = new();
     private static readonly object QueueLock = new();
     private static volatile bool _inReadLine;
@@ -97,6 +98,16 @@ public static class Engine
                     if (t.IsFaulted) Reply(id, false, null, t.Exception!.InnerException!.Message);
                     else Reply(id, true, t.Result, null);
                 });
+                break;
+            case "media":
+                // A local file for the media viewer: extracted from a zip and/or decoded (HEIC, TIFF) on its own thread.
+                (_media ??= new Media())
+                    .Get(Str("path"), m.TryGetProperty("decode", out var dec) && dec.GetBoolean())
+                    .ContinueWith(t =>
+                    {
+                        if (t.IsFaulted) Reply(id, false, null, t.Exception!.InnerException!.Message);
+                        else Reply(id, true, t.Result, null);
+                    });
                 break;
             case "shellMenu":
                 // The Windows (Explorer) context menu; its own STA thread, so it works while a command runs.

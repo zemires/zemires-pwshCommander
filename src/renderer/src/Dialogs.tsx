@@ -213,6 +213,66 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
 
 type Highlighted = import('./lib/highlight').Highlighted
 
+/** Images fit the viewer (click for actual size); video and audio play with the native controls. */
+function MediaView({ title, media }: { title: string; media: NonNullable<Of<'viewer'>['media']> }): React.JSX.Element {
+  const box = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState(true)
+  const [info, setInfo] = useState('')
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    // Video/audio take focus themselves (Space plays, arrows seek); images leave it on the box.
+    const el = box.current?.querySelector<HTMLElement>('video, audio') ?? box.current
+    el?.focus()
+  }, [media.url])
+  const fail = (): void => setFailed(true)
+  const hint = media.kind === 'image' ? ' · click: fit / actual size' : ''
+  return (
+    <>
+      <p className="viewer-meta">
+        {info && `${info} · `}
+        {formatBytes(media.size)} B{hint} · PgUp/PgDn previous/next file · Esc to close
+      </p>
+      <div ref={box} tabIndex={-1} className={`viewer-media is-${media.kind}${fit ? ' is-fit' : ''}`}>
+        {failed ? (
+          <p className="dialog-message">
+            This {media.kind} cannot be shown here (format or codec not supported). Enter opens it with its program.
+          </p>
+        ) : !media.url ? (
+          <p className="dialog-message">Loading…</p>
+        ) : media.kind === 'image' ? (
+          <img
+            src={media.url}
+            alt={title}
+            draggable={false}
+            onClick={() => setFit((f) => !f)}
+            onLoad={(e) => setInfo(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)}
+            onError={fail}
+          />
+        ) : media.kind === 'video' ? (
+          <video
+            src={media.url}
+            controls
+            autoPlay
+            onLoadedMetadata={(e) => setInfo(`${e.currentTarget.videoWidth} × ${e.currentTarget.videoHeight} · ${duration(e.currentTarget.duration)}`)}
+            onError={fail}
+          />
+        ) : (
+          <audio src={media.url} controls autoPlay onLoadedMetadata={(e) => setInfo(duration(e.currentTarget.duration))} onError={fail} />
+        )}
+      </div>
+    </>
+  )
+}
+
+function duration(seconds: number): string {
+  if (!Number.isFinite(seconds)) return ''
+  const s = Math.round(seconds)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`
+}
+
 function Viewer({ d, close }: { d: Of<'viewer'>; close: () => void }): React.JSX.Element {
   const ref = useRef<HTMLPreElement>(null)
   useEffect(() => ref.current?.focus(), [d.head])
@@ -235,11 +295,17 @@ function Viewer({ d, close }: { d: Of<'viewer'>; close: () => void }): React.JSX
         if (e.key === 'Escape' || e.key === 'F3' || e.key === 'q') {
           e.preventDefault()
           close()
+        } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+          // Like TC's lister: the next/previous file of the panel. In text, PgUp/PgDn scroll.
+          if (!d.media && d.head && !d.head.binary) return
+          e.preventDefault()
+          store.viewStep(e.key === 'PageDown' ? 1 : -1)
         }
       }}
     >
       {d.error && <p className="dialog-message is-error">{d.error}</p>}
-      {!d.error && !d.head && <p className="dialog-message">Loading…</p>}
+      {!d.error && d.media && <MediaView key={d.title} title={d.title} media={d.media} />}
+      {!d.error && !d.media && !d.head && <p className="dialog-message">Loading…</p>}
       {d.head && (
         <>
           <p className="viewer-meta">

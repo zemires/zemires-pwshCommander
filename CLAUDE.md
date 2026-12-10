@@ -42,7 +42,7 @@ There are three processes, plus the pwsh child:
    - `store.ts` holds all state and every action (TC keymap → action id → PowerShell from `lib/ps.ts`).
    - `Panel.tsx` is a hand-rolled virtualized list (fixed-height rows, derived from the list font size).
    - `Terminal.tsx` is xterm.js with the WebGL renderer.
-3. **Bridge** (`bridge/PwshCommander.Bridge`, C# `net8.0`, loaded *inside* the user's pwsh):
+3. **Bridge** (`bridge/PwshCommander.Bridge`, C# `net8.0-windows` with WPF, loaded *inside* the user's pwsh):
    - `init.ps1` is **dot-sourced at global scope** on purpose. Its functions and scriptblocks bind to the user's global session state, so a module `.psm1` would break this.
 
 Threading rule (the earlier prototype at `D:\lolochristen\pwshTerminal` failed on this): **never touch the main runspace from a non-pipeline thread.** While PSReadLine waits at the prompt, the runspace is busy. The design has two lanes:
@@ -136,6 +136,12 @@ Zip archives open like folders (Enter on a `.zip`):
 
 Find files (Alt+F7, `FindDialog.tsx`) follows TC's General tab: name masks (`;` separates, `|` starts excludes, a mask without wildcards matches inside names), RegEx, folders (`;`) or only the selection (`$selPaths`), subfolder depth, zip archives, and text (whole word, case, RegEx, NOT containing). It types `Find-PcItem … -OutVariable found` (`ps.findCmd`), so results stream into the terminal and stay in `$found`. `Find-PcItem` (`FindCmdlet.cs`) enumerates with .NET, depth first so output groups by folder. FileSystem results are FileInfo/DirectoryInfo with PSPath/PSParentPath notes, so they format like Get-ChildItem and pipe into the item cmdlets. Archive entries are `PwshCommander.ArchiveEntry` objects whose FullName is the virtual path. Text search skips binary files (a NUL in the first 8 KB, except UTF-16 with a BOM), and folders never match a text search. The dialog keeps the last options for the session.
 
+F3 on images, video and audio (`src/shared/media.ts` `mediaType`, by extension) shows a media viewer instead of text:
+- The sandboxed renderer loads no `file:` URLs. Main's `pcmedia:` protocol (`src/main/media.ts`, privileged scheme, also allowed in the CSP's `img-src`/`media-src`) streams local files with HTTP range support, so video can seek.
+- Plain files on disk load directly. For zip entries, and for images Chromium cannot show (HEIC/HEIF, TIFF, JXR, DDS: `decode`), the store first asks the bridge's `media` op (`Media.cs`, its own STA thread). It extracts the entry to `%TEMP%\pwshCommander\view\…` and/or decodes the first frame with WIC (WPF `BitmapDecoder`, so the user's installed codecs such as the HEIF Image Extension apply; EXIF orientation applied; longest side at most 8192) into a cached PNG under `%TEMP%\pwshCommander\decoded`.
+- Images fit the window (click: actual size) on a checkerboard; video and audio use the native controls and autoplay. A format or codec Chromium cannot play shows a message instead.
+- PgUp/PgDn in the viewer move to the previous/next file of the panel (`store.viewStep`; in text they scroll).
+
 The F3 viewer highlights text files with highlight.js (`lib/highlight.ts`, core plus a chosen set of languages). `lib/languages.ts` maps the file name to a language without loading highlight.js; the viewer imports `highlight.ts` lazily, so it is a separate chunk. Texts over 1 MB stay plain, since highlighting runs on the UI thread. Colors are `.hljs-*` rules in `app.css` from the terminal's ANSI palette, with light-theme variants.
 
 File icons come from the bridge's `icons` op (`Icons.cs`, `SHGetFileInfo` on a dedicated STA thread, PNG data URLs). Electron's `app.getFileIcon` gives no folder icons. `lib/icons.ts` keys them by extension, so only exe/lnk/ico-like files and read-only/system folders fetch their own icon.
@@ -155,5 +161,5 @@ Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are 
 
 - Pin exact dependency versions (no `^` / `~`).
 - `node-pty` is external in the main build and ships N-API prebuilds, so no compiler is needed.
-- The bridge compiles against `System.Management.Automation` and `System.Drawing.Common` with `ExcludeAssets=runtime`, because the hosting pwsh provides both.
+- The bridge compiles against `System.Management.Automation` and `System.Drawing.Common` with `ExcludeAssets=runtime`, because the hosting pwsh provides both. It targets `net8.0-windows` with `UseWPF` for WIC decoding (pwsh on Windows ships WPF); WPF projects drop `System.IO` from the implicit usings, so the csproj adds it back.
 - Quote PowerShell literals with `q()` (TS) or `Engine.Quote` (C#). Both also double typographic single quotes, which PowerShell treats as quotes.

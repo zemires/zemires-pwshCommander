@@ -11,7 +11,28 @@ import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
 import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findCmd, type FindOptions } from './ps'
 import { languageFor } from './languages'
+import { mediaType, mediaUrl, mimeFor } from '@shared/media'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
+
+describe('media viewer', () => {
+  it('knows images, video and audio by extension, and which need decoding', () => {
+    expect(mediaType('C:\\p\\IMG_0001.HEIC')).toMatchObject({ kind: 'image', decode: true })
+    expect(mediaType('a.webp')).toMatchObject({ kind: 'image', mime: 'image/webp' })
+    expect(mediaType('a.webp')?.decode).toBeUndefined()
+    expect(mediaType('clip.MOV')).toMatchObject({ kind: 'video' })
+    expect(mediaType('song.wav')).toMatchObject({ kind: 'audio', mime: 'audio/wav' })
+    expect(mediaType('notes.txt')).toBeNull()
+    expect(mediaType('.png')).toBeNull() // a dot file, not an extension
+    expect(mimeFor('.JPG')).toBe('image/jpeg')
+    expect(mimeFor('xyz')).toBe('application/octet-stream')
+  })
+
+  it('builds pcmedia URLs that keep the path intact', () => {
+    const url = mediaUrl("C:\\My Pics\\50% #1's.png")
+    expect(url.startsWith('pcmedia://file/')).toBe(true)
+    expect(decodeURIComponent(new URL(url).pathname.slice(1))).toBe("C:\\My Pics\\50% #1's.png")
+  })
+})
 
 describe('find files', () => {
   const base: FindOptions = {

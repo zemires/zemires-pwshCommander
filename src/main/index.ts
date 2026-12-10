@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PwshSession } from './session'
+import { handleMediaScheme, registerMediaScheme } from './media'
 import { IPC, type AppInfo, type IconRequest, type LastPaths } from '../shared/ipc'
 import { DEFAULT_CONFIG, mergeConfig, type Config } from '../shared/config'
 import { buildUserKeys } from '../shared/keysfile'
@@ -212,8 +213,10 @@ ipcMain.handle(IPC.shellMenu, async (_e, paths: string[], x: number, y: number, 
   return session.request('shellMenu', { paths, x: pt.x, y: pt.y, owner, extended: !!extended, verb: verb ?? '' })
 })
 
+registerMediaScheme()
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null) // keys like F5, Ctrl+R, Alt belong to the panels, not to a menu
+  handleMediaScheme()
   createWindow()
 })
 

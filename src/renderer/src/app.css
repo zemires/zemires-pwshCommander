@@ -576,6 +576,30 @@ kbd {
 .about-notices li span { color: var(--text-faint); }
 .about-notices p { margin: 0; }
 
+.viewer-media {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  background: var(--surface-page);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+.viewer-media:focus-visible { border-color: var(--accent); }
+.viewer-media > img, .viewer-media > video { margin: auto; }
+.viewer-media.is-image > img { cursor: zoom-in; image-rendering: auto; }
+.viewer-media.is-image.is-fit > img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-out; }
+.viewer-media.is-video > video { max-width: 100%; max-height: 100%; background: #000; }
+.viewer-media.is-audio { align-items: center; justify-content: center; }
+.viewer-media.is-audio > audio { width: min(560px, 90%); }
+/* Transparent images on a checkerboard, like most viewers. */
+.viewer-media.is-image {
+  background-color: var(--surface-page);
+  background-image: conic-gradient(var(--surface-card) 25%, transparent 0 50%, var(--surface-card) 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
+
 .viewer { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .viewer-meta { margin: 0 0 var(--sp-2); font-size: var(--fs-caption); color: var(--text-muted); }
 .viewer-text {

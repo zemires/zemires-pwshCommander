@@ -190,6 +190,25 @@ describe('PwshSession + bridge', () => {
     expect(readFileSync(report, 'utf8').trim()).toBe('0')
   }, 30000)
 
+  it('hands the media viewer plain files: zip entries extracted, TIFF decoded to PNG', async () => {
+    const media = join(dir, 'media')
+    mkdirSync(media)
+    const tif = join(media, 'pic.tif')
+    const script = `Add-Type -AssemblyName System.Drawing; $b = [Drawing.Bitmap]::new(3, 2); $b.Save(${q(tif)}, [Drawing.Imaging.ImageFormat]::Tiff); $b.Dispose()`
+    expect((await s.request('run', { kind: 'typed', script }))?.success).toBe(true)
+    expect((await s.request('media', { path: tif })).path).toBe(tif)
+
+    const png = (await s.request('media', { path: tif, decode: true })).path
+    expect(png).toMatch(/\.png$/)
+    expect(readFileSync(png).subarray(1, 4).toString()).toBe('PNG')
+
+    const zip = join(media, 'pics.zip')
+    expect((await s.request('run', { kind: 'typed', script: ps.packCmd(q(tif), zip) }))?.success).toBe(true)
+    const fromZip = await s.request('media', { path: join(zip, 'pic.tif'), decode: true })
+    expect(readFileSync(fromZip.path).subarray(1, 4).toString()).toBe('PNG')
+    await expect(s.request('media', { path: join(media, 'nope.png') })).rejects.toThrow(/Not a file/)
+  }, 30000)
+
   // The menu itself needs a desktop and a click, so only the failure path is tested here.
   it('rejects a Windows menu for a path that does not exist', async () => {
     await expect(s.request('shellMenu', { paths: [join(dir, 'missing.txt')], x: 0, y: 0, owner: '0' })).rejects.toThrow(/Not a shell item/)

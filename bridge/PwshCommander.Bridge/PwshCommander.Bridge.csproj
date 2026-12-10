@@ -2,7 +2,9 @@
 
   <!-- Loaded into the user's pwsh process (PS 7.4+ runs on net8+), so target net8.0. -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- -windows + UseWPF: WIC image decoding for the media viewer (pwsh on Windows ships WPF). -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -26,6 +28,8 @@
 
   <ItemGroup>
     <None Update="init.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <!-- UseWPF leaves System.IO out of the implicit usings. -->
+    <Using Include="System.IO" />
   </ItemGroup>
 
 </Project>

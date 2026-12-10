@@ -13,6 +13,7 @@ import { isJobActive } from './lib/jobs'
 import type { Config } from '@shared/config'
 import type { LastPaths } from '@shared/ipc'
 import type { FindOptions } from './lib/ps'
+import { mediaType, mediaUrl, type MediaKind } from '@shared/media'
 import { DEFAULT_CONFIG } from '@shared/config'
 import {
   UP,
@@ -83,7 +84,14 @@ export type Dialog =
       onJob?: (v: string) => void
     }
   | { kind: 'menu'; title: string; items: MenuItem[]; filter: boolean }
-  | { kind: 'viewer'; title: string; head: FileHead | null; error: string | null }
+  | {
+      kind: 'viewer'
+      title: string
+      head: FileHead | null
+      error: string | null
+      /** Images, video and audio: shown from a pcmedia: URL instead of as text. */
+      media?: { kind: MediaKind; url: string | null; size: number }
+    }
   | { kind: 'settings'; title: string }
   | { kind: 'about'; title: string }
   | {
@@ -944,17 +952,7 @@ class Store {
       void this.reload('right')
     },
 
-    view: () => {
-      const p = this.panel()
-      const e = this.cursorEntry()
-      if (!e || e === UP || e.d) return
-      const path = joinPath(p.path, e.n)
-      this.openDialog({ kind: 'viewer', title: path, head: null, error: null })
-      window.pc
-        .request('read', { path, max: 4 * 1024 * 1024 })
-        .then((head) => this.state.dialog?.kind === 'viewer' && this.openDialog({ kind: 'viewer', title: path, head, error: null }))
-        .catch((err: Error) => this.openDialog({ kind: 'viewer', title: path, head: null, error: err.message }))
-    },
+    view: () => this.viewItem(),
     edit: () => {
       const e = this.cursorEntry()
       if (!e || e === UP || e.d) return
@@ -1239,6 +1237,52 @@ class Store {
       onSubmit: (to) => to.trim() && this.runOnSelection(side, ps.unpackCmd(arg, to.trim())),
       onJob: (to) => to.trim() && this.runOnSelection(side, ps.jobCmd('Unpack', arg, to.trim())),
     })
+  }
+
+  private viewToken = 0
+
+  /** F3: the cursor file as text, or as an image, video or audio player. */
+  private viewItem(): void {
+    const p = this.panel()
+    const e = this.cursorEntry()
+    if (!e || e === UP || e.d) return
+    const path = joinPath(p.path, e.n)
+    const token = ++this.viewToken
+    const stale = (): boolean => token !== this.viewToken || this.state.dialog?.kind !== 'viewer'
+    const show = (patch: Partial<Extract<Dialog, { kind: 'viewer' }>>): void => {
+      if (!stale()) this.openDialog({ kind: 'viewer', title: path, head: null, error: null, ...patch })
+    }
+    const media = p.provider === 'FileSystem' || p.provider === 'Archive' ? mediaType(e.n) : null
+    if (media) {
+      // Plain files load straight from disk; zip entries are extracted and HEIC/TIFF decoded by the bridge first.
+      const direct = p.provider === 'FileSystem' && !media.decode
+      this.openDialog({ kind: 'viewer', title: path, head: null, error: null, media: { kind: media.kind, url: direct ? mediaUrl(path) : null, size: e.s } })
+      if (direct) return
+      window.pc
+        .request('media', { path, decode: media.decode })
+        .then((r) => show({ media: { kind: media.kind, url: mediaUrl(r.path), size: e.s } }))
+        .catch((err: Error) => show({ error: err.message }))
+      return
+    }
+    this.openDialog({ kind: 'viewer', title: path, head: null, error: null })
+    window.pc
+      .request('read', { path, max: 4 * 1024 * 1024 })
+      .then((head) => show({ head }))
+      .catch((err: Error) => show({ error: err.message }))
+  }
+
+  /** PgUp/PgDn in the viewer: the previous/next file of the panel (folders are skipped). */
+  viewStep(delta: 1 | -1): void {
+    const side = this.state.active
+    const p = this.state[side]
+    for (let i = p.cursor + delta; i >= 0 && i < p.entries.length; i += delta) {
+      const e = p.entries[i]
+      if (e !== UP && !e.d) {
+        this.setPanel(side, { cursor: i })
+        this.viewItem()
+        return
+      }
+    }
   }
 
   /** Options of the last search in this session; the dialog opens with them (and the panel's folder). */

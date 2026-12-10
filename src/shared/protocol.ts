@@ -145,6 +145,11 @@ export interface BridgeOps {
   cd: { args: { path: string }; reply: { superseded?: boolean } | null }
   /** Shell icons as PNG data URLs keyed like the requests ("" = none). */
   icons: { args: { items: IconRequest[] }; reply: Record<string, string> }
+  /**
+   * A plain file for the media viewer: the path itself, an entry of a zip extracted to %TEMP%, and with
+   * decode an image Chromium cannot show (HEIC, TIFF…) converted to PNG by Windows' codecs.
+   */
+  media: { args: { path: string; decode?: boolean }; reply: { path: string } }
   /** Stop a job right away (Job.StopJob), without waiting for the prompt. */
   jobStop: { args: { job: number }; reply: Record<string, never> }
   /**
