@@ -6,6 +6,30 @@ import { buildKeymap, chord, printable } from './keys'
 import { iconKey } from './icons'
 import { fontStack, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
+import { formatDuration, isJobActive, jobStatus } from './jobs'
+import { jobCmd } from './ps'
+
+describe('jobs', () => {
+  const job = (state: string, extra: object = {}) =>
+    ({ id: 1, name: 'x', command: '', state, percent: -1, status: null, errors: 0, error: null, started: 0, ended: 0, ...extra }) as const
+
+  it('classifies job states', () => {
+    expect(isJobActive('Running')).toBe(true)
+    expect(isJobActive('Stopping')).toBe(true)
+    expect(isJobActive('Completed')).toBe(false)
+    expect(jobStatus(job('Running', { percent: 42 }))).toEqual({ label: '42%', tone: 'running' })
+    expect(jobStatus(job('Completed', { errors: 2 }))).toEqual({ label: '2 errors', tone: 'warn' })
+    expect(jobStatus(job('Stopped')).label).toBe('Cancelled')
+  })
+
+  it('formats durations and job commands', () => {
+    expect(formatDuration(4200)).toBe('4s')
+    expect(formatDuration(125000)).toBe('2m 05s')
+    expect(formatDuration(3780000)).toBe('1h 03m')
+    expect(jobCmd('Copy', '$selPaths', "D:\\it's")).toBe("Start-PcJob Copy $selPaths 'D:\\it''s'")
+    expect(jobCmd('Recycle', "'a.txt'")).toBe("Start-PcJob Recycle 'a.txt'")
+  })
+})
 
 describe('icons', () => {
   it('shares icons by extension, keeps own icons per file', () => {

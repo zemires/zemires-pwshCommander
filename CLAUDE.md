@@ -77,6 +77,7 @@ TC defaults are defined in `src/renderer/src/lib/keys.ts` (`DEFAULT_KEYS`):
 Extra bindings:
 - Ctrl+O toggles focus between the panels and the terminal.
 - Ctrl+Shift+P opens the command palette.
+- Ctrl+J opens the jobs dropdown (Del cancels the selected job). Shift+Enter in the copy, move and delete dialogs runs the operation as a job.
 
 Behavior:
 - Printable keys typed in a panel go to the terminal, and focus returns to the panel at the next prompt.
@@ -91,6 +92,11 @@ Behavior:
 - Fonts: `listFontFamily` / `listFontSize` / `showIcons`, `terminalFontFamily` / `terminalFontSize` / `terminalLineHeight` (`""` family = design-system font).
 
 The Settings dialog (`Settings.tsx`, gear top right or Ctrl+,) edits the font fields. It previews through `store.previewConfig` and writes only on Save (`IPC.saveConfig` patches the raw file). List row height and column widths derive from the font size in `lib/layout.ts` and reach CSS as variables set in `App.tsx`. The terminal applies font changes live via `term.options` plus a re-fit.
+
+Background jobs:
+- "As job" types `Start-PcJob Copy|Move|Recycle|Delete <paths> [dest]` (defined in `init.ps1`). It resolves the paths up front and runs a `Start-ThreadJob` that reports `Write-Progress`. Copy expands folders into files and streams files over 32 MB, so progress follows bytes. A cancelled copy removes its partial file.
+- `Jobs.cs` watches every job in the session, including ones the user starts. `init.ps1` hands it `Get-Job` at each prompt, because only the pipeline thread may run cmdlets. A timer then polls state and the last progress record while anything runs, and sends `jobs` events with the 10 newest.
+- Cancel is the `jobStop` op (`Job.StopJob` off the pipeline thread), so it works while a foreground command runs. The store reloads both panels when a job finishes.
 
 File icons come from the bridge's `icons` op (`Icons.cs`, `SHGetFileInfo` on a dedicated STA thread, PNG data URLs). Electron's `app.getFileIcon` gives no folder icons. `lib/icons.ts` keys them by extension, so only exe/lnk/ico-like files and read-only/system folders fetch their own icon.
 

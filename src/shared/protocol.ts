@@ -58,6 +58,23 @@ export interface IconRequest {
   kind: 'ext' | 'dir' | 'path'
 }
 
+/** A PowerShell job in the session (Get-Job), with its latest progress record. */
+export interface JobInfo {
+  id: number
+  name: string
+  command: string
+  /** JobState: NotStarted, Running, Completed, Failed, Stopped, Blocked, Suspended, Stopping... */
+  state: string
+  /** Latest progress percentage, -1 when the job reports none. */
+  percent: number
+  status: string | null
+  errors: number
+  error: string | null
+  /** unix ms, 0 = unknown */
+  started: number
+  ended: number
+}
+
 /** Requests the app sends, keyed by op, with their reply payloads. */
 export interface BridgeOps {
   list: { args: { path: string }; reply: Listing }
@@ -67,6 +84,8 @@ export interface BridgeOps {
   cd: { args: { path: string }; reply: { superseded?: boolean } | null }
   /** Shell icons as PNG data URLs keyed like the requests ("" = none). */
   icons: { args: { items: IconRequest[] }; reply: Record<string, string> }
+  /** Stop a job right away (Job.StopJob), without waiting for the prompt. */
+  jobStop: { args: { job: number }; reply: Record<string, never> }
 }
 export type BridgeOp = keyof BridgeOps
 
@@ -75,6 +94,8 @@ export type BridgeEvent =
   | { t: 'hello'; pid: number; psVersion: string; location: string }
   | { t: 'prompt'; location: string; success: boolean }
   | { t: 'busy' }
+  /** The 10 most recent jobs, sent whenever their state or progress changes. */
+  | { t: 'jobs'; jobs: JobInfo[] }
   | { t: 'loc'; path: string; provider: string }
   | { t: 'log'; level: string; message: string }
   | { t: 'exit'; code: number }

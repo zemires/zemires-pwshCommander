@@ -35,6 +35,17 @@ export function deleteCmd(paths: string, permanent: boolean, fileSystem: boolean
   return `Remove-Item -LiteralPath ${paths} -Recurse -Force`
 }
 
+export type JobOp = 'Copy' | 'Move' | 'Recycle' | 'Delete'
+
+/** The same operation as a background thread job with progress (Start-PcJob, defined in init.ps1). */
+export function jobCmd(op: JobOp, paths: string, dest?: string): string {
+  return `Start-PcJob ${op} ${paths}${dest === undefined ? '' : ` ${q(dest)}`}`
+}
+
+/** Removes finished jobs, then refreshes the dropdown (a silent run shows no new prompt). */
+export const CLEAR_JOBS =
+  "Get-Job | Where-Object State -in 'Completed','Failed','Stopped' | Remove-Job; [PwshCommander.Bridge.Jobs]::Sync(@(Get-Job))"
+
 export function mkdirCmd(name: string): string {
   return `New-Item -ItemType Directory -Path ${q(name)} | Out-Null`
 }

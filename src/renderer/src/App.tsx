@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Panel } from './Panel'
 import { Terminal } from './Terminal'
 import { DialogHost } from './Dialogs'
+import { JobsButton } from './Jobs'
 import { store } from './store'
 import { useStore } from './useStore'
 import { chord, printable } from './lib/keys'
@@ -26,6 +27,7 @@ export function App(): React.JSX.Element {
   const busy = useStore((s) => s.busy)
   const psVersion = useStore((s) => s.psVersion)
   const message = useStore((s) => s.message)
+  const jobsOpen = useStore((s) => s.jobsOpen)
   const listFontFamily = useStore((s) => s.config.listFontFamily)
   const listFontSize = useStore((s) => s.config.listFontSize)
   const showIcons = useStore((s) => s.config.showIcons)
@@ -43,7 +45,7 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const s = store.get()
-      if (s.dialog || s.focus !== 'panel') return
+      if (s.dialog || s.jobsOpen || s.focus !== 'panel') return
       if (s[s.active].renaming) return
       const c = chord(e)
       if (!c) return
@@ -64,10 +66,10 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
-  // Panels own keyboard focus whenever the terminal does not.
+  // Panels own keyboard focus whenever the terminal does not (and the jobs dropdown is closed).
   useEffect(() => {
-    if (focus === 'panel') panelsRef.current?.focus()
-  }, [focus])
+    if (focus === 'panel' && !jobsOpen) panelsRef.current?.focus()
+  }, [focus, jobsOpen])
 
   const startDrag = (e: React.MouseEvent): void => {
     e.preventDefault()
@@ -94,6 +96,7 @@ export function App(): React.JSX.Element {
           <span className="dot" />
           {!ready ? 'starting pwsh…' : busy ? 'running' : `pwsh ${psVersion}`}
         </span>
+        <JobsButton />
         <button
           className="topbar-button"
           title="Settings (Ctrl+,)"

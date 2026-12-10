@@ -341,6 +341,90 @@ kbd {
 .topbar-button:hover { background: var(--surface-raised); color: var(--text-strong); }
 .topbar-button svg { width: 15px; height: 15px; }
 
+/* ---------------------------------------------------------------- jobs dropdown */
+.jobs { position: relative; }
+.jobs-button { position: relative; overflow: hidden; }
+.jobs-button.is-open { background: var(--surface-raised); color: var(--text-strong); }
+.jobs-button.is-running { color: var(--accent); }
+.jobs-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 3px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-size: 9px;
+  font-weight: var(--fw-semibold);
+  line-height: 12px;
+  text-align: center;
+}
+.jobs-meter { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); transition: width 0.3s var(--ease-in-out); }
+
+.jobs-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  width: min(460px, 90vw);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  outline: none;
+}
+.jobs-head, .jobs-foot { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-3); }
+.jobs-head { border-bottom: 1px solid var(--border-hairline); font-weight: var(--fw-semibold); color: var(--text-strong); }
+.jobs-foot { border-top: 1px solid var(--border-hairline); justify-content: flex-end; }
+.jobs-hint { font-weight: normal; font-size: var(--fs-caption); color: var(--text-muted); }
+.jobs-hint kbd { color: var(--text-muted); }
+.jobs-empty { margin: 0; padding: var(--sp-3); font-size: var(--fs-caption); color: var(--text-muted); }
+.jobs-list { list-style: none; margin: 0; padding: var(--sp-1) 0; overflow-y: auto; }
+
+.job { padding: 6px var(--sp-3); border-left: 2px solid transparent; }
+.job.is-current { background: var(--surface-raised); border-left-color: var(--accent); }
+.job-line { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto auto 20px; align-items: center; gap: var(--sp-2); }
+.job-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); }
+.job-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); }
+.job-state { font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.job-time { font-size: var(--fs-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+.job-cancel {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.job-cancel:hover { background: var(--status-crit-soft); color: var(--status-crit); }
+.job-cancel svg { width: 12px; height: 12px; }
+.job-bar { margin: 5px 0 0 16px; height: 3px; border-radius: 2px; background: var(--border-hairline); overflow: hidden; }
+.job-bar span { display: block; height: 100%; background: var(--text-faint); transition: width 0.3s var(--ease-in-out); }
+.job-bar.is-indeterminate span { width: 30% !important; animation: job-slide 1.2s var(--ease-in-out) infinite; }
+@keyframes job-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.job-detail { margin: 4px 0 0 16px; font-size: var(--fs-caption); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.job.tone-running .job-dot, .job.tone-running .job-bar span { background: var(--accent); }
+.job.tone-running .job-state { color: var(--accent); }
+.job.tone-ok .job-dot, .job.tone-ok .job-bar span { background: var(--status-ok); }
+.job.tone-ok .job-state { color: var(--status-ok); }
+.job.tone-warn .job-dot, .job.tone-warn .job-bar span { background: var(--status-warn); }
+.job.tone-warn .job-state, .job.tone-warn .job-detail { color: var(--status-warn); }
+.job.tone-error .job-dot { background: var(--status-crit); }
+.job.tone-error .job-state, .job.tone-error .job-detail { color: var(--status-crit); }
+.job.tone-muted .job-state { color: var(--text-muted); }
+
+.btn-ghost kbd { margin-left: 4px; color: var(--text-faint); }
+
 .menu { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; }
 .menu-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
 .menu-list li {

@@ -1,12 +1,12 @@
 // Integration test: real pwsh.exe under ConPTY + the built bridge. Run with `pnpm test:int`
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent } from '../shared/protocol'
+import type { BridgeEvent, JobInfo } from '../shared/protocol'
 
 const bridgeDir = resolve(__dirname, '../../resources/bridge')
 
@@ -103,6 +103,64 @@ describe('PwshSession + bridge', () => {
     })
     for (const k of ['dir', '.txt', 'pwsh']) expect(r[k]).toMatch(/^data:image\/png;base64,.{100,}/)
     expect(r.dir).not.toBe(r['.txt'])
+  })
+
+  describe('jobs', () => {
+    const waitForJob = (pred: (j: JobInfo) => boolean, timeout = 20000): Promise<JobInfo> =>
+      new Promise((res, rej) => {
+        const timer = setTimeout(() => rej(new Error('timeout waiting for job state')), timeout)
+        const on = (e: BridgeEvent): void => {
+          const hit = e.t === 'jobs' ? e.jobs.find(pred) : undefined
+          if (hit) {
+            clearTimeout(timer)
+            s.off('event', on)
+            res(hit)
+          }
+        }
+        s.on('event', on)
+      })
+
+    it('copies a file and a folder tree with Start-PcJob', async () => {
+      const src = join(dir, 'jobsrc')
+      mkdirSync(join(src, 'deep', 'er'), { recursive: true })
+      writeFileSync(join(src, 'deep', 'er', 'x.txt'), 'x')
+      writeFileSync(join(dir, 'big.bin'), Buffer.alloc(40 * 2 ** 20, 7)) // over 32 MB: streamed with progress
+      const dest = join(dir, 'jobdest')
+      const done = waitForJob((j) => j.name.startsWith('Copy 2 items') && j.state === 'Completed')
+      const r = await s.request('run', { kind: 'typed', script: `Start-PcJob Copy '${src}','${join(dir, 'big.bin')}' '${dest}'` })
+      expect(r?.success).toBe(true)
+      const j = await done
+      expect(j.errors).toBe(0)
+      expect(j.name).toBe(`Copy 2 items → ${dest}`)
+      expect(readFileSync(join(dest, 'jobsrc', 'deep', 'er', 'x.txt'), 'utf8')).toBe('x')
+      expect(readFileSync(join(dest, 'big.bin')).length).toBe(40 * 2 ** 20)
+    }, 30000)
+
+    it('reports progress records and stops a running job', async () => {
+      const running = waitForJob((j) => j.name === 'pc-test' && j.percent === 40)
+      await s.request('run', {
+        kind: 'typed',
+        script: `Start-ThreadJob -Name pc-test { Write-Progress -Activity Test -Status 'step 2' -PercentComplete 40; Start-Sleep 60 } | Out-Null`,
+      })
+      const j = await running
+      expect(j.state).toBe('Running')
+      expect(j.status).toBe('step 2')
+      const stopped = waitForJob((x) => x.id === j.id && x.state === 'Stopped')
+      await s.request('jobStop', { job: j.id })
+      expect((await stopped).state).toBe('Stopped')
+    }, 30000)
+
+    it('reports errors of a job', async () => {
+      const ro = join(dir, 'ro.txt')
+      writeFileSync(ro, 'locked')
+      chmodSync(ro, 0o444) // read-only: overwriting it fails inside the job
+      const done = waitForJob((j) => j.name.startsWith('Copy a.txt') && !['Running', 'NotStarted'].includes(j.state))
+      await s.request('run', { kind: 'typed', script: `Start-PcJob Copy '${join(dir, 'a.txt')}' '${ro}' | Out-Null` })
+      const j = await done
+      expect(j.state).toBe('Completed')
+      expect(j.errors).toBeGreaterThan(0)
+      expect(j.error).toBeTruthy()
+    }, 30000)
   })
 
   it('reads a file head for the viewer', async () => {

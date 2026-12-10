@@ -30,6 +30,18 @@ export function DialogHost(): React.JSX.Element | null {
 
 type Of<K extends Dialog['kind']> = Extract<Dialog, { kind: K }>
 
+/** Runs the operation as a background job (Start-PcJob) instead of in the foreground. */
+function JobButton({ onClick }: { onClick: () => void }): React.JSX.Element {
+  return (
+    <>
+      <button type="button" className="btn btn-ghost" title="Run in the background with progress (Shift+Enter)" onClick={onClick}>
+        As job <kbd>Shift+Enter</kbd>
+      </button>
+      <span className="spacer" />
+    </>
+  )
+}
+
 function Confirm({ d, close }: { d: Of<'confirm'>; close: () => void }): React.JSX.Element {
   const ok = useRef<HTMLButtonElement>(null)
   useEffect(() => ok.current?.focus(), [])
@@ -37,14 +49,25 @@ function Confirm({ d, close }: { d: Of<'confirm'>; close: () => void }): React.J
     close()
     d.onConfirm()
   }
+  const job = d.onJob
+    ? (): void => {
+        close()
+        d.onJob?.()
+      }
+    : undefined
   return (
     <div
       onKeyDown={(e) => {
         if (e.key === 'Escape') close()
+        else if (e.key === 'Enter' && e.shiftKey && job) {
+          e.preventDefault()
+          job()
+        }
       }}
     >
       <p className="dialog-message">{d.message}</p>
       <div className="dialog-actions">
+        {job && <JobButton onClick={job} />}
         <button className="btn" onClick={close}>
           Cancel
         </button>
@@ -70,6 +93,12 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
     close()
     d.onSubmit(v)
   }
+  const asJob = (): void => {
+    const v = ref.current?.value ?? ''
+    close()
+    d.onJob?.(v)
+  }
+  const canJob = d.onJob !== undefined
   return (
     <form
       onSubmit={(e) => {
@@ -86,10 +115,15 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
           spellCheck={false}
           onKeyDown={(e) => {
             if (e.key === 'Escape') close()
+            else if (e.key === 'Enter' && e.shiftKey && canJob) {
+              e.preventDefault()
+              asJob()
+            }
           }}
         />
       </label>
       <div className="dialog-actions">
+        {canJob && <JobButton onClick={asJob} />}
         <button type="button" className="btn" onClick={close}>
           Cancel
         </button>

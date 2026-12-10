@@ -43,6 +43,7 @@ public static class Engine
         _pipe = new Pipe(pipeName);
         _lister = new Lister();
         _icons = new Icons();
+        Jobs.Init(o => _pipe?.Send(o));
         Selection.Register(globalSessionState);
         _lastLocation = location;
         _pipe.StartReading(OnMessage);
@@ -91,6 +92,11 @@ public static class Engine
                     if (t.IsFaulted) Reply(id, false, null, t.Exception!.InnerException!.Message);
                     else Reply(id, true, t.Result, null);
                 });
+                break;
+            case "jobStop":
+                // Immediate, even while a foreground command runs: Job.StopJob needs no pipeline thread.
+                var jobId = m.GetProperty("job").GetInt32();
+                Background(id, () => Jobs.Stop(jobId));
                 break;
             case "run":
                 Enqueue(new MainRequest { Id = id, Kind = Str("kind") == "silent" ? "silent" : "typed", Script = Str("script") });

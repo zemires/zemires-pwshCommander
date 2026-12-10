@@ -1,4 +1,5 @@
-import type { BridgeEvent, DriveInfo, Entry, FileHead, PanelSnapshot } from '@shared/protocol'
+import type { BridgeEvent, DriveInfo, Entry, FileHead, JobInfo, PanelSnapshot } from '@shared/protocol'
+import { isJobActive } from './lib/jobs'
 import type { Config, CustomCommand } from '@shared/config'
 import { DEFAULT_CONFIG } from '@shared/config'
 import { UP, joinPath, maskToRegExp, samePath, sortEntries, type SortKey, type SortSpec } from './lib/entries'
@@ -30,8 +31,25 @@ export interface MenuItem {
 }
 
 export type Dialog =
-  | { kind: 'confirm'; title: string; message: string; confirmLabel: string; danger?: boolean; onConfirm: () => void }
-  | { kind: 'input'; title: string; label: string; value: string; select?: [number, number]; onSubmit: (v: string) => void }
+  | {
+      kind: 'confirm'
+      title: string
+      message: string
+      confirmLabel: string
+      danger?: boolean
+      onConfirm: () => void
+      /** Offers "As job" (Shift+Enter): run the operation as a background job instead. */
+      onJob?: () => void
+    }
+  | {
+      kind: 'input'
+      title: string
+      label: string
+      value: string
+      select?: [number, number]
+      onSubmit: (v: string) => void
+      onJob?: (v: string) => void
+    }
   | { kind: 'menu'; title: string; items: MenuItem[]; filter: boolean }
   | { kind: 'viewer'; title: string; head: FileHead | null; error: string | null }
   | { kind: 'settings'; title: string }
@@ -49,6 +67,9 @@ export interface State {
   terminalHeight: number
   showHidden: boolean
   message: string | null
+  /** The session's 10 most recent PowerShell jobs, newest first. */
+  jobs: JobInfo[]
+  jobsOpen: boolean
 }
 
 const emptyPanel = (): Panel => ({
@@ -94,6 +115,8 @@ export const ACTION_TITLES: Record<string, string> = {
   toggleHidden: 'Show / hide hidden files',
   toggleTerminal: 'Focus terminal / panels',
   settings: 'Settings',
+  jobs: 'Background jobs',
+  clearJobs: 'Clear finished jobs',
   openConfig: 'Open config.json',
   root: 'Go to root',
 }
@@ -112,6 +135,8 @@ class Store {
     terminalHeight: DEFAULT_CONFIG.terminalHeight,
     showHidden: DEFAULT_CONFIG.showHidden,
     message: null,
+    jobs: [],
+    jobsOpen: false,
   }
   keymap = buildKeymap({})
   /** Rows visible per panel; set by the panel component, used for PageUp/PageDown. */
@@ -197,7 +222,45 @@ class Store {
       case 'log':
         console.warn('[bridge]', e.message)
         break
+      case 'jobs':
+        this.onJobs(e.jobs)
+        break
     }
+  }
+
+  /** A job that just finished may have changed files: refresh both panels and say how it ended. */
+  private onJobs(jobs: JobInfo[]): void {
+    const before = new Map(this.state.jobs.map((j) => [j.id, j]))
+    const finished = jobs.filter((j) => {
+      if (isJobActive(j.state)) return false
+      const b = before.get(j.id)
+      // A short job can finish before it is first seen.
+      return b ? isJobActive(b.state) : j.ended > Date.now() - 5000
+    })
+    this.set({ jobs })
+    if (finished.length === 0) return
+    void this.reload('left')
+    void this.reload('right')
+    const j = finished[0]
+    const how =
+      j.state === 'Completed' && j.errors > 0
+        ? `completed with ${j.errors} error${j.errors > 1 ? 's' : ''}`
+        : j.state === 'Stopped'
+          ? 'cancelled'
+          : j.state.toLowerCase()
+    this.flash(`Job "${j.name}" ${how}${j.error ? `: ${j.error}` : ''}`)
+  }
+
+  toggleJobs(open = !this.state.jobsOpen): void {
+    this.set({ jobsOpen: open })
+  }
+
+  stopJob(id: number): void {
+    window.pc.request('jobStop', { job: id }).catch((e: Error) => this.flash(e.message))
+  }
+
+  clearJobs(): void {
+    void this.run(ps.CLEAR_JOBS, { kind: 'silent' })
   }
 
   // ------------------------------------------------------------------ loading
@@ -617,6 +680,8 @@ class Store {
     toggleTerminal: () => this.setFocus(this.state.focus === 'terminal' ? 'panel' : 'terminal'),
     openConfig: () => void window.pc.openConfig(),
     settings: () => this.openDialog({ kind: 'settings', title: 'Settings' }),
+    jobs: () => this.toggleJobs(),
+    clearJobs: () => this.clearJobs(),
     commandPalette: () => {
       const keyFor = new Map<string, string>()
       for (const [k, a] of this.keymap) if (!keyFor.has(a)) keyFor.set(a, k)
@@ -675,6 +740,7 @@ class Store {
     const dest = this.panel(other(side)).path
     const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
     const arg = this.pathsArg(names)
+    const fs = this.panel().provider === 'FileSystem'
     this.openDialog({
       kind: 'input',
       title: kind === 'copy' ? `Copy ${what}` : `Move / rename ${what}`,
@@ -684,14 +750,19 @@ class Store {
         if (!to.trim()) return
         this.runOnSelection(side, kind === 'copy' ? ps.copyCmd(arg, to.trim()) : ps.moveCmd(arg, to.trim()))
       },
+      onJob: fs
+        ? (to) => {
+            if (to.trim()) this.runOnSelection(side, ps.jobCmd(kind === 'copy' ? 'Copy' : 'Move', arg, to.trim()))
+          }
+        : undefined,
     })
   }
 
   private remove(permanent: boolean): void {
     const names = this.targets()
     if (names.length === 0) return
-    const p = this.panel()
-    const fs = p.provider === 'FileSystem'
+    const side = this.state.active
+    const fs = this.panel().provider === 'FileSystem'
     const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
     const arg = this.pathsArg(names)
     this.openDialog({
@@ -700,7 +771,8 @@ class Store {
       message: permanent || !fs ? `Delete ${what} permanently? This cannot be undone.` : `Move ${what} to the Recycle Bin?`,
       confirmLabel: 'Delete',
       danger: permanent || !fs,
-      onConfirm: () => this.runOnSelection(this.state.active, ps.deleteCmd(arg, permanent, fs)),
+      onConfirm: () => this.runOnSelection(side, ps.deleteCmd(arg, permanent, fs)),
+      onJob: fs ? () => this.runOnSelection(side, ps.jobCmd(permanent ? 'Delete' : 'Recycle', arg)) : undefined,
     })
   }
 

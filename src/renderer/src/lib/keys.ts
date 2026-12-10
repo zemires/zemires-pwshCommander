@@ -104,6 +104,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Ctrl+O': 'toggleTerminal',
   'Ctrl+Shift+P': 'commandPalette',
   'Ctrl+,': 'settings',
+  'Ctrl+J': 'jobs',
 }
 
 /** Keys the app keeps even while the terminal has focus. */
