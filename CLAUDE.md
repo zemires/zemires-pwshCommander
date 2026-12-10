@@ -13,7 +13,7 @@ pwshCommander: a Windows two-panel file manager (Total Commander style) whose en
 
 ## Commands
 
-- `pnpm install`: if `electron-vite` then says "Electron uninstall", run `node node_modules/electron/install.js`.
+- `pnpm install`: its root `postinstall` downloads the Electron binary (`node_modules/electron/install.js`), because the electron package does not do it itself. When the dependency graph changes, pnpm can create a new electron copy with no binary, and electron-vite then fails with "Electron uninstall". If pnpm skipped the script ("Already up to date"), run `pnpm run postinstall`.
 - `pnpm bridge`: build the C# bridge into `resources/bridge`. `dev`, `build` and `test:int` run it for you.
 - `pnpm dev`: run the app with HMR.
 - `pnpm build` then `pnpm start`: production build and preview.
