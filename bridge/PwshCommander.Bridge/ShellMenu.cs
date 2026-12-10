@@ -14,7 +14,7 @@ internal sealed class ShellMenu
 {
     public sealed record Result(string? verb, bool invoked);
 
-    private sealed record Request(string[] Paths, int X, int Y, IntPtr Owner, bool Extended, TaskCompletionSource<Result> Done);
+    private sealed record Request(string[] Paths, int X, int Y, IntPtr Owner, bool Extended, string? Verb, TaskCompletionSource<Result> Done);
 
     private readonly ConcurrentQueue<Request> _queue = new();
     private readonly ManualResetEventSlim _ready = new();
@@ -30,12 +30,15 @@ internal sealed class ShellMenu
         t.Start();
     }
 
-    /// <summary>Shows the menu at (x, y) in physical screen pixels; owner = the app window (foreground afterwards).</summary>
-    public Task<Result> Show(string[] paths, int x, int y, IntPtr owner, bool extended)
+    /// <summary>
+    /// Shows the menu at (x, y) in physical screen pixels; owner = the app window (foreground afterwards).
+    /// With a verb ("properties", "openas"…) the menu is not shown: that verb is invoked directly.
+    /// </summary>
+    public Task<Result> Show(string[] paths, int x, int y, IntPtr owner, bool extended, string? verb = null)
     {
         var tcs = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (paths.Length == 0) { tcs.SetException(new ArgumentException("No items.")); return tcs.Task; }
-        _queue.Enqueue(new Request(paths, x, y, owner, extended, tcs));
+        _queue.Enqueue(new Request(paths, x, y, owner, extended, string.IsNullOrEmpty(verb) ? null : verb, tcs));
         _ready.Wait();
         PostMessage(_hwnd, WM_APP, IntPtr.Zero, IntPtr.Zero);
         return tcs.Task;
@@ -76,6 +79,11 @@ internal sealed class ShellMenu
             }
             return IntPtr.Zero;
         }
+        if (msg == WM_GIVEBACK)
+        {
+            if (GetForegroundWindow() == _hwnd) GiveBack(wParam);
+            return IntPtr.Zero;
+        }
         if (msg is WM_INITMENUPOPUP or WM_DRAWITEM or WM_MEASUREITEM or WM_MENUCHAR)
         {
             try
@@ -94,6 +102,8 @@ internal sealed class ShellMenu
         IntPtr folderPtr = IntPtr.Zero, cmPtr = IntPtr.Zero, menu = IntPtr.Zero;
         IShellFolder? folder = null;
         IContextMenu? cm = null;
+        IntPtr verbA = IntPtr.Zero, verbW = IntPtr.Zero;
+        var ownsVerb = false;
         try
         {
             // All items share the first one's parent folder (they come from one panel).
@@ -118,22 +128,34 @@ internal sealed class ShellMenu
             var flags = CMF_NORMAL | CMF_CANRENAME | (r.Extended ? CMF_EXTENDEDVERBS : 0);
             Check(cm.QueryContextMenu(menu, 0, ID_FIRST, ID_LAST, flags));
 
-            // The menu needs our window in the foreground, or it won't close when clicking elsewhere.
+            // The menu needs our window in the foreground, or it won't close when clicking elsewhere; a
+            // directly invoked verb needs it so that its window (Properties) may take the foreground.
             ForceForeground(_hwnd);
-            var cmd = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, r.X, r.Y, _hwnd, IntPtr.Zero);
-            PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
-            if (cmd < ID_FIRST)
+            string? verb = r.Verb;
+            if (verb is null)
             {
-                GiveBack(r.Owner);
-                return new Result(null, false);
+                var cmd = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, r.X, r.Y, _hwnd, IntPtr.Zero);
+                PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);
+                if (cmd < ID_FIRST)
+                {
+                    GiveBack(r.Owner);
+                    return new Result(null, false);
+                }
+                verb = Verb(cm, (uint)(cmd - ID_FIRST));
+                // Renaming needs an Explorer view; the app renames in place instead.
+                if (string.Equals(verb, "rename", StringComparison.OrdinalIgnoreCase))
+                {
+                    GiveBack(r.Owner);
+                    return new Result("rename", false);
+                }
+                verbA = new IntPtr(cmd - ID_FIRST);
+                verbW = verbA;
             }
-
-            var verb = Verb(cm, (uint)(cmd - ID_FIRST));
-            // Renaming needs an Explorer view; the app renames in place instead.
-            if (string.Equals(verb, "rename", StringComparison.OrdinalIgnoreCase))
+            else
             {
-                GiveBack(r.Owner);
-                return new Result("rename", false);
+                verbA = Marshal.StringToHGlobalAnsi(verb);
+                verbW = Marshal.StringToHGlobalUni(verb);
+                ownsVerb = true;
             }
             var info = new CMINVOKECOMMANDINFOEX
             {
@@ -141,19 +163,29 @@ internal sealed class ShellMenu
                 // Synchronous (no CMIC_MASK_ASYNCOK): the app rereads its panels once the verb is done.
                 fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE,
                 hwnd = _hwnd,
-                lpVerb = new IntPtr(cmd - ID_FIRST),
-                lpVerbW = new IntPtr(cmd - ID_FIRST),
+                lpVerb = verbA,
+                lpVerbW = verbW,
                 lpDirectoryW = Path.GetDirectoryName(r.Paths[0]),
                 nShow = SW_SHOWNORMAL,
                 ptInvoke = new POINT { X = r.X, Y = r.Y },
             };
             Check(cm.InvokeCommand(ref info));
-            // Unless the verb opened a window of its own, the app gets the keyboard back.
-            if (GetForegroundWindow() == _hwnd) GiveBack(r.Owner);
+            // Some verbs (Properties) open their window on another thread after returning. Unless a window
+            // of their own took the foreground by then, the app gets the keyboard back.
+            if (GetForegroundWindow() == _hwnd)
+            {
+                var owner = r.Owner;
+                _ = Task.Delay(r.Verb is null ? 0 : 1500).ContinueWith(_ => PostMessage(_hwnd, WM_GIVEBACK, owner, IntPtr.Zero));
+            }
             return new Result(verb, true);
         }
         finally
         {
+            if (ownsVerb)
+            {
+                Marshal.FreeHGlobal(verbA);
+                Marshal.FreeHGlobal(verbW);
+            }
             _cm2 = null;
             _cm3 = null;
             if (menu != IntPtr.Zero) DestroyMenu(menu);
@@ -199,7 +231,7 @@ internal sealed class ShellMenu
 
     // ---------------------------------------------------------------- Win32 / COM
 
-    private const uint WM_NULL = 0, WM_DRAWITEM = 0x2B, WM_MEASUREITEM = 0x2C, WM_INITMENUPOPUP = 0x117, WM_MENUCHAR = 0x120, WM_APP = 0x8000;
+    private const uint WM_NULL = 0, WM_DRAWITEM = 0x2B, WM_MEASUREITEM = 0x2C, WM_INITMENUPOPUP = 0x117, WM_MENUCHAR = 0x120, WM_APP = 0x8000, WM_GIVEBACK = 0x8001;
     private const uint WS_POPUP = 0x80000000, WS_EX_TOOLWINDOW = 0x80;
     private const uint TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 0x2;
     private const uint CMF_NORMAL = 0, CMF_CANRENAME = 0x10, CMF_EXTENDEDVERBS = 0x100;

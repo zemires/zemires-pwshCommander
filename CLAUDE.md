@@ -79,6 +79,8 @@ All key mappings, named commands and the item context menu come from **`keys.ps1
 - Palette actions "Reload key mappings and menu" (`reloadKeys`, a silent `. $__pcLoadKeys`) and "Edit key mappings" (`editKeys`, `IPC.openKeys`). The F-key bar shows F3–F8 as bound, using `-Title` when given.
 - Item context menu (`ContextMenu.tsx`, `lib/menu.ts` `menuFor`): opened by a right click on a row, by Shift+F10 or by the ContextMenu key. Right-clicking an unselected item makes it the only target; on a selected item the targets are the selection. An entry shows only if every target matches its `-Extension`/`-File`/`-Directory`.
 - Windows (Explorer) context menu: the `shellMenu` action (Ctrl+Shift+F10, the "Windows menu…" item) or Shift+right click (with Shift's extended verbs). The same targets apply; on `..` it is the panel's folder; FileSystem only. Main converts the point to physical screen pixels and passes the HWND (`IPC.shellMenu`), and the bridge's `shellMenu` op (`ShellMenu.cs`) shows `IContextMenu` with `TrackPopupMenuEx`. This runs on its own STA thread with a hidden owner window that forwards `IContextMenu2/3` messages for submenus. Verbs run synchronously, then the panels reread. "rename" is handed back so the app renames in place.
+- `properties` (Alt+Enter) uses the same op with `verb: 'properties'`, which invokes the verb without showing a menu. The sheet opens on a shell thread, so focus goes back to the app only if no window has taken the foreground after 1.5 s.
+- Keyboard-opened menus (Shift+F10, Ctrl+Shift+F10, Alt+Enter) act on the selection, or else on the cursor item (`menuTargets` with no index). Only a right click on an unselected row replaces the selection.
 
 TC defaults (`DEFAULT_KEYS` = the shipped keys.ps1):
 - F3–F8, Shift+F6

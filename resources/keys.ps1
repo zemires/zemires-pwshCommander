@@ -23,7 +23,7 @@
 #   deselectAll reread view edit copy move rename mkdir delete deletePermanent drivesLeft drivesRight find
 #   openInOther swapPanels nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
 #   toggleHidden toggleTerminal commandPalette settings jobs quickFilter quickSearch clearFilter
-#   contextMenu reloadKeys editKeys
+#   contextMenu shellMenu properties reloadKeys editKeys
 
 # ---------------------------------------------------------------- cursor and navigation
 Set-PcKey Up cursorUp
@@ -96,6 +96,7 @@ Set-PcKey Ctrl+J jobs
 Set-PcKey Shift+F10 contextMenu
 Set-PcKey ContextMenu contextMenu
 Set-PcKey Ctrl+Shift+F10 shellMenu          # the Windows (Explorer) menu; also Shift+right click
+Set-PcKey Alt+Enter properties              # Windows Properties of the item or selection
 
 # ---------------------------------------------------------------- your commands
 Add-PcCommand zip -Title 'Compress selection to archive.zip' {
@@ -120,3 +121,4 @@ Add-PcMenuItem 'Compress to archive.zip' zip
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Path to command line' pathToCmd
 Add-PcMenuItem 'Windows menu…' shellMenu
+Add-PcMenuItem 'Properties' properties

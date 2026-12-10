@@ -146,9 +146,10 @@ export interface BridgeOps {
    * The Windows (Explorer) context menu for items of one folder, at a point in physical screen pixels.
    * owner: the app's HWND as a decimal string (gets the foreground back). verb: the chosen command's
    * canonical verb (null if the menu was dismissed); "rename" is returned uninvoked for the app to do.
+   * With verb (e.g. "properties") no menu is shown: that verb is invoked directly.
    */
   shellMenu: {
-    args: { paths: string[]; x: number; y: number; owner: string; extended?: boolean }
+    args: { paths: string[]; x: number; y: number; owner: string; extended?: boolean; verb?: string }
     reply: { verb: string | null; invoked: boolean }
   }
 }

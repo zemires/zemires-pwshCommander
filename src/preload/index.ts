@@ -22,7 +22,7 @@ const api: PcApi = {
   saveConfig: (patch) => ipcRenderer.invoke(IPC.saveConfig, patch),
   icons: (requests) => ipcRenderer.invoke(IPC.icons, requests),
   openKeys: () => ipcRenderer.invoke(IPC.openKeys),
-  shellMenu: (paths, x, y, extended) => ipcRenderer.invoke(IPC.shellMenu, paths, x, y, extended),
+  shellMenu: (paths, x, y, extended, verb) => ipcRenderer.invoke(IPC.shellMenu, paths, x, y, extended, verb),
 }
 
 contextBridge.exposeInMainWorld('pc', api)

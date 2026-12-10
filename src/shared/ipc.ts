@@ -39,6 +39,13 @@ export interface PcApi {
   /**
    * Show the Windows (Explorer) context menu for file-system paths at a point in the window (CSS px,
    * client coordinates). Resolves with the chosen verb (null if dismissed); "rename" is left to the app.
+   * With verb ("properties"…) the menu is skipped and that verb is invoked.
    */
-  shellMenu(paths: string[], x: number, y: number, extended?: boolean): Promise<{ verb: string | null; invoked: boolean }>
+  shellMenu(
+    paths: string[],
+    x: number,
+    y: number,
+    extended?: boolean,
+    verb?: string,
+  ): Promise<{ verb: string | null; invoked: boolean }>
 }

@@ -103,7 +103,8 @@ public static class Engine
                 var paths = m.GetProperty("paths").EnumerateArray().Select(p => p.GetString() ?? "").ToArray();
                 var owner = long.TryParse(Str("owner"), out var h) ? new IntPtr(h) : IntPtr.Zero;
                 (_shellMenu ??= new ShellMenu())
-                    .Show(paths, m.GetProperty("x").GetInt32(), m.GetProperty("y").GetInt32(), owner, m.TryGetProperty("extended", out var ex) && ex.GetBoolean())
+                    .Show(paths, m.GetProperty("x").GetInt32(), m.GetProperty("y").GetInt32(), owner,
+                        m.TryGetProperty("extended", out var ex) && ex.GetBoolean(), Str("verb"))
                     .ContinueWith(t =>
                     {
                         if (t.IsFaulted) Reply(id, false, null, t.Exception!.InnerException!.Message);

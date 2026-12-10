@@ -176,6 +176,7 @@ export const ACTION_TITLES: Record<string, string> = {
   clearJobs: 'Clear finished jobs',
   contextMenu: 'Item menu',
   shellMenu: 'Windows context menu',
+  properties: 'Properties (Windows)',
   editKeys: 'Edit key mappings and menu (keys.ps1)',
   reloadKeys: 'Reload key mappings and menu',
   openConfig: 'Open config.json',
@@ -720,18 +721,32 @@ class Store {
   // ------------------------------------------------------------------ item context menu
 
   /**
-   * Right click on a row (or Shift+F10 at the cursor). An unselected item becomes the only target
-   * (selection cleared, cursor moved), so $sel means what was clicked; a selected one targets the selection.
+   * What an item menu acts on ([] = the panel's folder, for ".."; null = nothing).
+   * - Mouse (index = the clicked row): an unselected item becomes the only target (selection cleared,
+   *   cursor moved), so $sel means what was clicked; a selected one targets the selection.
+   * - Keyboard (index undefined): the selection if there is one, else the item at the cursor, as F5/F8 do.
    */
-  openContextMenu(side: Side, index: number, x: number, y: number): void {
+  private menuTargets(side: Side, index?: number): Entry[] | null {
     this.activate(side)
     const p = this.state[side]
+    if (index === undefined) {
+      if (p.selected.size > 0) return p.entries.filter((x) => p.selected.has(x.n))
+      const e = p.entries[p.cursor]
+      return !e ? null : e === UP ? [] : [e]
+    }
     const e = p.entries[index]
-    if (!e || e === UP) return
+    if (!e) return null
+    if (e === UP) return []
     if (!p.selected.has(e.n)) this.setPanel(side, { selected: new Set(), cursor: index })
     else if (p.cursor !== index) this.setPanel(side, { cursor: index })
     const cur = this.state[side]
-    const targets = cur.selected.size > 0 ? cur.entries.filter((x) => cur.selected.has(x.n)) : [e]
+    return cur.selected.size > 0 ? cur.entries.filter((x) => cur.selected.has(x.n)) : [e]
+  }
+
+  /** The keys.ps1 item menu at (x, y); index = the right-clicked row, undefined from the keyboard. */
+  openContextMenu(side: Side, index: number | undefined, x: number, y: number): void {
+    const targets = this.menuTargets(side, index)
+    if (!targets || targets.length === 0) return
     const hints = keyHints(this.keymap)
     const items = menuFor(this.state.keysDef?.menu ?? [], targets).map((m) =>
       m.separator
@@ -743,29 +758,24 @@ class Store {
   }
 
   /**
-   * The Windows (Explorer) context menu, with the same targets as openContextMenu; on ".." it is the
-   * panel's folder. extended = Shift's extra verbs. Rename is done in place by the app.
+   * The Windows (Explorer) context menu, with the same targets as openContextMenu (index undefined =
+   * from the keyboard); on ".." it is the panel's folder. extended = Shift's extra verbs. Rename is
+   * done in place by the app. With verb ("properties") no menu is shown and that verb runs on the targets.
    */
-  async openShellMenu(side: Side, index: number, x: number, y: number, extended = false): Promise<void> {
+  async openShellMenu(side: Side, index: number | undefined, x: number, y: number, extended = false, verb?: string): Promise<void> {
     this.closeContextMenu()
-    this.activate(side)
-    const p = this.state[side]
-    if (p.provider !== 'FileSystem') return this.flash('The Windows menu is only available for files and folders')
-    const e = p.entries[index]
-    if (!e) return
-    let paths: string[]
-    if (e === UP) paths = [p.path]
-    else {
-      if (!p.selected.has(e.n)) this.setPanel(side, { selected: new Set(), cursor: index })
-      else if (p.cursor !== index) this.setPanel(side, { cursor: index })
-      const cur = this.state[side]
-      const names = cur.selected.size > 0 ? cur.entries.filter((x) => cur.selected.has(x.n)).map((x) => x.n) : [e.n]
-      paths = names.map((n) => joinPath(cur.path, n))
+    if (this.state[side].provider !== 'FileSystem') {
+      this.activate(side)
+      return this.flash('The Windows menu is only available for files and folders')
     }
+    const targets = this.menuTargets(side, index)
+    if (!targets) return
+    const dir = this.state[side].path
+    const paths = targets.length === 0 ? [dir] : targets.map((t) => joinPath(dir, t.n))
     try {
-      const r = await window.pc.shellMenu(paths, x, y, extended)
+      const r = await window.pc.shellMenu(paths, x, y, extended, verb)
       if (r.verb === 'rename' && !r.invoked) this.actions.rename()
-      else if (r.invoked) this.actions.reread()
+      else if (r.invoked && r.verb?.toLowerCase() !== 'properties') this.actions.reread()
     } catch (err) {
       this.flash(`Windows menu: ${err instanceof Error ? err.message.replace(/^.*?Error: /, '') : String(err)}`)
     }
@@ -961,13 +971,14 @@ class Store {
     contextMenu: () => {
       const side = this.state.active
       const row = document.querySelector(`.panel[data-side="${side}"] .row.is-cursor`)?.getBoundingClientRect()
-      this.openContextMenu(side, this.panel().cursor, row ? row.left + 24 : 100, row ? row.bottom : 100)
+      this.openContextMenu(side, undefined, row ? row.left + 24 : 100, row ? row.bottom : 100)
     },
     shellMenu: () => {
       const side = this.state.active
       const row = document.querySelector(`.panel[data-side="${side}"] .row.is-cursor`)?.getBoundingClientRect()
-      void this.openShellMenu(side, this.panel().cursor, row ? row.left + 24 : 100, row ? row.bottom : 100)
+      void this.openShellMenu(side, undefined, row ? row.left + 24 : 100, row ? row.bottom : 100)
     },
+    properties: () => void this.openShellMenu(this.state.active, undefined, 0, 0, false, 'properties'),
     editKeys: () => void window.pc.openKeys(),
     reloadKeys: () => void this.run('. $__pcLoadKeys', { kind: 'silent' }),
     commandPalette: () => {
