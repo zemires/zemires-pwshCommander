@@ -17,6 +17,22 @@ export function listMetrics(fontSize: number, showIcons: boolean): ListMetrics {
   return { fontSize, row, icon, columns: `${name} ${px(4.3)} ${px(5.6)} ${px(10.2)} ${px(2.8)}` }
 }
 
+/**
+ * grid-template-columns for the PowerShell format view. Widths are in characters, as in the format data:
+ * those columns shrink when the panel is narrow; width 0 takes the remaining space, and with none the
+ * last column does (as Format-Table does).
+ */
+export function formatColumns(cols: readonly { width: number }[], fontSize: number, icon: number | null): string {
+  const ch = fontSize * 0.6
+  const flexLast = !cols.some((c) => c.width <= 0)
+  const tracks = cols.map((c, i) =>
+    c.width > 0 && !(flexLast && i === cols.length - 1)
+      ? `minmax(0, ${Math.round((c.width + 1) * ch)}px)`
+      : `minmax(${Math.round(8 * ch)}px, 1fr)`,
+  )
+  return (icon !== null ? `${icon}px ` : '') + tracks.join(' ')
+}
+
 /** Quote a font family for CSS unless it already is quoted. */
 export function fontStack(family: string, fallback: string): string {
   const f = family.trim()

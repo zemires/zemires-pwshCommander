@@ -2,11 +2,23 @@ import { describe, expect, it } from 'vitest'
 import type { Entry, PcMenuItem } from '@shared/protocol'
 import { buildUserKeys } from '@shared/keysfile'
 import { menuFor } from './menu'
-import { UP, findMatch, formatSize, joinPath, maskToRegExp, nextSort, quickPattern, samePath, sortEntries, splitExt } from './entries'
+import {
+  UP,
+  findMatch,
+  formatNameColumn,
+  formatSize,
+  joinPath,
+  maskToRegExp,
+  nextSort,
+  quickPattern,
+  samePath,
+  sortEntries,
+  splitExt,
+} from './entries'
 import { cmdLineToken, copyCmd, deleteCmd, editCmd, openCmd, pathsArg, q } from './ps'
 import { altSearchChar, chord, defaultKeymap, keyHints, keymapFromDef, normalizeChord, printable } from './keys'
 import { iconKey } from './icons'
-import { fontStack, listMetrics } from './layout'
+import { fontStack, formatColumns, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
 import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findCmd, type FindOptions } from './ps'
@@ -15,6 +27,31 @@ import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { mediaType, mediaUrl, mimeFor } from '@shared/media'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
+
+describe('PowerShell format view', () => {
+  const fs = [
+    { label: 'Mode', width: 7, align: 'left' as const },
+    { label: 'LastWriteTime', width: 26, align: 'right' as const },
+    { label: 'Length', width: 14, align: 'right' as const },
+    { label: 'Name', width: 0, align: 'left' as const },
+  ]
+
+  it('sizes columns in characters and gives the rest to the width-0 column', () => {
+    expect(formatColumns(fs, 10, null)).toBe('minmax(0, 48px) minmax(0, 162px) minmax(0, 90px) minmax(48px, 1fr)')
+    expect(formatColumns(fs, 10, 12)).toMatch(/^12px minmax\(0, 48px\)/)
+    // No width-0 column: the last one takes the rest, as in Format-Table.
+    expect(formatColumns([{ width: 41 }, { width: 20 }], 10, null)).toBe('minmax(0, 252px) minmax(48px, 1fr)')
+  })
+
+  it('finds the column holding the names, for the ".." row', () => {
+    const entries = [UP, { n: 'a.txt', d: false, s: 1, m: 0, a: '', f: ['-a---', '01.01.2026', '1', 'a.txt'] }]
+    expect(formatNameColumn(fs, entries)).toBe(3)
+    // Values that are not the name (registry, certificates): a column labelled Name, else the first.
+    const cert = [{ n: 'ABC', d: false, s: -1, m: 0, a: '', f: ['abc-thumb', 'CN=x'] }]
+    expect(formatNameColumn([{ label: 'Thumbprint', width: 41, align: 'left' }, { label: 'Subject', width: 0, align: 'left' }], cert)).toBe(0)
+    expect(formatNameColumn([{ label: 'CommandType', width: 15, align: 'left' }, { label: 'Name', width: 50, align: 'left' }], [UP])).toBe(1)
+  })
+})
 
 describe('run as administrator', () => {
   it('wraps a denied command for the elevated helper, once', () => {

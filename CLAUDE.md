@@ -153,6 +153,11 @@ F3 on images, video and audio (`src/shared/media.ts` `mediaType`, by extension) 
 
 The F3 viewer highlights text files with highlight.js (`lib/highlight.ts`, core plus a chosen set of languages). `lib/languages.ts` maps the file name to a language without loading highlight.js; the viewer imports `highlight.ts` lazily, so it is a separate chunk. Texts over 1 MB stay plain, since highlighting runs on the UI thread. Colors are `.hljs-*` rules in `app.css` from the terminal's ANSI palette, with light-theme variants.
 
+PowerShell format view (the table button in the panel header, `panel-tools`; palette action `toggleView`; per panel, not saved):
+- `store.toggleView` flips `Panel.view` and re-lists. Listings of a panel in that view ask for `format: true`; the bridge (`Lister.List` → `ListFormat.Script` in the background lane) picks the first table view (`TableControl`) of the items' type names from `Get-FormatData -PowerShellVersion`, cached per type name in each pool runspace, and evaluates each column per item: properties, or the definition's scriptblocks with `$_` (`InvokeWithContext`), with `FormatString`, the row chosen by `EntrySelectedBy`. A type without a table view falls back to its default display properties, else its first five properties.
+- Cells are single-line text (multi-line values, like the registry's Format-List of values, join with `; `) with `$PSStyle` ANSI codes stripped, sent as `Entry.f`; the columns (label, width in characters, alignment; undefined alignment becomes right when every cell is a number) as `Listing.format`. `layout.formatColumns` turns widths into grid tracks; width 0, or else the last column, takes the rest. `entries.formatNameColumn` finds the column for "..".
+- Sorting, filtering and selection still work on the entries (names); the format headers do not sort. Archives have no format view (the normal columns show).
+
 File icons come from the bridge's `icons` op (`Icons.cs`, `SHGetFileInfo` on a dedicated STA thread, PNG data URLs). Electron's `app.getFileIcon` gives no folder icons. `lib/icons.ts` keys them by extension, so only exe/lnk/ico-like files and read-only/system folders fetch their own icon.
 
 `%APPDATA%\pwshCommander\startup.ps1` is dot-sourced into the session after the bridge loads. Your normal `$PROFILE` loads too.

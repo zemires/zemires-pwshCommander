@@ -13,6 +13,25 @@ export interface Entry {
   m: number
   /** attribute letters: r h s a l */
   a: string
+  /** Cells in the PowerShell format view (only when the listing asked for `format`), one per FormatColumn. */
+  f?: string[]
+}
+
+/** A column of the PowerShell format view: a table view header from the type's format data (Get-FormatData). */
+export interface FormatColumn {
+  label: string
+  /** Characters; 0 = takes the remaining width. */
+  width: number
+  align: 'left' | 'right' | 'center'
+}
+
+export interface ListFormat {
+  /** The format view's name ("children", "ThumbprintTable"…), '' when the type has no table view. */
+  view: string
+  /** The first item's type name. */
+  type: string
+  columns: FormatColumn[]
+  error?: string
 }
 
 export interface Listing {
@@ -26,6 +45,8 @@ export interface Listing {
    * continues past the archive's name, e.g. C:\dir\backup.zip\sub.
    */
   archive?: string
+  /** The PowerShell format view's columns, when asked for with `format` (not inside archives). */
+  format?: ListFormat | null
 }
 
 export interface DriveInfo {
@@ -136,7 +157,7 @@ export interface PcKeysDef {
 
 /** Requests the app sends, keyed by op, with their reply payloads. */
 export interface BridgeOps {
-  list: { args: { path: string }; reply: Listing }
+  list: { args: { path: string; format?: boolean }; reply: Listing }
   drives: { args: Record<string, never>; reply: DriveInfo[] }
   read: { args: { path: string; max?: number }; reply: FileHead }
   /** Recursive size of a folder (no junctions followed, unreadable parts skipped). */

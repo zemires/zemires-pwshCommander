@@ -1,10 +1,20 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Entry } from '@shared/protocol'
+import type { Entry, FormatColumn } from '@shared/protocol'
 import { store, type Side } from './store'
 import { useStore } from './useStore'
-import { UP, formatBytes, formatSize, formatTime, quickPattern, splitExt, type QuickMode, type SortKey } from './lib/entries'
+import {
+  UP,
+  formatBytes,
+  formatNameColumn,
+  formatSize,
+  formatTime,
+  quickPattern,
+  splitExt,
+  type QuickMode,
+  type SortKey,
+} from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
-import { listMetrics } from './lib/layout'
+import { formatColumns, listMetrics } from './lib/layout'
 import { altSearchChar } from './lib/keys'
 
 const OVERSCAN = 6
@@ -16,7 +26,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const fontSize = useStore((s) => s.config.listFontSize)
   const showIcons = useStore((s) => s.config.showIcons)
   useIconVersion()
-  const ROW = listMetrics(fontSize, showIcons).row
+  const metrics = listMetrics(fontSize, showIcons)
+  const ROW = metrics.row
+  // The PowerShell format view, when this folder has one (not inside archives).
+  const fmt = p.view === 'format' && p.format && p.format.columns.length > 0 ? p.format : null
+  const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
   const list = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [height, setHeight] = useState(400)
@@ -66,6 +80,8 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         isSelected={p.selected.has(e.n)}
         dirSize={e.d ? p.dirSizes.get(e.n) : undefined}
         renaming={p.renaming && i === p.cursor}
+        format={fmt?.columns}
+        nameCol={nameCol}
       />,
     )
   }
@@ -123,10 +139,20 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     )
   }
 
+  const formatOn = p.view === 'format'
+  const viewTitle = formatOn
+    ? fmt
+      ? `PowerShell format view${fmt.view ? ` "${fmt.view}"` : ''} of ${fmt.type}: click for the normal view`
+      : p.format?.error
+        ? `PowerShell format view failed: ${p.format.error}`
+        : 'PowerShell format view (not available here): click for the normal view'
+    : 'Switch to the PowerShell format view (Get-FormatData of the items’ type)'
+
   return (
     <section
       className={`panel${active ? ' is-active' : ''}${focused ? ' is-focused' : ''}`}
       data-side={side}
+      style={fmt ? ({ '--cols': formatColumns(fmt.columns, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties) : undefined}
       onMouseDown={() => store.activate(side)}
       onContextMenu={(ev) => ev.preventDefault()}
     >
@@ -143,15 +169,46 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           </span>
         )}
         {p.loading && <span className="panel-loading" aria-label="loading" />}
+        <div className="panel-tools">
+          <button
+            type="button"
+            tabIndex={-1}
+            className={`panel-tool${formatOn ? ' is-on' : ''}`}
+            aria-pressed={formatOn}
+            aria-label="PowerShell format view"
+            title={viewTitle}
+            onMouseDown={(ev) => ev.preventDefault()}
+            onClick={() => {
+              store.activate(side)
+              store.toggleView(side)
+            }}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="2" y="3" width="12" height="10" rx="1.5" />
+              <path d="M2 6.5h12M6.5 6.5V13" />
+            </svg>
+          </button>
+        </div>
       </header>
-      <div className="panel-cols">
-        {showIcons && <span />}
-        {col('name', 'Name')}
-        {col('ext', 'Ext')}
-        {col('size', 'Size')}
-        {col('time', 'Date')}
-        <span className="c-attr">Attr</span>
-      </div>
+      {fmt ? (
+        <div className="panel-cols">
+          {showIcons && <span />}
+          {fmt.columns.map((c, i) => (
+            <span key={i} className={`panel-col fmt-col a-${c.align}`} title={c.label}>
+              <span className="panel-col-label">{c.label}</span>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div className="panel-cols">
+          {showIcons && <span />}
+          {col('name', 'Name')}
+          {col('ext', 'Ext')}
+          {col('size', 'Size')}
+          {col('time', 'Date')}
+          <span className="c-attr">Attr</span>
+        </div>
+      )}
       <div ref={list} className="panel-list" onScroll={(ev) => setScrollTop(ev.currentTarget.scrollTop)}>
         <div style={{ height: p.entries.length * ROW, position: 'relative' }}>{rows}</div>
       </div>
@@ -265,6 +322,10 @@ interface RowProps {
   /** Calculated folder size: undefined = not calculated, null = calculating. */
   dirSize: number | null | undefined
   renaming: boolean
+  /** The PowerShell format view's columns: the row shows the entry's cells (Entry.f) instead. */
+  format?: FormatColumn[]
+  /** The format column holding the item's name: ".." goes there. */
+  nameCol: number
 }
 
 function RowIcon({ icon }: { icon: string }): React.JSX.Element {
@@ -286,7 +347,7 @@ function sizeCell(e: Entry, dirSize: number | null | undefined): React.JSX.Eleme
   return formatSize(dirSize)
 }
 
-const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSelected, dirSize, renaming }: RowProps) {
+const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSelected, dirSize, renaming, format, nameCol }: RowProps) {
   const [base, ext] = splitExt(e)
   const cls =
     'row' +
@@ -313,6 +374,15 @@ const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSe
     >
       {renaming ? (
         <RenameInput name={e.n} />
+      ) : format ? (
+        <>
+          {icon !== null && <RowIcon icon={icon} />}
+          {format.map((c, i) => (
+            <span key={i} className={`c-fmt a-${c.align}${i === nameCol ? ' c-name' : ''}`}>
+              {e === UP ? (i === nameCol ? '..' : '') : (e.f?.[i] ?? (i === nameCol ? e.n : ''))}
+            </span>
+          ))}
+        </>
       ) : (
         <>
           {icon !== null && <RowIcon icon={icon} />}

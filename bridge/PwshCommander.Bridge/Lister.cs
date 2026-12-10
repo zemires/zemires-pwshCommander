@@ -69,7 +69,8 @@ internal sealed class Lister : IDisposable
         return result;
     }
 
-    public object List(string path)
+    /// <summary>A folder's items; with <paramref name="format"/>, also their PowerShell table format (ListFormat).</summary>
+    public object List(string path, bool format = false)
     {
         // A folder inside a zip archive (or the archive itself, opened like a folder).
         if (ArchivePath.TrySplit(path, out var zip, out var inner)) return Archive.List(zip, inner);
@@ -78,11 +79,27 @@ internal sealed class Lister : IDisposable
         var r = result[0];
         var items = (r.Properties["Items"].Value as IEnumerable) ?? Array.Empty<object>();
         var entries = new List<Entry>(256);
+        var mapped = new List<PSObject>(256);
         foreach (var o in items)
         {
-            if (o is not PSObject pso) continue;
+            if (o is null) continue;
+            // Some providers' items (Env's DictionaryEntry, Function, Alias) arrive unwrapped.
+            var pso = o as PSObject ?? PSObject.AsPSObject(o);
             var e = Map(pso);
-            if (e is not null) entries.Add(e);
+            if (e is null) continue;
+            entries.Add(e);
+            mapped.Add(pso);
+        }
+        object? fmt = null;
+        if (format && mapped.Count > 0)
+        {
+            // A format that fails leaves the listing as it is: the panel shows its normal columns.
+            try
+            {
+                var f = Run(ListFormat.Script, (object)mapped.ToArray()); // one argument: $items
+                if (f.Count > 0) fmt = ListFormat.Columns(f[0], entries);
+            }
+            catch (Exception ex) { fmt = new { view = "", type = "", columns = Array.Empty<object>(), error = ex.Message }; }
         }
         var parent = Str(r.Properties["Parent"].Value);
         return new
@@ -92,6 +109,7 @@ internal sealed class Lister : IDisposable
             parent = string.IsNullOrEmpty(parent) ? null : parent,
             errors = Convert.ToInt32(r.Properties["Errors"].Value),
             items = entries,
+            format = fmt,
         };
     }
 
@@ -111,7 +129,9 @@ internal sealed class Lister : IDisposable
                 new DateTimeOffset(fsi.LastWriteTimeUtc).ToUnixTimeMilliseconds(),
                 AttrString(attrs));
         }
-        var name = pso.Properties["PSChildName"]?.Value as string;
+        // Without the provider's notes (a value type such as DictionaryEntry loses them when unwrapped): the key or name.
+        var name = pso.Properties["PSChildName"]?.Value as string
+            ?? (pso.BaseObject is DictionaryEntry de ? de.Key?.ToString() : pso.Properties["Name"]?.Value as string);
         if (string.IsNullOrEmpty(name)) return null;
         var container = pso.Properties["PSIsContainer"]?.Value is true;
         return new Entry(name, container, -1, 0, "");
@@ -201,4 +221,7 @@ internal sealed class Lister : IDisposable
     public void Dispose() => _pool.Dispose();
 }
 
-internal sealed record Entry(string n, bool d, long s, long m, string a);
+/// <summary>A panel item. <c>f</c>: its cells in the PowerShell format view, only when that view was asked for.</summary>
+internal sealed record Entry(string n, bool d, long s, long m, string a,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string[]? f = null);

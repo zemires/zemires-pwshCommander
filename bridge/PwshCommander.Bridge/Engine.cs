@@ -79,7 +79,8 @@ public static class Engine
         switch (op)
         {
             case "list":
-                Background(id, () => _lister!.List(Str("path")));
+                var format = m.TryGetProperty("format", out var fm) && fm.ValueKind == JsonValueKind.True;
+                Background(id, () => _lister!.List(Str("path"), format));
                 break;
             case "drives":
                 Background(id, () => _lister!.Drives());

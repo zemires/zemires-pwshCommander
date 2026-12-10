@@ -4,6 +4,7 @@ import type {
   Entry,
   FileHead,
   JobInfo,
+  ListFormat,
   PanelSnapshot,
   PcBinding,
   PcKeysDef,
@@ -56,7 +57,13 @@ export interface Panel {
   filter: string
   /** The open quick filter / quick search box, if any. */
   quick: { mode: QuickMode; text: string } | null
+  /** 'format': the items as PowerShell formats them (the type's table view from Get-FormatData). */
+  view: PanelView
+  /** The format view's columns from the last listing; null in the normal view, inside archives or on failure. */
+  format: ListFormat | null
 }
+
+export type PanelView = 'normal' | 'format'
 
 export interface MenuItem {
   label: string
@@ -167,6 +174,8 @@ const emptyPanel = (): Panel => ({
   dirSizes: new Map(),
   filter: '',
   quick: null,
+  view: 'normal',
+  format: null,
 })
 
 /** Labels for the command palette. */
@@ -199,6 +208,7 @@ export const ACTION_TITLES: Record<string, string> = {
   sortSize: 'Sort by size',
   hotlist: 'Directory hotlist',
   toggleHidden: 'Show / hide hidden files',
+  toggleView: 'Switch view: normal / PowerShell format',
   toggleTerminal: 'Focus terminal / panels',
   settings: 'Settings',
   about: 'About pwshCommander',
@@ -464,7 +474,7 @@ class Store {
     const token = ++this.loadToken[side]
     this.setPanel(side, { loading: true })
     try {
-      const l = await window.pc.request('list', { path })
+      const l = await window.pc.request('list', { path, format: this.state[side].view === 'format' })
       if (token !== this.loadToken[side]) return false
       const p = this.state[side]
       // The quick filter belongs to the folder it was typed in.
@@ -489,6 +499,7 @@ class Store {
         dirSizes: samePath(p.path, l.path) ? keepExisting(p.dirSizes, l.items) : new Map(),
         filter,
         quick: samePath(p.path, l.path) ? p.quick : null,
+        format: l.format ?? null,
       })
       if (side === this.state.active && opts.cd !== false) this.syncShell()
       return true
@@ -500,13 +511,24 @@ class Store {
     }
   }
 
+  /**
+   * Switches a panel between the normal columns and the PowerShell format view (the items' table view from
+   * their format data). The panel re-lists, keeping cursor and selection.
+   */
+  toggleView(side: Side = this.state.active): void {
+    const p = this.state[side]
+    const view: PanelView = p.view === 'format' ? 'normal' : 'format'
+    this.setPanel(side, { view, format: view === 'normal' ? null : p.format })
+    void this.reload(side)
+  }
+
   /** Re-list keeping cursor and selection by name. Falls back to the nearest existing parent. */
   async reload(side: Side): Promise<void> {
     const p = this.state[side]
     if (!p.path) return
     const token = ++this.loadToken[side]
     try {
-      const l = await window.pc.request('list', { path: p.path })
+      const l = await window.pc.request('list', { path: p.path, format: p.view === 'format' })
       if (token !== this.loadToken[side]) return
       const cur = this.state[side]
       const entries = this.arrange(l.items, cur.sort, l.parent, cur.filter)
@@ -525,6 +547,7 @@ class Store {
         provider: l.provider,
         archive: l.archive ?? '',
         dirSizes: keepExisting(cur.dirSizes, l.items),
+        format: l.format ?? null,
       })
     } catch {
       if (token !== this.loadToken[side]) return
@@ -1057,6 +1080,7 @@ class Store {
     sortSize: () => this.sortBy('size'),
     // The choice is saved, like the Settings checkbox.
     toggleHidden: () => void this.saveConfig({ showHidden: !this.state.showHidden }),
+    toggleView: () => this.toggleView(),
 
     hotlist: () => {
       const side = this.state.active

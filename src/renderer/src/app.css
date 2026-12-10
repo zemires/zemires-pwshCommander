@@ -103,6 +103,24 @@ html, body, #root {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Small toolbar at the right of the panel header. */
+.panel-tools { display: flex; align-items: center; gap: 2px; flex: none; margin-right: calc(-1 * var(--sp-1)); }
+.panel-tool {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.panel-tool svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.panel-tool:hover { background: var(--surface-raised); color: var(--text-strong); }
+.panel-tool.is-on { color: var(--accent); background: rgba(0, 182, 241, 0.12); }
+
 /* --cols, --row-h, --icon, --list-font and --list-size are set from the settings (App.tsx, lib/layout.ts). */
 .panel-cols, .row {
   display: grid;
@@ -184,7 +202,17 @@ html, body, #root {
 
 .row.is-selected .c-name,
 .row.is-selected .c-ext,
-.row.is-selected .c-size { color: var(--accent); font-weight: var(--fw-semibold); }
+.row.is-selected .c-size,
+.row.is-selected .c-fmt { color: var(--accent); font-weight: var(--fw-semibold); }
+
+/* PowerShell format view: columns and alignment from the type's format data (Get-FormatData). */
+.c-fmt { font-variant-numeric: tabular-nums; }
+.c-fmt.a-right { text-align: right; }
+.c-fmt.a-center { text-align: center; }
+.panel-col.fmt-col { cursor: default; }
+.panel-col.fmt-col:hover { color: inherit; }
+.panel-col.fmt-col.a-right { justify-content: flex-end; }
+.panel-col.fmt-col.a-center { justify-content: center; }
 
 .row.is-cursor { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .panel.is-active .row.is-cursor { background: var(--surface-raised); box-shadow: inset 2px 0 0 var(--accent); }

@@ -1,4 +1,4 @@
-import type { Entry } from '@shared/protocol'
+import type { Entry, FormatColumn } from '@shared/protocol'
 
 export type SortKey = 'name' | 'ext' | 'size' | 'time'
 export interface SortSpec {
@@ -13,6 +13,14 @@ export function nextSort(current: SortSpec, key: SortKey): SortSpec {
 
 /** The ".." row. Never selectable. */
 export const UP: Entry = { n: '..', d: true, s: -1, m: 0, a: '' }
+
+/** Format view: the column holding the item names (".." goes there), else one labelled Name, else the first. */
+export function formatNameColumn(cols: readonly FormatColumn[], entries: readonly Entry[]): number {
+  const e = entries.find((x) => x !== UP && x.f)
+  const byValue = e?.f ? e.f.findIndex((c) => c.toLowerCase() === e.n.toLowerCase()) : -1
+  if (byValue >= 0) return byValue
+  return Math.max(0, cols.findIndex((c) => /name/i.test(c.label)))
+}
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 

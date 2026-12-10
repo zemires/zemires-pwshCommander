@@ -73,6 +73,31 @@ describe('PwshSession + bridge', () => {
     const l = await s.request('list', { path: 'HKCU:\\Software' })
     expect(l.provider).toBe('Registry')
     expect(l.items.length).toBeGreaterThan(0)
+    // Their items arrive unwrapped (DictionaryEntry, FunctionInfo, AliasInfo).
+    expect((await s.request('list', { path: 'Env:\\' })).items.some((i) => i.n.toLowerCase() === 'path')).toBe(true)
+    expect((await s.request('list', { path: 'Alias:\\' })).items.some((i) => i.n === 'gci')).toBe(true)
+    expect((await s.request('list', { path: 'Function:\\' })).items.length).toBeGreaterThan(0)
+  })
+
+  it('formats a listing with the table view of the items’ format data', async () => {
+    expect((await s.request('list', { path: dir })).format).toBeNull() // only when asked for
+    const l = await s.request('list', { path: dir, format: true })
+    expect(l.format?.view).toBe('children')
+    expect(l.format?.columns.map((c) => c.label)).toEqual(['Mode', 'LastWriteTime', 'Length', 'Name'])
+    expect(l.format?.columns.map((c) => c.align)).toEqual(['left', 'right', 'right', 'left'])
+    const a = l.items.find((i) => i.n === 'a.txt')
+    expect(a?.f?.[2]).toBe('5')
+    expect(a?.f?.[3]).toBe('a.txt') // plain, without $PSStyle's colors
+    expect(a?.f?.[0]).toMatch(/^-a/)
+    expect(l.items.find((i) => i.n === 'sub')?.f?.[0]).toMatch(/^d/)
+    expect(l.items.find((i) => i.n === 'sub')?.f?.[3]).toBe('sub') // folders are colored in the terminal
+
+    // Another provider and type: environment variables (DictionaryEntry → "Dictionary": Name, Value).
+    const env = await s.request('list', { path: 'Env:', format: true })
+    expect(env.format?.columns.map((c) => c.label)).toEqual(['Name', 'Value'])
+    const path = env.items.find((i) => i.n.toLowerCase() === 'path')
+    expect(path?.f?.[0].toLowerCase()).toBe('path')
+    expect(path?.f?.[1]).toContain(';')
   })
 
   it('runs a silent cd on the main runspace while at the prompt', async () => {
