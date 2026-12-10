@@ -41,6 +41,16 @@ export interface LastPaths {
   right: string
   leftSort?: PanelSort
   rightSort?: PanelSort
+  /** 'format': the panel showed the PowerShell format view. */
+  leftView?: SavedView
+  rightView?: SavedView
+}
+
+export type SavedView = 'normal' | 'format'
+
+/** A view read from session.json, or undefined when it is missing or unknown. */
+export function parseView(v: unknown): SavedView | undefined {
+  return v === 'normal' || v === 'format' ? v : undefined
 }
 
 const SORT_KEYS: readonly string[] = ['name', 'ext', 'size', 'time']
@@ -56,7 +66,14 @@ export function parseSort(v: unknown): PanelSort | undefined {
 export function parseLastPaths(v: unknown): LastPaths {
   const s = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {}
   const str = (x: unknown): string => (typeof x === 'string' ? x : '')
-  return { left: str(s.left), right: str(s.right), leftSort: parseSort(s.leftSort), rightSort: parseSort(s.rightSort) }
+  return {
+    left: str(s.left),
+    right: str(s.right),
+    leftSort: parseSort(s.leftSort),
+    rightSort: parseSort(s.rightSort),
+    leftView: parseView(s.leftView),
+    rightView: parseView(s.rightView),
+  }
 }
 
 export type { IconRequest } from './protocol'

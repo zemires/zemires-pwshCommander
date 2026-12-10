@@ -323,6 +323,11 @@ describe('entries', () => {
     expect(parseLastPaths({ left: 'C:\\', right: 'D:\\' })).toMatchObject({ leftSort: undefined, rightSort: undefined }) // older file
     expect(parseLastPaths(null)).toEqual({ left: '', right: '', leftSort: undefined, rightSort: undefined })
     expect(parseSort({ key: 'time', desc: 'yes' })).toEqual({ key: 'time', desc: false })
+    // Each panel's view: the PowerShell format view or the normal columns.
+    expect(parseLastPaths({ left: 'C:\\', right: 'Env:\\', rightView: 'format', leftView: 'table' })).toMatchObject({
+      leftView: undefined,
+      rightView: 'format',
+    })
   })
 
   it('hides hidden entries when asked', () => {

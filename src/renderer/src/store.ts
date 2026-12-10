@@ -286,7 +286,7 @@ class Store {
   private setPanel(side: Side, patch: Partial<Panel>): void {
     this.set({ [side]: { ...this.state[side], ...patch } } as Partial<State>)
     this.scheduleSelection()
-    if (patch.path !== undefined || patch.sort !== undefined) this.rememberPaths()
+    if (patch.path !== undefined || patch.sort !== undefined || patch.view !== undefined) this.rememberPaths()
   }
 
   /** The panels' folders from the last run; null once the start folders are open. */
@@ -297,7 +297,14 @@ class Store {
   private rememberPaths(): void {
     if (this.lastPaths) return
     const { left, right } = this.state
-    const paths: LastPaths = { left: left.path, right: right.path, leftSort: left.sort, rightSort: right.sort }
+    const paths: LastPaths = {
+      left: left.path,
+      right: right.path,
+      leftSort: left.sort,
+      rightSort: right.sort,
+      leftView: left.view,
+      rightView: right.view,
+    }
     const key = JSON.stringify(paths)
     if (key === this.savedPaths) return
     this.savedPaths = key
@@ -324,9 +331,11 @@ class Store {
     const [config, last] = await Promise.all([window.pc.getConfig(), window.pc.lastPaths()])
     this.lastPaths = last
     this.set({ config, terminalHeight: config.terminalHeight, showHidden: config.showHidden })
-    // The last run's sort orders apply before the first listing arrives.
+    // The last run's sort orders and views apply before the first listing arrives.
     if (last.leftSort) this.setPanel('left', { sort: last.leftSort })
     if (last.rightSort) this.setPanel('right', { sort: last.rightSort })
+    if (last.leftView) this.setPanel('left', { view: last.leftView })
+    if (last.rightView) this.setPanel('right', { view: last.rightView })
     window.pc.onEvent((e) => this.onEvent(e))
   }
 
