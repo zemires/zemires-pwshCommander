@@ -6,6 +6,11 @@ export interface SortSpec {
   desc: boolean
 }
 
+/** Sorting by a column: ascending first, the same column again toggles the direction. */
+export function nextSort(current: SortSpec, key: SortKey): SortSpec {
+  return { key, desc: current.key === key ? !current.desc : false }
+}
+
 /** The ".." row. Never selectable. */
 export const UP: Entry = { n: '..', d: true, s: -1, m: 0, a: '' }
 

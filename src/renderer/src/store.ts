@@ -20,6 +20,7 @@ import {
   findMatch,
   joinPath,
   maskToRegExp,
+  nextSort,
   quickPattern,
   samePath,
   sortEntries,
@@ -275,18 +276,19 @@ class Store {
   private setPanel(side: Side, patch: Partial<Panel>): void {
     this.set({ [side]: { ...this.state[side], ...patch } } as Partial<State>)
     this.scheduleSelection()
-    if (patch.path !== undefined) this.rememberPaths()
+    if (patch.path !== undefined || patch.sort !== undefined) this.rememberPaths()
   }
 
   /** The panels' folders from the last run; null once the start folders are open. */
   private lastPaths: LastPaths | null = { left: '', right: '' }
   private savedPaths = ''
 
-  /** Saves the panels' folders for the next start (only after the start folders are open). */
+  /** Saves the panels' folders and sort orders for the next start (only after the start folders are open). */
   private rememberPaths(): void {
     if (this.lastPaths) return
-    const paths: LastPaths = { left: this.state.left.path, right: this.state.right.path }
-    const key = `${paths.left}\n${paths.right}`
+    const { left, right } = this.state
+    const paths: LastPaths = { left: left.path, right: right.path, leftSort: left.sort, rightSort: right.sort }
+    const key = JSON.stringify(paths)
     if (key === this.savedPaths) return
     this.savedPaths = key
     window.pc.saveLastPaths(paths)
@@ -312,6 +314,9 @@ class Store {
     const [config, last] = await Promise.all([window.pc.getConfig(), window.pc.lastPaths()])
     this.lastPaths = last
     this.set({ config, terminalHeight: config.terminalHeight, showHidden: config.showHidden })
+    // The last run's sort orders apply before the first listing arrives.
+    if (last.leftSort) this.setPanel('left', { sort: last.leftSort })
+    if (last.rightSort) this.setPanel('right', { sort: last.rightSort })
     window.pc.onEvent((e) => this.onEvent(e))
   }
 
@@ -1118,10 +1123,10 @@ class Store {
     this.setPanel(this.state.active, { renaming: false })
   }
 
-  private sortBy(key: SortKey): void {
-    const side = this.state.active
+  /** A column header click or Ctrl+F3…F6: a new column sorts ascending, the same column again reverses it. */
+  sortBy(key: SortKey, side: Side = this.state.active): void {
     const p = this.state[side]
-    const sort = { key, desc: p.sort.key === key ? !p.sort.desc : key === 'time' || key === 'size' }
+    const sort = nextSort(p.sort, key)
     const name = p.entries[p.cursor]?.n
     const entries = this.arrange(p.raw, sort, p.parent, p.filter)
     this.setPanel(side, { sort, entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })

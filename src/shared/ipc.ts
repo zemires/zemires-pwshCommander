@@ -29,10 +29,34 @@ export interface AppInfo {
   node: string
 }
 
-/** The panels' folders when the app last ran (%APPDATA%\pwshCommander\session.json). */
+/** A panel's sort column and direction. */
+export interface PanelSort {
+  key: 'name' | 'ext' | 'size' | 'time'
+  desc: boolean
+}
+
+/** The panels' folders and sort orders when the app last ran (%APPDATA%\pwshCommander\session.json). */
 export interface LastPaths {
   left: string
   right: string
+  leftSort?: PanelSort
+  rightSort?: PanelSort
+}
+
+const SORT_KEYS: readonly string[] = ['name', 'ext', 'size', 'time']
+
+/** A sort read from session.json, or undefined when it is missing or malformed. */
+export function parseSort(v: unknown): PanelSort | undefined {
+  if (typeof v !== 'object' || v === null) return undefined
+  const { key, desc } = v as Record<string, unknown>
+  return typeof key === 'string' && SORT_KEYS.includes(key) ? { key: key as PanelSort['key'], desc: desc === true } : undefined
+}
+
+/** session.json's content, whatever the file holds. */
+export function parseLastPaths(v: unknown): LastPaths {
+  const s = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {}
+  const str = (x: unknown): string => (typeof x === 'string' ? x : '')
+  return { left: str(s.left), right: str(s.right), leftSort: parseSort(s.leftSort), rightSort: parseSort(s.rightSort) }
 }
 
 export type { IconRequest } from './protocol'

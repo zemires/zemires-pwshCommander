@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PwshSession } from './session'
 import { handleMediaScheme, registerMediaScheme } from './media'
-import { IPC, type AppInfo, type IconRequest, type LastPaths } from '../shared/ipc'
+import { IPC, parseLastPaths, type AppInfo, type IconRequest, type LastPaths } from '../shared/ipc'
 import { DEFAULT_CONFIG, mergeConfig, type Config } from '../shared/config'
 import { buildUserKeys } from '../shared/keysfile'
 import type { BridgeOp, PanelSnapshot } from '../shared/protocol'
@@ -150,11 +150,11 @@ ipcMain.handle(IPC.saveConfig, (_e, patch: Partial<Config>) => {
   return mergeConfig(next)
 })
 
-// The panels' folders, kept apart from config.json so navigating never rewrites the user's settings.
+// The panels' folders and sort orders, kept apart from config.json so navigating never rewrites the
+// user's settings.
 ipcMain.handle(IPC.lastPaths, (): LastPaths => {
   try {
-    const s = JSON.parse(readFileSync(sessionPath, 'utf8')) as Partial<LastPaths>
-    return { left: typeof s.left === 'string' ? s.left : '', right: typeof s.right === 'string' ? s.right : '' }
+    return parseLastPaths(JSON.parse(readFileSync(sessionPath, 'utf8')))
   } catch {
     return { left: '', right: '' }
   }
@@ -162,7 +162,7 @@ ipcMain.handle(IPC.lastPaths, (): LastPaths => {
 ipcMain.on(IPC.saveLastPaths, (_e, paths: LastPaths) => {
   try {
     mkdirSync(configDir, { recursive: true })
-    writeFileSync(sessionPath, JSON.stringify({ left: paths.left, right: paths.right }, null, 2))
+    writeFileSync(sessionPath, JSON.stringify(parseLastPaths(paths), null, 2))
   } catch (e) {
     console.error('Could not save session.json:', e)
   }

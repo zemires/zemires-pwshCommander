@@ -100,7 +100,28 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     }
   }
 
-  const sortMark = (k: SortKey): string => (p.sort.key === k ? (p.sort.desc ? ' ↓' : ' ↑') : '')
+  // Click: sort by the column (ascending); click the sorted column again to reverse it. Folders stay on top.
+  const col = (k: SortKey, label: string): React.JSX.Element => {
+    const on = p.sort.key === k
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        className={`panel-col c-${k}${on ? ' is-sorted' : ''}`}
+        aria-sort={on ? (p.sort.desc ? 'descending' : 'ascending') : 'none'}
+        title={on ? `Sorted by ${label.toLowerCase()}, ${p.sort.desc ? 'descending' : 'ascending'}: click to reverse` : `Sort by ${label.toLowerCase()}`}
+        onMouseDown={(ev) => ev.preventDefault()}
+        onClick={() => store.sortBy(k, side)}
+      >
+        <span className="panel-col-label">{label}</span>
+        {on && (
+          <svg className="panel-col-arrow" viewBox="0 0 10 10" aria-hidden="true">
+            <path d={p.sort.desc ? 'M2 3.5 5 6.5 8 3.5' : 'M2 6.5 5 3.5 8 6.5'} />
+          </svg>
+        )}
+      </button>
+    )
+  }
 
   return (
     <section
@@ -125,10 +146,10 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       </header>
       <div className="panel-cols">
         {showIcons && <span />}
-        <span className="c-name">Name{sortMark('name')}</span>
-        <span className="c-ext">Ext{sortMark('ext')}</span>
-        <span className="c-size">Size{sortMark('size')}</span>
-        <span className="c-time">Date{sortMark('time')}</span>
+        {col('name', 'Name')}
+        {col('ext', 'Ext')}
+        {col('size', 'Size')}
+        {col('time', 'Date')}
         <span className="c-attr">Attr</span>
       </div>
       <div ref={list} className="panel-list" onScroll={(ev) => setScrollTop(ev.currentTarget.scrollTop)}>

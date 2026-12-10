@@ -119,6 +119,35 @@ html, body, #root {
   background: var(--surface-card);
 }
 
+.panel-col {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+.panel-col.c-size, .panel-col.c-time { justify-content: flex-end; }
+.panel-col:hover { color: var(--text-strong); }
+.panel-col.is-sorted { color: var(--text-strong); font-weight: var(--fw-medium); }
+.panel-col-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-col-arrow {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .panel-list {
   flex: 1;
   overflow-y: auto;

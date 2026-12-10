@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Entry, PcMenuItem } from '@shared/protocol'
 import { buildUserKeys } from '@shared/keysfile'
 import { menuFor } from './menu'
-import { UP, findMatch, formatSize, joinPath, maskToRegExp, quickPattern, samePath, sortEntries, splitExt } from './entries'
+import { UP, findMatch, formatSize, joinPath, maskToRegExp, nextSort, quickPattern, samePath, sortEntries, splitExt } from './entries'
 import { cmdLineToken, copyCmd, deleteCmd, editCmd, openCmd, pathsArg, q } from './ps'
 import { altSearchChar, chord, defaultKeymap, keyHints, keymapFromDef, normalizeChord, printable } from './keys'
 import { iconKey } from './icons'
@@ -11,6 +11,7 @@ import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
 import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findCmd, type FindOptions } from './ps'
 import { adminCmd, isAdminCmd } from './ps'
+import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { mediaType, mediaUrl, mimeFor } from '@shared/media'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
@@ -254,6 +255,37 @@ describe('entries', () => {
   it('sorts by size descending, keeping dirs on top', () => {
     const r = sortEntries([e('a', false, 1), e('b', false, 3), e('d', true)], { key: 'size', desc: true }, true)
     expect(r.map((x) => x.n)).toEqual(['d', 'b', 'a'])
+  })
+
+  it('sorts a new column ascending and reverses the same column', () => {
+    const name = { key: 'name', desc: false } as const
+    expect(nextSort(name, 'size')).toEqual({ key: 'size', desc: false })
+    expect(nextSort(name, 'time')).toEqual({ key: 'time', desc: false })
+    expect(nextSort(name, 'name')).toEqual({ key: 'name', desc: true })
+    expect(nextSort({ key: 'name', desc: true }, 'name')).toEqual({ key: 'name', desc: false })
+  })
+
+  it('keeps folders above files in every order', () => {
+    const items = [e('b.txt', false, 5, 2), e('a.log', false, 9, 1), e('zdir', true, 0, 3), e('adir', true, 0, 0)]
+    for (const key of ['name', 'ext', 'size', 'time'] as const)
+      for (const desc of [false, true]) {
+        const r = sortEntries(items, { key, desc }, true)
+        expect(r.slice(0, 2).every((x) => x.d)).toBe(true)
+      }
+    expect(sortEntries(items, { key: 'name', desc: true }, true).map((x) => x.n)).toEqual(['zdir', 'adir', 'b.txt', 'a.log'])
+    expect(sortEntries(items, { key: 'size', desc: false }, true).map((x) => x.n)).toEqual(['adir', 'zdir', 'b.txt', 'a.log'])
+  })
+
+  it('reads saved folders and sort orders from session.json, ignoring bad values', () => {
+    expect(parseLastPaths({ left: 'C:\\', right: 'D:\\x', leftSort: { key: 'size', desc: true }, rightSort: { key: 'bogus' } })).toEqual({
+      left: 'C:\\',
+      right: 'D:\\x',
+      leftSort: { key: 'size', desc: true },
+      rightSort: undefined,
+    })
+    expect(parseLastPaths({ left: 'C:\\', right: 'D:\\' })).toMatchObject({ leftSort: undefined, rightSort: undefined }) // older file
+    expect(parseLastPaths(null)).toEqual({ left: '', right: '', leftSort: undefined, rightSort: undefined })
+    expect(parseSort({ key: 'time', desc: 'yes' })).toEqual({ key: 'time', desc: false })
   })
 
   it('hides hidden entries when asked', () => {
