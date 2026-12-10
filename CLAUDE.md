@@ -82,6 +82,8 @@ TC defaults are defined in `src/renderer/src/lib/keys.ts` (`DEFAULT_KEYS`):
 Extra bindings:
 - Ctrl+O toggles focus between the panels and the terminal.
 - Ctrl+Shift+P opens the command palette.
+- Ctrl+S opens the quick filter box under the active panel. It hides non-matching items (`quickPattern`/`arrange` in `lib/entries.ts`/`store.ts`): plain text matches anywhere in the name, `*`/`?` make it a whole-name mask, and `;` separates alternatives. Enter keeps the filter (shown as a chip in the panel header), Esc clears it, and it resets when the panel changes folder.
+- Quick search: any Alt+<character> not bound to an action (Alt+S included) opens it seeded with that character (`altSearchChar` in `lib/keys.ts`; Ctrl+Alt is excluded because it is AltGr). Further keys, with or without Alt, extend the term. It filters nothing and jumps to the first name starting with the text (`*` to match inside names); Up/Down jump to the previous/next match (`findMatch`), Enter opens the item.
 - Ctrl+J opens the jobs dropdown (Del cancels the selected job). Shift+Enter in the copy, move and delete dialogs runs the operation as a job.
 
 Behavior:

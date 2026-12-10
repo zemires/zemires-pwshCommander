@@ -2,7 +2,18 @@ import type { BridgeEvent, DriveInfo, Entry, FileHead, JobInfo, PanelSnapshot, P
 import { isJobActive } from './lib/jobs'
 import type { Config, CustomCommand } from '@shared/config'
 import { DEFAULT_CONFIG } from '@shared/config'
-import { UP, joinPath, maskToRegExp, samePath, sortEntries, type SortKey, type SortSpec } from './lib/entries'
+import {
+  UP,
+  findMatch,
+  joinPath,
+  maskToRegExp,
+  quickPattern,
+  samePath,
+  sortEntries,
+  type QuickMode,
+  type SortKey,
+  type SortSpec,
+} from './lib/entries'
 import { buildKeymap } from './lib/keys'
 import * as ps from './lib/ps'
 
@@ -24,6 +35,10 @@ export interface Panel {
   renaming: boolean
   /** Folder sizes calculated with Space, by name: null while calculating. Cleared on navigation. */
   dirSizes: ReadonlyMap<string, number | null>
+  /** Quick filter (Ctrl+S) applied to `entries`; '' = none. Cleared when the panel changes folder. */
+  filter: string
+  /** The open quick filter / quick search box, if any. */
+  quick: { mode: QuickMode; text: string } | null
 }
 
 export interface MenuItem {
@@ -89,6 +104,8 @@ const emptyPanel = (): Panel => ({
   error: null,
   renaming: false,
   dirSizes: new Map(),
+  filter: '',
+  quick: null,
 })
 
 /** Labels for the command palette. */
@@ -122,6 +139,9 @@ export const ACTION_TITLES: Record<string, string> = {
   toggleTerminal: 'Focus terminal / panels',
   settings: 'Settings',
   jobs: 'Background jobs',
+  quickFilter: 'Quick filter',
+  quickSearch: 'Quick search',
+  clearFilter: 'Clear quick filter',
   clearJobs: 'Clear finished jobs',
   openConfig: 'Open config.json',
   root: 'Go to root',
@@ -290,7 +310,9 @@ class Store {
       const l = await window.pc.request('list', { path })
       if (token !== this.loadToken[side]) return
       const p = this.state[side]
-      const entries = this.arrange(l.items, p.sort, l.parent)
+      // The quick filter belongs to the folder it was typed in.
+      const filter = samePath(p.path, l.path) ? p.filter : ''
+      const entries = this.arrange(l.items, p.sort, l.parent, filter)
       const focus = opts.focusName ?? this.pendingFocus[side]
       this.pendingFocus[side] = null
       let cursor = 0
@@ -307,6 +329,8 @@ class Store {
         error: null,
         renaming: false,
         dirSizes: samePath(p.path, l.path) ? keepExisting(p.dirSizes, l.items) : new Map(),
+        filter,
+        quick: samePath(p.path, l.path) ? p.quick : null,
       })
       if (side === this.state.active && opts.cd !== false) this.syncShell()
     } catch (err) {
@@ -325,7 +349,7 @@ class Store {
       const l = await window.pc.request('list', { path: p.path })
       if (token !== this.loadToken[side]) return
       const cur = this.state[side]
-      const entries = this.arrange(l.items, cur.sort, l.parent)
+      const entries = this.arrange(l.items, cur.sort, l.parent, cur.filter)
       const want = this.pendingFocus[side] ?? cur.entries[cur.cursor]?.n
       this.pendingFocus[side] = null
       let cursor = want ? entries.findIndex((x) => x.n.toLowerCase() === want.toLowerCase()) : -1
@@ -347,8 +371,10 @@ class Store {
     }
   }
 
-  private arrange(items: Entry[], sort: SortSpec, parent: string | null): Entry[] {
-    const sorted = sortEntries(items, sort, this.state.showHidden)
+  private arrange(items: Entry[], sort: SortSpec, parent: string | null, filter: string): Entry[] {
+    let sorted = sortEntries(items, sort, this.state.showHidden)
+    const re = quickPattern(filter, 'filter')
+    if (re) sorted = sorted.filter((e) => re.test(e.n))
     return parent ? [UP, ...sorted] : sorted
   }
 
@@ -501,6 +527,57 @@ class Store {
     this.setPanel(side, { selected })
   }
 
+  // ------------------------------------------------------------------ quick filter (Ctrl+S) & quick search (Alt+<character>)
+
+  /**
+   * Open the box under the active panel. The filter box starts with the current filter to edit it;
+   * the search box starts with `text` (Alt+<character>) and jumps to its first match.
+   */
+  openQuick(mode: QuickMode, text = ''): void {
+    const p = this.panel()
+    this.setPanel(this.state.active, { quick: { mode, text: mode === 'filter' ? p.filter : text } })
+    if (mode === 'search' && text) this.searchStep(0)
+  }
+
+  setQuickText(text: string): void {
+    const side = this.state.active
+    const p = this.panel()
+    if (!p.quick) return
+    this.setPanel(side, { quick: { ...p.quick, text } })
+    if (p.quick.mode === 'filter') this.applyFilter(side, text)
+    else this.searchStep(0)
+  }
+
+  /** Quick search: jump to the next (1) or previous (-1) match; 0 = from the cursor itself, while typing. */
+  searchStep(step: 0 | 1 | -1): void {
+    const p = this.panel()
+    const re = quickPattern(p.quick?.text ?? '', 'search')
+    if (!re || p.entries.length === 0) return
+    const i = findMatch(p.entries, re, p.cursor + step, step === -1 ? -1 : 1)
+    if (i >= 0) this.moveCursor(i)
+  }
+
+  /** Close the box; the filter stays unless `clear`. */
+  closeQuick(clear = false): void {
+    const side = this.state.active
+    if (clear && this.panel().quick?.mode === 'filter') this.applyFilter(side, '')
+    if (this.panel().quick) this.setPanel(side, { quick: null })
+  }
+
+  /** Re-filter keeping the cursor on its item; selected items that get hidden are deselected. */
+  private applyFilter(side: Side, filter: string): void {
+    const p = this.state[side]
+    if (filter === p.filter) return
+    const name = p.entries[p.cursor]?.n
+    const entries = this.arrange(p.raw, p.sort, p.parent, filter)
+    const visible = new Set(entries.map((x) => x.n))
+    const selected = new Set([...p.selected].filter((n) => visible.has(n)))
+    let cursor = entries.findIndex((x) => x.n === name)
+    // Cursor item filtered out: go to the first match rather than "..".
+    if (cursor < 0) cursor = entries[0] === UP && entries.length > 1 ? 1 : 0
+    this.setPanel(side, { filter, entries, cursor, selected })
+  }
+
   /** Space on a folder: calculate its total size in the background and show it in the Size column. */
   private calcDirSize(side: Side, index: number): void {
     const p = this.state[side]
@@ -538,6 +615,7 @@ class Store {
 
   activate(side: Side): void {
     if (this.state.active === side) return
+    this.closeQuick()
     this.set({ active: side })
     this.scheduleSelection()
     this.syncShell()
@@ -725,7 +803,7 @@ class Store {
       for (const s of ['left', 'right'] as const) {
         const p = this.state[s]
         const name = p.entries[p.cursor]?.n
-        const entries = this.arrange(p.raw, p.sort, p.parent)
+        const entries = this.arrange(p.raw, p.sort, p.parent, p.filter)
         this.setPanel(s, { entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
       }
     },
@@ -740,6 +818,9 @@ class Store {
     openConfig: () => void window.pc.openConfig(),
     settings: () => this.openDialog({ kind: 'settings', title: 'Settings' }),
     jobs: () => this.toggleJobs(),
+    quickFilter: () => this.openQuick('filter'),
+    quickSearch: () => this.openQuick('search'),
+    clearFilter: () => this.applyFilter(this.state.active, ''),
     clearJobs: () => this.clearJobs(),
     commandPalette: () => {
       const keyFor = new Map<string, string>()
@@ -775,7 +856,7 @@ class Store {
     const p = this.state[side]
     const sort = { key, desc: p.sort.key === key ? !p.sort.desc : key === 'time' || key === 'size' }
     const name = p.entries[p.cursor]?.n
-    const entries = this.arrange(p.raw, sort, p.parent)
+    const entries = this.arrange(p.raw, sort, p.parent, p.filter)
     this.setPanel(side, { sort, entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
   }
 

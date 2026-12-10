@@ -2,9 +2,10 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Entry } from '@shared/protocol'
 import { store, type Side } from './store'
 import { useStore } from './useStore'
-import { UP, formatBytes, formatSize, formatTime, splitExt, type SortKey } from './lib/entries'
+import { UP, formatBytes, formatSize, formatTime, quickPattern, splitExt, type QuickMode, type SortKey } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { listMetrics } from './lib/layout'
+import { altSearchChar } from './lib/keys'
 
 const OVERSCAN = 6
 
@@ -76,7 +77,9 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     bytes = 0,
     dirs = 0,
     selDirs = 0
-  for (const e of p.raw) {
+  // With a quick filter the totals count what it shows.
+  for (const e of p.filter ? p.entries : p.raw) {
+    if (e === UP) continue
     const sel = p.selected.has(e.n)
     if (e.d) {
       dirs++
@@ -104,6 +107,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       <header className="panel-path" title={p.path}>
         <span className="panel-provider">{p.provider === 'FileSystem' ? '' : p.provider}</span>
         <span className="panel-path-text">{p.path || '…'}</span>
+        {p.filter && !p.quick && (
+          <span className="panel-filter" title="Quick filter (Ctrl+S to edit, Esc to clear)">
+            {p.filter}
+          </span>
+        )}
         {p.loading && <span className="panel-loading" aria-label="loading" />}
       </header>
       <div className="panel-cols">
@@ -117,6 +125,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       <div ref={list} className="panel-list" onScroll={(ev) => setScrollTop(ev.currentTarget.scrollTop)}>
         <div style={{ height: p.entries.length * ROW, position: 'relative' }}>{rows}</div>
       </div>
+      {p.quick && active && <QuickBox mode={p.quick.mode} text={p.quick.text} found={quickFound(p)} />}
       <footer className="panel-status">
         {selFiles + selDirs > 0 ? (
           <>
@@ -135,6 +144,82 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         )}
       </footer>
     </section>
+  )
+}
+
+/** Filter: number of shown items; search: whether the text matches anything. */
+function quickFound(p: { quick: { mode: QuickMode; text: string } | null; entries: Entry[] }): number {
+  if (!p.quick) return 0
+  const items = p.entries.filter((e) => e !== UP)
+  if (p.quick.mode === 'filter') return items.length
+  const re = quickPattern(p.quick.text, 'search')
+  return re ? items.filter((e) => re.test(e.n)).length : items.length
+}
+
+/**
+ * Quick filter (Ctrl+S) / quick search (Alt+<character>) box under the list. It owns the keyboard while open:
+ * - filter: typing filters; Up/Down move the cursor; Enter keeps the filter; Esc clears it.
+ * - search: typing jumps to the first match from the cursor; Up/Down jump to the previous/next match;
+ *   Enter opens the item; Esc closes.
+ */
+function QuickBox({ mode, text, found }: { mode: QuickMode; text: string; found: number }): React.JSX.Element {
+  const onKeyDown = (ev: React.KeyboardEvent<HTMLInputElement>): void => {
+    const p = store.panel()
+    let handled = true
+    switch (ev.key) {
+      case 'ArrowDown':
+        if (mode === 'search') store.searchStep(1)
+        else store.moveCursor(p.cursor + 1)
+        break
+      case 'ArrowUp':
+        if (mode === 'search') store.searchStep(-1)
+        else store.moveCursor(p.cursor - 1)
+        break
+      case 'Enter':
+        store.closeQuick()
+        if (mode === 'search') store.dispatch('open')
+        break
+      case 'Escape':
+        store.closeQuick(true)
+        break
+      case 'Tab':
+        store.closeQuick()
+        break
+      default:
+        handled = false
+    }
+    // Ctrl+S again closes the box (the filter stays).
+    if (!handled && ev.code === 'KeyS' && ev.ctrlKey && !ev.altKey) {
+      store.closeQuick()
+      handled = true
+    }
+    // Alt held while typing (Alt+R, Alt+E…) keeps adding to the text, as plain keys do.
+    const alt = handled ? null : altSearchChar(ev)
+    if (alt) {
+      store.setQuickText(text + alt)
+      handled = true
+    }
+    if (handled) {
+      ev.preventDefault()
+      ev.stopPropagation()
+    }
+  }
+  const none = text !== '' && found === 0
+  return (
+    <div className={`quick-box${none ? ' is-none' : ''}`}>
+      <span className="quick-label">{mode === 'filter' ? 'Filter' : 'Search'}</span>
+      <input
+        className="quick-input"
+        autoFocus
+        spellCheck={false}
+        value={text}
+        placeholder={mode === 'filter' ? 'text or mask: *.txt;*.md' : 'name start, * for anywhere'}
+        onChange={(ev) => store.setQuickText(ev.target.value)}
+        onKeyDown={onKeyDown}
+        onBlur={() => store.closeQuick()}
+      />
+      {text !== '' && <span className="quick-count">{mode === 'filter' ? `${found} shown` : `${found} found`}</span>}
+    </div>
   )
 }
 

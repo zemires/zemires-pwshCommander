@@ -1,13 +1,63 @@
 import { describe, expect, it } from 'vitest'
 import type { Entry } from '@shared/protocol'
-import { formatSize, joinPath, maskToRegExp, samePath, sortEntries, splitExt } from './entries'
+import { UP, findMatch, formatSize, joinPath, maskToRegExp, quickPattern, samePath, sortEntries, splitExt } from './entries'
 import { cmdLineToken, copyCmd, deleteCmd, editCmd, openCmd, pathsArg, q } from './ps'
-import { buildKeymap, chord, printable } from './keys'
+import { altSearchChar, buildKeymap, chord, printable } from './keys'
 import { iconKey } from './icons'
 import { fontStack, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
 import { jobCmd } from './ps'
+
+describe('quick filter and search', () => {
+  const names = (re: RegExp | null, list: string[]): string[] => list.filter((n) => re?.test(n))
+  const files = ['Report 2026.pdf', 'report.txt', 'notes.md', 'readme.TXT', 'deport.log']
+
+  it('filters by substring, or by whole-name mask with wildcards', () => {
+    expect(names(quickPattern('port', 'filter'), files)).toEqual(['Report 2026.pdf', 'report.txt', 'deport.log'])
+    expect(names(quickPattern('*.txt', 'filter'), files)).toEqual(['report.txt', 'readme.TXT'])
+    expect(names(quickPattern('*.md;*.log', 'filter'), files)).toEqual(['notes.md', 'deport.log'])
+    expect(names(quickPattern('re?ort*', 'filter'), files)).toEqual(['Report 2026.pdf', 'report.txt'])
+    expect(names(quickPattern('t 2', 'filter'), files)).toEqual(['Report 2026.pdf']) // spaces are literal
+    expect(quickPattern('', 'filter')).toBeNull()
+  })
+
+  it('searches by prefix, anywhere with a leading *', () => {
+    expect(names(quickPattern('re', 'search'), files)).toEqual(['Report 2026.pdf', 'report.txt', 'readme.TXT'])
+    expect(names(quickPattern('*port', 'search'), files)).toEqual(['Report 2026.pdf', 'report.txt', 'deport.log'])
+    expect(names(quickPattern('(', 'search'), ['(a)', 'b'])).toEqual(['(a)'])
+  })
+
+  it('starts a search from Alt+character, not AltGr, the numpad or Alt+F-keys', () => {
+    const k = (key: string, code: string, mods: Partial<Record<'altKey' | 'ctrlKey' | 'shiftKey' | 'metaKey', boolean>> = {}) => ({
+      key,
+      code,
+      altKey: true,
+      ctrlKey: false,
+      shiftKey: false,
+      metaKey: false,
+      ...mods,
+    })
+    expect(altSearchChar(k('r', 'KeyR'))).toBe('r')
+    expect(altSearchChar(k('R', 'KeyR', { shiftKey: true }))).toBe('R')
+    expect(altSearchChar(k('.', 'Period'))).toBe('.')
+    expect(altSearchChar(k('@', 'Digit2', { ctrlKey: true }))).toBeNull() // AltGr
+    expect(altSearchChar(k('1', 'Numpad1'))).toBeNull()
+    expect(altSearchChar(k('F7', 'F7'))).toBeNull()
+    expect(altSearchChar(k('r', 'KeyR', { altKey: false }))).toBeNull()
+  })
+
+  it('finds the next and previous match, wrapping and skipping ..', () => {
+    const list = [UP, ...['a1', 'b', 'a2', 'c', 'a3'].map((n) => e(n))]
+    const re = quickPattern('a', 'search')!
+    expect(findMatch(list, re, 0, 1)).toBe(1)
+    expect(findMatch(list, re, 2, 1)).toBe(3)
+    expect(findMatch(list, re, 6, 1)).toBe(1) // wraps
+    expect(findMatch(list, re, 2, -1)).toBe(1)
+    expect(findMatch(list, re, 0, -1)).toBe(5) // wraps backwards past ..
+    expect(findMatch(list, quickPattern('zz', 'search')!, 0, 1)).toBe(-1)
+  })
+})
 
 describe('jobs', () => {
   const job = (state: string, extra: object = {}) =>

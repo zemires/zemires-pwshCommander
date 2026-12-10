@@ -6,7 +6,7 @@ import { JobsButton } from './Jobs'
 import { ProgressStack } from './ProgressStack'
 import { store } from './store'
 import { useStore } from './useStore'
-import { chord, printable } from './lib/keys'
+import { altSearchChar, chord, printable } from './lib/keys'
 import { fontStack, listMetrics } from './lib/layout'
 import icon from './design-system/assets/zemires_icon.svg'
 
@@ -47,7 +47,8 @@ export function App(): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       const s = store.get()
       if (s.dialog || s.jobsOpen || s.focus !== 'panel') return
-      if (s[s.active].renaming) return
+      // The rename field and the quick filter/search box handle their own keys.
+      if (s[s.active].renaming || s[s.active].quick) return
       const c = chord(e)
       if (!c) return
       const action = store.keymap.get(c)
@@ -55,6 +56,14 @@ export function App(): React.JSX.Element {
         e.preventDefault()
         e.stopPropagation()
         store.dispatch(action)
+        return
+      }
+      // Alt+<character> not bound to an action: quick search starting with that character.
+      const alt = altSearchChar(e)
+      if (alt) {
+        e.preventDefault()
+        e.stopPropagation()
+        store.openQuick('search', alt)
         return
       }
       const ch = printable(e)

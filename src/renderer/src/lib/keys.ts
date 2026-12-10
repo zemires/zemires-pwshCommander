@@ -49,6 +49,16 @@ export function printable(e: KeyLike): string | null {
   return e.key
 }
 
+/**
+ * Alt+<character> (with or without Shift) starts a quick search with that character, TC style.
+ * Not with Ctrl: Ctrl+Alt is AltGr on many layouts (Swiss/German "@", "\"…). Not the numpad (Alt codes).
+ */
+export function altSearchChar(e: KeyLike): string | null {
+  if (!e.altKey || e.ctrlKey || e.metaKey) return null
+  if (e.key.length !== 1 || e.key === ' ' || e.code.startsWith('Numpad')) return null
+  return e.key
+}
+
 export const DEFAULT_KEYS: Record<string, string> = {
   Up: 'cursorUp',
   Down: 'cursorDown',
@@ -105,6 +115,8 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Ctrl+Shift+P': 'commandPalette',
   'Ctrl+,': 'settings',
   'Ctrl+J': 'jobs',
+  'Ctrl+S': 'quickFilter',
+  Esc: 'clearFilter',
 }
 
 /** Keys the app keeps even while the terminal has focus. */

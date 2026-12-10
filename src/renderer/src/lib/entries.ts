@@ -82,6 +82,40 @@ export function formatTime(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+export type QuickMode = 'filter' | 'search'
+
+/**
+ * Pattern of the panel's quick filter (Ctrl+S) and quick search (Alt+<character>). Case-insensitive; "*" and "?"
+ * are wildcards, ";" separates alternatives, spaces are literal (file names have them).
+ * - filter: without wildcards the text matches anywhere in the name ("rep" → report.txt);
+ *   with wildcards the mask must match the whole name ("*.txt").
+ * - search: the name must start with the text, so "*" is needed to search inside names ("*port").
+ * Returns null for empty text: no filter / nothing to find.
+ */
+export function quickPattern(text: string, mode: QuickMode): RegExp | null {
+  const parts = text.split(';').filter((p) => p.length > 0)
+  if (parts.length === 0) return null
+  const body = parts
+    .map((p) => {
+      const glob = p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')
+      if (mode === 'search') return `${glob}.*`
+      return /[*?]/.test(p) ? glob : `.*${glob}.*`
+    })
+    .join('|')
+  return new RegExp(`^(?:${body})$`, 'is')
+}
+
+/** Next entry index (from `start`, wrapping, in direction `step`) whose name matches; -1 if none. */
+export function findMatch(entries: Entry[], re: RegExp, start: number, step: 1 | -1): number {
+  const n = entries.length
+  for (let i = 0; i < n; i++) {
+    const k = (((start + i * step) % n) + n) % n
+    const e = entries[k]
+    if (e !== UP && re.test(e.n)) return k
+  }
+  return -1
+}
+
 /**
  * TC-style select masks: "*.txt *.md" or "*.txt;*.md". "?" = one char. Case-insensitive.
  * A mask without wildcards matches as a substring-free exact name.

@@ -185,6 +185,47 @@ html, body, #root {
   white-space: nowrap;
   overflow: hidden;
 }
+/* Quick filter (Ctrl+S) / quick search (Alt+<character>) */
+.panel-filter {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  color: var(--accent);
+  font-size: var(--fs-caption);
+}
+.quick-box {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 28px;
+  padding: 0 var(--sp-3);
+  background: var(--surface-card);
+  border-top: 1px solid var(--accent);
+}
+.quick-label { font-size: var(--fs-caption); color: var(--accent); font-weight: var(--fw-semibold); }
+.quick-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  font: inherit;
+  color: var(--text-strong);
+  background: var(--surface-page);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  padding: 0 6px;
+  outline: none;
+}
+.quick-input:focus { border-color: var(--accent); }
+.quick-input::placeholder { color: var(--text-muted); }
+.quick-count { font-size: var(--fs-caption); color: var(--text-muted); white-space: nowrap; }
+.quick-box.is-none .quick-input { border-color: var(--status-crit); }
+.quick-box.is-none .quick-count { color: var(--status-crit); }
+
 .panel-status strong { color: var(--text-strong); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- terminal */
