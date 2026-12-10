@@ -208,8 +208,8 @@ export const ACTION_TITLES: Record<string, string> = {
   rename: 'Rename in place',
   toggleSelectSize: 'Select and calculate folder size',
   mkdir: 'New folder',
-  delete: 'Delete (Recycle Bin)',
-  deletePermanent: 'Delete permanently',
+  delete: 'Delete (as set in Settings)',
+  deletePermanent: 'Delete the other way (Shift)',
   drivesLeft: 'Drives: left panel',
   drivesRight: 'Drives: right panel',
   find: 'Find files',
@@ -1176,7 +1176,7 @@ class Store {
         const items = this.listPathTargets()
         if (items.length === 0) return true
         const names = items.map((it) => splitPath(it.p)[1])
-        this.removeDialog(action === 'deletePermanent', names, ps.pathsArg(names, items.map((it) => it.p), false), this.listProvider(items), (script) =>
+        this.removeDialog(this.permanentDelete(action === 'deletePermanent'), names, ps.pathsArg(names, items.map((it) => it.p), false), this.listProvider(items), (script) =>
           this.listRun(script, items, true),
         )
         return true
@@ -1317,8 +1317,8 @@ class Store {
     move: () => this.transfer('move'),
     pack: () => this.pack(),
     unpack: () => this.unpack(),
-    delete: () => this.remove(false),
-    deletePermanent: () => this.remove(true),
+    delete: () => this.remove(this.permanentDelete(false)),
+    deletePermanent: () => this.remove(this.permanentDelete(true)),
     mkdir: () => {
       const side = this.state.active
       this.openDialog({
@@ -1516,6 +1516,14 @@ class Store {
             }
           : undefined,
     })
+  }
+
+  /**
+   * F8/Del follow the setting (Recycle Bin by default); Shift+F8/Shift+Del (`deletePermanent`) always do
+   * the opposite.
+   */
+  private permanentDelete(shift: boolean): boolean {
+    return this.state.config.deleteToRecycleBin === shift
   }
 
   private remove(permanent: boolean): void {

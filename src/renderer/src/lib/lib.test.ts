@@ -154,6 +154,14 @@ describe('find files', () => {
   })
 })
 
+describe('delete setting', () => {
+  it('deletes to the Recycle Bin by default; only a boolean changes it', () => {
+    expect(mergeConfig(null).deleteToRecycleBin).toBe(true)
+    expect(mergeConfig({ deleteToRecycleBin: false }).deleteToRecycleBin).toBe(false)
+    expect(mergeConfig({ deleteToRecycleBin: 'no' as unknown as boolean }).deleteToRecycleBin).toBe(true)
+  })
+})
+
 describe('hidden files setting', () => {
   it('hides hidden items unless the config says otherwise', () => {
     expect(mergeConfig(null).showHidden).toBe(false)

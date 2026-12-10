@@ -55,7 +55,7 @@ The app keeps its settings in `%APPDATA%\pwshCommander\`:
 | File | Purpose |
 | --- | --- |
 | `keys.ps1` | key bindings, named commands and the item menu. Created from the default on first start, after that it is yours. |
-| `config.json` | hotlist, editor, start folders, hidden files, fonts. The Settings dialog (Ctrl+,) edits the fonts. |
+| `config.json` | hotlist, editor, start folders, hidden files, fonts, delete behaviour. The Settings dialog (Ctrl+,) edits the fonts, hidden files and "F8/Del deletes to Recycle Bin (Shift=directly)" (on by default; Shift+F8/Shift+Del always does the opposite). |
 | `startup.ps1` | optional, dot-sourced into the session after the app has loaded. |
 
 `keys.ps1` is plain PowerShell with three commands:

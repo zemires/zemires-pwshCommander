@@ -67,9 +67,9 @@ Set-PcKey F5 copy
 Set-PcKey F6 move
 Set-PcKey Shift+F6 rename
 Set-PcKey F7 mkdir
-Set-PcKey F8 delete
+Set-PcKey F8 delete                         # Recycle Bin, or permanently (Settings)
 Set-PcKey Del delete
-Set-PcKey Shift+F8 deletePermanent
+Set-PcKey Shift+F8 deletePermanent          # always the other way
 Set-PcKey Shift+Del deletePermanent
 Set-PcKey Alt+F7 find
 Set-PcKey Alt+F5 pack                       # selection into a zip archive

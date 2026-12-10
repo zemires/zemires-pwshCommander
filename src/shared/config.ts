@@ -7,6 +7,8 @@ export interface Config {
   rightPath: string
   /** List hidden and system files and folders (Ctrl+H toggles it). */
   showHidden: boolean
+  /** F8/Del moves to the Recycle Bin; Shift+F8/Shift+Del deletes permanently. Off: the other way round. */
+  deleteToRecycleBin: boolean
   /** Editor command for F4. `{path}` is replaced by the quoted path. */
   editor: string
   /** Editor runs inside the terminal (vim, nano, micro...): focus moves to the terminal. */
@@ -31,6 +33,7 @@ export const DEFAULT_CONFIG: Config = {
   leftPath: '',
   rightPath: '',
   showHidden: false,
+  deleteToRecycleBin: true,
   editor: 'Start-Process notepad.exe -ArgumentList {path}',
   editorInTerminal: false,
   terminalHeight: 0.4,
@@ -64,5 +67,6 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     terminalFontSize: clamp(user.terminalFontSize ?? user.fontSize, LIMITS.terminalFontSize, DEFAULT_CONFIG.terminalFontSize),
     terminalLineHeight: clamp(user.terminalLineHeight, LIMITS.terminalLineHeight, DEFAULT_CONFIG.terminalLineHeight),
     hotlist: Array.isArray(user.hotlist) ? user.hotlist : DEFAULT_CONFIG.hotlist,
+    deleteToRecycleBin: typeof user.deleteToRecycleBin === 'boolean' ? user.deleteToRecycleBin : DEFAULT_CONFIG.deleteToRecycleBin,
   }
 }

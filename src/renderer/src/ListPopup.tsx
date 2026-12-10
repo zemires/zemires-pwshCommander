@@ -35,6 +35,8 @@ const FALLBACK: Record<string, string> = {
   F6: 'move',
   F8: 'delete',
   Del: 'delete',
+  'Shift+F8': 'deletePermanent',
+  'Shift+Del': 'deletePermanent',
 }
 
 /**

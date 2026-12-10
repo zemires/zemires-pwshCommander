@@ -7,6 +7,7 @@ type FontKeys =
   | 'listFontSize'
   | 'showIcons'
   | 'showHidden'
+  | 'deleteToRecycleBin'
   | 'terminalFontFamily'
   | 'terminalFontSize'
   | 'terminalLineHeight'
@@ -53,6 +54,7 @@ const pick = (c: Config): Draft => ({
   listFontSize: c.listFontSize,
   showIcons: c.showIcons,
   showHidden: c.showHidden,
+  deleteToRecycleBin: c.deleteToRecycleBin,
   terminalFontFamily: c.terminalFontFamily,
   terminalFontSize: c.terminalFontSize,
   terminalLineHeight: c.terminalLineHeight,
@@ -153,6 +155,19 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
         <label className="settings-row">
           <span>Hidden files and folders</span>
           <input type="checkbox" className="checkbox" checked={draft.showHidden} onChange={(e) => update('showHidden', e.target.checked)} />
+        </label>
+      </fieldset>
+
+      <fieldset className="settings-group">
+        <legend>Operations</legend>
+        <label className="settings-check" title="Shift+F8 / Shift+Del always does the opposite.">
+          <input
+            type="checkbox"
+            className="checkbox"
+            checked={draft.deleteToRecycleBin}
+            onChange={(e) => update('deleteToRecycleBin', e.target.checked)}
+          />
+          <span>F8/Del deletes to Recycle Bin (Shift=directly)</span>
         </label>
       </fieldset>
 
