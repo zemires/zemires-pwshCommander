@@ -1,7 +1,7 @@
 // Integration test: real pwsh.exe under ConPTY + the built bridge. Run with `pnpm test:int`
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -35,7 +35,9 @@ describe('PwshSession + bridge', () => {
   let mainPid = 0
 
   beforeAll(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'pwshcmd-'))
+    // Long names: on GitHub's runners %TEMP% is a short (8.3) path, C:\Users\RUNNER~1\…, while pwsh reports
+    // locations with long names.
+    dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'pwshcmd-')))
     mkdirSync(join(dir, 'sub'))
     writeFileSync(join(dir, 'a.txt'), 'hello')
     writeFileSync(join(dir, "it's.txt"), 'quote')
@@ -230,7 +232,8 @@ describe('PwshSession + bridge', () => {
     expect(readFileSync(report, 'utf8').trim().split(/\r?\n/)).toEqual(
       [join(root, 'a.md'), join(root, 'deep', 'c.txt'), join(root, 'z.zip', 'deep', 'c.txt')].sort(),
     )
-    expect(out).toContain('Directory: ' + root) // listed in the terminal like Get-ChildItem
+    // Listed in the terminal like Get-ChildItem (a long path wraps).
+    expect(out.replace(/\r?\n/g, '')).toContain('Directory: ' + root)
     // Depth 0 and case-sensitive text: only the top folder, and "Needle" does not match "needle".
     await s.request('run', { kind: 'typed', script: ps.findCmd({ ...opts, depth: 0, caseSensitive: true }) + ' | Out-Null' })
     await s.request('run', { kind: 'typed', script: `@($found).Count | Set-Content -LiteralPath ${q(report)}` })
