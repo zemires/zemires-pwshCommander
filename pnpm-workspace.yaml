@@ -9,3 +9,5 @@ minimumReleaseAgeExclude:
 allowBuilds:
   electron: true
   node-pty: true
+  # Only used by electron-builder's Squirrel target; we build NSIS.
+  electron-winstaller: false

@@ -1,0 +1,52 @@
+# Windows packaging: `pnpm dist` → dist/pwshCommander-Setup-<version>.exe (NSIS, per user)
+# and dist/win-unpacked/ (runnable without installing).
+# Needs PowerShell 7 (pwsh.exe on PATH) on the target machine: the app hosts it.
+appId: ch.zemires.pwshcommander # same as app.setAppUserModelId in src/main/index.ts
+productName: pwshCommander
+copyright: Copyright © 2026 zemires
+artifactName: ${productName}-Setup-${version}.${ext}
+
+directories:
+  output: dist
+  buildResources: resources
+
+# Main, preload and renderer are bundled by electron-vite into out/. Only node-pty stays a runtime
+# dependency (native addon); electron-builder adds it from node_modules.
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+  # node-pty: only the Windows x64 binaries are needed at runtime.
+  - '!**/node_modules/node-pty/{src,deps,scripts,typings,third_party}/**'
+  - '!**/node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}/**'
+  - '!**/node_modules/node-pty/**/*.{pdb,cc,h,gyp,md}'
+
+# Loaded by pwsh at runtime, so they live outside app.asar (process.resourcesPath).
+extraResources:
+  - from: resources/bridge
+    to: bridge
+  - from: resources/icon.ico
+    to: icon.ico
+
+# Native code cannot load from inside the asar archive.
+asarUnpack:
+  - '**/node_modules/node-pty/**'
+
+# node-pty ships N-API prebuilds; there is no compiler on the build machine.
+npmRebuild: false
+
+win:
+  icon: resources/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: pwshCommander

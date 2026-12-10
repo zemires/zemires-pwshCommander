@@ -17,6 +17,11 @@ pwshCommander: a Windows two-panel file manager (Total Commander style) whose en
 - `pnpm bridge`: build the C# bridge into `resources/bridge`. `dev`, `build` and `test:int` run it for you.
 - `pnpm dev`: run the app with HMR.
 - `pnpm build` then `pnpm start`: production build and preview.
+- `pnpm dist`: Windows installer via electron-builder (`electron-builder.yml`) → `dist/pwshCommander-Setup-<version>.exe`, plus `dist/win-unpacked/` to run without installing. `pnpm dist:dir` builds only the unpacked app.
+  - The bridge and `icon.ico` are extra resources (`process.resourcesPath`), and node-pty is unpacked from the asar.
+  - `npmRebuild: false`, because node-pty's prebuilds are used.
+  - Renderer libraries are devDependencies since Vite bundles them; only node-pty is a runtime dependency.
+  - Not code-signed. Target machines need PowerShell 7 on PATH.
 - `pnpm test`: unit tests (vitest, pure renderer logic in `src/renderer/src/lib`).
 - `pnpm test:int`: integration tests. They spawn real `pwsh.exe` under ConPTY with the built bridge. Run these after any change to the bridge, `init.ps1` or `session.ts`.
 - Single test: `pnpm exec vitest run -t "copies via"`. Add `--config vitest.int.config.ts` for integration tests.
