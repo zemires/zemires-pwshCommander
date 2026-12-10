@@ -132,6 +132,8 @@ Zip archives open like folders (Enter on a `.zip`):
 - Shift+Enter in the pack and unpack dialogs runs them as jobs: `Start-PcJob Pack|Unpack|Extract` (Extract copies entries out of an archive). The thread job imports the bridge module and runs the same cmdlets, whose `Write-Progress` the jobs dropdown shows.
 - Inside archives there are no copy/move/delete jobs, edit (F4) or find (Alt+F7), and delete is permanent.
 
+The F3 viewer highlights text files with highlight.js (`lib/highlight.ts`, core plus a chosen set of languages). `lib/languages.ts` maps the file name to a language without loading highlight.js; the viewer imports `highlight.ts` lazily, so it is a separate chunk. Texts over 1 MB stay plain, since highlighting runs on the UI thread. Colors are `.hljs-*` rules in `App.css` from the terminal's ANSI palette, with light-theme variants.
+
 File icons come from the bridge's `icons` op (`Icons.cs`, `SHGetFileInfo` on a dedicated STA thread, PNG data URLs). Electron's `app.getFileIcon` gives no folder icons. `lib/icons.ts` keys them by extension, so only exe/lnk/ico-like files and read-only/system folders fetch their own icon.
 
 `%APPDATA%\pwshCommander\startup.ps1` is dot-sourced into the session after the bridge loads. Your normal `$PROFILE` loads too.

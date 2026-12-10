@@ -10,6 +10,31 @@ import { fontStack, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
 import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd } from './ps'
+import { languageFor } from './languages'
+import { MAX_HIGHLIGHT, highlight } from './highlight'
+
+describe('viewer syntax highlighting', () => {
+  it('picks the language from the extension or the file name', () => {
+    expect(languageFor('C:\\x\\Script.PS1')).toBe('powershell')
+    expect(languageFor('C:\\a.zip\\src\\app.tsx')).toBe('typescript')
+    expect(languageFor('proj.csproj')).toBe('xml')
+    expect(languageFor('Dockerfile')).toBe('dockerfile')
+    expect(languageFor('Dockerfile.dev')).toBe('dockerfile')
+    expect(languageFor('notes.txt')).toBeNull()
+    expect(languageFor('LICENSE')).toBeNull()
+  })
+
+  it('highlights known types and escapes the text', () => {
+    const h = highlight('$x = "<b>" # note', 'a.ps1')
+    expect(h?.language).toBe('PowerShell')
+    expect(h?.html).toContain('hljs-variable')
+    expect(h?.html).toContain('hljs-comment')
+    expect(h?.html).toContain('&lt;b&gt;')
+    expect(h?.html).not.toContain('<b>')
+    expect(highlight('plain', 'a.txt')).toBeNull()
+    expect(highlight('x'.repeat(MAX_HIGHLIGHT + 1), 'a.js')).toBeNull()
+  })
+})
 
 describe('zip archives', () => {
   const e = (n: string, d = false): Entry => ({ n, d, s: 0, m: 0, a: '' })

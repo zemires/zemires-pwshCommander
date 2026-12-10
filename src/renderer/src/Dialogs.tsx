@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, type Dialog, type MenuItem } from './store'
 import { useStore } from './useStore'
 import { formatBytes } from './lib/entries'
+import { languageFor } from './lib/languages'
 import { Settings } from './Settings'
 
 export function DialogHost(): React.JSX.Element | null {
@@ -206,9 +207,23 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
   )
 }
 
+type Highlighted = import('./lib/highlight').Highlighted
+
 function Viewer({ d, close }: { d: Of<'viewer'>; close: () => void }): React.JSX.Element {
   const ref = useRef<HTMLPreElement>(null)
   useEffect(() => ref.current?.focus(), [d.head])
+  // Highlighting loads with its module on first use; the plain text shows until it is ready.
+  const text = d.head && !d.head.binary ? d.head.text : null
+  const [hl, setHl] = useState<{ text: string; result: Highlighted | null } | null>(null)
+  useEffect(() => {
+    if (text === null || !languageFor(d.title)) return
+    let live = true
+    void import('./lib/highlight').then((m) => live && setHl({ text, result: m.highlight(text, d.title) }))
+    return () => {
+      live = false
+    }
+  }, [text, d.title])
+  const shown = hl && hl.text === text ? hl.result : null
   return (
     <div
       className="viewer"
@@ -225,10 +240,13 @@ function Viewer({ d, close }: { d: Of<'viewer'>; close: () => void }): React.JSX
         <>
           <p className="viewer-meta">
             {formatBytes(d.head.size)} B{d.head.truncated ? ' · showing the first 4 MB' : ''}
+            {shown ? ` · ${shown.language}` : ''}
             {' · '}Esc to close
           </p>
           {d.head.binary ? (
             <p className="dialog-message">Binary file. Use F4 or Enter to open it with another program.</p>
+          ) : shown ? (
+            <pre ref={ref} tabIndex={0} className="viewer-text hljs" dangerouslySetInnerHTML={{ __html: shown.html }} />
           ) : (
             <pre ref={ref} tabIndex={0} className="viewer-text">
               {d.head.text}

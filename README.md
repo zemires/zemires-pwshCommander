@@ -26,6 +26,7 @@ Two file panels sit on top and a live `pwsh` terminal sits below; the terminal t
 - **Keys, commands and menu in PowerShell**: every key binding, named command and right-click menu entry is defined in one editable script, `keys.ps1` (see below).
 - **Item context menu** on right click or Shift+F10, with entries per file type. Shift+right-click, or Ctrl+Shift+F10, opens the Windows Explorer menu, and Alt+Enter shows Windows Properties.
 - **Zip archives as folders**: Enter on a `.zip` opens it like a folder, sub folders included. Copy, move, delete, rename and new folder work into, out of and inside archives. **Alt+F5** packs the selection into a zip (it proposes a name in the other panel's folder), and **Alt+F6** unpacks the selected archives. Shift+Enter in either dialog runs it as a background job.
+- **Syntax highlighting in the viewer**: F3 colors PowerShell, C#, TypeScript/JavaScript, JSON, XML/HTML, YAML, Markdown, Python and about twenty more languages, chosen by the file's extension.
 - **Quick filter and search**: Ctrl+S hides items that don't match a text or mask (`*.log;*.txt`). Alt+<letter> jumps to the first name starting with that text.
 - **Background jobs**: copy, move and delete can run as PowerShell jobs, with progress and cancel (Ctrl+J). Shift+Enter in the copy, move or delete dialog runs it as a job.
 - **Progress bars** from `Write-Progress`, `Copy-Item`, `Invoke-WebRequest` and so on are drawn by the app.

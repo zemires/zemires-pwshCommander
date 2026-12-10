@@ -565,3 +565,48 @@ kbd {
   user-select: text;
 }
 .viewer-text:focus { border-color: var(--accent); }
+
+/* Syntax highlighting (highlight.js classes), from the terminal's ANSI palette. */
+.viewer-text.hljs {
+  --syn-keyword: #b597ff;
+  --syn-string: #5cbf8a;
+  --syn-number: #e0a548;
+  --syn-comment: #89817b;
+  --syn-type: #7aa2ff;
+  --syn-name: #00b6f1;
+  --syn-variable: #ff7a7a;
+  --syn-meta: #9bb8ff;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .viewer-text.hljs {
+    --syn-keyword: #6a3fc2;
+    --syn-string: #145f33;
+    --syn-number: #8a5400;
+    --syn-comment: #8a827b;
+    --syn-type: #2a52be;
+    --syn-name: #00739a;
+    --syn-variable: #b3261e;
+    --syn-meta: #3c5fa8;
+  }
+}
+:root[data-theme='light'] .viewer-text.hljs,
+:root[data-theme='zem-light'] .viewer-text.hljs {
+  --syn-keyword: #6a3fc2;
+  --syn-string: #145f33;
+  --syn-number: #8a5400;
+  --syn-comment: #8a827b;
+  --syn-type: #2a52be;
+  --syn-name: #00739a;
+  --syn-variable: #b3261e;
+  --syn-meta: #3c5fa8;
+}
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in.hljs-keyword, .hljs-doctag { color: var(--syn-keyword); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol, .hljs-char.escape_ { color: var(--syn-string); }
+.hljs-number, .hljs-bullet, .hljs-link { color: var(--syn-number); }
+.hljs-comment, .hljs-quote { color: var(--syn-comment); font-style: italic; }
+.hljs-type, .hljs-class .hljs-title, .hljs-title.class_, .hljs-built_in, .hljs-selector-class, .hljs-selector-id { color: var(--syn-type); }
+.hljs-title, .hljs-title.function_, .hljs-section, .hljs-name, .hljs-tag .hljs-name { color: var(--syn-name); }
+.hljs-variable, .hljs-template-variable, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-deletion, .hljs-params .hljs-variable { color: var(--syn-variable); }
+.hljs-meta, .hljs-meta .hljs-keyword, .hljs-subst, .hljs-selector-attr, .hljs-selector-pseudo { color: var(--syn-meta); }
+.hljs-section, .hljs-strong { font-weight: 600; }
+.hljs-emphasis { font-style: italic; }
