@@ -34,6 +34,22 @@ export interface ListFormat {
   error?: string
 }
 
+/** An item of a Show-PcList popup: an Entry plus its path ('' for objects without one, such as processes). */
+export interface ListItem extends Entry {
+  /** File-system path, the virtual path of a zip entry (C:\a.zip\x.txt), or the provider path (PSPath). */
+  p: string
+}
+
+export interface ShowListEvent {
+  t: 'list'
+  title: string
+  /** FileSystem, Archive (zip entries, possibly with files), another provider's name, or '' (mixed / none). */
+  provider: string
+  items: ListItem[]
+  /** The items' table view (as Listing.format); null when they have none or are too many to format. */
+  format: ListFormat | null
+}
+
 export interface Listing {
   path: string
   provider: string
@@ -201,6 +217,8 @@ export type BridgeEvent =
   | { t: 'keys'; def: PcKeysDef }
   /** The elevated helper of Invoke-PcAdmin started or ended. */
   | { t: 'admin'; running: boolean }
+  /** Show-PcList: a collection to show as an item list in a popup (Find Files shows $found with it). */
+  | ShowListEvent
   | { t: 'log'; level: string; message: string }
   | { t: 'exit'; code: number }
 

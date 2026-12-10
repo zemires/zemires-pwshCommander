@@ -218,7 +218,44 @@ describe('PwshSession + bridge', () => {
     await s.request('run', { kind: 'typed', script: ps.findCmd({ ...opts, depth: 0, caseSensitive: true }) + ' | Out-Null' })
     await s.request('run', { kind: 'typed', script: `@($found).Count | Set-Content -LiteralPath ${q(report)}` })
     expect(readFileSync(report, 'utf8').trim()).toBe('0')
+
+    // Alt+F7 then shows $found in the list popup (Show-PcList): files and zip entries in one table view.
+    const shown = waitFor(s, 'list')
+    out = ''
+    expect((await s.request('run', { kind: 'typed', script: ps.findAndShowCmd(opts) }))?.success).toBe(true)
+    expect(out).not.toContain('Directory: ' + root) // only the popup lists them
+    const l = await shown
+    expect(l.title).toBe('Find: *.md;*.txt containing "needle"')
+    expect(l.provider).toBe('Archive') // files and zip entries: the archive cmdlets take both
+    expect(l.items.map((i) => i.p).sort()).toEqual(
+      [join(root, 'a.md'), join(root, 'deep', 'c.txt'), join(root, 'z.zip', 'deep', 'c.txt')].sort(),
+    )
+    expect(l.format?.columns.map((c) => c.label)).toEqual(['Mode', 'LastWriteTime', 'Length', 'Name'])
+    const entry = l.items.find((i) => i.p.includes('z.zip'))
+    expect(entry?.f?.[3]).toBe('c.txt') // the zip entry's own Name fills the files' Name column
+    expect(entry?.s).toBe(6)
   }, 30000)
+
+  it('shows any collection with Show-PcList, columns by its type', async () => {
+    const shown = waitFor(s, 'list')
+    await s.request('run', { kind: 'typed', script: "Get-ChildItem Env: | Where-Object Name -eq 'Path' | Show-PcList -Title Env" })
+    const l = await shown
+    expect(l.title).toBe('Env')
+    expect(l.provider).toBe('Environment')
+    expect(l.format?.columns.map((c) => c.label)).toEqual(['Name', 'Value'])
+    expect(l.items).toHaveLength(1)
+    expect(l.items[0].p).toMatch(/Environment::Path$/i)
+
+    // Objects without a path or format data: their properties; an empty list still opens.
+    const custom = waitFor(s, 'list')
+    await s.request('run', { kind: 'typed', script: 'Show-PcList @([pscustomobject]@{ Name = "x"; Size = 3 })' })
+    const c = await custom
+    expect(c.format?.columns.map((x) => x.label)).toEqual(['Name', 'Size'])
+    expect(c.items[0].p).toBe('')
+    const empty = waitFor(s, 'list')
+    await s.request('run', { kind: 'typed', script: 'Show-PcList @() -Title Nothing' })
+    expect((await empty).items).toEqual([])
+  })
 
   it('hands the media viewer plain files: zip entries extracted, TIFF decoded to PNG', async () => {
     const media = join(dir, 'media')

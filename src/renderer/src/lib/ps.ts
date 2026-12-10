@@ -176,6 +176,20 @@ export function findCmd(o: FindOptions): string {
   return parts.join(' ')
 }
 
+/** Show-PcList: a collection as an item list in the app's popup. */
+export function showListCmd(expression: string, title: string): string {
+  return `Show-PcList ${expression} -Title ${q(title)}`
+}
+
+/**
+ * Alt+F7: the search fills $found (-OutVariable keeps what was found even when Ctrl+C stops it) without
+ * listing it in the terminal, then $found opens in the list popup.
+ */
+export function findAndShowCmd(o: FindOptions): string {
+  const what = [o.name.trim() || '*', o.text ? `containing "${o.text}"` : ''].filter(Boolean).join(' ')
+  return `${findCmd(o)} | Out-Null; ${showListCmd('$' + FIND_VARIABLE, `Find: ${what}`)}`
+}
+
 /** Text typed into the command line by Ctrl+Enter & co: quote only when needed. */
 export function cmdLineToken(s: string): string {
   return /[\s'"`$&(){}[\];,|<>@#]/.test(s) ? q(s) : s

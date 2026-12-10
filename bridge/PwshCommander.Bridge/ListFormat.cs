@@ -56,12 +56,14 @@ internal static class ListFormat
             }
             # Rows chosen by type (EntrySelectedBy); scriptblocks compiled once.
             $selected = @($rows | Where-Object { $_.SelectedBy -and $_.SelectedBy.TypeNames })
+            $labels = @($columns | ForEach-Object { $_.label })
             $sbs = @{}
             foreach ($it in $items) {
                 $row = $default
                 foreach ($r in $selected) {
                     if ($r.SelectedBy.TypeNames | Where-Object { $it.pstypenames -contains $_ }) { $row = $r; break }
                 }
+                $k = 0
                 $line = foreach ($col in $row.Columns) {
                     $e = $col.DisplayEntry
                     $v = try {
@@ -71,6 +73,12 @@ internal static class ListFormat
                             $sb.InvokeWithContext($null, [psvariable[]]@([psvariable]::new('_', $it)))
                         } else { $it.($e.Value) }
                     } catch { $null }
+                    # An item of another type (a zip entry among files in Show-PcList): its property named like the column.
+                    if (($null -eq $v -or ($v -is [System.Collections.ICollection] -and $v.Count -eq 0)) -and $labels[$k]) {
+                        $p = $it.psobject.Properties[$labels[$k]]
+                        if ($p) { $v = $p.Value }
+                    }
+                    $k++
                     if ($col.FormatString -and $null -ne $v) { try { $v = $col.FormatString -f $v } catch { } }
                     if ($v -is [string] -and $v.IndexOf("`n") -lt 0) { $v } else { ConvertTo-PcCell $v }
                 }

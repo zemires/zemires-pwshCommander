@@ -5,6 +5,7 @@ import { DialogHost } from './Dialogs'
 import { JobsButton } from './Jobs'
 import { ProgressStack } from './ProgressStack'
 import { ContextMenu } from './ContextMenu'
+import { ListPopup } from './ListPopup'
 import { ACTION_TITLES, store } from './store'
 import { useStore } from './useStore'
 import { altSearchChar, chord, printable } from './lib/keys'
@@ -48,6 +49,7 @@ export function App(): React.JSX.Element {
   const message = useStore((s) => s.message)
   const jobsOpen = useStore((s) => s.jobsOpen)
   const menuOpen = useStore((s) => s.contextMenu !== null)
+  const listOpen = useStore((s) => s.list !== null)
   const keyTitles = useStore((s) => s.keyTitles)
   const keysDef = useStore((s) => s.keysDef)
   const listFontFamily = useStore((s) => s.config.listFontFamily)
@@ -67,7 +69,8 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const s = store.get()
-      if (s.dialog || s.jobsOpen || s.contextMenu || s.focus !== 'panel') return
+      // The list popup (Show-PcList) handles its own keys.
+      if (s.dialog || s.jobsOpen || s.contextMenu || s.list || s.focus !== 'panel') return
       // The rename field and the quick filter/search box handle their own keys.
       if (s[s.active].renaming || s[s.active].quick) return
       const c = chord(e)
@@ -97,10 +100,11 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
-  // Panels own keyboard focus whenever the terminal does not (and the jobs dropdown is closed).
+  // Panels own keyboard focus whenever the terminal does not (and the jobs dropdown, the item menu and
+  // the list popup are closed).
   useEffect(() => {
-    if (focus === 'panel' && !jobsOpen && !menuOpen) panelsRef.current?.focus()
-  }, [focus, jobsOpen, menuOpen])
+    if (focus === 'panel' && !jobsOpen && !menuOpen && !listOpen) panelsRef.current?.focus()
+  }, [focus, jobsOpen, menuOpen, listOpen])
 
   const startDrag = (e: React.MouseEvent): void => {
     e.preventDefault()
@@ -181,6 +185,7 @@ export function App(): React.JSX.Element {
       </nav>
 
       <ProgressStack />
+      <ListPopup />
       <ContextMenu />
       <DialogHost />
     </div>

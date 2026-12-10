@@ -5,6 +5,7 @@ import type {
   FileHead,
   JobInfo,
   ListFormat,
+  ListItem,
   PanelSnapshot,
   PcBinding,
   PcKeysDef,
@@ -19,12 +20,14 @@ import { DEFAULT_CONFIG } from '@shared/config'
 import {
   UP,
   findMatch,
+  itemProvider,
   joinPath,
   maskToRegExp,
   nextSort,
   quickPattern,
   samePath,
   sortEntries,
+  splitPath,
   type QuickMode,
   type SortKey,
   type SortSpec,
@@ -142,6 +145,19 @@ export interface State {
   contextMenu: ContextMenuState | null
   /** The elevated helper (Invoke-PcAdmin) is running: commands run as administrator without a UAC prompt. */
   admin: boolean
+  /** The Show-PcList popup (Find Files results), shown over the panels. */
+  list: ListPopup | null
+}
+
+/** A Show-PcList popup: items from anywhere, with the panel's commands on their full paths. */
+export interface ListPopup {
+  title: string
+  provider: string
+  items: ListItem[]
+  format: ListFormat | null
+  cursor: number
+  /** Selected item indexes. */
+  selected: ReadonlySet<number>
 }
 
 export interface ContextMenuItem {
@@ -256,6 +272,7 @@ class Store {
     keyTitles: new Map(),
     contextMenu: null,
     admin: false,
+    list: null,
   }
   /** chord → UI action id, keys.ps1 command name, or "ps:<n>" (PowerShell from Set-PcKey). */
   keymap = defaultKeymap()
@@ -404,6 +421,14 @@ class Store {
         break
       case 'admin':
         this.set({ admin: e.running })
+        break
+      case 'list':
+        this.closeContextMenu()
+        this.set({
+          list: { title: e.title, provider: e.provider, items: e.items, format: e.format, cursor: 0, selected: new Set() },
+          focus: 'panel',
+        })
+        this.scheduleSelection()
         break
     }
   }
@@ -599,7 +624,15 @@ class Store {
           cursor: cur && cur !== UP ? joinPath(p.path, cur.n) : null,
         }
       }
-      window.pc.setSelection(snap(this.state.active), snap(other(this.state.active)))
+      // While the list popup is open, $sel/$selPaths/$cur are its items (its commands use $selPaths too).
+      const l = this.state.list
+      const active = snap(this.state.active)
+      if (l) {
+        const c = l.items[l.cursor]
+        active.selected = [...l.selected].sort((a, b) => a - b).map((i) => l.items[i]?.p).filter((p): p is string => !!p)
+        active.cursor = c?.p || null
+      }
+      window.pc.setSelection(active, snap(other(this.state.active)))
     })
   }
 
@@ -925,17 +958,241 @@ class Store {
     if (!targets) return
     const dir = this.state[side].path
     const paths = targets.length === 0 ? [dir] : targets.map((t) => joinPath(dir, t.n))
+    const r = await this.shellMenuFor(paths, x, y, extended, verb)
+    if (r?.verb === 'rename' && !r.invoked) this.actions.rename()
+  }
+
+  /** The Windows menu (or one verb) for file-system paths; the panels reread when a verb ran. */
+  private async shellMenuFor(
+    paths: string[],
+    x: number,
+    y: number,
+    extended = false,
+    verb?: string,
+  ): Promise<{ verb?: string | null; invoked?: boolean } | null> {
     try {
       const r = await window.pc.shellMenu(paths, x, y, extended, verb)
-      if (r.verb === 'rename' && !r.invoked) this.actions.rename()
-      else if (r.invoked && r.verb?.toLowerCase() !== 'properties') this.actions.reread()
+      if (r.invoked && r.verb?.toLowerCase() !== 'properties') this.actions.reread()
+      return r
     } catch (err) {
       this.flash(`Windows menu: ${err instanceof Error ? err.message.replace(/^.*?Error: /, '') : String(err)}`)
+      return null
     }
   }
 
   closeContextMenu(): void {
     if (this.state.contextMenu) this.set({ contextMenu: null })
+  }
+
+  // ------------------------------------------------------------------ list popup (Show-PcList)
+
+  /** Rows per page of the list popup (set by the component). */
+  listPage = 10
+
+  setList(patch: Partial<ListPopup>): void {
+    const l = this.state.list
+    if (!l) return
+    this.set({ list: { ...l, ...patch } })
+    if (patch.cursor !== undefined || patch.selected !== undefined || patch.items !== undefined) this.scheduleSelection()
+  }
+
+  closeList(): void {
+    if (!this.state.list) return
+    this.set({ list: null })
+    this.scheduleSelection()
+  }
+
+  private listMove(to: number): void {
+    const l = this.state.list
+    if (l) this.setList({ cursor: Math.max(0, Math.min(l.items.length - 1, to)) })
+  }
+
+  private listToggle(index: number): void {
+    const l = this.state.list
+    if (!l || !l.items[index]) return
+    const selected = new Set(l.selected)
+    if (selected.has(index)) selected.delete(index)
+    else selected.add(index)
+    this.setList({ selected })
+  }
+
+  listClick(index: number, toggle: boolean): void {
+    this.listMove(index)
+    if (toggle) this.listToggle(index)
+  }
+
+  /** The selected items, or the item at the cursor. */
+  private listTargets(): ListItem[] {
+    const l = this.state.list
+    if (!l) return []
+    if (l.selected.size > 0) return [...l.selected].sort((a, b) => a - b).flatMap((i) => (l.items[i] ? [l.items[i]] : []))
+    const c = l.items[l.cursor]
+    return c ? [c] : []
+  }
+
+  /** What the commands treat an item as: a zip entry, a file-system item, or the list's provider. */
+  private listProvider(items: ListItem[]): string {
+    const l = this.state.list
+    const kinds = new Set(items.map((it) => itemProvider(it.p, l?.provider ?? '')))
+    if (kinds.size === 1) return [...kinds][0]
+    return kinds.has('Archive') && kinds.has('FileSystem') && kinds.size === 2 ? 'Archive' : ''
+  }
+
+  /** Items the commands can act on; flashes when none has a path (processes, numbers…). */
+  private listPathTargets(): ListItem[] {
+    const t = this.listTargets().filter((it) => it.p)
+    if (t.length === 0) this.flash('These items have no path to act on')
+    return t
+  }
+
+  /** Ctrl+Enter: the active panel goes to the item's folder with the cursor on it, and the popup closes. */
+  listGoTo(): void {
+    const it = this.state.list?.items[this.state.list.cursor]
+    if (!it?.p) return
+    const [dir, leaf] = splitPath(it.p)
+    if (!dir) return
+    this.closeList()
+    this.setFocus('panel')
+    void this.load(this.state.active, dir, { focusName: leaf })
+  }
+
+  /** Runs a command on list items; a successful move or delete takes them out of the list. */
+  private listRun(script: string, items: ListItem[], drop: boolean): void {
+    void this.run(script).then((ok) => {
+      const l = this.state.list
+      if (!ok || !l) return
+      if (!drop) return this.setList({ selected: new Set() })
+      const gone = new Set(items)
+      const rest = l.items.filter((it) => !gone.has(it))
+      this.setList({ items: rest, selected: new Set(), cursor: Math.min(l.cursor, Math.max(0, rest.length - 1)) })
+    })
+  }
+
+  /** A UI action id (from the keymap) on the list popup; false when it means nothing there. */
+  listAction(action: string): boolean {
+    const l = this.state.list
+    if (!l) return false
+    const cur = l.items[l.cursor]
+    const all = l.items.map((_, i) => i)
+    switch (action) {
+      case 'cursorUp':
+        this.listMove(l.cursor - 1)
+        return true
+      case 'cursorDown':
+        this.listMove(l.cursor + 1)
+        return true
+      case 'pageUp':
+        this.listMove(l.cursor - this.listPage)
+        return true
+      case 'pageDown':
+        this.listMove(l.cursor + this.listPage)
+        return true
+      case 'home':
+        this.listMove(0)
+        return true
+      case 'end':
+        this.listMove(l.items.length - 1)
+        return true
+      case 'toggleSelect':
+      case 'toggleSelectSize':
+      case 'selectDown':
+        this.listToggle(l.cursor)
+        this.listMove(l.cursor + 1)
+        return true
+      case 'selectUp':
+        this.listToggle(l.cursor)
+        this.listMove(l.cursor - 1)
+        return true
+      case 'selectAll':
+        this.setList({ selected: new Set(all) })
+        return true
+      case 'deselectAll':
+        this.setList({ selected: new Set() })
+        return true
+      case 'invertSelection':
+        this.setList({ selected: new Set(all.filter((i) => !l.selected.has(i))) })
+        return true
+      case 'open':
+        this.listOpen()
+        return true
+      case 'view': {
+        if (!cur?.p || cur.d) return true
+        this.viewPath(cur.p, itemProvider(cur.p, l.provider), cur.s)
+        return true
+      }
+      case 'edit': {
+        if (!cur?.p || cur.d) return true
+        if (itemProvider(cur.p, l.provider) !== 'FileSystem') {
+          this.flash('Only files on disk can be edited')
+          return true
+        }
+        const c = this.state.config
+        this.run(ps.editCmd(c.editor, cur.p), { terminal: c.editorInTerminal })
+        return true
+      }
+      case 'copy':
+      case 'move': {
+        const items = this.listPathTargets()
+        if (items.length === 0) return true
+        const names = items.map((it) => splitPath(it.p)[1])
+        const paths = items.map((it) => it.p)
+        const dest = this.panel()
+        this.transferDialog(action, names, ps.pathsArg(names, paths, false), this.listProvider(items), dest.path, dest.provider, (script) =>
+          this.listRun(script, items, action === 'move'),
+        )
+        return true
+      }
+      case 'delete':
+      case 'deletePermanent': {
+        const items = this.listPathTargets()
+        if (items.length === 0) return true
+        const names = items.map((it) => splitPath(it.p)[1])
+        this.removeDialog(action === 'deletePermanent', names, ps.pathsArg(names, items.map((it) => it.p), false), this.listProvider(items), (script) =>
+          this.listRun(script, items, true),
+        )
+        return true
+      }
+      case 'contextMenu':
+      case 'shellMenu':
+      case 'properties': {
+        const row = document.querySelector('.list-popup .row.is-cursor')?.getBoundingClientRect()
+        void this.listShellMenu(row ? row.left + 24 : 100, row ? row.bottom : 100, false, action === 'properties' ? 'properties' : undefined)
+        return true
+      }
+      default:
+        return false
+    }
+  }
+
+  /** The Windows menu for the list's targets (files and folders only). */
+  async listShellMenu(x: number, y: number, extended = false, verb?: string): Promise<void> {
+    const items = this.listPathTargets()
+    if (items.length === 0) return
+    if (this.listProvider(items) !== 'FileSystem') {
+      this.flash('The Windows menu is only available for files and folders')
+      return
+    }
+    await this.shellMenuFor(items.map((it) => it.p), x, y, extended, verb)
+  }
+
+  /** Enter: a folder (or zip file) opens in the active panel; a file opens like Enter in a panel. */
+  private listOpen(): void {
+    const l = this.state.list
+    const it = l?.items[l.cursor]
+    if (!l || !it) return
+    if (!it.p) return this.flash('This item has no path')
+    const provider = itemProvider(it.p, l.provider)
+    if (it.d || (provider === 'FileSystem' && /\.zip$/i.test(it.p))) {
+      this.closeList()
+      this.setFocus('panel')
+      void this.load(this.state.active, it.p)
+      return
+    }
+    if (provider === 'Archive') return void this.run(ps.archiveOpenCmd(it.p))
+    if (provider !== 'FileSystem') return this.listGoTo()
+    const [dir, leaf] = splitPath(it.p)
+    const { script, terminal } = ps.openCmd(leaf, dir)
+    void this.run(script, { terminal })
   }
 
   private readonly actions = {
@@ -1183,14 +1440,29 @@ class Store {
     if (names.length === 0) return
     const side = this.state.active
     const destPanel = this.panel(other(side))
-    const dest = destPanel.path
+    this.transferDialog(kind, names, this.pathsArg(names), this.panel().provider, destPanel.path, destPanel.provider, (script) =>
+      this.runOnSelection(side, script),
+    )
+  }
+
+  /**
+   * F5/F6: asks for the destination, then hands the command to `run`. names label the dialog; arg is the
+   * -LiteralPath argument (quoted paths or $selPaths).
+   */
+  private transferDialog(
+    kind: 'copy' | 'move',
+    names: string[],
+    arg: string,
+    srcProvider: string,
+    dest: string,
+    destProvider: string,
+    run: (script: string) => void,
+  ): void {
     const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
-    const arg = this.pathsArg(names)
-    const src = this.panel()
-    const fs = src.provider === 'FileSystem'
+    const fs = srcProvider === 'FileSystem'
     // Into or out of a zip archive: the bridge's archive cmdlets, whose destination is always a folder.
-    const archive = (to: string): boolean => src.provider === 'Archive' || ps.isArchivePath(to)
-    const viaArchive = src.provider === 'Archive' || destPanel.provider === 'Archive'
+    const archive = (to: string): boolean => srcProvider === 'Archive' || ps.isArchivePath(to)
+    const viaArchive = srcProvider === 'Archive' || destProvider === 'Archive'
     this.openDialog({
       kind: 'input',
       title: kind === 'copy' ? `Copy ${what}` : `Move / rename ${what}`,
@@ -1199,8 +1471,8 @@ class Store {
       onSubmit: (to) => {
         to = to.trim()
         if (!to) return
-        if (archive(to)) return this.runOnSelection(side, ps.archiveCopyCmd(arg, to, kind === 'move'))
-        this.runOnSelection(side, kind === 'copy' ? ps.copyCmd(arg, to) : ps.moveCmd(arg, to))
+        if (archive(to)) return run(ps.archiveCopyCmd(arg, to, kind === 'move'))
+        run(kind === 'copy' ? ps.copyCmd(arg, to) : ps.moveCmd(arg, to))
       },
       onJob:
         fs && !viaArchive
@@ -1208,8 +1480,8 @@ class Store {
               to = to.trim()
               if (!to) return
               // Jobs know no archives: a typed archive destination runs in the foreground instead.
-              if (archive(to)) return this.runOnSelection(side, ps.archiveCopyCmd(arg, to, kind === 'move'))
-              this.runOnSelection(side, ps.jobCmd(kind === 'copy' ? 'Copy' : 'Move', arg, to))
+              if (archive(to)) return run(ps.archiveCopyCmd(arg, to, kind === 'move'))
+              run(ps.jobCmd(kind === 'copy' ? 'Copy' : 'Move', arg, to))
             }
           : undefined,
     })
@@ -1219,19 +1491,21 @@ class Store {
     const names = this.targets()
     if (names.length === 0) return
     const side = this.state.active
-    const provider = this.panel().provider
+    this.removeDialog(permanent, names, this.pathsArg(names), this.panel().provider, (script) => this.runOnSelection(side, script))
+  }
+
+  /** F8/Shift+F8: confirms, then hands the command to `run`. */
+  private removeDialog(permanent: boolean, names: string[], arg: string, provider: string, run: (script: string) => void): void {
     const fs = provider === 'FileSystem'
     const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
-    const arg = this.pathsArg(names)
     this.openDialog({
       kind: 'confirm',
       title: permanent || !fs ? 'Delete permanently' : 'Delete',
       message: permanent || !fs ? `Delete ${what} permanently? This cannot be undone.` : `Move ${what} to the Recycle Bin?`,
       confirmLabel: 'Delete',
       danger: permanent || !fs,
-      onConfirm: () =>
-        this.runOnSelection(side, provider === 'Archive' ? ps.archiveRemoveCmd(arg) : ps.deleteCmd(arg, permanent, fs)),
-      onJob: fs ? () => this.runOnSelection(side, ps.jobCmd(permanent ? 'Delete' : 'Recycle', arg)) : undefined,
+      onConfirm: () => run(provider === 'Archive' ? ps.archiveRemoveCmd(arg) : ps.deleteCmd(arg, permanent, fs)),
+      onJob: fs ? () => run(ps.jobCmd(permanent ? 'Delete' : 'Recycle', arg)) : undefined,
     })
   }
 
@@ -1315,21 +1589,25 @@ class Store {
     const p = this.panel()
     const e = this.cursorEntry()
     if (!e || e === UP || e.d) return
-    const path = joinPath(p.path, e.n)
+    this.viewPath(joinPath(p.path, e.n), p.provider, e.s)
+  }
+
+  /** The viewer for a path: provider FileSystem, Archive (a zip entry's virtual path) or another provider's. */
+  private viewPath(path: string, provider: string, size: number): void {
     const token = ++this.viewToken
     const stale = (): boolean => token !== this.viewToken || this.state.dialog?.kind !== 'viewer'
     const show = (patch: Partial<Extract<Dialog, { kind: 'viewer' }>>): void => {
       if (!stale()) this.openDialog({ kind: 'viewer', title: path, head: null, error: null, ...patch })
     }
-    const media = p.provider === 'FileSystem' || p.provider === 'Archive' ? mediaType(e.n) : null
+    const media = provider === 'FileSystem' || provider === 'Archive' ? mediaType(path) : null
     if (media) {
       // Plain files load straight from disk; zip entries are extracted and HEIC/TIFF decoded by the bridge first.
-      const direct = p.provider === 'FileSystem' && !media.decode
-      this.openDialog({ kind: 'viewer', title: path, head: null, error: null, media: { kind: media.kind, url: direct ? mediaUrl(path) : null, size: e.s } })
+      const direct = provider === 'FileSystem' && !media.decode
+      this.openDialog({ kind: 'viewer', title: path, head: null, error: null, media: { kind: media.kind, url: direct ? mediaUrl(path) : null, size } })
       if (direct) return
       window.pc
         .request('media', { path, decode: media.decode })
-        .then((r) => show({ media: { kind: media.kind, url: mediaUrl(r.path), size: e.s } }))
+        .then((r) => show({ media: { kind: media.kind, url: mediaUrl(r.path), size } }))
         .catch((err: Error) => show({ error: err.message }))
       return
     }
@@ -1342,6 +1620,18 @@ class Store {
 
   /** PgUp/PgDn in the viewer: the previous/next file of the panel (folders are skipped). */
   viewStep(delta: 1 | -1): void {
+    // Viewing from the list popup: its previous/next file.
+    const l = this.state.list
+    if (l) {
+      for (let i = l.cursor + delta; i >= 0 && i < l.items.length; i += delta) {
+        if (!l.items[i].d && l.items[i].p) {
+          this.setList({ cursor: i })
+          this.listAction('view')
+          return
+        }
+      }
+      return
+    }
     const side = this.state.active
     const p = this.state[side]
     for (let i = p.cursor + delta; i >= 0 && i < p.entries.length; i += delta) {
@@ -1368,7 +1658,10 @@ class Store {
     notContaining: false,
   }
 
-  /** Alt+F7: results are written to the terminal and kept in $found (Find-PcItem -OutVariable found). */
+  /**
+   * Alt+F7: results are written to the terminal and kept in $found (Find-PcItem -OutVariable found), then
+   * shown in the list popup (Show-PcList $found).
+   */
   private find(): void {
     const side = this.state.active
     const p = this.state[side]
@@ -1384,7 +1677,7 @@ class Store {
         // "Search in" takes several folders separated by ';'.
         const typed = o.paths.split(';').map((s) => s.trim()).filter(Boolean)
         const paths = onlySelected && p.selected.size > 0 ? '$selPaths' : typed.map(ps.q).join(',') || ps.q(p.path)
-        void this.run(ps.findCmd({ ...o, paths }))
+        void this.run(ps.findAndShowCmd({ ...o, paths }))
       },
     })
   }

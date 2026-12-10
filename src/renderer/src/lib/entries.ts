@@ -14,6 +14,38 @@ export function nextSort(current: SortSpec, key: SortKey): SortSpec {
 /** The ".." row. Never selectable. */
 export const UP: Entry = { n: '..', d: true, s: -1, m: 0, a: '' }
 
+/** A path's folder and last part: "C:\a\b.txt" → ["C:\a", "b.txt"], "C:\a" → ["C:\", "a"], "HKCU:\x" → ["HKCU:\", "x"]. */
+export function splitPath(p: string): [string, string] {
+  const t = p.replace(/[\\/]+$/, '')
+  const i = Math.max(t.lastIndexOf('\\'), t.lastIndexOf('/'))
+  if (i < 0) return ['', t]
+  let dir = t.slice(0, i)
+  if (dir.endsWith(':') || dir.endsWith('::')) dir += '\\'
+  return [dir, t.slice(i + 1)]
+}
+
+/**
+ * What a Show-PcList item is for the commands: "Archive" for a path that continues past a .zip file (an
+ * entry; the zip file itself is a file), "FileSystem" for a drive or UNC path, else the list's provider.
+ */
+export function itemProvider(path: string, listProvider: string): string {
+  if (/\.zip[\\/]/i.test(path)) return 'Archive'
+  if (/^([a-z]:[\\/]|\\\\)/i.test(path)) return 'FileSystem'
+  return listProvider === 'Archive' || listProvider === 'FileSystem' ? '' : listProvider
+}
+
+/** The list popup shows a Folder column when its items come from more than one folder. */
+export function listShowsFolder(items: readonly { p: string }[]): boolean {
+  let first: string | null = null
+  for (const it of items) {
+    if (!it.p) continue
+    const dir = splitPath(it.p)[0].toLowerCase()
+    if (first === null) first = dir
+    else if (dir !== first) return true
+  }
+  return false
+}
+
 /** Format view: the column holding the item names (".." goes there), else one labelled Name, else the first. */
 export function formatNameColumn(cols: readonly FormatColumn[], entries: readonly Entry[]): number {
   const e = entries.find((x) => x !== UP && x.f)

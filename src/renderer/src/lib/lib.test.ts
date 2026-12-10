@@ -7,13 +7,16 @@ import {
   findMatch,
   formatNameColumn,
   formatSize,
+  itemProvider,
   joinPath,
+  listShowsFolder,
   maskToRegExp,
   nextSort,
   quickPattern,
   samePath,
   sortEntries,
   splitExt,
+  splitPath,
 } from './entries'
 import { cmdLineToken, copyCmd, deleteCmd, editCmd, openCmd, pathsArg, q } from './ps'
 import { altSearchChar, chord, defaultKeymap, keyHints, keymapFromDef, normalizeChord, printable } from './keys'
@@ -21,12 +24,53 @@ import { iconKey } from './icons'
 import { fontStack, formatColumns, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
-import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findCmd, type FindOptions } from './ps'
+import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findAndShowCmd, findCmd, type FindOptions } from './ps'
 import { adminCmd, isAdminCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { mediaType, mediaUrl, mimeFor } from '@shared/media'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
+
+describe('list popup (Show-PcList)', () => {
+  it('splits paths into folder and name, roots included', () => {
+    expect(splitPath('C:\\a\\b.txt')).toEqual(['C:\\a', 'b.txt'])
+    expect(splitPath('C:\\a')).toEqual(['C:\\', 'a'])
+    expect(splitPath('C:\\a\\')).toEqual(['C:\\', 'a'])
+    expect(splitPath('HKCU:\\Software')).toEqual(['HKCU:\\', 'Software'])
+    expect(splitPath('\\\\srv\\share\\x.log')).toEqual(['\\\\srv\\share', 'x.log'])
+    expect(splitPath('C:\\b.zip\\in\\x.txt')).toEqual(['C:\\b.zip\\in', 'x.txt'])
+  })
+
+  it('tells zip entries from files, the zip file itself included', () => {
+    expect(itemProvider('C:\\b.zip\\x.txt', 'Archive')).toBe('Archive')
+    expect(itemProvider('C:\\b.zip', 'Archive')).toBe('FileSystem')
+    expect(itemProvider('\\\\srv\\share\\x', '')).toBe('FileSystem')
+    expect(itemProvider('Microsoft.PowerShell.Core\\Registry::HKEY_CURRENT_USER\\x', 'Registry')).toBe('Registry')
+  })
+
+  it('shows the folder column only for items from several folders', () => {
+    expect(listShowsFolder([{ p: 'C:\\a\\1' }, { p: 'c:\\A\\2' }, { p: '' }])).toBe(false)
+    expect(listShowsFolder([{ p: 'C:\\a\\1' }, { p: 'C:\\b\\2' }])).toBe(true)
+  })
+
+  it('finds files into $found, not the terminal, then shows them in the list popup', () => {
+    const o: FindOptions = {
+      name: '*.log',
+      nameRegex: false,
+      paths: "'C:\\x'",
+      depth: -1,
+      archives: false,
+      text: 'err',
+      caseSensitive: false,
+      wholeWord: false,
+      textRegex: false,
+      notContaining: false,
+    }
+    expect(findAndShowCmd(o)).toBe(
+      "Find-PcItem 'C:\\x' '*.log' -Text 'err' -OutVariable found | Out-Null; Show-PcList $found -Title 'Find: *.log containing \"err\"'",
+    )
+  })
+})
 
 describe('PowerShell format view', () => {
   const fs = [

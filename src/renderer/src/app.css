@@ -415,6 +415,61 @@ kbd {
   border-radius: var(--radius-sm);
 }
 
+/* Show-PcList popup (Find Files results): an item list over the panels, under the dialogs it opens. */
+.list-overlay { z-index: 9; padding-top: 6vh; }
+.list-popup {
+  display: flex;
+  flex-direction: column;
+  width: min(1200px, 94vw);
+  height: 72vh;
+  background: var(--surface-page);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  outline: none;
+}
+.list-popup:focus-visible { border-color: var(--accent); }
+.list-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 32px;
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+  background: var(--surface-card);
+  border-top: 2px solid var(--accent);
+}
+.list-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); color: var(--text-strong); }
+.list-count { color: var(--text-muted); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.list-close {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.list-close:hover { background: var(--surface-raised); color: var(--text-strong); }
+.list-rows { contain: strict; }
+.list-popup .row.is-cursor { background: rgba(0, 182, 241, 0.16); box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.35); }
+.c-folder { color: var(--text-muted); }
+.list-empty { margin: var(--sp-4); color: var(--text-muted); }
+.list-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--sp-4);
+  padding: 6px var(--sp-3);
+  border-top: 1px solid var(--border-hairline);
+  background: var(--surface-card);
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+}
+.list-foot kbd { font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin-right: 4px; }
+
 /* The elevated helper runs: commands typed as Invoke-PcAdmin run as administrator without a UAC prompt. */
 .topbar-admin {
   display: flex;
