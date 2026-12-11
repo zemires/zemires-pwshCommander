@@ -755,6 +755,46 @@ describe('PwshSession + bridge', () => {
     }, 20000)
   })
 
+  it('says hello from the pwsh it started', () => {
+    expect(mainPid).toBe(s.pid)
+  })
+
+  it('answers malformed requests with an error instead of hanging', async () => {
+    type AnyRequest = (op: string, args: unknown, timeout?: number | null) => Promise<unknown>
+    const req = s.request.bind(s) as unknown as AnyRequest
+    // Missing and ill-typed fields, in the background lane, the STA threads and the main lane.
+    await expect(req('jobStop', {}, 5000)).rejects.toThrow(/missing field 'job'/)
+    await expect(req('jobStop', { job: 'x' }, 5000)).rejects.toThrow()
+    await expect(req('list', { path: 42 }, 5000)).rejects.toThrow(/'path' must be a string/)
+    await expect(req('shellMenu', { paths: [dir] }, 5000)).rejects.toThrow(/missing field 'x'/)
+    await expect(req('icons', {}, 5000)).rejects.toThrow(/missing field 'items'/)
+    await expect(req('cd', { path: ['a'] }, 5000)).rejects.toThrow(/'path' must be a string/)
+    await expect(req('nope', {}, 5000)).rejects.toThrow(/unknown op: nope/)
+    // The session still works.
+    expect((await s.request('list', { path: dir })).items.some((i) => i.n === 'a.txt')).toBe(true)
+  })
+
+  it('fails pending requests when the pipe closes', async () => {
+    const s2 = new PwshSession({ bridgeDir, cwd: dir, cols: 100, rows: 20 })
+    try {
+      const hello = waitFor(s2, 'hello', 30000)
+      await s2.start()
+      await hello
+      await waitFor(s2, 'prompt', 30000).catch(() => undefined)
+      // A command that keeps the main lane busy, so the cd behind it waits.
+      const busy = waitFor(s2, 'busy')
+      const running = s2.request('run', { kind: 'typed', script: 'Start-Sleep -Seconds 2; [PwshCommander.Bridge.Engine]::Disconnect()' })
+      await busy
+      const cd = s2.request('cd', { path: join(dir, 'sub') })
+      await expect(running).rejects.toThrow(/bridge disconnected/)
+      await expect(cd).rejects.toThrow(/bridge disconnected/)
+      // Requests while disconnected time out rather than wait for ever.
+      await expect(s2.request('drives', {}, 500)).rejects.toThrow(/no answer/)
+    } finally {
+      s2.dispose()
+    }
+  }, 60000)
+
   it('reads a file head for the viewer', async () => {
     const h = await s.request('read', { path: join(dir, 'a.txt') })
     expect(h.text).toBe('hello')

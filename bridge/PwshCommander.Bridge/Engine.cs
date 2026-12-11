@@ -23,7 +23,7 @@ public sealed class MainRequest
 /// </summary>
 public static class Engine
 {
-    private static Pipe? _pipe;
+    private static JsonLines? _pipe;
     private static Lister? _lister;
     private static Icons? _icons;
     private static ShellMenu? _shellMenu;
@@ -42,25 +42,27 @@ public static class Engine
     public static void Connect(string pipeName, SessionState globalSessionState, string location, string psVersion)
     {
         if (_pipe is not null) return;
-        _pipe = new Pipe(pipeName);
+        _pipe = JsonLines.Connect(pipeName, 5000);
         _lister = new Lister();
         _icons = new Icons();
-        Jobs.Init(o => _pipe?.Send(o));
-        Progress.Init(o => _pipe?.Send(o));
+        Jobs.Init(o => _pipe?.TrySend(o));
+        Progress.Init(o => _pipe?.TrySend(o));
         Selection.Register(globalSessionState.PSVariable);
         location = Paths.Plain(location);
         _lastLocation = location;
-        _pipe.StartReading(OnMessage);
-        _pipe.Send(new { t = "hello", pid = Environment.ProcessId, psVersion, location });
+        _pipe.StartReading("pwshCommander pipe reader", OnMessage, OnBadMessage);
+        _pipe.TrySend(new { t = "hello", pid = Environment.ProcessId, psVersion, location });
         ThreadPool.QueueUserWorkItem(_ => _lister.WarmUp());
     }
+
+    /// <summary>Closes the pipe to the app; pwsh goes on without it (the app's pending requests fail). For tests.</summary>
+    public static void Disconnect() => _pipe?.Dispose();
 
     // ---------------------------------------------------------------- pipe → engine
 
     private static void OnMessage(JsonElement m)
     {
-        var t = m.GetProperty("t").GetString();
-        switch (t)
+        switch (Str(m, "t"))
         {
             case "sel":
                 Selection.Update(m);
@@ -71,82 +73,144 @@ public static class Engine
         }
     }
 
+    private static void OnBadMessage(Exception ex) =>
+        _pipe?.TrySend(new { t = "log", level = "error", message = "bad message: " + ex.Message });
+
+    /// <summary>
+    /// Requests answered off the pipeline thread: each returns the reply's data, or throws. A handler may throw
+    /// synchronously (a missing or ill-typed field) or fail its task; either way <see cref="Respond"/> replies.
+    /// </summary>
+    private static readonly Dictionary<string, Func<JsonElement, Task<object?>>> Handlers = new()
+    {
+        ["list"] = m =>
+        {
+            var path = Str(m, "path");
+            var format = Bool(m, "format");
+            return Background(() => _lister!.List(path, format));
+        },
+        ["drives"] = _ => Background(() => _lister!.Drives()),
+        ["read"] = m =>
+        {
+            var path = Str(m, "path");
+            var max = m.TryGetProperty("max", out var mx) ? mx.GetInt32() : 1 << 20;
+            return Background(() => _lister!.Read(path, max));
+        },
+        ["dirSize"] = m =>
+        {
+            var path = Str(m, "path");
+            return Background(() => _lister!.DirSize(path));
+        },
+        ["icons"] = m => Boxed(_icons!.Get(Required(m, "items").Clone())),
+        // A local file for the media viewer: extracted from a zip and/or decoded (HEIC, TIFF) on its own thread.
+        ["media"] = m => Boxed((_media ??= new Media()).Get(Str(m, "path"), Bool(m, "decode"))),
+        // The Windows (Explorer) context menu; its own STA thread, so it works while a command runs.
+        ["shellMenu"] = m =>
+        {
+            var paths = Required(m, "paths").EnumerateArray().Select(p => p.GetString() ?? "").ToArray();
+            var owner = long.TryParse(Str(m, "owner"), out var h) ? new IntPtr(h) : IntPtr.Zero;
+            var x = Required(m, "x").GetInt32();
+            var y = Required(m, "y").GetInt32();
+            return Boxed((_shellMenu ??= new ShellMenu()).Show(paths, x, y, owner, Bool(m, "extended"), Str(m, "verb")));
+        },
+        // Immediate, even while a foreground command runs: Job.StopJob needs no pipeline thread.
+        ["jobStop"] = m =>
+        {
+            var job = Required(m, "job").GetInt32();
+            return Background(() => Jobs.Stop(job));
+        },
+    };
+
+    /// <summary>Requests for the main runspace: queued for the pipeline thread, which replies (init.ps1, EnterReadLine).</summary>
+    private static readonly Dictionary<string, Func<string, JsonElement, MainRequest>> MainLane = new()
+    {
+        ["run"] = (id, m) => new MainRequest { Id = id, Kind = Str(m, "kind") == "silent" ? "silent" : "typed", Script = Str(m, "script") },
+        ["cd"] = (id, m) => new MainRequest { Id = id, Kind = "silent", Script = "Set-Location -LiteralPath " + Quote(Paths.ForCd(Str(m, "path"))), IsCd = true },
+    };
+
     private static void HandleRequest(JsonElement m)
     {
-        var id = m.GetProperty("id").GetString()!;
-        var op = m.GetProperty("op").GetString();
-        string Str(string n) => m.TryGetProperty(n, out var v) ? v.GetString() ?? "" : "";
+        // Without an id there is nobody to answer: report it like any other bad message.
+        if (!m.TryGetProperty("id", out var idEl) || idEl.ValueKind != JsonValueKind.String || idEl.GetString() is not { Length: > 0 } id)
+            throw new ArgumentException("request without an id");
 
-        switch (op)
+        string op;
+        try { op = Str(m, "op"); }
+        catch (Exception ex)
         {
-            case "list":
-                var format = m.TryGetProperty("format", out var fm) && fm.ValueKind == JsonValueKind.True;
-                Background(id, () => _lister!.List(Str("path"), format));
-                break;
-            case "drives":
-                Background(id, () => _lister!.Drives());
-                break;
-            case "read":
-                var max = m.TryGetProperty("max", out var mx) ? mx.GetInt32() : 1 << 20;
-                Background(id, () => _lister!.Read(Str("path"), max));
-                break;
-            case "dirSize":
-                Background(id, () => _lister!.DirSize(Str("path")));
-                break;
-            case "icons":
-                var items = m.GetProperty("items").Clone();
-                _icons!.Get(items).ContinueWith(t =>
-                {
-                    if (t.IsFaulted) Reply(id, false, null, t.Exception!.InnerException!.Message);
-                    else Reply(id, true, t.Result, null);
-                });
-                break;
-            case "media":
-                // A local file for the media viewer: extracted from a zip and/or decoded (HEIC, TIFF) on its own thread.
-                (_media ??= new Media())
-                    .Get(Str("path"), m.TryGetProperty("decode", out var dec) && dec.GetBoolean())
-                    .ContinueWith(t =>
-                    {
-                        if (t.IsFaulted) Reply(id, false, null, t.Exception!.InnerException!.Message);
-                        else Reply(id, true, t.Result, null);
-                    });
-                break;
-            case "shellMenu":
-                // The Windows (Explorer) context menu; its own STA thread, so it works while a command runs.
-                var paths = m.GetProperty("paths").EnumerateArray().Select(p => p.GetString() ?? "").ToArray();
-                var owner = long.TryParse(Str("owner"), out var h) ? new IntPtr(h) : IntPtr.Zero;
-                (_shellMenu ??= new ShellMenu())
-                    .Show(paths, m.GetProperty("x").GetInt32(), m.GetProperty("y").GetInt32(), owner,
-                        m.TryGetProperty("extended", out var ex) && ex.GetBoolean(), Str("verb"))
-                    .ContinueWith(t =>
-                    {
-                        if (t.IsFaulted) Reply(id, false, null, t.Exception!.InnerException!.Message);
-                        else Reply(id, true, t.Result, null);
-                    });
-                break;
-            case "jobStop":
-                // Immediate, even while a foreground command runs: Job.StopJob needs no pipeline thread.
-                var jobId = m.GetProperty("job").GetInt32();
-                Background(id, () => Jobs.Stop(jobId));
-                break;
-            case "run":
-                Enqueue(new MainRequest { Id = id, Kind = Str("kind") == "silent" ? "silent" : "typed", Script = Str("script") });
-                break;
-            case "cd":
-                Enqueue(new MainRequest { Id = id, Kind = "silent", Script = "Set-Location -LiteralPath " + Quote(Paths.ForCd(Str("path"))), IsCd = true });
-                break;
-            default:
-                Reply(id, false, null, "unknown op: " + op);
-                break;
+            Reply(id, false, null, ex.Message);
+            return;
         }
+
+        if (MainLane.TryGetValue(op, out var make))
+        {
+            MainRequest r;
+            try { r = make(id, m); }
+            catch (Exception ex)
+            {
+                Reply(id, false, null, ErrorMessage(ex));
+                return;
+            }
+            Enqueue(r);
+            return;
+        }
+
+        Respond(id, Handlers.TryGetValue(op, out var handler)
+            ? () => handler(m)
+            : () => throw new ArgumentException("unknown op: " + op));
     }
 
-    private static void Background(string id, Func<object> work) =>
-        ThreadPool.QueueUserWorkItem(_ =>
+    /// <summary>Replies to request <paramref name="id"/> once <paramref name="work"/> is done, whether it throws right away or its task fails.</summary>
+    private static void Respond(string id, Func<Task<object?>> work)
+    {
+        Task<object?> task;
+        try { task = work(); }
+        catch (Exception ex) { task = Task.FromException<object?>(ex); }
+        task.ContinueWith(t =>
         {
-            try { Reply(id, true, work(), null); }
-            catch (Exception ex) { Reply(id, false, null, (ex.InnerException ?? ex).Message); }
+            if (t.IsCompletedSuccessfully) Reply(id, true, t.Result, null);
+            else if (t.IsCanceled) Reply(id, false, null, "cancelled");
+            else Reply(id, false, null, ErrorMessage(t.Exception!));
+        }, TaskScheduler.Default);
+    }
+
+    /// <summary>Work for the thread pool. Its exception's inner exception, if any, is the message (as PowerShell wraps them).</summary>
+    private static Task<object?> Background(Func<object> work) =>
+        Task.Run<object?>(() =>
+        {
+            try { return work(); }
+            catch (Exception ex) when (ex.InnerException is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
         });
+
+    private static async Task<object?> Boxed<T>(Task<T> task) => await task.ConfigureAwait(false);
+
+    private static string ErrorMessage(Exception ex)
+    {
+        while (ex is AggregateException { InnerException: { } inner }) ex = inner;
+        return ex.Message;
+    }
+
+    /// <summary>An optional string field ("" when missing or null); throws when it is not a string.</summary>
+    private static string Str(JsonElement m, string name) =>
+        !m.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null ? ""
+        : v.ValueKind == JsonValueKind.String ? v.GetString()!
+        : throw new ArgumentException($"field '{name}' must be a string");
+
+    /// <summary>An optional boolean field (false when missing or null); throws when it is not a boolean.</summary>
+    private static bool Bool(JsonElement m, string name) =>
+        m.TryGetProperty(name, out var v) && v.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False or JsonValueKind.Null => false,
+            _ => throw new ArgumentException($"field '{name}' must be a boolean"),
+        };
+
+    private static JsonElement Required(JsonElement m, string name) =>
+        m.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v
+        : throw new ArgumentException($"missing field '{name}'");
 
     private static void Enqueue(MainRequest r)
     {
@@ -188,14 +252,14 @@ public static class Engine
         _inReadLine = true;
         Progress.Clear();
         location = Paths.Plain(location);
-        _pipe?.Send(new { t = "prompt", location, success = lastRunStatus });
+        _pipe?.TrySend(new { t = "prompt", location, success = lastRunStatus });
         if (!Queue.IsEmpty || _savedBuffer is not null) { _wakePending = false; Wake(); }
     }
 
     public static void ExitReadLine()
     {
         _inReadLine = false;
-        _pipe?.Send(new { t = "busy" });
+        _pipe?.TrySend(new { t = "busy" });
     }
 
     /// <summary>Called at the start of the wake key handler.</summary>
@@ -235,7 +299,7 @@ public static class Engine
     }
 
     /// <summary>An event to the app (for components that live outside Engine).</summary>
-    internal static void Send(object message) => _pipe?.Send(message);
+    internal static void Send(object message) => _pipe?.TrySend(message);
 
     public static void SaveBuffer(string text, int cursor)
     {
@@ -259,18 +323,18 @@ public static class Engine
         path = Paths.Plain(path);
         if (string.Equals(path, _lastLocation, StringComparison.OrdinalIgnoreCase)) return;
         _lastLocation = path;
-        _pipe?.Send(new { t = "loc", path, provider });
+        _pipe?.TrySend(new { t = "loc", path, provider });
     }
 
     /// <summary>Key mappings, commands and context menu collected from keys.ps1 (see init.ps1), as JSON.</summary>
     public static void SendKeys(string json)
     {
         using var doc = System.Text.Json.JsonDocument.Parse(json);
-        _pipe?.Send(new { t = "keys", def = doc.RootElement.Clone() });
+        _pipe?.TrySend(new { t = "keys", def = doc.RootElement.Clone() });
     }
 
     public static void Reply(string id, bool ok, object? data, string? error) =>
-        _pipe?.Send(new { t = "res", id, ok, data, error });
+        _pipe?.TrySend(new { t = "res", id, ok, data, error });
 
     /// <summary>PowerShell single-quoted literal. PowerShell also treats typographic single quotes as quotes.</summary>
     public static string Quote(string s)
