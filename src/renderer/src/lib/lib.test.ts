@@ -28,6 +28,26 @@ import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findAndShowCm
 import { adminCmd, isAdminCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
+import { sessionLabel } from './sessions'
+
+describe('sessionLabel', () => {
+  const home = 'C:\\Users\\me'
+  it('shortens the home folder to ~', () => {
+    expect(sessionLabel('C:\\Users\\me', home)).toBe('~')
+    expect(sessionLabel('c:\\users\\ME\\', home)).toBe('~')
+    expect(sessionLabel('C:\\Users\\me\\src\\app', home)).toBe('~\\src\\app')
+  })
+  it('keeps other paths, without a trailing separator except on roots', () => {
+    expect(sessionLabel('C:\\Users\\mel', home)).toBe('C:\\Users\\mel')
+    expect(sessionLabel('D:\\work\\', home)).toBe('D:\\work')
+    expect(sessionLabel('D:\\', home)).toBe('D:\\')
+    expect(sessionLabel('HKCU:\\', home)).toBe('HKCU:\\')
+    expect(sessionLabel('HKCU:\\Software', '')).toBe('HKCU:\\Software')
+  })
+  it('says pwsh before the session knows its location', () => {
+    expect(sessionLabel('', home)).toBe('pwsh')
+  })
+})
 import { mediaType, mediaUrl, mimeFor } from '@shared/media'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
 

@@ -614,4 +614,39 @@ describe('PwshSession + bridge', () => {
     expect(h.text).toBe('hello')
     expect(h.binary).toBe(false)
   })
+
+  // Terminal tabs: each tab is its own PwshSession with its own pipe; neither sees the other's commands.
+  it('runs a second session side by side, independently', async () => {
+    const sub = join(dir, 'sub')
+    const s2 = new PwshSession({ bridgeDir, cwd: sub, cols: 100, rows: 20 })
+    try {
+      expect(s2.pipeName).not.toBe(s.pipeName)
+      const hello = waitFor(s2, 'hello', 30000)
+      await s2.start()
+      const h = await hello
+      expect(h.location).toBe(sub)
+      expect(h.pid).not.toBe(mainPid)
+      await waitFor(s2, 'prompt', 30000).catch(() => undefined)
+
+      const firstLocs: string[] = []
+      const onFirst = (e: BridgeEvent): void => {
+        if (e.t === 'loc') firstLocs.push(e.path)
+      }
+      s.on('event', onFirst)
+      const loc = waitFor(s2, 'loc')
+      const [r2] = await Promise.all([
+        s2.request('run', { kind: 'typed', script: '$tabVar = 2; Set-Location ..' }),
+        s.request('run', { kind: 'typed', script: '$tabVar = 1' }),
+      ])
+      expect(r2?.success).toBe(true)
+      expect((await loc).path).toBe(dir)
+      s.off('event', onFirst)
+      expect(firstLocs).toEqual([])
+
+      const r = await s.request('run', { kind: 'typed', script: 'if ($tabVar -ne 1) { throw "shared" }' })
+      expect(r?.success).toBe(true)
+    } finally {
+      s2.dispose()
+    }
+  }, 60000)
 })

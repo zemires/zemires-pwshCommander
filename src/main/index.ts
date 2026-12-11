@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, screen, shell } from 'electron'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PwshSession } from './session'
@@ -58,7 +58,25 @@ function appIcon(): string {
 app.setAppUserModelId('ch.zemires.pwshcommander')
 
 let win: BrowserWindow | null = null
-let session: PwshSession | null = null
+/** All pwsh sessions (terminal tabs), by id. Bridge requests go to the active one. */
+const sessions = new Map<number, PwshSession>()
+let nextId = 1
+let activeId = 0
+
+/** The session the panels talk to (requests, selection, icons, shell menu). */
+function active(): PwshSession | undefined {
+  return sessions.get(activeId) ?? sessions.values().next().value
+}
+
+function disposeAll(): (number | undefined)[] {
+  const pids = [...sessions.values()].map((s) => s.pid)
+  for (const s of sessions.values()) {
+    s.removeAllListeners()
+    s.dispose()
+  }
+  sessions.clear()
+  return pids
+}
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -81,8 +99,7 @@ function createWindow(): void {
   })
   win.once('ready-to-show', () => win?.show())
   win.on('closed', () => {
-    session?.dispose()
-    session = null
+    disposeAll()
     win = null
   })
 
@@ -98,10 +115,21 @@ function createWindow(): void {
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-function startSession(cols: number, rows: number): void {
-  session?.dispose()
-  const s = new PwshSession({ bridgeDir: bridgeDir(), cwd: homedir(), cols, rows, keysPath: ensureKeysFile() })
-  session = s
+/** A folder for a new session to start in: cwd if it is an existing folder, else home. */
+function startDir(cwd: string | undefined): string {
+  try {
+    if (cwd && statSync(cwd).isDirectory()) return cwd
+  } catch {
+    /* gone or not a file-system path */
+  }
+  return homedir()
+}
+
+function createSession(cols: number, rows: number, cwd: string): number {
+  const id = nextId++
+  const s = new PwshSession({ bridgeDir: bridgeDir(), cwd: startDir(cwd), cols, rows, keysPath: ensureKeysFile() })
+  sessions.set(id, s)
+  if (!sessions.has(activeId)) activeId = id
 
   // Coalesce terminal output: one IPC message per event-loop turn instead of per read.
   let pending = ''
@@ -112,25 +140,44 @@ function startSession(cols: number, rows: number): void {
     scheduled = true
     setImmediate(() => {
       scheduled = false
-      const out = pending
+      const data = pending
       pending = ''
-      win?.webContents.send(IPC.ptyData, out)
+      win?.webContents.send(IPC.ptyData, { id, data })
     })
   })
-  s.on('event', (e) => win?.webContents.send(IPC.event, e))
-  s.start().catch((e: Error) => {
-    win?.webContents.send(IPC.ptyData, `\r\n\x1b[31mFailed to start pwsh: ${e.message}\x1b[0m\r\n`)
+  s.on('event', (e) => win?.webContents.send(IPC.event, { id, e }))
+  s.on('exit', () => {
+    if (sessions.get(id) === s) sessions.delete(id)
   })
+  s.start().catch((e: Error) => {
+    win?.webContents.send(IPC.ptyData, { id, data: `\r\n\x1b[31mFailed to start pwsh: ${e.message}\x1b[0m\r\n` })
+  })
+  return id
 }
 
 ipcMain.handle(IPC.start, (_e, cols: number, rows: number) => {
-  startSession(cols, rows)
-  return { home: homedir(), configPath }
+  // A renderer reload starts over: the old sessions have no terminal any more.
+  disposeAll()
+  const id = createSession(cols, rows, homedir())
+  activeId = id
+  return { home: homedir(), configPath, id }
 })
-ipcMain.on(IPC.ptyWrite, (_e, data: string) => session?.write(data))
-ipcMain.on(IPC.ptyResize, (_e, cols: number, rows: number) => session?.resize(cols, rows))
-ipcMain.on(IPC.selection, (_e, active: PanelSnapshot, other: PanelSnapshot) => session?.setSelection(active, other))
+ipcMain.handle(IPC.sessionNew, (_e, cols: number, rows: number, cwd: string) => createSession(cols, rows, cwd))
+ipcMain.handle(IPC.sessionClose, (_e, id: number) => {
+  const s = sessions.get(id)
+  sessions.delete(id)
+  // Closed on purpose: its output and exit event are not forwarded any more.
+  s?.removeAllListeners()
+  s?.dispose()
+})
+ipcMain.on(IPC.sessionActivate, (_e, id: number) => {
+  if (sessions.has(id)) activeId = id
+})
+ipcMain.on(IPC.ptyWrite, (_e, id: number, data: string) => sessions.get(id)?.write(data))
+ipcMain.on(IPC.ptyResize, (_e, id: number, cols: number, rows: number) => sessions.get(id)?.resize(cols, rows))
+ipcMain.on(IPC.selection, (_e, sel: PanelSnapshot, other: PanelSnapshot) => active()?.setSelection(sel, other))
 ipcMain.handle(IPC.request, async (_e, op: BridgeOp, args: Record<string, unknown>) => {
+  const session = active()
   if (!session) throw new Error('No session')
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return session.request(op, args as any)
@@ -187,6 +234,7 @@ ipcMain.handle(IPC.openUrl, async (_e, url: string) => {
 // Shell icons come from the bridge (SHGetFileInfo inside pwsh): Electron's app.getFileIcon
 // returns a generic file icon for folders on Windows.
 ipcMain.handle(IPC.icons, async (_e, items: IconRequest[]) => {
+  const session = active()
   if (!session) return {}
   return session.request('icons', { items })
 })
@@ -206,6 +254,7 @@ ipcMain.handle(IPC.openKeys, async () => {
 // The Windows context menu is shown by the bridge (IContextMenu inside pwsh, on its own STA thread).
 // It needs physical screen pixels and our HWND, which only main knows.
 ipcMain.handle(IPC.shellMenu, async (_e, paths: string[], x: number, y: number, extended?: boolean, verb?: string) => {
+  const session = active()
   if (!session || !win) throw new Error('No session')
   const b = win.getContentBounds()
   const pt = screen.dipToScreenPoint({ x: Math.round(b.x + x), y: Math.round(b.y + y) })
@@ -228,12 +277,9 @@ async function waitForExit(pid: number | undefined, timeout: number): Promise<vo
 }
 
 // Before installing, pwsh must be gone: it holds the bridge dll in resources (and ConPTY's OpenConsole.exe
-// runs from app.asar.unpacked). The elevated helper exits when the session's pipe closes.
+// runs from app.asar.unpacked). The elevated helpers exit when their session's pipe closes.
 const updater = new Updater(async () => {
-  const pid = session?.pid
-  session?.dispose()
-  session = null
-  await waitForExit(pid, 5000)
+  await Promise.all(disposeAll().map((pid) => waitForExit(pid, 5000)))
   await new Promise((r) => setTimeout(r, 500))
 })
 ipcMain.handle(IPC.updateState, () => updater.current)

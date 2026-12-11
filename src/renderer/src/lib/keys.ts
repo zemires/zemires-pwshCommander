@@ -116,6 +116,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Ctrl+Shift+P': 'commandPalette',
   'Ctrl+,': 'settings',
   'Ctrl+J': 'jobs',
+  'Ctrl+N': 'newSession',
   'Ctrl+S': 'quickFilter',
   Esc: 'clearFilter',
   'Shift+F10': 'contextMenu',

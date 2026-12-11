@@ -68,6 +68,12 @@ Threading rule (the earlier prototype at `D:\lolochristen\pwshTerminal` failed o
   - `busy`
   - `loc` (from `LocationChangedAction`; the active panel follows a terminal `cd`)
 
+Several sessions (terminal tabs):
+- Main keeps a `Map` of `PwshSession`s by id plus the active id. `start` (once per renderer load; it disposes any old sessions) creates session 1 in home; `sessionNew(cols, rows, cwd)` adds one (cwd if it is an existing folder, else home); `sessionClose`, `sessionActivate`. PTY output and bridge events carry the session id (`{id, data}`, `{id, e}`), `ptyWrite`/`ptyResize` take it. `request`, `setSelection`, `icons` and `shellMenu` go to the **active** session. Window close and the updater dispose all of them.
+- Store: `sessions: SessionInfo[]` and `activeSession`; the top-level `ready`/`busy`/`psVersion`/`admin`/`jobs`/`progress` mirror the active session (`updateSession`). `shellLocation` is a per-session map behind a getter. Events from any session update its record and reload the panels on `prompt`; only the active one's `loc` moves a panel, and only its `keys` count. Only the first `hello` opens the start folders; a later session's `hello` runs `syncShell` (it starts in the active panel's folder when that is on disk).
+- `switchSession`: the active panel goes to the session's location (`cd: false`), the other panel stays, and the selection is pushed to that session. `closeSession` asks first while a command runs; the last session cannot be closed; a session whose pwsh exits (`exit` typed) drops its tab. Palette actions `newSession` (Ctrl+N), `closeSession`, `nextSession`, `prevSession`.
+- UI (`Terminal.tsx`): one xterm per session, stacked in `.terminal-host` (inactive ones `visibility: hidden`, so they keep fitting and keep scrollback). Output goes through `store.attachTerminal` (buffered until the xterm exists). With one session a small "+" floats top right; with more, a 22px tab bar shows each location (`lib/sessions.ts` `sessionLabel`, `~` for home, ellipsis at the start, max 160px), a busy dot, × (middle click closes too) and the "+".
+
 Sync rules in `store.ts`:
 - Navigating the *active* panel sends `cd`, which keeps pwsh's location on the active panel.
 - `shellLocation` is set optimistically, so the resulting `loc` event is a no-op.
@@ -80,7 +86,7 @@ All key mappings, named commands and the item context menu come from **`keys.ps1
 - DSL: `Set-PcKey <chord> <action | { PowerShell }> [-Title] [-Silent] [-Terminal]`, `Add-PcCommand <name> { … }`, `Add-PcMenuItem <title> <action | { … }> [-Extension a,b] [-File] [-Directory]`, `Add-PcMenuItem -Separator`. A string is a UI action id (the `actions` in `store.ts`) or a command name. A scriptblock is sent as text and runs typed in the session, with the selection variables available.
 - Loading: `init.ps1` defines the DSL and `$__pcLoadKeys`, and dot-sources it after `startup.ps1`. It runs the file statement by statement from the AST, so each bad line is reported with its line number and the rest still loads. It promotes new functions and variables to global scope, because a reload runs inside the wake handler's function scope. `Publish-PcKeys` → `Engine.SendKeys` → event `{t:'keys', def}`. The path comes from `$env:PWSHCMD_KEYS` (`SessionOptions.keysPath`), else `resources/keys.ps1`.
 - Renderer: `keymapFromDef`/`normalizeChord` (`lib/keys.ts`). Scriptblock keys become `ps:<n>` actions; `store.dispatch` accepts action ids, command names and `ps:<n>`. Errors and unknown actions flash and are written to the terminal. `DEFAULT_KEYS` is only the fallback until keys.ps1 loads, or when it defines no keys. An integration test asserts the shipped file equals it, so change both together.
-- Palette actions "Reload key mappings and menu" (`reloadKeys`, a silent `. $__pcLoadKeys`) and "Edit key mappings" (`editKeys`, `IPC.openKeys`). The F-key bar shows F3–F8 as bound, using `-Title` when given.
+- Palette actions "Reload key mappings and menu" (`reloadKeys`, a silent `. $__pcLoadKeys`) and "Edit key mappings" (`editKeys`, `IPC.openKeys`). The F-key bar shows F3–F8 as bound, using `-Title` when given, then Terminal (Ctrl+O), New tab (whatever key is bound to `newSession`, none shown if unbound) and Commands.
 - Item context menu (`ContextMenu.tsx`, `lib/menu.ts` `menuFor`): opened by a right click on a row, by Shift+F10 or by the ContextMenu key. Right-clicking an unselected item makes it the only target; on a selected item the targets are the selection. An entry shows only if every target matches its `-Extension`/`-File`/`-Directory`.
 - Windows (Explorer) context menu: the `shellMenu` action (Ctrl+Shift+F10, the "Windows menu…" item) or Shift+right click (with Shift's extended verbs). The same targets apply; on `..` it is the panel's folder; FileSystem only. Main converts the point to physical screen pixels and passes the HWND (`IPC.shellMenu`), and the bridge's `shellMenu` op (`ShellMenu.cs`) shows `IContextMenu` with `TrackPopupMenuEx`. This runs on its own STA thread with a hidden owner window that forwards `IContextMenu2/3` messages for submenus. Verbs run synchronously, then the panels reread. "rename" is handed back so the app renames in place.
 - `properties` (Alt+Enter) uses the same op with `verb: 'properties'`, which invokes the verb without showing a menu. The sheet opens on a shell thread, so focus goes back to the app only if no window has taken the foreground after 1.5 s.
@@ -99,6 +105,7 @@ Extra bindings:
 - Ctrl+Shift+P opens the command palette.
 - Ctrl+S opens the quick filter box under the active panel. It hides non-matching items (`quickPattern`/`arrange` in `lib/entries.ts`/`store.ts`): plain text matches anywhere in the name, `*`/`?` make it a whole-name mask, and `;` separates alternatives. Enter keeps the filter (shown as a chip in the panel header), Esc clears it, and it resets when the panel changes folder.
 - Quick search: any Alt+<character> not bound to an action (Alt+S included) opens it seeded with that character (`altSearchChar` in `lib/keys.ts`; Ctrl+Alt is excluded because it is AltGr). Further keys, with or without Alt, extend the term. It filters nothing and jumps to the first name starting with the text (`*` to match inside names); Up/Down jump to the previous/next match (`findMatch`), Enter opens the item.
+- Ctrl+N opens a new PowerShell session (terminal tab), also while the terminal has focus: keys bound to `toggleTerminal`, `newSession`, `closeSession`, `nextSession` or `prevSession` are taken from the terminal too (`IN_TERMINAL` in `Terminal.tsx`).
 - Ctrl+J opens the jobs dropdown (Del cancels the selected job). Shift+Enter in the copy, move and delete dialogs runs the operation as a job.
 
 Behavior:
@@ -180,6 +187,14 @@ Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are 
 - Caskaydia Cove (`design-system/fonts/CaskaydiaCove-*.woff2`) is for local use only: it is git-ignored, not in the repository. Where a local copy exists, `terminalFontFamily: "Caskaydia Cove"` uses it at weight 300; without it the build warns that the font URL stays unresolved, which is expected.
 - The terminal's ANSI theme in `Terminal.tsx` is built from the same palette.
 - App icon: `resources/icon.ico` and `icon.png` (zemires mark, cyan variant), generated by `pwsh scripts/make-icon.ps1`. The window uses it, with its own AppUserModelID so the taskbar does not show Electron's icon.
+
+## Workflow (pull requests)
+
+- Make every change on a feature branch, never directly on `main`.
+- Open a pull request to `main`. Merge it with **squash merge** by default.
+- The PR is verified by the CI build: `.github/workflows/ci.yml` runs on every PR to `main` (typecheck, lint, unit and integration tests, `pnpm dist:dir`). Merge only once it is green.
+- Delete the feature branch after a successful merge (remote and local).
+- Releases (tags, see Commands) are cut from `main` after the PR is merged.
 
 ## Conventions
 

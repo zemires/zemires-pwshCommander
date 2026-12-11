@@ -7,6 +7,7 @@ import { store } from './store'
 import { useStore } from './useStore'
 import { chord, TERMINAL_KEYS } from './lib/keys'
 import { fontStack } from './lib/layout'
+import { sessionLabel } from './lib/sessions'
 
 // zemires palette for ANSI: warm near-black canvas, cyan stays the brightest accent.
 const THEME: ITheme = {
@@ -61,10 +62,111 @@ async function loadFont(o: FontOptions): Promise<void> {
   await document.fonts.load(`${o.fontWeight === 300 ? 300 : 400} ${o.fontSize}px ${o.fontFamily}`).catch(() => undefined)
 }
 
+/** Actions whose keys.ps1 keys are taken from the terminal as well as from the panels. */
+const IN_TERMINAL = new Set(['toggleTerminal', 'newSession', 'closeSession', 'nextSession', 'prevSession'])
+
+const noFocus =(e: React.MouseEvent): void => e.preventDefault()
+
+function PlusIcon(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  )
+}
+
+function CloseIcon(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+      <path d="M7 7l10 10M17 7L7 17" />
+    </svg>
+  )
+}
+
+/**
+ * The terminal area: one xterm per pwsh session, stacked (only the active one visible, the others keep
+ * their size and scrollback). With two or more sessions a tab bar shows above; with one, a "+" floats in
+ * the top-right corner so the tab bar costs no space until it is needed.
+ */
 export function Terminal(): React.JSX.Element {
+  const sessions = useStore((s) => s.sessions)
+  const activeSession = useStore((s) => s.activeSession)
+  const focus = useStore((s) => s.focus)
+  const tabs = sessions.length > 1
+  const newButton = (
+    <button
+      className="term-new"
+      title="New PowerShell session"
+      aria-label="New PowerShell session"
+      tabIndex={-1}
+      onMouseDown={noFocus}
+      onClick={() => void store.newSession()}
+    >
+      <PlusIcon />
+    </button>
+  )
+
+  return (
+    <div className={`terminal-area${focus === 'terminal' ? ' is-focused' : ''}${tabs ? ' has-tabs' : ''}`}>
+      {tabs && (
+        <div className="term-tabs" role="tablist">
+          {sessions.map((s) => {
+            const label = sessionLabel(s.location, store.home)
+            const isActive = s.id === activeSession
+            return (
+              <div
+                key={s.key}
+                role="tab"
+                aria-selected={isActive}
+                className={`term-tab${isActive ? ' is-active' : ''}${s.busy ? ' is-busy' : ''}`}
+                title={s.location || 'pwsh'}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  if (e.button === 1) store.closeSession(s.id)
+                  else if (e.button === 0) store.switchSession(s.id)
+                }}
+              >
+                {s.busy && <span className="term-tab-dot" />}
+                <span className="term-tab-label">{label}</span>
+                <button
+                  className="term-tab-close"
+                  title="Close session"
+                  aria-label="Close session"
+                  tabIndex={-1}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                  }}
+                  onClick={() => store.closeSession(s.id)}
+                >
+                  <CloseIcon />
+                </button>
+              </div>
+            )
+          })}
+          {newButton}
+        </div>
+      )}
+      <div className="terminal-host" onMouseDown={() => store.setFocus('terminal')}>
+        {!tabs && newButton}
+        {sessions.map((s) => (
+          <SessionTerminal key={s.key} id={s.id} active={s.id === activeSession} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** One session's xterm. id 0: the first session, started here once the terminal knows its size. */
+function SessionTerminal({ id, active }: { id: number; active: boolean }): React.JSX.Element {
   const host = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
+  const idRef = useRef(id)
+  // The first session's id arrives after its terminal exists.
+  useEffect(() => {
+    idRef.current = id
+  }, [id])
   const focus = useStore((s) => s.focus)
   const fontFamily = useStore((s) => s.config.terminalFontFamily)
   const fontSize = useStore((s) => s.config.terminalFontSize)
@@ -109,7 +211,9 @@ export function Terminal(): React.JSX.Element {
       term.attachCustomKeyEventHandler((ev) => {
         if (ev.type !== 'keydown') return true
         const c = chord(ev)
-        const action = TERMINAL_KEYS[c] ?? (store.keymap.get(c) === 'toggleTerminal' ? 'toggleTerminal' : undefined)
+        // Keys bound to these actions in keys.ps1 work in the terminal too (they win over PSReadLine).
+        const bound = store.keymap.get(c)
+        const action = TERMINAL_KEYS[c] ?? (bound && IN_TERMINAL.has(bound) ? bound : undefined)
         if (action) {
           ev.preventDefault()
           store.dispatch(action)
@@ -129,9 +233,13 @@ export function Terminal(): React.JSX.Element {
         return true
       })
 
-      term.onData((d) => window.pc.ptyWrite(d))
-      term.onResize(({ cols, rows }) => window.pc.ptyResize(cols, rows))
-      cleanups.push(window.pc.onPtyData((d) => term.write(d)))
+      term.onData((d) => {
+        if (idRef.current) window.pc.ptyWrite(idRef.current, d)
+      })
+      term.onResize(({ cols, rows }) => {
+        store.noteTerminalSize(cols, rows)
+        if (idRef.current) window.pc.ptyResize(idRef.current, cols, rows)
+      })
       term.textarea?.addEventListener('focus', () => store.setFocus('terminal'))
 
       let raf = 0
@@ -142,7 +250,13 @@ export function Terminal(): React.JSX.Element {
       ro.observe(host.current)
       cleanups.push(() => ro.disconnect())
 
-      await store.startSession(term.cols, term.rows)
+      const sid = idRef.current || (await store.startSession(term.cols, term.rows))
+      if (disposed) return
+      idRef.current = sid
+      // The session may have been started at another size (a new tab is created before its terminal).
+      window.pc.ptyResize(sid, term.cols, term.rows)
+      cleanups.push(store.attachTerminal(sid, (d) => term.write(d), { cols: term.cols, rows: term.rows }))
+      if (store.get().activeSession === sid && store.get().focus === 'terminal') term.focus()
     })()
 
     return () => {
@@ -174,19 +288,17 @@ export function Terminal(): React.JSX.Element {
     }
   }, [fontFamily, fontSize, lineHeight])
 
+  // Shown again: it kept its size while hidden, but the window may have changed meanwhile.
+  useEffect(() => {
+    if (active) fitRef.current?.fit()
+  }, [active])
+
   useEffect(() => {
     const t = termRef.current
     if (!t) return
-    if (focus === 'terminal') t.focus()
+    if (active && focus === 'terminal') t.focus()
     else t.blur()
-  }, [focus])
+  }, [focus, active])
 
-  return (
-    <div
-      className={`terminal-host${focus === 'terminal' ? ' is-focused' : ''}`}
-      onMouseDown={() => store.setFocus('terminal')}
-    >
-      <div ref={host} className="terminal-xterm" />
-    </div>
-  )
+  return <div ref={host} className={`terminal-xterm${active ? '' : ' is-hidden'}`} />
 }

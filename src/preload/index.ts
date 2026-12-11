@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type PcApi } from '../shared/ipc'
+import type { BridgeEvent } from '../shared/protocol'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const listener = (_e: Electron.IpcRendererEvent, payload: T): void => cb(payload)
@@ -11,12 +12,15 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 
 const api: PcApi = {
   start: (cols, rows) => ipcRenderer.invoke(IPC.start, cols, rows),
-  ptyWrite: (data) => ipcRenderer.send(IPC.ptyWrite, data),
-  ptyResize: (cols, rows) => ipcRenderer.send(IPC.ptyResize, cols, rows),
-  onPtyData: (cb) => subscribe(IPC.ptyData, cb),
+  newSession: (cols, rows, cwd) => ipcRenderer.invoke(IPC.sessionNew, cols, rows, cwd),
+  closeSession: (id) => ipcRenderer.invoke(IPC.sessionClose, id),
+  activateSession: (id) => ipcRenderer.send(IPC.sessionActivate, id),
+  ptyWrite: (id, data) => ipcRenderer.send(IPC.ptyWrite, id, data),
+  ptyResize: (id, cols, rows) => ipcRenderer.send(IPC.ptyResize, id, cols, rows),
+  onPtyData: (cb) => subscribe<{ id: number; data: string }>(IPC.ptyData, (m) => cb(m.id, m.data)),
   request: (op, args) => ipcRenderer.invoke(IPC.request, op, args),
   setSelection: (active, other) => ipcRenderer.send(IPC.selection, active, other),
-  onEvent: (cb) => subscribe(IPC.event, cb),
+  onEvent: (cb) => subscribe<{ id: number; e: BridgeEvent }>(IPC.event, (m) => cb(m.id, m.e)),
   getConfig: () => ipcRenderer.invoke(IPC.config),
   openConfig: () => ipcRenderer.invoke(IPC.openConfig),
   saveConfig: (patch) => ipcRenderer.invoke(IPC.saveConfig, patch),

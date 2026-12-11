@@ -292,14 +292,113 @@ html, body, #root {
 }
 .splitter:hover { background: var(--border-strong); }
 
-.terminal-host {
+.terminal-area {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-  padding: 6px 4px 4px 10px;
   background: var(--surface-page);
   border-top: 2px solid transparent;
 }
-.terminal-host.is-focused { border-top-color: var(--accent); }
-.terminal-xterm { width: 100%; height: 100%; }
+.terminal-area.is-focused { border-top-color: var(--accent); }
+.terminal-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* Every session's xterm sits in the same box; hidden ones keep their size (and fit) while invisible. */
+/* z-index 0: its own stacking context, so xterm's layers (z-index up to 11) stay under the "+". */
+.terminal-xterm { position: absolute; inset: 6px 4px 4px 10px; z-index: 0; }
+.terminal-xterm.is-hidden { visibility: hidden; }
+
+/* "+": floating top right with one session, at the end of the tab bar with more. */
+.term-new {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.term-new svg { width: 14px; height: 14px; }
+.term-new:hover { background: var(--surface-raised); color: var(--accent); }
+.terminal-host > .term-new {
+  position: absolute;
+  top: 4px;
+  right: 16px;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  opacity: 0.6;
+  transition: opacity 0.12s, background-color 0.12s, color 0.12s;
+}
+.terminal-host > .term-new:hover { opacity: 1; }
+
+.term-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  height: 22px;
+  flex: none;
+  padding-right: 4px;
+  background: var(--surface-card);
+  border-bottom: 1px solid var(--border-hairline);
+  overflow: hidden;
+}
+.term-tabs > .term-new { align-self: center; margin-left: 2px; }
+.term-tab {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 160px;
+  padding: 0 2px 0 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  cursor: default;
+  box-shadow: inset 0 -2px 0 transparent;
+}
+.term-tab:hover { background: var(--surface-raised); color: var(--text-body); }
+.term-tab.is-active { background: var(--surface-page); color: var(--text-strong); box-shadow: inset 0 -2px 0 var(--accent); }
+/* Ellipsis at the start: the end of the path (the folder) stays visible. */
+.term-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  unicode-bidi: plaintext;
+  text-align: left;
+}
+.term-tab-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1s var(--ease-in-out) infinite;
+}
+.term-tab-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  visibility: hidden;
+}
+.term-tab-close svg { width: 11px; height: 11px; }
+.term-tab:hover .term-tab-close, .term-tab.is-active .term-tab-close { visibility: visible; }
+.term-tab-close:hover { background: var(--border-strong); color: var(--text-strong); }
 .terminal-host .xterm-viewport { background: transparent !important; }
 .terminal-host .xterm-viewport::-webkit-scrollbar { width: 10px; }
 .terminal-host .xterm-viewport::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 5px; border: 2px solid var(--surface-page); }
@@ -307,7 +406,8 @@ html, body, #root {
 /* ---------------------------------------------------------------- function key bar */
 .fkeys {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 1px;
   background: var(--border-hairline);
   border-top: 1px solid var(--border-hairline);

@@ -95,6 +95,7 @@ Set-PcKey Ctrl+O toggleTerminal
 Set-PcKey Ctrl+Shift+P commandPalette
 Set-PcKey 'Ctrl+,' settings
 Set-PcKey Ctrl+J jobs
+Set-PcKey Ctrl+N newSession                  # new PowerShell session (terminal tab); works in the terminal too
 Set-PcKey Shift+F10 contextMenu
 Set-PcKey ContextMenu contextMenu
 Set-PcKey Ctrl+Shift+F10 shellMenu          # the Windows (Explorer) menu; also Shift+right click
