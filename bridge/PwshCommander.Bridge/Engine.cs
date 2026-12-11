@@ -112,6 +112,8 @@ public static class Engine
             var y = Required(m, "y").GetInt32();
             return Boxed((_shellMenu ??= new ShellMenu()).Show(paths, x, y, owner, Bool(m, "extended"), Str(m, "verb")));
         },
+        // Files on the Windows clipboard (Ctrl+V in a panel), or clear: empties it after a cut is pasted.
+        ["clipboard"] = m => Bool(m, "clear") ? FileClipboard.Clear() : FileClipboard.Get(),
         // Immediate, even while a foreground command runs: Job.StopJob needs no pipeline thread.
         ["jobStop"] = m =>
         {

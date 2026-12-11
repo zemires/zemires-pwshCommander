@@ -112,6 +112,8 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Ctrl+Enter': 'nameToCmd',
   'Ctrl+Shift+Enter': 'pathToCmd',
   'Ctrl+P': 'dirToCmd',
+  'Ctrl+C': 'clipboardCopy',
+  'Ctrl+X': 'clipboardCut',
   'Ctrl+V': 'paste',
   'Ctrl+F3': 'sortName',
   'Ctrl+F4': 'sortExt',

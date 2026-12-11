@@ -86,7 +86,9 @@ Set-PcKey Shift+Del deletePermanent
 Set-PcKey Alt+F7 find
 Set-PcKey Alt+F5 pack                       # selection into a zip archive
 Set-PcKey Alt+F6 unpack                     # selected zip archives (or entries inside one)
-Set-PcKey Ctrl+V paste
+Set-PcKey Ctrl+C clipboardCopy              # selection onto the Windows clipboard
+Set-PcKey Ctrl+X clipboardCut               # ... to be moved when pasted
+Set-PcKey Ctrl+V paste                      # clipboard files into this folder (text: command line)
 
 # ---------------------------------------------------------------- command line
 Set-PcKey Ctrl+Enter nameToCmd

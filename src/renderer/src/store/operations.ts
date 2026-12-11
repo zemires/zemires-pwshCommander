@@ -37,6 +37,50 @@ export function transfer(this: Store, kind: 'copy' | 'move'): void {
   )
 }
 
+/** Ctrl+C / Ctrl+X: the selection (or the cursor item) onto the Windows clipboard, as Explorer does. */
+export function toClipboard(this: Store, cut: boolean): void {
+  const names = this.targets()
+  if (names.length === 0) return
+  if (this.panel().provider !== 'FileSystem') return this.flash('Only files and folders on disk can go to the clipboard')
+  const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
+  void this.run(ps.clipboardCmd(this.pathsArg(names), cut)).then((ok) => {
+    if (ok) this.flash(`${what} ${cut ? 'cut: Ctrl+V moves them' : 'copied to the clipboard'}`)
+  })
+}
+
+/**
+ * Ctrl+V: files and folders on the clipboard are copied (moved after Ctrl+X/Cut) into the active panel's
+ * folder. Anything else on the clipboard is pasted as text on the command line, as before.
+ */
+export async function pasteFiles(this: Store): Promise<void> {
+  let clip: { paths?: string[]; cut?: boolean }
+  try {
+    clip = await window.pc.request('clipboard', {})
+  } catch (e) {
+    return this.flash((e as Error).message)
+  }
+  const paths = clip.paths ?? []
+  if (paths.length === 0) return this.pasteToCommandLine()
+  const side = this.state.active
+  const p = this.state[side]
+  if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Files can only be pasted into a folder or a zip archive')
+  const cut = clip.cut === true
+  const plan = planDrop(paths, p.path)
+  if (plan.paths.length === 0) return this.flash(`Already here: nothing to ${cut ? 'move' : 'copy'}`)
+  if (plan.skipped.length > 0) this.flash(`Left out ${plan.skipped.length} item(s) already in or above this folder`)
+  // Every path inline: $selPaths is the panel's selection, not the clipboard.
+  const arg = ps.pathsArg(plan.names, plan.paths, false, Infinity)
+  const script =
+    p.provider === 'Archive' || ps.isArchivePath(p.path)
+      ? ps.archiveCopyCmd(arg, p.path, cut)
+      : cut
+        ? ps.moveCmd(arg, p.path)
+        : ps.copyCmd(arg, p.path)
+  const ok = await this.run(script)
+  // A cut is pasted once: Explorer empties the clipboard after the move.
+  if (ok && cut) window.pc.request('clipboard', { clear: true }).catch(() => undefined)
+}
+
 /**
  * Files dropped on a panel (from Explorer, another app or the other panel): the copy dialog, or the move
  * dialog with Shift held, is the confirmation. The destination is the folder row they were dropped on

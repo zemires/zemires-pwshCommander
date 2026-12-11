@@ -11,7 +11,7 @@ export class IpcArgError extends TypeError {}
  * The bridge ops the renderer may send through `IPC.request`. `icons` and `shellMenu` are not among them:
  * main sends those itself (shellMenu needs the HWND and screen pixels only main knows).
  */
-export const RENDERER_OPS = ['list', 'drives', 'read', 'dirSize', 'run', 'cd', 'media', 'jobStop'] as const satisfies readonly BridgeOp[]
+export const RENDERER_OPS = ['list', 'drives', 'read', 'dirSize', 'run', 'cd', 'media', 'jobStop', 'clipboard'] as const satisfies readonly BridgeOp[]
 export type RendererOp = (typeof RENDERER_OPS)[number]
 
 export function rendererOp(v: unknown): RendererOp {
