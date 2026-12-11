@@ -12,8 +12,10 @@ export interface SessionOptions {
   cols: number
   rows: number
   shell?: string
-  /** keys.ps1 to load. Default: the shipped one next to the bridge folder. */
+  /** The user's keys.ps1, loaded after the default one next to the bridge folder. Default: none. */
   keysPath?: string
+  /** Where an old full copy of the default keys.ps1 was moved: the terminal says so once. */
+  keysMigrated?: string
   /** App version, shown in the terminal's first line. */
   appVersion?: string
 }
@@ -59,6 +61,7 @@ export class PwshSession extends EventEmitter {
           ...process.env,
           PWSHCMD_PIPE: this.pipeName,
           PWSHCMD_KEYS: this.opts.keysPath ?? '',
+          PWSHCMD_KEYS_MIGRATED: this.opts.keysMigrated ?? '',
           PWSHCMD_VERSION: this.opts.appVersion ?? '',
           TERM_PROGRAM: 'pwshCommander',
         } as Record<string, string>,

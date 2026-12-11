@@ -184,13 +184,18 @@ export interface Keymap {
   errors: string[]
 }
 
-/** The keymap keys.ps1 defined. A later Set-PcKey for the same chord wins. */
+/** The keymap keys.ps1 defined. A later Set-PcKey for the same chord wins; Remove-PcKey unbinds it. */
 export function keymapFromDef(keys: PcKey[]): Keymap {
   const km: Keymap = { map: new Map(), scripts: [], titles: new Map(), errors: [] }
   for (const k of keys) {
     const chord = normalizeChord(k.chord)
     if (!chord) {
       km.errors.push(`'${k.chord}' is not a key chord`)
+      continue
+    }
+    if (k.remove) {
+      km.map.delete(chord)
+      km.titles.delete(chord)
       continue
     }
     if (k.script) {

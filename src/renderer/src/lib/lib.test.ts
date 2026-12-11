@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Entry, PcMenuItem } from '@shared/protocol'
-import { buildUserKeys } from '@shared/keysfile'
+import { buildUserKeys, isOldFullCopy, USER_KEYS_TEMPLATE } from '@shared/keysfile'
 import { menuFor } from './menu'
 import {
   UP,
@@ -545,6 +545,19 @@ describe('keys', () => {
     expect(keyHints(new Map([['F8', 'delete'], ['Del', 'delete']])).get('delete')).toBe('F8')
     expect(defaultKeymap().get('F5')).toBe('copy')
   })
+
+  it('Remove-PcKey unbinds a chord in any spelling; a later Set-PcKey binds it again', () => {
+    const km = keymapFromDef([
+      { chord: 'Shift+F12', script: 'x', title: 'X' },
+      { chord: 'F7', action: 'mkdir' },
+      { chord: 'shift+f12', remove: true },
+      { chord: 'f7', remove: true },
+      { chord: 'F7', action: 'find' },
+    ])
+    expect(km.map.has('Shift+F12')).toBe(false)
+    expect(km.titles.has('Shift+F12')).toBe(false)
+    expect(km.map.get('F7')).toBe('find')
+  })
 })
 
 describe('item context menu', () => {
@@ -573,25 +586,31 @@ describe('item context menu', () => {
 })
 
 describe('keys.ps1 creation', () => {
-  const shipped = "Set-PcKey F3 view\nSet-PcKey 'Ctrl+\\' root\nAdd-PcCommand zip { x }\n"
-
-  it('copies the default unchanged without legacy settings', () => {
-    expect(buildUserKeys(shipped, {})).toBe(shipped)
+  it('writes the overlay template without legacy settings', () => {
+    expect(buildUserKeys({})).toBe(USER_KEYS_TEMPLATE)
+    expect(USER_KEYS_TEMPLATE.split('\n').every((l) => l === '' || l.startsWith('#'))).toBe(true)
   })
 
-  it('carries over config.json keys and commands', () => {
-    const out = buildUserKeys(shipped, {
+  it('carries over config.json keys and commands as overlay lines', () => {
+    const out = buildUserKeys({
       keys: { F3: '', 'Ctrl+\\': 'cmd:hash', 'Ctrl+Q': 'cmd:zip' },
       commands: [
         { name: 'zip', script: 'old' },
         { name: 'hash', title: "It's a hash", script: 'Get-FileHash $selPaths', kind: 'silent' },
       ],
     })
-    expect(out).not.toContain('Set-PcKey F3 view')
-    expect(out).not.toContain("Set-PcKey 'Ctrl+\\' root")
+    expect(out.startsWith(USER_KEYS_TEMPLATE)).toBe(true)
+    expect(out).toContain("Remove-PcKey 'F3'")
     expect(out).toContain("Add-PcCommand 'hash' -Title 'It''s a hash' -Silent {\n    Get-FileHash $selPaths\n}")
     expect(out).toContain("Set-PcKey 'Ctrl+\\' 'hash'")
     expect(out).toContain("Set-PcKey 'Ctrl+Q' 'zip'")
-    expect(out.match(/Add-PcCommand 'zip'/g)).toBeNull() // the shipped zip is kept, not duplicated
+    expect(out.match(/Add-PcCommand 'zip'/g)).toBeNull() // the default zip stays, not replaced by the old one
+  })
+
+  it('recognizes full copies of the old default, not the overlay', () => {
+    const old = "# This file is yours: %APPDATA%\\pwshCommander\\keys.ps1 was copied from the app's default on first start.\nSet-PcKey F3 view\n"
+    expect(isOldFullCopy(old)).toBe(true)
+    expect(isOldFullCopy(USER_KEYS_TEMPLATE)).toBe(false)
+    expect(isOldFullCopy(buildUserKeys({ keys: { F3: 'edit' } }))).toBe(false)
   })
 })

@@ -1,5 +1,6 @@
-// Creating the user's keys.ps1 from the shipped default, carrying over the key and command settings that
-// config.json held before keys.ps1 existed.
+// The user's keys.ps1: an overlay that loads after the app's default keys.ps1. Creating it (a template, plus
+// the key and command settings config.json held before keys.ps1 existed) and recognizing the full copies of
+// the default that earlier versions created.
 
 interface LegacyCommand {
   name?: unknown
@@ -11,35 +12,52 @@ interface LegacyCommand {
 
 const quote = (s: string): string => `'${s.replace(/['‘’‚‛]/g, '$&$&')}'`
 
-/** The chord of a `Set-PcKey <chord> ...` line, as written ('Ctrl+\' quotes removed). */
-function lineChord(line: string): string | null {
-  const m = /^\s*Set-PcKey\s+('([^']*)'|(\S+))/i.exec(line)
-  return m ? (m[2] ?? m[3]) : null
+/** The text of a new user keys.ps1. */
+export const USER_KEYS_TEMPLATE = `# pwshCommander: your key mappings and item context menu.
+#
+# The app's default keys.ps1 loads first ("View default key mappings" in the command palette shows it);
+# this file loads after it and holds only your changes. Updates of the app bring new defaults; this file
+# is never overwritten. Run "Reload key mappings" (Ctrl+Shift+P) after editing.
+#
+#   Set-PcKey <chord> <action | command | { PowerShell }>   binds a key; replaces a default binding
+#        -Title 'Shown in the F-key bar'  -Silent (not typed)  -Terminal (focus the terminal while it runs)
+#   Remove-PcKey <chord>[, <chord>...]                        unbinds a key
+#   Add-PcCommand <name> { PowerShell }                       named command; replaces one of the same name
+#   Remove-PcCommand <name>
+#   Add-PcMenuItem 'Title' <action | { PowerShell }> [-Extension zip,7z] [-File] [-Directory]
+#        replaces the menu entry with that title in place, else adds it at the end
+#   Add-PcMenuItem -Separator
+#   Remove-PcMenuItem 'Title'
+#   Clear-PcKeys [-Keys] [-Commands] [-Menu]                  drops the defaults (all, or that part)
+#
+# PowerShell bindings see the selection variables: $sel (items), $selPaths, $cur (cursor item),
+# $other / $otherPaths (other panel), $target (other panel's folder), $source (this panel's folder).
+# Functions you define in this file can be called from them.
+#
+# Examples:
+#   Set-PcKey F2 { Get-FileHash $selPaths | Format-Table -AutoSize } -Title 'Hash'
+#   Remove-PcKey Ctrl+U
+#   Add-PcMenuItem 'Open in VS Code' { code $selPaths }
+#   Remove-PcMenuItem 'Pack…'
+`
+
+/** Whether a keys.ps1 is a full copy of the default, as versions before the overlay created it (by its header). */
+export function isOldFullCopy(text: string): boolean {
+  return /copied from the app's default on first start/i.test(text)
 }
 
 /**
- * The user's keys.ps1: the default text, adjusted by legacy config.json `keys` (chord → action,
- * "cmd:<name>" for commands, "" to unbind) and `commands`.
+ * A new user keys.ps1: the template, plus legacy config.json `keys` (chord → action, "cmd:<name>" for
+ * commands, "" to unbind) and `commands`.
  */
-export function buildUserKeys(defaultText: string, legacy: { keys?: unknown; commands?: unknown }): string {
+export function buildUserKeys(legacy: { keys?: unknown; commands?: unknown }): string {
   const keys = legacy.keys && typeof legacy.keys === 'object' ? (legacy.keys as Record<string, unknown>) : {}
   const commands = Array.isArray(legacy.commands) ? (legacy.commands as LegacyCommand[]) : []
-  const changed = new Set(Object.keys(keys).map((k) => k.toLowerCase()))
-  const out = changed.size
-    ? defaultText
-        .split(/\r?\n/)
-        .filter((l) => {
-          const c = lineChord(l)
-          return !c || !changed.has(c.toLowerCase())
-        })
-        .join('\n')
-    : defaultText
-
   const extra: string[] = []
   for (const c of commands) {
     if (typeof c.name !== 'string' || typeof c.script !== 'string') continue
-    // The shipped file already defines zip; a legacy copy of it would be a duplicate.
-    if (c.name === 'zip' && /^\s*Add-PcCommand\s+zip\b/im.test(out)) continue
+    // The default keys.ps1 already defines zip; a legacy copy of it would replace it with an old one.
+    if (c.name === 'zip') continue
     let line = `Add-PcCommand ${quote(c.name)}`
     if (typeof c.title === 'string' && c.title) line += ` -Title ${quote(c.title)}`
     if (c.kind === 'silent') line += ' -Silent'
@@ -47,10 +65,14 @@ export function buildUserKeys(defaultText: string, legacy: { keys?: unknown; com
     extra.push(`${line} {\n    ${c.script}\n}`)
   }
   for (const [chord, action] of Object.entries(keys)) {
-    if (typeof action !== 'string' || !action) continue // "" = unbound: its default line is gone
+    if (typeof action !== 'string') continue
+    if (!action) {
+      extra.push(`Remove-PcKey ${quote(chord)}`)
+      continue
+    }
     const name = action.startsWith('cmd:') ? action.slice(4) : action
     extra.push(`Set-PcKey ${quote(chord)} ${quote(name)}`)
   }
-  if (!extra.length) return out
-  return `${out.replace(/\s*$/, '')}\n\n# ---------------------------------------------------------------- from config.json\n${extra.join('\n')}\n`
+  if (!extra.length) return USER_KEYS_TEMPLATE
+  return `${USER_KEYS_TEMPLATE}\n# ---------------------------------------------------------------- from config.json\n${extra.join('\n')}\n`
 }
