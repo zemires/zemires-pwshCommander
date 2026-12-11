@@ -75,6 +75,8 @@ export type Dialog =
       error: string | null
       /** Images, video and audio: shown from a pcmedia: URL instead of as text. */
       media?: { kind: MediaKind; url: string | null; size: number }
+      /** What the find box starts with (the search of the list it was opened from). */
+      find?: string
     }
   | { kind: 'settings'; title: string }
   | { kind: 'about'; title: string }
@@ -175,6 +177,8 @@ export interface ListPopup {
   cursor: number
   /** Selected item indexes. */
   selected: ReadonlySet<number>
+  /** The text search that found the items (Alt+F7): the viewer's find box starts with it. */
+  find?: string
 }
 
 export interface ContextMenuItem {

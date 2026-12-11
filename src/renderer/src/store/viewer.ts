@@ -13,12 +13,15 @@ export function viewItem(this: Store): void {
   this.viewPath(joinPath(p.path, e.n), p.provider, e.s)
 }
 
-/** The viewer for a path: provider FileSystem, Archive (a zip entry's virtual path) or another provider's. */
-export function viewPath(this: Store, path: string, provider: string, size: number): void {
+/**
+ * The viewer for a path: provider FileSystem, Archive (a zip entry's virtual path) or another provider's.
+ * `find` is what the text find box starts with.
+ */
+export function viewPath(this: Store, path: string, provider: string, size: number, find?: string): void {
   const token = ++this.viewToken
   const stale = (): boolean => token !== this.viewToken || this.state.dialog?.kind !== 'viewer'
   const show = (patch: Partial<Extract<Dialog, { kind: 'viewer' }>>): void => {
-    if (!stale()) this.openDialog({ kind: 'viewer', title: path, head: null, error: null, ...patch })
+    if (!stale()) this.openDialog({ kind: 'viewer', title: path, head: null, error: null, find, ...patch })
   }
   const media = provider === 'FileSystem' || provider === 'Archive' ? mediaType(path) : null
   if (media) {
@@ -32,7 +35,7 @@ export function viewPath(this: Store, path: string, provider: string, size: numb
       .catch((err: Error) => show({ error: err.message }))
     return
   }
-  this.openDialog({ kind: 'viewer', title: path, head: null, error: null })
+  this.openDialog({ kind: 'viewer', title: path, head: null, error: null, find })
   window.pc
     .request('read', { path, max: 4 * 1024 * 1024 })
     .then((head) => show({ head }))

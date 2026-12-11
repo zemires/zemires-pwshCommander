@@ -150,7 +150,7 @@ export function listAction(this: Store, action: string): boolean {
       return true
     case 'view': {
       if (!cur?.p || cur.d) return true
-      this.viewPath(cur.p, itemProvider(cur.p, l.provider), cur.s)
+      this.viewPath(cur.p, itemProvider(cur.p, l.provider), cur.s, l.find)
       return true
     }
     case 'edit': {

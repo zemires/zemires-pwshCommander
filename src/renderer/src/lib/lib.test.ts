@@ -27,7 +27,7 @@ import { fontStack, formatColumns, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
 import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findAndShowCmd, findCmd, type FindOptions } from './ps'
-import { adminCmd, isAdminCmd } from './ps'
+import { adminCmd, isAdminCmd, findListTitle, viewerFindText } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { sessionLabel } from './sessions'
@@ -67,6 +67,30 @@ describe('sessionLabel', () => {
 })
 import { mediaType, mediaUrl, mimeFor } from '@shared/media'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
+import { findAll, matchFrom, stepMatch } from './textFind'
+
+describe('viewer find', () => {
+  it('finds every occurrence, case-insensitive, non-overlapping', () => {
+    expect(findAll('Foo foo FOO', 'foo')).toEqual([0, 4, 8])
+    expect(findAll('aaaa', 'aa')).toEqual([0, 2])
+    expect(findAll('abc', '')).toEqual([])
+    expect(findAll('abc', 'x')).toEqual([])
+    expect(findAll('a a a a', 'a', 2)).toEqual([0, 2])
+  })
+  it('starts at the first match from an offset, wrapping', () => {
+    expect(matchFrom([2, 10, 20], 0)).toBe(0)
+    expect(matchFrom([2, 10, 20], 10)).toBe(1)
+    expect(matchFrom([2, 10, 20], 11)).toBe(2)
+    expect(matchFrom([2, 10, 20], 21)).toBe(0)
+    expect(matchFrom([], 0)).toBe(-1)
+  })
+  it('steps to the next and previous match, wrapping', () => {
+    expect(stepMatch(3, 2, 1)).toBe(0)
+    expect(stepMatch(3, 0, -1)).toBe(2)
+    expect(stepMatch(3, -1, -1)).toBe(2)
+    expect(stepMatch(0, 0, 1)).toBe(-1)
+  })
+})
 
 describe('list popup (Show-PcList)', () => {
   it('splits paths into folder and name, roots included', () => {
@@ -106,6 +130,10 @@ describe('list popup (Show-PcList)', () => {
     expect(findAndShowCmd(o)).toBe(
       "Find-PcItem 'C:\\x' '*.log' -Text 'err' -OutVariable found | Out-Null; Show-PcList $found -Title 'Find: *.log containing \"err\"'",
     )
+    expect(findListTitle(o)).toBe('Find: *.log containing "err"')
+    expect(viewerFindText(o)).toBe('err')
+    expect(viewerFindText({ ...o, textRegex: true })).toBe('')
+    expect(viewerFindText({ ...o, notContaining: true })).toBe('')
   })
 })
 
