@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -318,6 +318,31 @@ handle(
     return session.request('shellMenu', { paths, x: pt.x, y: pt.y, owner, extended: !!extended, verb: verb ?? '' })
   },
 )
+
+let dragIcon: NativeImage | undefined
+/** The image under the pointer while dragging files out: the app mark, small. */
+function getDragIcon(): NativeImage {
+  if (!dragIcon) {
+    const png = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'icon.png')
+    const img = nativeImage.createFromPath(png)
+    dragIcon = img.isEmpty() ? img : img.resize({ width: 32, height: 32 })
+  }
+  return dragIcon
+}
+
+// Dragging items out of a panel: a Windows (OLE) file drag, which Electron offers as copy/link. Sent from
+// the renderer's dragstart (which prevented the default), so the drag starts at once.
+ipcMain.on(IPC.startDrag, (e, ...args: unknown[]) => {
+  let paths: string[]
+  try {
+    checkSender(e)
+    paths = v.absPaths(args[0])
+  } catch (err) {
+    console.error(`IPC ${IPC.startDrag} refused:`, (err as Error).message)
+    return
+  }
+  e.sender.startDrag({ file: paths[0], files: paths, icon: getDragIcon() })
+})
 
 /** Waits until a process has exited (or the timeout passes). */
 async function waitForExit(pid: number | undefined, timeout: number): Promise<void> {

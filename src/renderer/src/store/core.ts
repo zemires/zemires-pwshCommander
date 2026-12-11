@@ -47,6 +47,8 @@ export class StoreCore {
   pendingFocus: Record<Side, string | null> = { left: null, right: null }
   /** Names Select-PcItem selects once the panel has gone to their folder. */
   pendingSelect: Record<Side, string[] | null> = { left: null, right: null }
+  /** The last drag started from a panel: a drop of the same paths is a panel-to-panel drag. */
+  dragSource: { side: Side; paths: string[] } | null = null
   /** pwsh's location per session id, set optimistically by our own cd (unlike SessionInfo.location). */
   shells = new Map<number, string>()
   /** The active session's location as far as generated commands are concerned. */

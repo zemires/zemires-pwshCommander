@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC, type PcApi } from '../shared/ipc'
 import type { BridgeEvent } from '../shared/protocol'
 
@@ -31,6 +31,8 @@ const api: PcApi = {
   icons: (requests) => ipcRenderer.invoke(IPC.icons, requests),
   openKeys: () => ipcRenderer.invoke(IPC.openKeys),
   shellMenu: (paths, x, y, extended, verb) => ipcRenderer.invoke(IPC.shellMenu, paths, x, y, extended, verb),
+  startDrag: (paths) => ipcRenderer.send(IPC.startDrag, paths),
+  pathForFile: (file) => webUtils.getPathForFile(file),
   updateState: () => ipcRenderer.invoke(IPC.updateState),
   checkUpdate: () => ipcRenderer.invoke(IPC.updateCheck),
   installUpdate: () => ipcRenderer.invoke(IPC.updateInstall),

@@ -52,6 +52,17 @@ describe('IPC argument shapes', () => {
     expect(() => v.obj(null)).toThrow()
   })
 
+  it('accepts only absolute Windows paths to drag out', () => {
+    expect(v.absPaths(['C:\\a.txt', 'd:/x', '\\\\srv\\share\\f'])).toEqual(['C:\\a.txt', 'd:/x', '\\\\srv\\share\\f'])
+    expect(() => v.absPaths([])).toThrow()
+    expect(() => v.absPaths(['a.txt'])).toThrow()
+    expect(() => v.absPaths(['\\rooted'])).toThrow()
+    expect(() => v.absPaths(['C:rel'])).toThrow()
+    expect(() => v.absPaths(['\\\\?\\C:\\x'])).toThrow()
+    expect(() => v.absPaths(['C:\\a\0b'])).toThrow()
+    expect(() => v.absPaths('C:\\a')).toThrow()
+  })
+
   it('checks panel snapshots and icon requests', () => {
     const snap = { dir: 'C:\\', provider: 'FileSystem', selected: ['C:\\a'], cursor: null }
     expect(v.panelSnapshot({ ...snap, extra: 1 })).toEqual(snap)

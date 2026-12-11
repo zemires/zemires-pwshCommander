@@ -243,6 +243,20 @@ export function clickRow(this: Store, side: Side, index: number, toggle: boolean
   this.setFocus('panel')
 }
 
+/**
+ * A drag out of a panel (file system only): the selection when the dragged row is selected, else that row
+ * alone (the selection stays). Main starts a Windows file drag.
+ */
+export function startDrag(this: Store, side: Side, index: number): void {
+  const p = this.state[side]
+  const e = p.entries[index]
+  if (!e || e === UP || p.provider !== 'FileSystem') return
+  const names = p.selected.has(e.n) ? p.entries.filter((x) => p.selected.has(x.n)).map((x) => x.n) : [e.n]
+  const paths = names.map((n) => joinPath(p.path, n))
+  this.dragSource = { side, paths }
+  window.pc.startDrag(paths)
+}
+
 /** Shift+Home/End/PgUp/PgDn: selects from the cursor item to `index` and moves the cursor there. */
 export function selectTo(this: Store, index: number): void {
   const side = this.state.active

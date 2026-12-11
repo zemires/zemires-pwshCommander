@@ -51,6 +51,17 @@ export function strArray(v: unknown): string[] {
   return v
 }
 
+/** A drive-qualified (C:\…) or UNC (\\server\share…) path. */
+const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/?.][^\\/]*\\[^\\/]+)/
+
+/** File-system paths to drag out of the window: 1..10 000 absolute Windows paths. */
+export function absPaths(v: unknown): string[] {
+  const a = strArray(v)
+  if (a.length === 0 || a.length > 10_000) throw new IpcArgError('Expected 1..10000 paths')
+  for (const p of a) if (!ABSOLUTE_PATH.test(p) || p.includes('\0')) throw new IpcArgError(`Not an absolute path: ${p}`)
+  return a
+}
+
 /** A plain object (not null, not an array). */
 export function obj(v: unknown): Record<string, unknown> {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new IpcArgError('Expected an object')

@@ -65,6 +65,7 @@ export class Store extends StoreCore {
   moveTarget = panels.moveTarget
   moveBy = panels.moveBy
   clickRow = panels.clickRow
+  startDrag = panels.startDrag
   selectTo = panels.selectTo
   selectRange = panels.selectRange
   toggle = panels.toggle
@@ -103,6 +104,7 @@ export class Store extends StoreCore {
   maskDialog = operations.maskDialog
   transfer = operations.transfer
   transferDialog = operations.transferDialog
+  dropFiles = operations.dropFiles
   permanentDelete = operations.permanentDelete
   remove = operations.remove
   removeDialog = operations.removeDialog

@@ -1,6 +1,7 @@
 import type { DriveInfo } from '@shared/protocol'
 import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'
 import * as ps from '../lib/ps'
+import { parentOf, planDrop } from '../lib/drop'
 import { type MenuItem, other, type Side } from './types'
 import type { Store } from './index'
 
@@ -34,6 +35,39 @@ export function transfer(this: Store, kind: 'copy' | 'move'): void {
   this.transferDialog(kind, names, this.pathsArg(names), this.panel().provider, destPanel.path, destPanel.provider, (script) =>
     this.runOnSelection(side, script),
   )
+}
+
+/**
+ * Files dropped on a panel (from Explorer, another app or the other panel): the copy dialog, or the move
+ * dialog with Shift held, is the confirmation. The destination is the folder row they were dropped on
+ * (intoName), else the panel's folder. Items already there, or folders dropped into themselves, are left out.
+ */
+export function dropFiles(this: Store, side: Side, paths: string[], intoName: string | undefined, move: boolean): void {
+  const p = this.state[side]
+  if (paths.length === 0) return
+  if (p.provider !== 'FileSystem' && p.provider !== 'Archive') {
+    this.activate(side)
+    return this.flash('Files can only be dropped on a folder or a zip archive')
+  }
+  const dest = intoName ? joinPath(p.path, intoName) : p.path
+  const plan = planDrop(paths, dest)
+  this.activate(side)
+  if (plan.paths.length === 0) {
+    // Dropped back where they came from: nothing to do, quietly.
+    if (plan.skipped.every((x) => samePath(parentOf(x), dest))) return
+    return this.flash(`Nothing to ${move ? 'move' : 'copy'} there`)
+  }
+  if (plan.skipped.length > 0) this.flash(`Left out ${plan.skipped.length} item(s) already in or above the destination`)
+  // A drag between the panels clears the source panel's selection on success, as F5/F6 do.
+  const src = this.dragSource
+  const fromPanel =
+    src !== null && src.paths.length === paths.length && src.paths.every((x, i) => samePath(x, paths[i])) ? src.side : null
+  // All paths inline: $selPaths is the panel's selection, not what was dropped.
+  const arg = ps.pathsArg(plan.names, plan.paths, false, Infinity)
+  this.transferDialog(move ? 'move' : 'copy', plan.names, arg, 'FileSystem', dest, p.provider, (script) => {
+    if (fromPanel) this.runOnSelection(fromPanel, script)
+    else void this.run(script)
+  })
 }
 
 /**

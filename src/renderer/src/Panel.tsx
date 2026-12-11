@@ -36,6 +36,46 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const list = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [height, setHeight] = useState(400)
+  // Drag and drop: rows drag out of file-system panels; files drop on a folder row (dropRow) or the panel
+  // (dropRow -1). null = no drag over this panel.
+  const [dropRow, setDropRow] = useState<number | null>(null)
+  // Shift held while dragging over the panel: the drop moves.
+  const [dropMove, setDropMove] = useState(false)
+  const canDrag = p.provider === 'FileSystem'
+  const canDrop = p.provider === 'FileSystem' || p.provider === 'Archive'
+
+  /** The folder row under the pointer (index), or -1 for the panel's own folder. */
+  const dropIndex = (target: EventTarget): number => {
+    const row = (target as Element).closest?.('.row') as HTMLElement | null
+    const i = row ? Number(row.dataset.index) : -1
+    const e = p.entries[i]
+    return e && e !== UP && e.d ? i : -1
+  }
+  const hasFiles = (ev: React.DragEvent): boolean => canDrop && ev.dataTransfer.types.includes('Files')
+  const onDragOver = (ev: React.DragEvent): void => {
+    if (!hasFiles(ev)) return
+    ev.preventDefault()
+    // Shift = move. The move cursor only where the source allows it (Explorer does); our own drags
+    // (webContents.startDrag) allow copy/link only, and 'move' would refuse the drop. The badge shows it anyway.
+    const move = ev.shiftKey
+    ev.dataTransfer.dropEffect = move && allowsMove(ev.dataTransfer.effectAllowed) ? 'move' : 'copy'
+    const i = dropIndex(ev.target)
+    if (i !== dropRow) setDropRow(i)
+    if (move !== dropMove) setDropMove(move)
+  }
+  const onDragLeave = (ev: React.DragEvent): void => {
+    if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setDropRow(null)
+  }
+  const onDrop = (ev: React.DragEvent): void => {
+    setDropRow(null)
+    if (!hasFiles(ev)) return
+    ev.preventDefault()
+    const paths = Array.from(ev.dataTransfer.files)
+      .map((f) => window.pc.pathForFile(f))
+      .filter((x) => x !== '')
+    const i = dropIndex(ev.target)
+    store.dropFiles(side, paths, i >= 0 ? p.entries[i].n : undefined, ev.shiftKey)
+  }
 
   useLayoutEffect(() => {
     const el = list.current
@@ -84,6 +124,8 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         renaming={p.renaming && i === p.cursor}
         format={fmt?.columns}
         nameCol={nameCol}
+        draggable={canDrag && e !== UP}
+        isDropTarget={dropRow === i}
       />,
     )
   }
@@ -152,8 +194,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
 
   return (
     <section
-      className={`panel${active ? ' is-active' : ''}${focused ? ' is-focused' : ''}`}
+      className={`panel${active ? ' is-active' : ''}${focused ? ' is-focused' : ''}${dropRow === -1 ? ' is-drop-target' : ''}`}
       data-side={side}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
       style={fmt ? ({ '--cols': formatColumns(fmt.columns, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties) : undefined}
       onMouseDown={() => store.activate(side)}
       onContextMenu={(ev) => ev.preventDefault()}
@@ -231,6 +276,12 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       <div ref={list} className="panel-list" onScroll={(ev) => setScrollTop(ev.currentTarget.scrollTop)}>
         <div style={{ height: p.entries.length * ROW, position: 'relative' }}>{rows}</div>
       </div>
+      {dropRow !== null && (
+        <div className={`drop-badge${dropMove ? ' is-move' : ''}`} aria-live="polite">
+          {dropMove ? 'Move' : 'Copy'} to {dropRow >= 0 ? p.entries[dropRow]?.n : 'this folder'}
+          {!dropMove && <span className="drop-hint"> · Shift: move</span>}
+        </div>
+      )}
       {p.quick && active && <QuickBox mode={p.quick.mode} text={p.quick.text} found={quickFound(p)} />}
       <footer className="panel-status">
         {selFiles + selDirs > 0 ? (
@@ -251,6 +302,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       </footer>
     </section>
   )
+}
+
+/** Whether a drag's source allows a move (Explorer: copyMove/all; Electron's file drag: copyLink). */
+function allowsMove(effectAllowed: string): boolean {
+  return effectAllowed === 'all' || effectAllowed === 'uninitialized' || /move/i.test(effectAllowed)
 }
 
 /** Filter: number of shown items; search: whether the text matches anything. */
@@ -345,6 +401,10 @@ interface RowProps {
   format?: FormatColumn[]
   /** The format column holding the item's name: ".." goes there. */
   nameCol: number
+  /** Can be dragged out (a file-system item, not ".."). */
+  draggable: boolean
+  /** Files dragged over this folder row would drop into it. */
+  isDropTarget: boolean
 }
 
 function RowIcon({ icon }: { icon: string }): React.JSX.Element {
@@ -366,18 +426,40 @@ function sizeCell(e: Entry, dirSize: number | null | undefined): React.JSX.Eleme
   return formatSize(dirSize)
 }
 
-const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSelected, dirSize, renaming, format, nameCol }: RowProps) {
+const Row = memo(function Row({
+  side,
+  index,
+  entry: e,
+  icon,
+  top,
+  isCursor,
+  isSelected,
+  dirSize,
+  renaming,
+  format,
+  nameCol,
+  draggable,
+  isDropTarget,
+}: RowProps) {
   const [base, ext] = splitExt(e)
   const cls =
     'row' +
     (e.d ? ' is-dir' : '') +
     (e.a.includes('h') || e.a.includes('s') ? ' is-hidden' : '') +
     (isCursor ? ' is-cursor' : '') +
-    (isSelected ? ' is-selected' : '')
+    (isSelected ? ' is-selected' : '') +
+    (isDropTarget ? ' is-drop-target' : '')
   return (
     <div
       className={cls}
+      data-index={index}
       style={{ transform: `translateY(${top}px)` }}
+      draggable={draggable && !renaming}
+      onDragStart={(ev) => {
+        // Main starts a Windows file drag instead of the HTML one.
+        ev.preventDefault()
+        store.startDrag(side, index)
+      }}
       onMouseDown={(ev) => {
         ev.stopPropagation()
         if (ev.button === 0) store.clickRow(side, index, ev.ctrlKey, ev.shiftKey)
