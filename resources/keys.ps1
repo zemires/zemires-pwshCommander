@@ -19,7 +19,7 @@
 # Functions you define in this file can be called from them.
 #
 # UI actions: cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
-#   toggleSelect toggleSelectSize selectUp selectDown selectMask deselectMask invertSelection selectAll
+#   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
 #   deselectAll reread view edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
@@ -51,9 +51,16 @@ Set-PcKey Ins toggleSelect
 Set-PcKey Space toggleSelectSize
 Set-PcKey Shift+Up selectUp
 Set-PcKey Shift+Down selectDown
+Set-PcKey Shift+PageUp selectPageUp          # select from the cursor a page up
+Set-PcKey Shift+PageDown selectPageDown      # ... a page down
+Set-PcKey Shift+Home selectHome              # ... to the first item
+Set-PcKey Shift+End selectEnd                # ... to the last item
 Set-PcKey Num+ selectMask
 Set-PcKey Num- deselectMask
 Set-PcKey Num* invertSelection
+Set-PcKey '+' selectMask                     # Expand Selection: + - * on the main keyboard too
+Set-PcKey '-' deselectMask                   # Shrink Selection
+Set-PcKey '*' invertSelection
 Set-PcKey Ctrl+A selectAll
 Set-PcKey Ctrl+Num+ selectAll
 Set-PcKey Ctrl+Num- deselectAll

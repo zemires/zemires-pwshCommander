@@ -26,6 +26,10 @@ const FALLBACK: Record<string, string> = {
   PageDown: 'pageDown',
   Home: 'home',
   End: 'end',
+  'Shift+PageUp': 'selectPageUp',
+  'Shift+PageDown': 'selectPageDown',
+  'Shift+Home': 'selectHome',
+  'Shift+End': 'selectEnd',
   Enter: 'open',
   Ins: 'toggleSelect',
   Space: 'toggleSelect',
@@ -230,7 +234,7 @@ function Row({ index, item: it, provider, format, folder, columns, icons, top, i
       style={{ transform: `translateY(${top}px)` }}
       title={it.p || undefined}
       onMouseDown={(ev) => {
-        if (ev.button === 0) store.listClick(index, ev.ctrlKey)
+        if (ev.button === 0) store.listClick(index, ev.ctrlKey, ev.shiftKey)
       }}
       onDoubleClick={() => store.listAction('open')}
       onContextMenu={(ev) => {

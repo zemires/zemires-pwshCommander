@@ -94,7 +94,7 @@ All key mappings, named commands and the item context menu come from **`keys.ps1
 
 TC defaults (`DEFAULT_KEYS` = the shipped keys.ps1):
 - F3–F8, Shift+F6
-- Ins/Space, Num+/Num-/Num*. Space on a folder also calculates its size (`dirSize` op, .NET enumeration in `Lister.cs`, no junctions followed). The result shows in the Size column and the status totals, and is kept per panel until it navigates away.
+- Ins/Space, Num+/Num-/Num*, and + - * on the main keyboard too: "Expand Selection" / "Shrink Selection" (a mask, default `*.*`) and invert, files and folders alike (`..` never). While text the app put on the command line (Ctrl+Enter…) waits there, keys bound to a plain character type it instead (`store.commandLinePending`, in `App.tsx`). Space on a folder also calculates its size (`dirSize` op, .NET enumeration in `Lister.cs`, no junctions followed). The result shows in the Size column and the status totals, and is kept per panel until it navigates away.
 - Alt+F1/F2, Ctrl+R
 - Ctrl+Left/Right, Ctrl+U
 - Ctrl+Enter, Ctrl+P
@@ -109,6 +109,9 @@ Extra bindings:
 - Ctrl+J opens the jobs dropdown (Del cancels the selected job). Shift+Enter in the copy, move and delete dialogs runs the operation as a job.
 
 Behavior:
+- Mouse: Ctrl+click toggles an item's selection; Shift+click adds every item from the cursor item to the clicked one (`..` skipped) to the selection and moves the cursor there (`clickRow`, and `listClick` in the list popup).
+- Shift+Home/End/PgUp/PgDn (`selectHome`/`selectEnd`/`selectPageUp`/`selectPageDown`, `store.selectTo`) add the items from the cursor to the first/last item or a page away, in panels and the list popup. Shift+Up/Down still toggle one item, as in TC.
+- `Select-PcItem` (`SelectItemCmdlet.cs`) sets a panel's selection from PowerShell: `gci | ? Length -gt 100MB | Select-PcItem`, `$found | Select-PcItem -Other -Add`, `Select-PcItem a.txt,b.txt`, `Select-PcItem @()` clears. It takes FileSystemInfo, zip entries, provider items (by PSChildName) and paths, plus bare names of the panel's folder. The bridge compares each item's folder, as a provider path, with the panel's folder from the selection snapshot (`Selection.Panel`). If none is there but all share one folder, the event's `dir` makes the panel go there first (shown through the provider's drive with the longest root, `HKCU:\`). The event `{t:'select', side, names, dir, add}` → `store.onSelect`/`selectNames` (case-insensitive, flashes names not found; with `dir` through `pendingSelect`, applied in `load`). `reload` skips a panel whose listing is still loading, so the prompt's reload does not cancel that `load`.
 - Printable keys typed in a panel go to the terminal, and focus returns to the panel at the next prompt.
 - Keys that must work while the terminal has focus are listed in `TERMINAL_KEYS`. They are intercepted in xterm's custom key handler.
 

@@ -8,6 +8,7 @@ import {
   findMatch,
   formatNameColumn,
   formatSize,
+  indexRange,
   itemProvider,
   joinPath,
   listShowsFolder,
@@ -312,6 +313,15 @@ describe('quick filter and search', () => {
   })
 })
 
+describe('indexRange (Shift+click)', () => {
+  it('spans both ends in either direction', () => {
+    expect(indexRange(2, 5)).toEqual([2, 3, 4, 5])
+    expect(indexRange(5, 2)).toEqual([2, 3, 4, 5])
+    expect(indexRange(3, 3)).toEqual([3])
+    expect(indexRange(-1, 1)).toEqual([0, 1])
+  })
+})
+
 describe('jobs', () => {
   const job = (state: string, extra: object = {}) =>
     ({ id: 1, name: 'x', command: '', state, percent: -1, status: null, errors: 0, error: null, started: 0, ended: 0, ...extra }) as const
@@ -497,6 +507,14 @@ describe('keys', () => {
     expect(printable(k(' ', 'Space'))).toBeNull()
     expect(printable(k('+', 'NumpadAdd'))).toBeNull()
     expect(printable(k('+', 'Equal', { shiftKey: true }))).toBe('+')
+    // + - * on the main keyboard are chords of their own, apart from Num+ Num- Num*.
+    expect(chord(k('+', 'Equal', { shiftKey: true }))).toBe('+')
+    expect(chord(k('*', 'Digit8', { shiftKey: true }))).toBe('*')
+    expect(chord(k('+', 'NumpadAdd'))).toBe('Num+')
+    expect(normalizeChord('-')).toBe('-')
+    expect(defaultKeymap().get('+')).toBe('selectMask')
+    expect(defaultKeymap().get('-')).toBe('deselectMask')
+    expect(defaultKeymap().get('*')).toBe('invertSelection')
     expect(printable(k('c', 'KeyC', { ctrlKey: true }))).toBeNull()
   })
 
