@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormatColumn, ListItem } from '@shared/protocol'
 import { store } from './store'
 import { useStore } from './useStore'
-import { formatSize, formatTime, itemProvider, listShowsFolder, splitExt, splitPath } from './lib/entries'
+import { exactSize, formatSize, formatTime, itemProvider, listShowsFolder, splitExt, splitPath, titleIfCut } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { formatColumns, listMetrics } from './lib/layout'
 import { chord, keyHints } from './lib/keys'
@@ -222,6 +222,8 @@ function Row({ index, item: it, provider, format, folder, columns, icons, top, i
     if (nameCol >= 0 && !cells[nameCol]) cells[nameCol] = leaf || it.n
   }
   const cls = 'row' + (it.d ? ' is-dir' : '') + (isCursor ? ' is-cursor' : '') + (isSelected ? ' is-selected' : '')
+  // The plain view's Size column has the exact size as its tooltip; other cells show their text when cut.
+  const sizeTitle = !format && !it.d ? exactSize(it.s) : undefined
   return (
     <div
       className={cls}
@@ -243,6 +245,8 @@ function Row({ index, item: it, provider, format, folder, columns, icons, top, i
         <span
           key={i}
           className={`c-fmt a-${columns[i]?.align ?? 'left'}${/name/i.test(columns[i]?.label ?? '') ? ' c-name' : ''}${columns[i] === FOLDER ? ' c-folder' : ''}`}
+          title={columns[i] === PLAIN[2] ? sizeTitle : undefined}
+          onMouseEnter={columns[i] === PLAIN[2] ? undefined : (ev) => titleIfCut(ev.currentTarget, !format && i === 0 ? leaf || it.n : undefined)}
         >
           {text}
         </span>

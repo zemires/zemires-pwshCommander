@@ -4,6 +4,7 @@ import { buildUserKeys } from '@shared/keysfile'
 import { menuFor } from './menu'
 import {
   UP,
+  exactSize,
   findMatch,
   formatNameColumn,
   formatSize,
@@ -29,6 +30,20 @@ import { adminCmd, isAdminCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { sessionLabel } from './sessions'
+
+describe('exactSize', () => {
+  it('groups the digits and names the unit', () => {
+    expect(exactSize(0)).toBe('0 bytes')
+    expect(exactSize(1)).toBe('1 byte')
+    // formatBytes groups with a narrow space, as the status bar does.
+    expect(exactSize(1234567)?.replace(/\s/g, ' ')).toBe('1 234 567 bytes')
+  })
+  it('has no tooltip without a size', () => {
+    expect(exactSize(-1)).toBeUndefined()
+    expect(exactSize(null)).toBeUndefined()
+    expect(exactSize(undefined)).toBeUndefined()
+  })
+})
 
 describe('sessionLabel', () => {
   const home = 'C:\\Users\\me'

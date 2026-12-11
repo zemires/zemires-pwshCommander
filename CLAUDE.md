@@ -176,6 +176,8 @@ PowerShell format view (the table button in the panel header, `panel-tools`; pal
 
 File icons come from the bridge's `icons` op (`Icons.cs`, `SHGetFileInfo` on a dedicated STA thread, PNG data URLs). Electron's `app.getFileIcon` gives no folder icons. `lib/icons.ts` keys them by extension, so only exe/lnk/ico-like files and read-only/system folders fetch their own icon.
 
+Each terminal starts with one line from `init.ps1` (source: `bridge/PwshCommander.Bridge/init.ps1`; `resources/bridge` is build output): "pwshCommander <version> · by zemires · PowerShell <version>" (the app version arrives as `$env:PWSHCMD_VERSION`, `SessionOptions.appVersion`).
+
 `%APPDATA%\pwshCommander\startup.ps1` is dot-sourced into the session after the bridge loads. Your normal `$PROFILE` loads too.
 
 ## Design system
