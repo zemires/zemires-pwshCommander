@@ -17,7 +17,7 @@ import {
 } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { formatColumns, listMetrics } from './lib/layout'
-import { altSearchChar } from './lib/keys'
+import { altSearchChar, keyHints } from './lib/keys'
 
 const OVERSCAN = 6
 
@@ -183,6 +183,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     )
   }
 
+  const driveKey = keyHints(store.keymap).get(side === 'left' ? 'drivesLeft' : 'drivesRight')
   const formatOn = p.view === 'format'
   const viewTitle = formatOn
     ? fmt
@@ -204,6 +205,24 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       onContextMenu={(ev) => ev.preventDefault()}
     >
       <header className="panel-path" title={p.path}>
+        <button
+          type="button"
+          tabIndex={-1}
+          className="panel-tool panel-drive"
+          aria-label="Choose drive"
+          title={`Choose drive or provider${driveKey ? ` (${driveKey})` : ''}`}
+          onMouseDown={(ev) => ev.preventDefault()}
+          onClick={() => {
+            store.activate(side)
+            store.drives(side)
+          }}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="2" y="5" width="12" height="6" rx="1.5" />
+            <path d="M4.5 8h4" />
+            <circle cx="11.5" cy="8" r="0.6" />
+          </svg>
+        </button>
         <span className="panel-provider">{p.provider === 'FileSystem' ? '' : p.provider}</span>
         {/* rtl puts the ellipsis on the left (the end of a long path stays visible); the bdi keeps the
             path itself left-to-right, or trailing punctuation moves ("C:\" would show as "\:C"). */}
