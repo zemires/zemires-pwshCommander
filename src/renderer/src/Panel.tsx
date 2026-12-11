@@ -173,6 +173,23 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           <button
             type="button"
             tabIndex={-1}
+            className="panel-tool"
+            aria-label="Refresh"
+            title="Refresh"
+            onMouseDown={(ev) => ev.preventDefault()}
+            onClick={() => {
+              store.activate(side)
+              void store.reload(side)
+            }}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M13 8a5 5 0 1 1-1.46-3.54" />
+              <path d="M12 2.5v2.5H9.5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
             className={`panel-tool${formatOn ? ' is-on' : ''}`}
             aria-pressed={formatOn}
             aria-label="PowerShell format view"
