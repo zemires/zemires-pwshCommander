@@ -127,7 +127,7 @@ function startDir(cwd: string | undefined): string {
 
 function createSession(cols: number, rows: number, cwd: string): number {
   const id = nextId++
-  const s = new PwshSession({ bridgeDir: bridgeDir(), cwd: startDir(cwd), cols, rows, keysPath: ensureKeysFile() })
+  const s = new PwshSession({ bridgeDir: bridgeDir(), cwd: startDir(cwd), cols, rows, keysPath: ensureKeysFile(), appVersion: app.getVersion() })
   sessions.set(id, s)
   if (!sessions.has(activeId)) activeId = id
 

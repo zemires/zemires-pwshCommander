@@ -20,6 +20,12 @@ Import-Module (Join-Path $PSScriptRoot 'PwshCommander.Bridge.dll')
     (Get-Location).Path,
     $PSVersionTable.PSVersion.ToString())
 
+# One line of app information at the top of each terminal (pwsh's own logo is off: -NoLogo).
+Microsoft.PowerShell.Utility\Write-Host ("{0}pwshCommander{1}{2} {3}· by zemires · PowerShell {4}{5}" -f
+    $PSStyle.Foreground.FromRgb(0x00b6f1), $PSStyle.Reset,
+    $(if ($env:PWSHCMD_VERSION) { " $env:PWSHCMD_VERSION" }),
+    $PSStyle.Foreground.BrightBlack, $PSVersionTable.PSVersion, $PSStyle.Reset)
+
 # Progress bars of commands go to the app (bottom right) instead of the terminal.
 $__pcProgress = [PwshCommander.Bridge.Progress]::Install($Host)
 if ($__pcProgress -ne 'ok') { Write-Warning "pwshCommander: progress stays in the terminal ($__pcProgress)." }
