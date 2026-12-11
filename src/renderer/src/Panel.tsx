@@ -380,7 +380,7 @@ const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSe
       style={{ transform: `translateY(${top}px)` }}
       onMouseDown={(ev) => {
         ev.stopPropagation()
-        if (ev.button === 0) store.clickRow(side, index, ev.ctrlKey)
+        if (ev.button === 0) store.clickRow(side, index, ev.ctrlKey, ev.shiftKey)
       }}
       onDoubleClick={() => store.dispatch('open')}
       onContextMenu={(ev) => {

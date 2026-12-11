@@ -21,6 +21,7 @@ import { updateText, type UpdateState } from '@shared/update'
 import {
   UP,
   findMatch,
+  indexRange,
   itemProvider,
   joinPath,
   maskToRegExp,
@@ -262,8 +263,8 @@ export const ACTION_TITLES: Record<string, string> = {
   swapPanels: 'Swap panels',
   openInOther: 'Open in other panel',
   reread: 'Reread',
-  selectMask: 'Select by mask',
-  deselectMask: 'Deselect by mask',
+  selectMask: 'Expand selection (by mask)',
+  deselectMask: 'Shrink selection (by mask)',
   invertSelection: 'Invert selection',
   selectAll: 'Select all',
   deselectAll: 'Deselect all',
@@ -340,6 +341,8 @@ class Store {
   private listeners = new Set<() => void>()
   private loadToken: Record<Side, number> = { left: 0, right: 0 }
   private pendingFocus: Record<Side, string | null> = { left: null, right: null }
+  /** Names Select-PcItem selects once the panel has gone to their folder. */
+  private pendingSelect: Record<Side, string[] | null> = { left: null, right: null }
   /** pwsh's location per session id, set optimistically by our own cd (unlike SessionInfo.location). */
   private shells = new Map<number, string>()
   /** The active session's location as far as generated commands are concerned. */
@@ -564,7 +567,37 @@ class Store {
         })
         this.scheduleSelection()
         break
+      case 'select':
+        if (isActive) this.onSelect(e.side === 'other' ? other(this.state.active) : this.state.active, e.names, e.dir, e.add)
+        break
     }
+  }
+
+  /** Select-PcItem: selects the names in a panel, after going to their folder when dir is given. */
+  private onSelect(side: Side, names: string[], dir: string | null, add: boolean): void {
+    if (dir && !samePath(this.state[side].path, dir)) {
+      this.pendingSelect[side] = names
+      void this.load(side, dir, { cd: side === this.state.active, focusName: names[0] }).then((ok) => {
+        if (!ok) this.pendingSelect[side] = null
+      })
+      return
+    }
+    this.selectNames(side, names, add)
+  }
+
+  /** Selects the panel's entries with these names (case-insensitive); flashes how many it did not find. */
+  private selectNames(side: Side, names: string[], add: boolean): void {
+    const p = this.state[side]
+    const byName = new Map(p.entries.filter((e) => e !== UP).map((e) => [e.n.toLowerCase(), e.n]))
+    const selected = new Set(add ? p.selected : [])
+    let missing = 0
+    for (const n of names) {
+      const real = byName.get(n.toLowerCase())
+      if (real) selected.add(real)
+      else missing++
+    }
+    this.setPanel(side, { selected })
+    if (missing > 0) this.flash(`Select-PcItem: ${missing} of ${names.length} items not found in the panel`)
   }
 
   /** keys.ps1 loaded: it alone defines the keys, unless it defined none (missing or broken file). */
@@ -670,6 +703,9 @@ class Store {
         format: l.format ?? null,
       })
       if (side === this.state.active && opts.cd !== false) this.syncShell()
+      const names = this.pendingSelect[side]
+      this.pendingSelect[side] = null
+      if (names) this.selectNames(side, names, false)
       return true
     } catch (err) {
       if (token !== this.loadToken[side]) return false
@@ -693,7 +729,9 @@ class Store {
   /** Re-list keeping cursor and selection by name. Falls back to the nearest existing parent. */
   async reload(side: Side): Promise<void> {
     const p = this.state[side]
-    if (!p.path) return
+    // A listing on its way is newer anyway; re-listing the old folder would cancel it (Select-PcItem's
+    // go-to-folder races the prompt's reload).
+    if (!p.path || p.loading) return
     const token = ++this.loadToken[side]
     try {
       const l = await window.pc.request('list', { path: p.path, format: p.view === 'format' })
@@ -913,6 +951,11 @@ class Store {
     window.pc.ptyWrite(this.state.activeSession, text)
   }
 
+  /** The app put text on the command line (Ctrl+Enter…) that is not run yet: typed characters go there too. */
+  get commandLinePending(): boolean {
+    return this.cmdDirty
+  }
+
   private putOnCommandLine(text: string): void {
     this.cmdDirty = true
     window.pc.ptyWrite(this.state.activeSession, text + ' ')
@@ -1001,11 +1044,34 @@ class Store {
     if (cursor !== p.cursor) this.setPanel(side, { cursor })
   }
 
-  clickRow(side: Side, index: number, toggle: boolean): void {
+  /** Ctrl+click toggles the item; Shift+click selects from the cursor item to the clicked one. */
+  clickRow(side: Side, index: number, toggle: boolean, range = false): void {
     if (side !== this.state.active) this.activate(side)
+    if (range) this.selectRange(side, this.state[side].cursor, index)
     this.moveCursor(index, side)
-    if (toggle) this.toggle(side, index)
+    if (toggle && !range) this.toggle(side, index)
     this.setFocus('panel')
+  }
+
+  /** Shift+Home/End/PgUp/PgDn: selects from the cursor item to `index` and moves the cursor there. */
+  private selectTo(index: number): void {
+    const side = this.state.active
+    const p = this.state[side]
+    if (p.entries.length === 0) return
+    const to = Math.max(0, Math.min(index, p.entries.length - 1))
+    this.selectRange(side, p.cursor, to)
+    this.moveCursor(to)
+  }
+
+  /** Adds the items from `from` to `to` (both included, ".." skipped) to the panel's selection. */
+  private selectRange(side: Side, from: number, to: number): void {
+    const p = this.state[side]
+    const selected = new Set(p.selected)
+    for (const i of indexRange(from, Math.min(to, p.entries.length - 1))) {
+      const e = p.entries[i]
+      if (e && e !== UP) selected.add(e.n)
+    }
+    this.setPanel(side, { selected })
   }
 
   private toggle(side: Side, index: number): void {
@@ -1246,9 +1312,16 @@ class Store {
     this.setList({ selected })
   }
 
-  listClick(index: number, toggle: boolean): void {
+  /** Ctrl+click toggles the item; Shift+click selects from the cursor item to the clicked one. */
+  listClick(index: number, toggle: boolean, range = false): void {
+    const l = this.state.list
+    if (range && l && l.items.length > 0) {
+      const selected = new Set(l.selected)
+      for (const i of indexRange(l.cursor, Math.min(index, l.items.length - 1))) selected.add(i)
+      this.setList({ selected })
+    }
     this.listMove(index)
-    if (toggle) this.listToggle(index)
+    if (toggle && !range) this.listToggle(index)
   }
 
   /** The selected items, or the item at the cursor. */
@@ -1332,6 +1405,18 @@ class Store {
       case 'selectUp':
         this.listToggle(l.cursor)
         this.listMove(l.cursor - 1)
+        return true
+      case 'selectPageUp':
+        this.listClick(Math.max(0, l.cursor - this.listPage), false, true)
+        return true
+      case 'selectPageDown':
+        this.listClick(Math.min(l.items.length - 1, l.cursor + this.listPage), false, true)
+        return true
+      case 'selectHome':
+        this.listClick(0, false, true)
+        return true
+      case 'selectEnd':
+        this.listClick(l.items.length - 1, false, true)
         return true
       case 'selectAll':
         this.setList({ selected: new Set(all) })
@@ -1454,13 +1539,16 @@ class Store {
       this.toggle(this.state.active, this.panel().cursor)
       this.moveCursor(this.panel().cursor - 1)
     },
+    selectPageUp: () => this.selectTo(this.panel().cursor - this.pageSize[this.state.active]),
+    selectPageDown: () => this.selectTo(this.panel().cursor + this.pageSize[this.state.active]),
+    selectHome: () => this.selectTo(0),
+    selectEnd: () => this.selectTo(this.panel().entries.length - 1),
     selectAll: () => this.selectWhere(() => true, true),
     deselectAll: () => this.setPanel(this.state.active, { selected: new Set() }),
     invertSelection: () => {
       const p = this.panel()
       const selected = new Set<string>()
-      for (const e of p.entries) if (e !== UP && !e.d && !p.selected.has(e.n)) selected.add(e.n)
-      for (const n of p.selected) if (p.entries.find((e) => e.n === n)?.d) selected.add(n)
+      for (const e of p.entries) if (e !== UP && !p.selected.has(e.n)) selected.add(e.n)
       this.setPanel(this.state.active, { selected })
     },
     selectMask: () => this.maskDialog(true),
@@ -1661,12 +1749,12 @@ class Store {
   private maskDialog(select: boolean): void {
     this.openDialog({
       kind: 'input',
-      title: select ? 'Select files' : 'Deselect files',
+      title: select ? 'Expand Selection' : 'Shrink Selection',
       label: 'Mask (e.g. *.txt *.md)',
       value: '*.*',
       onSubmit: (mask) => {
         const re = maskToRegExp(mask === '*.*' ? '*' : mask)
-        this.selectWhere((e) => !e.d && re.test(e.n), select)
+        this.selectWhere((e) => re.test(e.n), select)
       },
     })
   }

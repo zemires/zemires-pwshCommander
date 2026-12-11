@@ -58,6 +58,9 @@ internal static class Selection
     /// <summary>Both panels in the shape Update reads: the elevated helper gets the same selection variables.</summary>
     internal static object Snapshot() => new { active = Dto(_active), other = Dto(_other) };
 
+    /// <summary>The active or the inactive panel as last reported (Select-PcItem matches items against its folder).</summary>
+    internal static PanelState Panel(bool other) => other ? _other : _active;
+
     private static object Dto(PanelState p) => new { dir = p.Dir, provider = p.Provider, selected = p.Selected, cursor = p.Cursor };
 
     private static object? ToItem(string path, string provider)

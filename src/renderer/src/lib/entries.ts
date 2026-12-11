@@ -173,6 +173,15 @@ export function findMatch(entries: Entry[], re: RegExp, start: number, step: 1 |
   return -1
 }
 
+/** Indices from `from` to `to`, both included, in either direction (Shift+click range selection). */
+export function indexRange(from: number, to: number): number[] {
+  const lo = Math.min(from, to)
+  const hi = Math.max(from, to)
+  const out: number[] = []
+  for (let i = Math.max(0, lo); i <= hi; i++) out.push(i)
+  return out
+}
+
 /**
  * TC-style select masks: "*.txt *.md" or "*.txt;*.md". "?" = one char. Case-insensitive.
  * A mask without wildcards matches as a substring-free exact name.

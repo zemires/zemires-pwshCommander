@@ -75,11 +75,14 @@ export function App(): React.JSX.Element {
       const s = store.get()
       // The list popup (Show-PcList) handles its own keys.
       if (s.dialog || s.jobsOpen || s.contextMenu || s.list || s.focus !== 'panel') return
+      // Keys typed in the terminal are the terminal's (+ - * among them), whatever the focus state says.
+      if (e.target instanceof Element && e.target.closest('.terminal-host')) return
       // The rename field and the quick filter/search box handle their own keys.
       if (s[s.active].renaming || s[s.active].quick) return
       const c = chord(e)
       if (!c) return
-      const action = store.keymap.get(c)
+      // Keys bound to a plain character (+ - *) still type it while the command line holds text, as in TC.
+      const action = c.length === 1 && store.commandLinePending ? undefined : store.keymap.get(c)
       if (action) {
         e.preventDefault()
         e.stopPropagation()

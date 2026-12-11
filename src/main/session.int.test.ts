@@ -277,6 +277,42 @@ describe('PwshSession + bridge', () => {
     expect((await empty).items).toEqual([])
   })
 
+  it('selects items in a panel with Select-PcItem', async () => {
+    const sub = join(dir, 'sub')
+    s.setSelection(
+      { dir, provider: 'FileSystem', selected: [], cursor: null },
+      { dir: sub, provider: 'FileSystem', selected: [], cursor: null },
+    )
+    // Items of the active panel's folder: their names, in the active panel.
+    let sel = waitFor(s, 'select')
+    await s.request('run', { kind: 'typed', script: `Get-ChildItem -LiteralPath '${dir}' -Filter *.txt | Select-PcItem` })
+    let e = await sel
+    expect(e).toMatchObject({ side: 'active', dir: null, add: false })
+    expect([...e.names].sort()).toEqual(expect.arrayContaining(['a.txt', "it's.txt"]))
+
+    // A path elsewhere: the panel goes to its folder; -Other -Add pass through; bare names are kept as they are.
+    writeFileSync(join(sub, 'b.txt'), 'b')
+    sel = waitFor(s, 'select')
+    await s.request('run', { kind: 'typed', script: `Select-PcItem '${join(sub, 'b.txt')}' -Add` })
+    e = await sel
+    expect(e).toMatchObject({ side: 'active', dir: sub, names: ['b.txt'], add: true })
+    sel = waitFor(s, 'select')
+    await s.request('run', { kind: 'typed', script: "'x.txt' | Select-PcItem -Other" })
+    expect(await sel).toMatchObject({ side: 'other', dir: null, names: ['x.txt'] })
+
+    // Registry keys match the panel's folder through its drive; no input clears the selection.
+    s.setSelection({ dir: 'HKCU:\\Software', provider: 'Registry', selected: [], cursor: null }, { dir, provider: 'FileSystem', selected: [], cursor: null })
+    sel = waitFor(s, 'select')
+    await s.request('run', { kind: 'typed', script: "Get-Item 'HKCU:\\Software\\Microsoft' | Select-PcItem" })
+    expect(await sel).toMatchObject({ dir: null, names: ['Microsoft'] })
+    sel = waitFor(s, 'select')
+    await s.request('run', { kind: 'typed', script: "Get-Item 'HKCU:\\Environment' | Select-PcItem" })
+    expect(await sel).toMatchObject({ dir: 'HKCU:\\', names: ['Environment'] })
+    sel = waitFor(s, 'select')
+    await s.request('run', { kind: 'typed', script: 'Select-PcItem @()' })
+    expect(await sel).toMatchObject({ names: [], dir: null, add: false })
+  }, 30000)
+
   it('hands the media viewer plain files: zip entries extracted, TIFF decoded to PNG', async () => {
     const media = join(dir, 'media')
     mkdirSync(media)
