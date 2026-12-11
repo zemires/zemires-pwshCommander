@@ -205,7 +205,13 @@ public sealed class InvokePcArchiveItemCommand : PcArchiveCmdlet
         // One folder per archive, so files that reference each other still do after extraction.
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(zip.ToLowerInvariant())))[..12];
         var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pwshCommander", hash);
-        var target = System.IO.Path.Combine(dir, inner.Replace('/', '\\'));
+        string target;
+        try { target = ArchivePath.SafeJoin(dir, inner); }
+        catch (IOException ex)
+        {
+            Fail(path, ex);
+            return;
+        }
         var ok = true;
         Run("Extracting", ops => ops.Transfer([path], System.IO.Path.GetDirectoryName(target)!, move: false, (s, ex) => { ok = false; Fail(s, ex); }));
         if (!ok || !File.Exists(target)) return;

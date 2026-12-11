@@ -57,6 +57,42 @@ internal static class ArchivePath
         var i = inner.LastIndexOf('/');
         return i < 0 ? "" : inner[..i];
     }
+
+    /// <summary>
+    /// root + a relative path taken from an archive entry name, refusing names that would land outside root
+    /// ("Zip Slip": "..", rooted or drive-qualified names, alternate data streams).
+    /// </summary>
+    public static string SafeJoin(string root, string rel)
+    {
+        var full = System.IO.Path.GetFullPath(root);
+        var baseDir = full.EndsWith('\\') ? full : full + "\\";
+        var r = rel.Replace('/', '\\');
+        if (r.Length == 0 || System.IO.Path.IsPathRooted(r) || r.Contains(':'))
+            throw new IOException("Unsafe path in archive: " + rel);
+        var target = System.IO.Path.GetFullPath(System.IO.Path.Combine(baseDir, r));
+        if (!target.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Unsafe path in archive: " + rel);
+        return target;
+    }
+
+    /// <summary>The archive's Mark of the Web (its Zone.Identifier stream), or null if it has none.</summary>
+    public static string? ReadMotw(string zip)
+    {
+        try
+        {
+            var ads = zip + ":Zone.Identifier";
+            return File.Exists(ads) ? File.ReadAllText(ads) : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Gives a file extracted from a downloaded archive the archive's Mark of the Web, as Explorer does.</summary>
+    public static void WriteMotw(string file, string? motw)
+    {
+        if (motw is null) return;
+        try { File.WriteAllText(file + ":Zone.Identifier", motw); }
+        catch { /* a file system without alternate data streams (FAT, some shares) */ }
+    }
 }
 
 internal static class Archive
@@ -213,7 +249,8 @@ internal sealed class ArchiveOps : IDisposable
     public Func<bool> Stopping = () => false;
 
     /// <summary>A file or folder to transfer, with its path relative to the destination folder.</summary>
-    private sealed record Item(string Rel, bool IsDir, DateTimeOffset Time, Func<Stream>? Open, string? FsPath);
+    // Entries of an archive carry the archive's Mark of the Web (Motw).
+    private sealed record Item(string Rel, bool IsDir, DateTimeOffset Time, Func<Stream>? Open, string? FsPath, string? Motw = null);
 
     /// <summary>Declare the archives that will be written before any is opened (one handle per file).</summary>
     public void WillWrite(string zip) => _write.Add(System.IO.Path.GetFullPath(zip));
@@ -234,9 +271,10 @@ internal sealed class ArchiveOps : IDisposable
         {
             var h = Zip(zip);
             var leaf = ArchivePath.Leaf(inner);
+            var motw = ArchivePath.ReadMotw(zip);
             if (h.Find(inner) is { } file && !inner.EndsWith('/'))
             {
-                items.Add(new Item(leaf, false, file.LastWriteTime, Opener(h, file), null));
+                items.Add(new Item(leaf, false, file.LastWriteTime, Opener(h, file), null, motw));
                 return items;
             }
             if (!h.IsFolder(inner)) throw new FileNotFoundException("Not found: " + source);
@@ -246,7 +284,7 @@ internal sealed class ArchiveOps : IDisposable
                 var rel = e.FullName.Replace('\\', '/')[(inner.Length + 1)..];
                 if (rel.Length == 0) continue;
                 var isDir = rel.EndsWith('/');
-                items.Add(new Item(leaf + "/" + rel.TrimEnd('/'), isDir, e.LastWriteTime, isDir ? null : Opener(h, e), null));
+                items.Add(new Item(leaf + "/" + rel.TrimEnd('/'), isDir, e.LastWriteTime, isDir ? null : Opener(h, e), null, motw));
             }
             return items;
         }
@@ -319,6 +357,8 @@ internal sealed class ArchiveOps : IDisposable
             {
                 var items = Collect(s, destZip is null ? null : System.IO.Path.GetFullPath(destZip));
                 CheckNotInside(s, items, destZip, destInner, dest);
+                // Refuse a source with an entry that would land outside the destination before writing any of it.
+                if (destZip is null) foreach (var it in items) ArchivePath.SafeJoin(dest, it.Rel);
                 plans.Add((s, items));
             }
             catch (Exception ex) { error(s, ex); }
@@ -379,7 +419,7 @@ internal sealed class ArchiveOps : IDisposable
 
     private static void WriteToFs(string dest, Item it)
     {
-        var target = System.IO.Path.Combine(dest, it.Rel.Replace('/', '\\'));
+        var target = ArchivePath.SafeJoin(dest, it.Rel);
         if (it.IsDir)
         {
             Directory.CreateDirectory(target);
@@ -396,6 +436,7 @@ internal sealed class ArchiveOps : IDisposable
         using (var input = it.Open!())
         using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
             input.CopyTo(output);
+        ArchivePath.WriteMotw(target, it.Motw);
         try { File.SetLastWriteTime(target, it.Time.LocalDateTime); } catch { /* keep the copy */ }
     }
 

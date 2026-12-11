@@ -242,6 +242,30 @@ describe('PwshSession + bridge', () => {
       expect(readFileSync(join(out2, 'zsrc', 'renamed', 'one.txt'), 'utf8')).toBe('first')
       expect(existsSync(join(out2, 'zsrc', 'new'))).toBe(true)
     }, 20000)
+
+    it('refuses entries that would land outside the destination and keeps the Mark of the Web', async () => {
+      const evil = join(dir, 'zevil', 'evil.zip')
+      mkdirSync(dirname(evil), { recursive: true })
+      const entries = ['../escape.txt', 'ok/../../escape2.txt', 'C:/escape3.txt', 'good.txt'].map(q).join(',')
+      const make =
+        `$f = [IO.File]::Create(${q(evil)}); $z = [IO.Compression.ZipArchive]::new($f, 'Create'); ` +
+        `foreach ($n in ${entries}) { $w = [IO.StreamWriter]::new($z.CreateEntry($n).Open()); $w.Write('x'); $w.Dispose() }; ` +
+        `$z.Dispose(); Set-Content -LiteralPath ${q(evil)} -Stream Zone.Identifier -Value "[ZoneTransfer]\`r\`nZoneId=3"`
+      expect((await typed(make))?.success).toBe(true)
+
+      const out = join(dir, 'zevil', 'out')
+      // The hostile sources fail ($? false); the good one is still unpacked.
+      expect((await typed(ps.unpackCmd(q(evil), out)))?.success).toBe(false)
+      expect(readFileSync(join(out, 'good.txt'), 'utf8')).toBe('x')
+      expect(readFileSync(join(out, 'good.txt:Zone.Identifier'), 'utf8')).toContain('ZoneId=3')
+      for (const p of [join(dir, 'zevil', 'escape.txt'), join(dir, 'escape2.txt'), join(dir, 'zevil', 'escape2.txt'), 'C:\\escape3.txt'])
+        expect(existsSync(p)).toBe(false)
+
+      // Copying the folder out of the archive and viewing the entry are refused too.
+      expect((await typed(ps.archiveCopyCmd(q(`${evil}\\ok`), out, false)))?.success).toBe(false)
+      expect(existsSync(join(dir, 'zevil', 'escape2.txt'))).toBe(false)
+      await expect(s.request('media', { path: `${evil}\\ok\\..\\..\\escape2.txt`, decode: false })).rejects.toThrow(/Unsafe path/)
+    }, 30000)
   })
 
   it('finds files by name and text, inside zip archives too, and keeps them in $found', async () => {

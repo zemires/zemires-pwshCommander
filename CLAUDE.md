@@ -157,6 +157,7 @@ Zip archives open like folders (Enter on a `.zip`):
   - `Expand-PcArchive` (Alt+F6 `unpack`): inside an archive, `unpack` copies the selected entries out instead.
   - The store picks them when either panel, or a typed destination (`ps.isArchivePath`), involves an archive. Their destination is always a folder; one item failing does not stop the rest.
 - `ArchiveOps` opens each archive once per operation, in Update mode if it is written. ZipArchive rewrites the whole file on dispose, and buffers entries read from an archive it also writes. It refuses copying onto the same place or a folder into itself. It does not follow junctions.
+- Every file-system path built from an entry name goes through `ArchivePath.SafeJoin` (Zip Slip): `..`, rooted, drive-qualified and `:stream` names are refused. A source with such an entry fails before any of it is written; the other sources still run. The media view's and `Invoke-PcArchiveItem`'s extraction use it too. Files extracted from an archive get the archive's Mark of the Web (`Zone.Identifier`, `ArchivePath.ReadMotw`/`WriteMotw`), as Explorer does.
 - Shift+Enter in the pack and unpack dialogs runs them as jobs: `Start-PcJob Pack|Unpack|Extract` (Extract copies entries out of an archive). The thread job imports the bridge module and runs the same cmdlets, whose `Write-Progress` the jobs dropdown shows.
 - Inside archives there are no copy/move/delete jobs or edit (F4), and delete is permanent.
 
