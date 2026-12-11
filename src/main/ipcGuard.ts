@@ -11,7 +11,7 @@ export class IpcArgError extends TypeError {}
  * The bridge ops the renderer may send through `IPC.request`. `icons` and `shellMenu` are not among them:
  * main sends those itself (shellMenu needs the HWND and screen pixels only main knows).
  */
-export const RENDERER_OPS = ['list', 'drives', 'read', 'dirSize', 'run', 'cd', 'media', 'jobStop'] as const satisfies readonly BridgeOp[]
+export const RENDERER_OPS = ['list', 'drives', 'read', 'dirSize', 'run', 'cd', 'media', 'jobStop', 'clipboard'] as const satisfies readonly BridgeOp[]
 export type RendererOp = (typeof RENDERER_OPS)[number]
 
 export function rendererOp(v: unknown): RendererOp {
@@ -49,6 +49,17 @@ export function optBool(v: unknown): boolean | undefined {
 export function strArray(v: unknown): string[] {
   if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) throw new IpcArgError('Expected an array of strings')
   return v
+}
+
+/** A drive-qualified (C:\…) or UNC (\\server\share…) path. */
+const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/?.][^\\/]*\\[^\\/]+)/
+
+/** File-system paths to drag out of the window: 1..10 000 absolute Windows paths. */
+export function absPaths(v: unknown): string[] {
+  const a = strArray(v)
+  if (a.length === 0 || a.length > 10_000) throw new IpcArgError('Expected 1..10000 paths')
+  for (const p of a) if (!ABSOLUTE_PATH.test(p) || p.includes('\0')) throw new IpcArgError(`Not an absolute path: ${p}`)
+  return a
 }
 
 /** A plain object (not null, not an array). */

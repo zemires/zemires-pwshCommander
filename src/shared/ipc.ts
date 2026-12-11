@@ -19,6 +19,7 @@ export const IPC = {
   icons: 'icons:get',
   openKeys: 'keys:open',
   shellMenu: 'shell:menu',
+  startDrag: 'shell:startDrag',
   lastPaths: 'state:lastPaths',
   saveLastPaths: 'state:saveLastPaths',
   about: 'app:about',
@@ -132,6 +133,13 @@ export interface PcApi {
     extended?: boolean,
     verb?: string,
   ): Promise<{ verb: string | null; invoked: boolean }>
+  /**
+   * Starts a Windows (OLE) drag of file-system paths, to Explorer, other apps or back into this window.
+   * Call it from a dragstart handler that prevented the default.
+   */
+  startDrag(paths: string[]): void
+  /** The file-system path of a File dropped on the page ("" when it has none). */
+  pathForFile(file: File): string
   /** Automatic updates (src/main/updater.ts). */
   updateState(): Promise<UpdateState>
   checkUpdate(): Promise<UpdateState>

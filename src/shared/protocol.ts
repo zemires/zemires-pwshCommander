@@ -196,6 +196,11 @@ export interface BridgeOps {
    * decode an image Chromium cannot show (HEIC, TIFF…) converted to PNG by Windows' codecs.
    */
   media: { args: { path: string; decode?: boolean }; reply: { path: string } }
+  /**
+   * Files and folders on the Windows clipboard (none when it holds something else); cut = Explorer's Cut
+   * (move when pasted). With clear the clipboard is emptied instead (after a cut was pasted).
+   */
+  clipboard: { args: { clear?: boolean }; reply: { paths?: string[]; cut?: boolean } }
   /** Stop a job right away (Job.StopJob), without waiting for the prompt. */
   jobStop: { args: { job: number }; reply: Record<string, never> }
   /**

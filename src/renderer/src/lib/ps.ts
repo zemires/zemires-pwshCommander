@@ -36,6 +36,11 @@ export function copyCmd(paths: string, dest: string): string {
   return `Copy-Item -LiteralPath ${paths} -Destination ${q(dest)} -Recurse`
 }
 
+/** Ctrl+C / Ctrl+X in a panel: the items onto the Windows clipboard (Set-PcClipboard, Clipboard.cs). */
+export function clipboardCmd(paths: string, cut: boolean): string {
+  return `Set-PcClipboard -LiteralPath ${paths}${cut ? ' -Cut' : ''}`
+}
+
 export function moveCmd(paths: string, dest: string): string {
   return `Move-Item -LiteralPath ${paths} -Destination ${q(dest)}`
 }

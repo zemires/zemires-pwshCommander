@@ -216,6 +216,29 @@ html, body, #root {
 
 .row.is-cursor { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .panel.is-active .row.is-cursor { background: var(--surface-raised); box-shadow: inset 2px 0 0 var(--accent); }
+/* Files dragged over a panel: the folder row they would drop into, or the panel's own folder. */
+.row.is-drop-target { background: rgba(0, 182, 241, 0.22); box-shadow: inset 0 0 0 1px var(--accent); }
+.panel.is-drop-target .panel-list { box-shadow: inset 0 0 0 2px var(--accent); background: rgba(0, 182, 241, 0.05); }
+.panel { position: relative; }
+.drop-badge {
+  position: absolute;
+  right: var(--sp-3);
+  bottom: 30px;
+  max-width: calc(100% - 2 * var(--sp-3));
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface-card);
+  color: var(--accent);
+  font-size: var(--fs-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+.drop-badge.is-move { background: var(--accent); color: var(--surface-page); font-weight: var(--fw-semibold); }
+.drop-hint { color: var(--text-muted); }
 .panel.is-focused .row.is-cursor { background: rgba(0, 182, 241, 0.16); box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.35); }
 
 .rename-input {

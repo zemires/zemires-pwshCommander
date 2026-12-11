@@ -27,11 +27,38 @@ import { fontStack, formatColumns, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
 import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findAndShowCmd, findCmd, type FindOptions } from './ps'
-import { adminCmd, isAdminCmd, findListTitle, viewerFindText } from './ps'
+import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
+import { baseName, parentOf, planDrop } from './drop'
 import { sessionLabel } from './sessions'
 import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
+
+describe('drag and drop', () => {
+  it('plans a drop into a folder', () => {
+    const plan = planDrop(['C:\\src\\a.txt', 'C:\\src\\dir\\', 'D:\\other\\b'], 'C:\\dest')
+    expect(plan.names).toEqual(['a.txt', 'dir', 'b'])
+    expect(plan.paths).toEqual(['C:\\src\\a.txt', 'C:\\src\\dir\\', 'D:\\other\\b'])
+    expect(plan.skipped).toEqual([])
+  })
+  it('leaves out items already there and folders dropped into themselves', () => {
+    const plan = planDrop(['c:\\Dest\\a.txt', 'C:\\dest', 'C:\\', 'C:\\x\\f'], 'C:\\dest\\sub')
+    expect(plan.paths).toEqual(['c:\\Dest\\a.txt', 'C:\\x\\f'])
+    expect(plan.skipped).toEqual(['C:\\dest', 'C:\\'])
+    expect(planDrop(['C:\\dest\\a.txt'], 'C:\\DEST\\').skipped).toEqual(['C:\\dest\\a.txt'])
+  })
+  it('splits paths', () => {
+    expect(parentOf('C:\\a\\b.txt')).toBe('C:\\a')
+    expect(baseName('\\\\srv\\share\\f\\')).toBe('f')
+  })
+  it('builds the clipboard command', () => {
+    expect(clipboardCmd("'a','b'", false)).toBe("Set-PcClipboard -LiteralPath 'a','b'")
+    expect(clipboardCmd('$selPaths', true)).toBe('Set-PcClipboard -LiteralPath $selPaths -Cut')
+  })
+  it('inlines every dropped path', () => {
+    expect(pathsArg(['a', 'b', 'c', 'd'], ['C:\\a', 'C:\\b', 'C:\\c', 'C:\\d'], false, Infinity)).toBe("'C:\\a','C:\\b','C:\\c','C:\\d'")
+  })
+})
 
 describe('exactSize', () => {
   it('groups the digits and names the unit', () => {

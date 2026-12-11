@@ -11,6 +11,9 @@ export const ACTION_TITLES: Record<string, string> = {
   edit: 'Edit file',
   copy: 'Copy',
   move: 'Move / rename',
+  clipboardCopy: 'Copy to clipboard',
+  clipboardCut: 'Cut to clipboard (move when pasted)',
+  paste: 'Paste files (or text to the command line)',
   pack: 'Pack into zip archive',
   unpack: 'Unpack zip archives',
   rename: 'Rename in place',
@@ -205,7 +208,10 @@ export function createActions(s: Store): Record<string, () => void> {
       if (e && e !== UP) s.putOnCommandLine(ps.cmdLineToken(joinPath(s.panel().path, e.n)))
     },
     dirToCmd: () => s.putOnCommandLine(ps.cmdLineToken(s.panel().path)),
-    paste: () => s.pasteToCommandLine(),
+    // Files on the clipboard are pasted into the panel's folder; text goes to the command line.
+    paste: () => void s.pasteFiles(),
+    clipboardCopy: () => s.toClipboard(false),
+    clipboardCut: () => s.toClipboard(true),
 
     sortName: () => s.sortBy('name'),
     sortExt: () => s.sortBy('ext'),

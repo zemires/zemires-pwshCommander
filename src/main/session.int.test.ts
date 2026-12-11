@@ -393,6 +393,22 @@ describe('PwshSession + bridge', () => {
     await expect(s.request('media', { path: join(media, 'nope.png') })).rejects.toThrow(/Not a file/)
   }, 30000)
 
+  // Ctrl+C / Ctrl+X / Ctrl+V: Set-PcClipboard puts a file drop list on the Windows clipboard, the
+  // clipboard op reads it back (with Explorer's cut flag) and empties it. Uses the real clipboard.
+  it('puts files on the Windows clipboard and reads them back', async () => {
+    const clip = join(dir, 'clip')
+    mkdirSync(join(clip, 'sub'), { recursive: true })
+    writeFileSync(join(clip, 'a.txt'), 'a')
+    const paths = [join(clip, 'a.txt'), join(clip, 'sub')]
+    expect((await s.request('run', { kind: 'typed', script: ps.clipboardCmd(paths.map(q).join(','), false) }))?.success).toBe(true)
+    expect(await s.request('clipboard', {})).toEqual({ paths, cut: false })
+    expect((await s.request('run', { kind: 'typed', script: ps.clipboardCmd(q(paths[0]), true) }))?.success).toBe(true)
+    expect(await s.request('clipboard', {})).toEqual({ paths: [paths[0]], cut: true })
+    await s.request('clipboard', { clear: true })
+    expect((await s.request('clipboard', {})).paths).toEqual([])
+    expect((await s.request('run', { kind: 'typed', script: ps.clipboardCmd(q(join(clip, 'missing')), false) }))?.success).toBe(false)
+  }, 30000)
+
   // The menu itself needs a desktop and a click, so only the failure path is tested here.
   it('rejects a Windows menu for a path that does not exist', async () => {
     await expect(s.request('shellMenu', { paths: [join(dir, 'missing.txt')], x: 0, y: 0, owner: '0' })).rejects.toThrow(/Not a shell item/)
