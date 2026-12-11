@@ -1,60 +1,21 @@
-import { app, BrowserWindow, ipcMain, Menu, screen, shell } from 'electron'
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { app, BrowserWindow, ipcMain, Menu, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { PwshSession } from './session'
 import { handleMediaScheme, registerMediaScheme } from './media'
 import { Updater } from './updater'
-import { IPC, parseLastPaths, type AppInfo, type IconRequest, type LastPaths } from '../shared/ipc'
-import { DEFAULT_CONFIG, mergeConfig, type Config } from '../shared/config'
-import { buildUserKeys, isOldFullCopy } from '../shared/keysfile'
-import type { BridgeOp, PanelSnapshot } from '../shared/protocol'
+import { ConfigFiles } from './configFiles'
+import * as v from './ipcGuard'
+import { IPC, type AppInfo } from '../shared/ipc'
 
-const configDir = join(app.getPath('appData'), 'pwshCommander')
-const configPath = join(configDir, 'config.json')
-const keysPath = join(configDir, 'keys.ps1')
-const sessionPath = join(configDir, 'session.json')
+const files = new ConfigFiles(join(app.getPath('appData'), 'pwshCommander'))
 
-/** Where an old full copy of the default keys.ps1 was moved; told once, in the next session's terminal. */
-let keysMigrated: string | null = null
-
-/**
- * The user's keys.ps1 (an overlay on the app's default), created from the template plus legacy config.json
- * keys/commands if missing. A full copy of the default, as earlier versions created, is moved aside and
- * replaced by the template, or it would hide every new default.
- */
-function ensureKeysFile(): string {
-  try {
-    if (existsSync(keysPath)) {
-      if (!isOldFullCopy(readFileSync(keysPath, 'utf8'))) return keysPath
-      let bak = `${keysPath}.bak`
-      for (let n = 2; existsSync(bak); n++) bak = `${keysPath}.bak-${n}`
-      renameSync(keysPath, bak)
-      writeFileSync(keysPath, buildUserKeys({}))
-      keysMigrated = bak
-      return keysPath
-    }
-    let legacy: Record<string, unknown> = {}
-    try {
-      if (existsSync(configPath)) legacy = JSON.parse(readFileSync(configPath, 'utf8'))
-    } catch {
-      legacy = {}
-    }
-    mkdirSync(configDir, { recursive: true })
-    writeFileSync(keysPath, buildUserKeys(legacy))
-  } catch (e) {
-    console.error('Could not create keys.ps1:', e)
-  }
-  return keysPath
-}
-
-function loadConfig(): Config {
-  try {
-    if (existsSync(configPath)) return mergeConfig(JSON.parse(readFileSync(configPath, 'utf8')))
-  } catch (e) {
-    console.error('config.json is invalid, using defaults:', e)
-  }
-  return mergeConfig(null)
+/** The renderer's own page: the dev server under HMR, else the built index.html. */
+const appPage = {
+  devUrl: process.env.ELECTRON_RENDERER_URL || undefined,
+  fileUrl: pathToFileURL(join(__dirname, '../renderer/index.html')).href,
 }
 
 function bridgeDir(): string {
@@ -70,6 +31,53 @@ function appIcon(): string {
 
 // Own taskbar identity: otherwise Windows groups the window with Electron and shows Electron's icon.
 app.setAppUserModelId('ch.zemires.pwshcommander')
+
+// The renderer can type into a full pwsh session, so it must only ever show the app's own page: no
+// navigation away from it, no new windows, no <webview>. Applies to every web contents, devtools included.
+app.on('web-contents-created', (_e, contents) => {
+  contents.on('will-navigate', (e, url) => {
+    // Under HMR the dev server may reload its own page; nothing else, and never in a built app.
+    if (!(appPage.devUrl && v.isAppUrl(url, appPage))) e.preventDefault()
+  })
+  contents.on('will-attach-webview', (e) => e.preventDefault())
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+})
+
+/** Only the app's own page may call into main (not a frame, or a page it was somehow navigated to). */
+function checkSender(e: IpcMainEvent | IpcMainInvokeEvent): void {
+  const url = e.senderFrame?.url
+  if (!v.isAppUrl(url, appPage)) throw new v.IpcArgError(`IPC from an unexpected page: ${url ?? '(none)'}`)
+}
+
+/**
+ * ipcMain.handle with the sender checked and the arguments parsed first: `parse` throws on a bad shape,
+ * which rejects the renderer's promise.
+ */
+function handle<A extends unknown[]>(channel: string, parse: (args: unknown[]) => A, fn: (...args: A) => unknown): void {
+  ipcMain.handle(channel, (e, ...args: unknown[]) => {
+    checkSender(e)
+    return fn(...parse(args))
+  })
+}
+
+/** ipcMain.on with the same checks; a refused message is logged and dropped. */
+function on<A extends unknown[]>(channel: string, parse: (args: unknown[]) => A, fn: (...args: A) => void): void {
+  ipcMain.on(channel, (e, ...args: unknown[]) => {
+    let parsed: A
+    try {
+      checkSender(e)
+      parsed = parse(args)
+    } catch (err) {
+      console.error(`IPC ${channel} refused:`, (err as Error).message)
+      return
+    }
+    fn(...parsed)
+  })
+}
+
+const noArgs = (): [] => []
+/** The parsed arguments as a tuple (not readonly, so they spread into the handler). */
+const tuple = <T extends unknown[]>(...a: T): T => a
 
 let win: BrowserWindow | null = null
 /** All pwsh sessions (terminal tabs), by id. Bridge requests go to the active one. */
@@ -108,6 +116,7 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: false,
       spellcheck: false,
     },
   })
@@ -125,7 +134,7 @@ function createWindow(): void {
     }
   })
 
-  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  if (appPage.devUrl) void win.loadURL(appPage.devUrl)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
@@ -141,9 +150,16 @@ function startDir(cwd: string | undefined): string {
 
 function createSession(cols: number, rows: number, cwd: string): number {
   const id = nextId++
-  const keys = ensureKeysFile()
-  const s = new PwshSession({ bridgeDir: bridgeDir(), cwd: startDir(cwd), cols, rows, keysPath: keys, keysMigrated: keysMigrated ?? undefined, appVersion: app.getVersion() })
-  keysMigrated = null
+  const keysPath = files.ensureKeysFile()
+  const s = new PwshSession({
+    bridgeDir: bridgeDir(),
+    cwd: startDir(cwd),
+    cols,
+    rows,
+    keysPath,
+    keysMigrated: files.takeKeysMigrated(),
+    appVersion: app.getVersion(),
+  })
   sessions.set(id, s)
   if (!sessions.has(activeId)) activeId = id
 
@@ -171,69 +187,85 @@ function createSession(cols: number, rows: number, cwd: string): number {
   return id
 }
 
-ipcMain.handle(IPC.start, (_e, cols: number, rows: number) => {
-  // A renderer reload starts over: the old sessions have no terminal any more.
-  disposeAll()
-  const id = createSession(cols, rows, homedir())
-  activeId = id
-  return { home: homedir(), configPath, id }
-})
-ipcMain.handle(IPC.sessionNew, (_e, cols: number, rows: number, cwd: string) => createSession(cols, rows, cwd))
-ipcMain.handle(IPC.sessionClose, (_e, id: number) => {
-  const s = sessions.get(id)
-  sessions.delete(id)
-  // Closed on purpose: its output and exit event are not forwarded any more.
-  s?.removeAllListeners()
-  s?.dispose()
-})
-ipcMain.on(IPC.sessionActivate, (_e, id: number) => {
-  if (sessions.has(id)) activeId = id
-})
-ipcMain.on(IPC.ptyWrite, (_e, id: number, data: string) => sessions.get(id)?.write(data))
-ipcMain.on(IPC.ptyResize, (_e, id: number, cols: number, rows: number) => sessions.get(id)?.resize(cols, rows))
-ipcMain.on(IPC.selection, (_e, sel: PanelSnapshot, other: PanelSnapshot) => active()?.setSelection(sel, other))
-ipcMain.handle(IPC.request, async (_e, op: BridgeOp, args: Record<string, unknown>) => {
-  const session = active()
-  if (!session) throw new Error('No session')
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return session.request(op, args as any)
-})
-ipcMain.handle(IPC.config, () => loadConfig())
-ipcMain.handle(IPC.saveConfig, (_e, patch: Partial<Config>) => {
-  // Keep whatever else the user has in the file (comments are not supported by JSON anyway).
-  let raw: Record<string, unknown> = {}
-  try {
-    if (existsSync(configPath)) raw = JSON.parse(readFileSync(configPath, 'utf8'))
-  } catch {
-    raw = {}
-  }
-  const next: Record<string, unknown> = { ...raw, ...patch }
-  delete next.fontSize // superseded by terminalFontSize
-  mkdirSync(configDir, { recursive: true })
-  writeFileSync(configPath, JSON.stringify(next, null, 2))
-  return mergeConfig(next)
-})
+handle(
+  IPC.start,
+  ([cols, rows]) => tuple(v.cells(cols), v.cells(rows)),
+  (cols, rows) => {
+    // A renderer reload starts over: the old sessions have no terminal any more.
+    disposeAll()
+    const id = createSession(cols, rows, homedir())
+    activeId = id
+    return { home: homedir(), configPath: files.configPath, id }
+  },
+)
+handle(
+  IPC.sessionNew,
+  ([cols, rows, cwd]) => tuple(v.cells(cols), v.cells(rows), v.str(cwd)),
+  (cols, rows, cwd) => createSession(cols, rows, cwd),
+)
+handle(
+  IPC.sessionClose,
+  ([id]) => tuple(v.int(id)),
+  (id) => {
+    const s = sessions.get(id)
+    sessions.delete(id)
+    // Closed on purpose: its output and exit event are not forwarded any more.
+    s?.removeAllListeners()
+    s?.dispose()
+  },
+)
+on(
+  IPC.sessionActivate,
+  ([id]) => tuple(v.int(id)),
+  (id) => {
+    if (sessions.has(id)) activeId = id
+  },
+)
+on(
+  IPC.ptyWrite,
+  ([id, data]) => tuple(v.int(id), v.str(data)),
+  (id, data) => sessions.get(id)?.write(data),
+)
+on(
+  IPC.ptyResize,
+  ([id, cols, rows]) => tuple(v.int(id), v.cells(cols), v.cells(rows)),
+  (id, cols, rows) => sessions.get(id)?.resize(cols, rows),
+)
+on(
+  IPC.selection,
+  ([sel, other]) => tuple(v.panelSnapshot(sel), v.panelSnapshot(other)),
+  (sel, other) => active()?.setSelection(sel, other),
+)
+handle(
+  IPC.request,
+  ([op, args]) => tuple(v.rendererOp(op), v.obj(args)),
+  async (op, args) => {
+    const session = active()
+    if (!session) throw new Error('No session')
+    // The bridge checks each op's own arguments.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return session.request(op, args as any)
+  },
+)
+handle(IPC.config, noArgs, () => files.loadConfig())
+handle(
+  IPC.saveConfig,
+  ([patch]) => tuple(v.configPatch(patch)),
+  (patch) => files.saveConfig(patch),
+)
 
-// The panels' folders and sort orders, kept apart from config.json so navigating never rewrites the
-// user's settings.
-ipcMain.handle(IPC.lastPaths, (): LastPaths => {
-  try {
-    return parseLastPaths(JSON.parse(readFileSync(sessionPath, 'utf8')))
-  } catch {
-    return { left: '', right: '' }
-  }
-})
-ipcMain.on(IPC.saveLastPaths, (_e, paths: LastPaths) => {
-  try {
-    mkdirSync(configDir, { recursive: true })
-    writeFileSync(sessionPath, JSON.stringify(parseLastPaths(paths), null, 2))
-  } catch (e) {
-    console.error('Could not save session.json:', e)
-  }
-})
+// The panels' folders, sorts and views, kept apart from config.json so navigating never rewrites the
+// user's settings. parseLastPaths drops whatever is not a known field.
+handle(IPC.lastPaths, noArgs, () => files.lastPaths())
+on(
+  IPC.saveLastPaths,
+  ([paths]) => tuple(v.obj(paths)),
+  (paths) => files.saveLastPaths(paths),
+)
 
-ipcMain.handle(
+handle(
   IPC.about,
+  noArgs,
   (): AppInfo => ({
     version: app.getVersion(),
     electron: process.versions.electron,
@@ -242,42 +274,50 @@ ipcMain.handle(
   }),
 )
 // Only web links: the renderer must not be able to launch programs through this.
-ipcMain.handle(IPC.openUrl, async (_e, url: string) => {
-  if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) links can be opened')
-  await shell.openExternal(url)
-})
+handle(
+  IPC.openUrl,
+  ([url]) => tuple(v.str(url)),
+  async (url) => {
+    if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) links can be opened')
+    await shell.openExternal(url)
+  },
+)
 
 // Shell icons come from the bridge (SHGetFileInfo inside pwsh): Electron's app.getFileIcon
 // returns a generic file icon for folders on Windows.
-ipcMain.handle(IPC.icons, async (_e, items: IconRequest[]) => {
-  const session = active()
-  if (!session) return {}
-  return session.request('icons', { items })
+handle(
+  IPC.icons,
+  ([items]) => tuple(v.iconRequests(items)),
+  async (items) => {
+    const session = active()
+    if (!session) return {}
+    return session.request('icons', { items })
+  },
+)
+
+handle(IPC.openConfig, noArgs, async () => {
+  await shell.openPath(files.ensureConfigFile())
 })
 
-ipcMain.handle(IPC.openConfig, async () => {
-  if (!existsSync(configPath)) {
-    mkdirSync(configDir, { recursive: true })
-    writeFileSync(configPath, JSON.stringify(DEFAULT_CONFIG, null, 2))
-  }
-  await shell.openPath(configPath)
-})
-
-ipcMain.handle(IPC.openKeys, async () => {
-  await shell.openPath(ensureKeysFile())
+handle(IPC.openKeys, noArgs, async () => {
+  await shell.openPath(files.ensureKeysFile())
 })
 
 // The Windows context menu is shown by the bridge (IContextMenu inside pwsh, on its own STA thread).
 // It needs physical screen pixels and our HWND, which only main knows.
-ipcMain.handle(IPC.shellMenu, async (_e, paths: string[], x: number, y: number, extended?: boolean, verb?: string) => {
-  const session = active()
-  if (!session || !win) throw new Error('No session')
-  const b = win.getContentBounds()
-  const pt = screen.dipToScreenPoint({ x: Math.round(b.x + x), y: Math.round(b.y + y) })
-  const hwnd = win.getNativeWindowHandle()
-  const owner = (hwnd.length >= 8 ? hwnd.readBigUInt64LE(0) : BigInt(hwnd.readUInt32LE(0))).toString()
-  return session.request('shellMenu', { paths, x: pt.x, y: pt.y, owner, extended: !!extended, verb: verb ?? '' })
-})
+handle(
+  IPC.shellMenu,
+  ([paths, x, y, extended, verb]) => tuple(v.strArray(paths), v.num(x), v.num(y), v.optBool(extended), v.optStr(verb)),
+  async (paths, x, y, extended, verb) => {
+    const session = active()
+    if (!session || !win) throw new Error('No session')
+    const b = win.getContentBounds()
+    const pt = screen.dipToScreenPoint({ x: Math.round(b.x + x), y: Math.round(b.y + y) })
+    const hwnd = win.getNativeWindowHandle()
+    const owner = (hwnd.length >= 8 ? hwnd.readBigUInt64LE(0) : BigInt(hwnd.readUInt32LE(0))).toString()
+    return session.request('shellMenu', { paths, x: pt.x, y: pt.y, owner, extended: !!extended, verb: verb ?? '' })
+  },
+)
 
 /** Waits until a process has exited (or the timeout passes). */
 async function waitForExit(pid: number | undefined, timeout: number): Promise<void> {
@@ -298,9 +338,9 @@ const updater = new Updater(async () => {
   await Promise.all(disposeAll().map((pid) => waitForExit(pid, 5000)))
   await new Promise((r) => setTimeout(r, 500))
 })
-ipcMain.handle(IPC.updateState, () => updater.current)
-ipcMain.handle(IPC.updateCheck, () => updater.check())
-ipcMain.handle(IPC.updateInstall, () => updater.install())
+handle(IPC.updateState, noArgs, () => updater.current)
+handle(IPC.updateCheck, noArgs, () => updater.check())
+handle(IPC.updateInstall, noArgs, () => updater.install())
 
 registerMediaScheme()
 app.whenReady().then(() => {

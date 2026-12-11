@@ -12,21 +12,38 @@ export type UpdateState =
   | { status: 'ready'; version: string }
   | { status: 'error'; message: string }
 
-/**
- * The update feed: `PWSHCMD_UPDATE_URL` (tests, a mirror) or the `url` electron-builder wrote into
- * `resources/app-update.yml` from electron-builder.yml's `publish`. Only https, or http on loopback for tests.
- */
-export function resolveFeedUrl(env: Record<string, string | undefined>, appUpdateYml: string | undefined): string | undefined {
-  const raw = env.PWSHCMD_UPDATE_URL?.trim() || appUpdateYml?.match(/^url:\s*['"]?([^'"\s]+)['"]?\s*$/m)?.[1]
-  if (!raw) return undefined
+function parseUrl(raw: string): URL | undefined {
   try {
-    const url = new URL(raw)
-    const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) return undefined
-    return url.href.replace(/\/+$/, '')
+    return new URL(raw)
   } catch {
     return undefined
   }
+}
+
+const isLoopback = (url: URL): boolean => url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
+
+/**
+ * The update feed: `PWSHCMD_UPDATE_URL` (tests, a mirror) or the `url` electron-builder wrote into
+ * `resources/app-update.yml` from electron-builder.yml's `publish`. Only https, or http on loopback for tests.
+ * In a packaged app the variable counts only when it points at loopback (local feed tests): anything that can
+ * set the user's environment must not be able to redirect updates to another server.
+ */
+export function resolveFeedUrl(
+  env: Record<string, string | undefined>,
+  appUpdateYml: string | undefined,
+  isPackaged: boolean,
+): string | undefined {
+  let override = env.PWSHCMD_UPDATE_URL?.trim()
+  if (override && isPackaged) {
+    const u = parseUrl(override)
+    if (!u || !isLoopback(u)) override = undefined
+  }
+  const raw = override || appUpdateYml?.match(/^url:\s*['"]?([^'"\s]+)['"]?\s*$/m)?.[1]
+  if (!raw) return undefined
+  const url = parseUrl(raw)
+  if (!url) return undefined
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback(url))) return undefined
+  return url.href.replace(/\/+$/, '')
 }
 
 /** One line for the About dialog and the palette's "Check for updates". */
