@@ -145,6 +145,8 @@ export interface PcBinding {
 
 export interface PcKey extends PcBinding {
   chord: string
+  /** Remove-PcKey: unbinds the chord (a default binding, usually). */
+  remove?: boolean
 }
 
 export interface PcCommand {
@@ -162,8 +164,14 @@ export interface PcMenuItem extends PcBinding {
   target?: 'all' | 'file' | 'dir'
 }
 
-/** Everything keys.ps1 defined (Set-PcKey, Add-PcCommand, Add-PcMenuItem), plus its errors. */
+/**
+ * Everything the default keys.ps1 and then the user's defined (Set-PcKey, Add-PcCommand, Add-PcMenuItem and
+ * their Remove-), plus their errors.
+ */
 export interface PcKeysDef {
+  /** The app's default keys.ps1. */
+  defaultPath?: string
+  /** The user's keys.ps1 ('' = none). */
   path: string
   keys: PcKey[]
   commands: PcCommand[]

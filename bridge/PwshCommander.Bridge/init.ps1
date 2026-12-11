@@ -228,11 +228,16 @@ function global:Start-PcJob {
 }
 
 # ---------------------------------------------------------------- key mappings and context menu (keys.ps1)
-# keys.ps1 is dot-sourced at global scope and calls the functions below; Publish-PcKeys sends the result
-# to the app. A binding is a UI action id / command name (string) or PowerShell (scriptblock, sent as text
-# and run in this session, so functions defined in keys.ps1 are available to it).
+# Two files are dot-sourced at global scope and call the functions below: the app's default keys.ps1
+# (resources, replaced on update), then the user's keys.ps1 ($env:PWSHCMD_KEYS), which adds to it,
+# overrides it (a later Set-PcKey / Add-PcCommand / Add-PcMenuItem of the same chord, name or title wins)
+# or removes from it (Remove-PcKey / Remove-PcCommand / Remove-PcMenuItem, Clear-PcKeys).
+# Publish-PcKeys sends the result to the app. A binding is a UI action id / command name (string) or
+# PowerShell (scriptblock, sent as text and run in this session, so functions defined in keys.ps1 are
+# available to it).
 
-$global:__pcKeysPath = if ($env:PWSHCMD_KEYS) { $env:PWSHCMD_KEYS } else { Join-Path $PSScriptRoot '..\keys.ps1' }
+$global:__pcDefaultKeysPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\keys.ps1'))
+$global:__pcKeysPath = $env:PWSHCMD_KEYS
 
 function global:Reset-PcKeys {
     $global:__pcKeys = @{
@@ -263,19 +268,33 @@ function global:Set-PcKey {
         [switch]$Silent,
         [switch]$Terminal
     )
-    $mods = '(Ctrl\+)?(Alt\+)?(Shift\+)?'
-    if ($Chord -notmatch "^$mods(F([1-9]|1[0-9]|2[0-4])|[A-Z0-9]|Up|Down|Left|Right|PageUp|PageDown|Home|End|Enter|Esc|Tab|Space|Backspace|Ins|Del|ContextMenu|Num[-+*/]|[^\sA-Za-z0-9])$") {
-        $__pcKeys.errors.Add("Set-PcKey: '$Chord' is not a key chord (examples: F5, Shift+F12, Ctrl+Q, Alt+Left).")
-        return
-    }
+    if (-not (Test-PcChord $Chord 'Set-PcKey')) { return }
     try { $b = ConvertTo-PcBinding $Do "Set-PcKey $Chord" } catch { $__pcKeys.errors.Add($_.Exception.Message); return }
     $b.chord = $Chord; $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
     $__pcKeys.keys.Add($b)
 }
 
+function global:Test-PcChord([string]$Chord, [string]$What) {
+    $mods = '(Ctrl\+)?(Alt\+)?(Shift\+)?'
+    if ($Chord -match "^$mods(F([1-9]|1[0-9]|2[0-4])|[A-Z0-9]|Up|Down|Left|Right|PageUp|PageDown|Home|End|Enter|Esc|Tab|Space|Backspace|Ins|Del|ContextMenu|Num[-+*/]|[^\sA-Za-z0-9])$") { return $true }
+    $__pcKeys.errors.Add("${What}: '$Chord' is not a key chord (examples: F5, Shift+F12, Ctrl+Q, Alt+Left).")
+    $false
+}
+
+<#
+.SYNOPSIS
+Unbinds key chords, for example ones the default keys.ps1 binds: Remove-PcKey F7, Ctrl+U
+#>
+function global:Remove-PcKey {
+    param([Parameter(Mandatory, Position = 0)][string[]]$Chord)
+    # Sent as an entry, so the app applies it in order and compares chords in its normalized form.
+    foreach ($c in $Chord) { if (Test-PcChord $c 'Remove-PcKey') { $__pcKeys.keys.Add(@{ chord = $c; remove = $true }) } }
+}
+
 <#
 .SYNOPSIS
 Defines a named PowerShell command: listed in the command palette, usable as Set-PcKey / Add-PcMenuItem target.
+A command of the same name (from the default keys.ps1) is replaced.
 #>
 function global:Add-PcCommand {
     param(
@@ -285,13 +304,38 @@ function global:Add-PcCommand {
         [switch]$Silent,
         [switch]$Terminal
     )
-    $__pcKeys.commands.Add(@{ name = $Name; title = $Title; script = $Script.ToString().Trim(); silent = [bool]$Silent; terminal = [bool]$Terminal })
+    $c = @{ name = $Name; title = $Title; script = $Script.ToString().Trim(); silent = [bool]$Silent; terminal = [bool]$Terminal }
+    $i = Find-PcIndex $__pcKeys.commands 'name' $Name
+    if ($i -ge 0) { $__pcKeys.commands[$i] = $c } else { $__pcKeys.commands.Add($c) }
+}
+
+<#
+.SYNOPSIS
+Removes named commands, for example ones the default keys.ps1 defines.
+#>
+function global:Remove-PcCommand {
+    param([Parameter(Mandatory, Position = 0)][string[]]$Name)
+    foreach ($n in $Name) {
+        $i = Find-PcIndex $__pcKeys.commands 'name' $n
+        if ($i -ge 0) { $__pcKeys.commands.RemoveAt($i) } else { $__pcKeys.errors.Add("Remove-PcCommand: no command '$n'.") }
+    }
+}
+
+# Index of the first entry whose $Field equals $Value (case-insensitive), else -1.
+function global:Find-PcIndex($List, [string]$Field, [string]$Value) {
+    for ($i = 0; $i -lt $List.Count; $i++) {
+        if (-not $List[$i].separator -and [string]::Equals($List[$i][$Field], $Value, [StringComparison]::OrdinalIgnoreCase)) { return $i }
+    }
+    -1
 }
 
 <#
 .SYNOPSIS
 Adds an entry to the right-click menu of panel items. -Extension / -File / -Directory limit it to
 matching items; with several selected items it shows only if every one matches.
+An entry with the title of an existing one replaces it in place; -Before / -After 'Title' place the entry
+(or a separator) next to an existing entry instead, moving it if it existed. Otherwise it goes at the end.
+A -Before / -After entry that does not exist is reported, and the entry is added as without it.
 #>
 function global:Add-PcMenuItem {
     param(
@@ -302,19 +346,63 @@ function global:Add-PcMenuItem {
         [switch]$Directory,
         [switch]$Separator,
         [switch]$Silent,
-        [switch]$Terminal
+        [switch]$Terminal,
+        [string]$Before,
+        [string]$After
     )
-    if ($Separator) { $__pcKeys.menu.Add(@{ separator = $true }); return }
-    if (-not $Title) { $__pcKeys.errors.Add('Add-PcMenuItem: a title is needed.'); return }
-    try { $b = ConvertTo-PcBinding $Do "Add-PcMenuItem '$Title'" } catch { $__pcKeys.errors.Add($_.Exception.Message); return }
-    $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
-    $b.ext = @(foreach ($x in @($Extension)) { if ($x) { $x.TrimStart('.').ToLowerInvariant() } })
-    $b.target = if ($Directory) { 'dir' } elseif ($File -or $b.ext.Count) { 'file' } else { 'all' }
-    $__pcKeys.menu.Add($b)
+    $what = if ($Separator) { 'Add-PcMenuItem -Separator' } else { "Add-PcMenuItem '$Title'" }
+    if ($Before -and $After) { $__pcKeys.errors.Add("${what}: give -Before or -After, not both."); return }
+    if ($Separator) { $b = @{ separator = $true } }
+    else {
+        if (-not $Title) { $__pcKeys.errors.Add('Add-PcMenuItem: a title is needed.'); return }
+        try { $b = ConvertTo-PcBinding $Do $what } catch { $__pcKeys.errors.Add($_.Exception.Message); return }
+        $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
+        $b.ext = @(foreach ($x in @($Extension)) { if ($x) { $x.TrimStart('.').ToLowerInvariant() } })
+        $b.target = if ($Directory) { 'dir' } elseif ($File -or $b.ext.Count) { 'file' } else { 'all' }
+    }
+    $menu = $__pcKeys.menu
+    $own = if ($Separator) { -1 } else { Find-PcIndex $menu 'title' $Title }
+    $anchor = if ($Before) { $Before } else { $After }
+    if ($anchor -and -not [string]::Equals($anchor, $Title, [StringComparison]::OrdinalIgnoreCase)) {
+        if ((Find-PcIndex $menu 'title' $anchor) -ge 0) {
+            if ($own -ge 0) { $menu.RemoveAt($own) }
+            $at = Find-PcIndex $menu 'title' $anchor
+            $menu.Insert($(if ($After) { $at + 1 } else { $at }), $b)
+            return
+        }
+        $__pcKeys.errors.Add("${what}: no menu entry '$anchor' to place it next to.")
+    }
+    if ($own -ge 0) { $menu[$own] = $b } else { $menu.Add($b) }
+}
+
+<#
+.SYNOPSIS
+Removes right-click menu entries by title, for example ones the default keys.ps1 adds.
+#>
+function global:Remove-PcMenuItem {
+    param([Parameter(Mandatory, Position = 0)][string[]]$Title)
+    foreach ($t in $Title) {
+        $i = Find-PcIndex $__pcKeys.menu 'title' $t
+        if ($i -ge 0) { $__pcKeys.menu.RemoveAt($i) } else { $__pcKeys.errors.Add("Remove-PcMenuItem: no menu entry '$t'.") }
+    }
+}
+
+<#
+.SYNOPSIS
+Drops everything defined so far (the defaults, when called from your keys.ps1): with -Keys, -Commands or
+-Menu only that part.
+#>
+function global:Clear-PcKeys {
+    param([switch]$Keys, [switch]$Commands, [switch]$Menu)
+    $all = -not ($Keys -or $Commands -or $Menu)
+    if ($all -or $Keys) { $__pcKeys.keys.Clear() }
+    if ($all -or $Commands) { $__pcKeys.commands.Clear() }
+    if ($all -or $Menu) { $__pcKeys.menu.Clear() }
 }
 
 function global:Publish-PcKeys {
     $data = @{
+        defaultPath = $__pcDefaultKeysPath
         path     = $__pcKeysPath
         keys     = @($__pcKeys.keys)
         commands = @($__pcKeys.commands)
@@ -324,55 +412,61 @@ function global:Publish-PcKeys {
     [PwshCommander.Bridge.Engine]::SendKeys((ConvertTo-Json $data -Depth 5 -Compress))
 }
 
-# Loads (or reloads: the app's "Reload key mappings") keys.ps1: dot-sourced as `. $__pcLoadKeys`.
+# Loads (or reloads: the app's "Reload key mappings") the default keys.ps1, then the user's:
+# dot-sourced as `. $__pcLoadKeys`.
 # - Statement by statement, so one bad line (a typo, a throw) is reported with its line number and the
 #   rest of the file still loads.
-# - Reload runs inside the bridge's wake handler (a function scope), so functions and variables the file
-#   defines are promoted to the global scope, where the key's scriptblocks run. At startup this is the
+# - Reload runs inside the bridge's wake handler (a function scope), so functions and variables the files
+#   define are promoted to the global scope, where the key's scriptblocks run. At startup this is the
 #   global scope already.
 $global:__pcLoadKeys = {
     Reset-PcKeys
-    $__pcLeaf = Split-Path -Leaf $__pcKeysPath
-    if (-not (Test-Path -LiteralPath $__pcKeysPath)) {
-        $__pcKeys.errors.Add("$__pcKeysPath not found; using the built-in keys.")
-    }
-    else {
-        $__pcTokens = $null; $__pcParseErrors = $null
-        $__pcAst = [System.Management.Automation.Language.Parser]::ParseFile($__pcKeysPath, [ref]$__pcTokens, [ref]$__pcParseErrors)
-        if ($__pcParseErrors) {
-            foreach ($__pcE in $__pcParseErrors) { $__pcKeys.errors.Add("${__pcLeaf}: $($__pcE.Message) (line $($__pcE.Extent.StartLineNumber))") }
+    foreach ($__pcFile in @(
+            @{ path = $__pcDefaultKeysPath; leaf = 'keys.ps1 (default)'; required = $true }
+            @{ path = $__pcKeysPath; leaf = 'keys.ps1'; required = $false })) {
+        $__pcLeaf = $__pcFile.leaf
+        if (-not $__pcFile.path) { continue }
+        if (-not (Test-Path -LiteralPath $__pcFile.path)) {
+            if ($__pcFile.required) { $__pcKeys.errors.Add("$($__pcFile.path) not found; using the built-in keys.") }
         }
         else {
-            $__pcFnBefore = @{}
-            foreach ($__pcF in Get-ChildItem function:) { $__pcFnBefore[$__pcF.Name] = $__pcF.ScriptBlock }
-            $__pcVarBefore = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-            foreach ($__pcV in Get-Variable -Scope 0) { [void]$__pcVarBefore.Add($__pcV.Name) }
+            $__pcTokens = $null; $__pcParseErrors = $null
+            $__pcAst = [System.Management.Automation.Language.Parser]::ParseFile($__pcFile.path, [ref]$__pcTokens, [ref]$__pcParseErrors)
+            if ($__pcParseErrors) {
+                foreach ($__pcE in $__pcParseErrors) { $__pcKeys.errors.Add("${__pcLeaf}: $($__pcE.Message) (line $($__pcE.Extent.StartLineNumber))") }
+            }
+            else {
+                $__pcFnBefore = @{}
+                foreach ($__pcF in Get-ChildItem function:) { $__pcFnBefore[$__pcF.Name] = $__pcF.ScriptBlock }
+                $__pcVarBefore = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                foreach ($__pcV in Get-Variable -Scope 0) { [void]$__pcVarBefore.Add($__pcV.Name) }
 
-            foreach ($__pcStmt in $__pcAst.EndBlock.Statements) {
-                $__pcErrCount = $Error.Count
-                $__pcAt = " (line $($__pcStmt.Extent.StartLineNumber))"
-                try {
-                    . ([scriptblock]::Create($__pcStmt.Extent.Text))
-                    for ($__pcI = $Error.Count - $__pcErrCount - 1; $__pcI -ge 0; $__pcI--) {
-                        $__pcKeys.errors.Add("${__pcLeaf}: $($Error[$__pcI].Exception.Message)$__pcAt")
+                foreach ($__pcStmt in $__pcAst.EndBlock.Statements) {
+                    $__pcErrCount = $Error.Count
+                    $__pcAt = " (line $($__pcStmt.Extent.StartLineNumber))"
+                    try {
+                        . ([scriptblock]::Create($__pcStmt.Extent.Text))
+                        for ($__pcI = $Error.Count - $__pcErrCount - 1; $__pcI -ge 0; $__pcI--) {
+                            $__pcKeys.errors.Add("${__pcLeaf}: $($Error[$__pcI].Exception.Message)$__pcAt")
+                        }
+                    }
+                    catch { $__pcKeys.errors.Add("${__pcLeaf}: $($_.Exception.Message)$__pcAt") }
+                }
+
+                foreach ($__pcF in Get-ChildItem function:) {
+                    if (-not $__pcFnBefore.ContainsKey($__pcF.Name) -or $__pcFnBefore[$__pcF.Name] -ne $__pcF.ScriptBlock) {
+                        Set-Item -LiteralPath "function:global:$($__pcF.Name)" -Value $__pcF.ScriptBlock
                     }
                 }
-                catch { $__pcKeys.errors.Add("${__pcLeaf}: $($_.Exception.Message)$__pcAt") }
-            }
-
-            foreach ($__pcF in Get-ChildItem function:) {
-                if (-not $__pcFnBefore.ContainsKey($__pcF.Name) -or $__pcFnBefore[$__pcF.Name] -ne $__pcF.ScriptBlock) {
-                    Set-Item -LiteralPath "function:global:$($__pcF.Name)" -Value $__pcF.ScriptBlock
-                }
-            }
-            foreach ($__pcV in Get-Variable -Scope 0) {
-                if ($__pcV.Name -notlike '__pc*' -and -not $__pcVarBefore.Contains($__pcV.Name)) {
-                    Set-Variable -Scope Global -Name $__pcV.Name -Value $__pcV.Value
+                foreach ($__pcV in Get-Variable -Scope 0) {
+                    if ($__pcV.Name -notlike '__pc*' -and -not $__pcVarBefore.Contains($__pcV.Name)) {
+                        Set-Variable -Scope Global -Name $__pcV.Name -Value $__pcV.Value
+                    }
                 }
             }
         }
     }
-    Get-Variable -Scope 0 -Name '__pc*' | Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcLoadKeys' |
+    Get-Variable -Scope 0 -Name '__pc*' | Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys' |
         Remove-Variable -Scope 0 -ErrorAction SilentlyContinue
     Publish-PcKeys
 }
@@ -383,3 +477,7 @@ if (Test-Path -LiteralPath $__pcStartup) { . $__pcStartup }
 Remove-Variable __pcStartup -ErrorAction SilentlyContinue
 
 . $__pcLoadKeys
+
+if ($env:PWSHCMD_KEYS_MIGRATED) {
+    Write-Host "$($PSStyle.Foreground.Yellow)Your keys.ps1 was a full copy of the old default key mappings. It is saved as $env:PWSHCMD_KEYS_MIGRATED; the defaults now load from the app and keys.ps1 holds only your changes (Edit key mappings).$($PSStyle.Reset)"
+}

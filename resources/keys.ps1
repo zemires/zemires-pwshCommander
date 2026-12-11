@@ -1,8 +1,13 @@
-# pwshCommander key mappings and item context menu.
+# pwshCommander default key mappings and item context menu.
 #
-# This file is yours: %APPDATA%\pwshCommander\keys.ps1 was copied from the app's default on first start.
-# It is dot-sourced into the pwsh session at startup; run "Reload key mappings" (Ctrl+Shift+P) after editing.
-# It alone defines the keys: delete a line to unbind that key.
+# This is the app's default, replaced on every update: do not edit it. Your own changes go in
+# %APPDATA%\pwshCommander\keys.ps1 ("Edit key mappings" in the command palette), which loads after this
+# file and can add, replace or remove what it defines:
+#   Set-PcKey on a chord bound here replaces it, Remove-PcKey <chord> unbinds it;
+#   Add-PcCommand / Add-PcMenuItem with a name / title used here replace it, Remove-PcCommand <name> and
+#   Remove-PcMenuItem <title> drop it; Add-PcMenuItem -Before / -After 'Title' places an entry (or a
+#   separator) next to one of these; Clear-PcKeys [-Keys] [-Commands] [-Menu] drops all of this.
+# Both files are dot-sourced into the pwsh session; run "Reload key mappings" (Ctrl+Shift+P) after editing.
 #
 #   Set-PcKey <chord> <action>                 UI action (list below) or a command from Add-PcCommand
 #   Set-PcKey <chord> { PowerShell }           runs in the session, typed in the terminal and kept in history
@@ -23,7 +28,7 @@
 #   deselectAll reread view edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
-#   contextMenu shellMenu properties reloadKeys editKeys
+#   contextMenu shellMenu properties reloadKeys editKeys viewDefaultKeys
 
 # ---------------------------------------------------------------- cursor and navigation
 Set-PcKey Up cursorUp
@@ -108,7 +113,7 @@ Set-PcKey ContextMenu contextMenu
 Set-PcKey Ctrl+Shift+F10 shellMenu          # the Windows (Explorer) menu; also Shift+right click
 Set-PcKey Alt+Enter properties              # Windows Properties of the item or selection
 
-# ---------------------------------------------------------------- your commands
+# ---------------------------------------------------------------- commands
 Add-PcCommand zip -Title 'Compress selection to archive.zip' {
     Compress-Archive -LiteralPath $selPaths -DestinationPath (Join-Path $target 'archive.zip') -Force
 }

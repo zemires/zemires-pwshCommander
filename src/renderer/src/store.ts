@@ -287,6 +287,7 @@ export const ACTION_TITLES: Record<string, string> = {
   shellMenu: 'Windows context menu',
   properties: 'Properties (Windows)',
   editKeys: 'Edit key mappings and menu (keys.ps1)',
+  viewDefaultKeys: 'View default key mappings and menu',
   reloadKeys: 'Reload key mappings and menu',
   openConfig: 'Open config.json',
   root: 'Go to root',
@@ -1693,6 +1694,11 @@ class Store {
     },
     properties: () => void this.openShellMenu(this.state.active, undefined, 0, 0, false, 'properties'),
     editKeys: () => void window.pc.openKeys(),
+    viewDefaultKeys: () => {
+      const p = this.state.keysDef?.defaultPath
+      if (p) this.viewPath(p, 'FileSystem', -1)
+      else this.flash('The default keys.ps1 has not loaded yet')
+    },
     reloadKeys: () => void this.run('. $__pcLoadKeys', { kind: 'silent' }),
     adminRun: () => this.typeToTerminal('Invoke-PcAdmin {  }\x1b[D\x1b[D'),
     stopAdmin: () => void this.run('Stop-PcAdmin'),

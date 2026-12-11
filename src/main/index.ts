@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu, screen, shell } from 'electron'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PwshSession } from './session'
@@ -7,7 +7,7 @@ import { handleMediaScheme, registerMediaScheme } from './media'
 import { Updater } from './updater'
 import { IPC, parseLastPaths, type AppInfo, type IconRequest, type LastPaths } from '../shared/ipc'
 import { DEFAULT_CONFIG, mergeConfig, type Config } from '../shared/config'
-import { buildUserKeys } from '../shared/keysfile'
+import { buildUserKeys, isOldFullCopy } from '../shared/keysfile'
 import type { BridgeOp, PanelSnapshot } from '../shared/protocol'
 
 const configDir = join(app.getPath('appData'), 'pwshCommander')
@@ -15,11 +15,25 @@ const configPath = join(configDir, 'config.json')
 const keysPath = join(configDir, 'keys.ps1')
 const sessionPath = join(configDir, 'session.json')
 
-/** The user's keys.ps1, created from the shipped default (plus legacy config.json keys/commands) if missing. */
+/** Where an old full copy of the default keys.ps1 was moved; told once, in the next session's terminal. */
+let keysMigrated: string | null = null
+
+/**
+ * The user's keys.ps1 (an overlay on the app's default), created from the template plus legacy config.json
+ * keys/commands if missing. A full copy of the default, as earlier versions created, is moved aside and
+ * replaced by the template, or it would hide every new default.
+ */
 function ensureKeysFile(): string {
-  if (existsSync(keysPath)) return keysPath
   try {
-    const shipped = readFileSync(join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'keys.ps1'), 'utf8')
+    if (existsSync(keysPath)) {
+      if (!isOldFullCopy(readFileSync(keysPath, 'utf8'))) return keysPath
+      let bak = `${keysPath}.bak`
+      for (let n = 2; existsSync(bak); n++) bak = `${keysPath}.bak-${n}`
+      renameSync(keysPath, bak)
+      writeFileSync(keysPath, buildUserKeys({}))
+      keysMigrated = bak
+      return keysPath
+    }
     let legacy: Record<string, unknown> = {}
     try {
       if (existsSync(configPath)) legacy = JSON.parse(readFileSync(configPath, 'utf8'))
@@ -27,7 +41,7 @@ function ensureKeysFile(): string {
       legacy = {}
     }
     mkdirSync(configDir, { recursive: true })
-    writeFileSync(keysPath, buildUserKeys(shipped, legacy))
+    writeFileSync(keysPath, buildUserKeys(legacy))
   } catch (e) {
     console.error('Could not create keys.ps1:', e)
   }
@@ -127,7 +141,9 @@ function startDir(cwd: string | undefined): string {
 
 function createSession(cols: number, rows: number, cwd: string): number {
   const id = nextId++
-  const s = new PwshSession({ bridgeDir: bridgeDir(), cwd: startDir(cwd), cols, rows, keysPath: ensureKeysFile(), appVersion: app.getVersion() })
+  const keys = ensureKeysFile()
+  const s = new PwshSession({ bridgeDir: bridgeDir(), cwd: startDir(cwd), cols, rows, keysPath: keys, keysMigrated: keysMigrated ?? undefined, appVersion: app.getVersion() })
+  keysMigrated = null
   sessions.set(id, s)
   if (!sessions.has(activeId)) activeId = id
 

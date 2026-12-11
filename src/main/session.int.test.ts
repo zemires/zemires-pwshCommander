@@ -46,7 +46,7 @@ describe('PwshSession + bridge', () => {
     s = new PwshSession({ bridgeDir, cwd: dir, cols: 120, rows: 30 })
     s.on('data', (d: string) => (out += d))
     s.on('event', (e: BridgeEvent) => {
-      if (e.t === 'keys') startupKeys = e.def
+      if (e.t === 'keys' && !startupKeys) startupKeys = e.def
     })
     const hello = waitFor(s, 'hello', 30000)
     await s.start()
@@ -348,6 +348,7 @@ describe('PwshSession + bridge', () => {
       expect(startupKeys).not.toBeNull()
       const def = startupKeys!
       expect(def.errors).toEqual([])
+      expect(def.defaultPath).toBe(resolve(bridgeDir, '..', 'keys.ps1'))
       const km = keymapFromDef(def.keys)
       expect(km.errors).toEqual([])
       expect(Object.fromEntries(km.map)).toEqual(Object.fromEntries(defaultKeymap()))
@@ -373,11 +374,12 @@ describe('PwshSession + bridge', () => {
       )
       const def = await loadKeys(file)
       expect(def.errors).toEqual([])
-      expect(def.keys).toHaveLength(2)
-      const h = def.keys[0]
+      // The user's file adds to the defaults.
+      expect(def.keys.length).toBe(startupKeys!.keys.length + 2)
+      const h = def.keys[def.keys.length - 2]
       expect(h).toMatchObject({ chord: 'ctrl+shift+h', title: 'Hello', silent: true, terminal: false })
-      expect(def.menu[0]).toMatchObject({ title: 'Hi', target: 'file', ext: ['txt', 'md'] })
-      expect(def.menu[1]).toMatchObject({ separator: true })
+      expect(def.menu.at(-2)).toMatchObject({ title: 'Hi', target: 'file', ext: ['txt', 'md'] })
+      expect(def.menu.at(-1)).toMatchObject({ separator: true })
       await s.request('run', { kind: 'silent', script: h.script! })
       expect(readFileSync(result, 'utf8').trim()).toBe('hello from keys.ps1')
     }, 20000)
@@ -386,16 +388,78 @@ describe('PwshSession + bridge', () => {
       const file = join(dir, 'keys-bad.ps1')
       writeFileSync(file, ['Set-PcKey Ctrl+Banana copy', 'Set-PcKey F9 copy -Bogus 1', 'Set-PcKey F2 reread', "throw 'boom'", 'Set-PcKey F3 view'].join('\n'))
       const def = await loadKeys(file)
-      // Each bad line is reported; the lines after it, even after a throw, still load.
-      expect(def.keys.map((k) => k.chord)).toEqual(['F2', 'F3'])
+      // Each bad line is reported; the lines after it, even after a throw, still load, and so do the defaults.
+      expect(def.keys.slice(startupKeys!.keys.length).map((k) => k.chord)).toEqual(['F2', 'F3'])
       expect(def.errors.join('\n')).toMatch(/Ctrl\+Banana/)
       expect(def.errors.join('\n')).toMatch(/Bogus/)
-      expect(def.errors.join('\n')).toMatch(/boom \(line 4\)/)
+      expect(def.errors.join('\n')).toMatch(/^keys\.ps1: .*boom \(line 4\)/m)
       const l = await s.request('list', { path: dir })
       expect(l.items.length).toBeGreaterThan(0)
-      // Back to the shipped file for the tests that follow.
-      const back = await loadKeys(resolve(bridgeDir, '..', 'keys.ps1'))
+      // Back to the defaults alone for the tests that follow.
+      const back = await loadKeys('')
       expect(back.errors).toEqual([])
+      expect(back.keys).toEqual(startupKeys!.keys)
+    }, 20000)
+
+    it('lets the user file override and remove default keys, commands and menu entries', async () => {
+      const file = join(dir, 'keys-overlay.ps1')
+      writeFileSync(
+        file,
+        [
+          'Set-PcKey F5 view',
+          'Remove-PcKey F8, Shift+Del',
+          "Add-PcMenuItem 'copy' { 'mine' }",
+          "Remove-PcMenuItem 'Delete'",
+          "Add-PcCommand zip -Title 'Mine' { 'mine' }",
+          'Add-PcCommand extra { 1 }',
+          "Remove-PcMenuItem 'Nope'",
+        ].join('\n'),
+      )
+      const def = await loadKeys(file)
+      expect(def.errors).toEqual(["Remove-PcMenuItem: no menu entry 'Nope'."])
+      const km = keymapFromDef(def.keys)
+      expect(km.map.get('F5')).toBe('view')
+      expect(km.map.has('F8')).toBe(false)
+      expect(km.map.has('Shift+Del')).toBe(false)
+      expect(km.map.get('Del')).toBe('delete')
+      // Replaced in place, not appended.
+      const titles = startupKeys!.menu.map((m) => m.title)
+      const copyAt = titles.indexOf('Copy')
+      expect(def.menu[copyAt]).toMatchObject({ title: 'copy', script: "'mine'" })
+      expect(def.menu.map((m) => m.title)).not.toContain('Delete')
+      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'extra'])
+      expect(def.commands[0].title).toBe('Mine')
+
+      const placed = join(dir, 'keys-placed.ps1')
+      writeFileSync(
+        placed,
+        [
+          "Add-PcMenuItem 'First' -Before 'Open' { 1 }",
+          "Add-PcMenuItem 'Hash' -After 'copy' { 2 }",
+          "Add-PcMenuItem -Separator -After 'Hash'",
+          "Add-PcMenuItem 'View' -File view -After 'Properties'",
+          "Add-PcMenuItem 'Lost' -Before 'Nope' { 3 }",
+          "Add-PcMenuItem 'Both' -Before 'Open' -After 'Open' { 4 }",
+        ].join('\n'),
+      )
+      const p = await loadKeys(placed)
+      expect(p.errors).toEqual([
+        "Add-PcMenuItem 'Lost': no menu entry 'Nope' to place it next to.",
+        "Add-PcMenuItem 'Both': give -Before or -After, not both.",
+      ])
+      const pt = p.menu.map((m) => (m.separator ? '-' : m.title))
+      expect(pt.slice(0, 2)).toEqual(['First', 'Open'])
+      expect(pt.slice(pt.indexOf('Copy'), pt.indexOf('Copy') + 3)).toEqual(['Copy', 'Hash', '-'])
+      expect(pt.filter((t) => t === 'View')).toHaveLength(1) // moved, not duplicated
+      expect(pt.slice(-3)).toEqual(['Properties', 'View', 'Lost'])
+
+      const cleared = join(dir, 'keys-clear.ps1')
+      writeFileSync(cleared, ['Clear-PcKeys -Keys -Menu', 'Set-PcKey F5 copy'].join('\n'))
+      const c = await loadKeys(cleared)
+      expect(c.keys.map((k) => k.chord)).toEqual(['F5'])
+      expect(c.menu).toEqual([])
+      expect(c.commands.map((x) => x.name)).toEqual(['zip'])
+      await loadKeys('')
     }, 20000)
   })
 
