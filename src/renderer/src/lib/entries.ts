@@ -115,6 +115,18 @@ export function formatSize(bytes: number): string {
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[u]}`
 }
 
+/** The exact size for a tooltip, grouped like the status bar: "1 234 567 bytes" (no size: undefined). */
+export function exactSize(bytes: number | null | undefined): string | undefined {
+  if (bytes == null || bytes < 0) return undefined
+  return `${formatBytes(bytes)} ${bytes === 1 ? 'byte' : 'bytes'}`
+}
+
+/** mouseenter handler: a cell whose text is cut off gets the full text (or `full`) as its tooltip. */
+export function titleIfCut(el: HTMLElement, full?: string): void {
+  if (el.scrollWidth > el.clientWidth) el.title = full ?? el.textContent ?? ''
+  else el.removeAttribute('title')
+}
+
 /** Thousands separators, like TC's status bar. */
 export function formatBytes(bytes: number): string {
   return Math.max(0, bytes).toLocaleString('en-US').replace(/,/g, ' ')

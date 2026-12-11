@@ -4,12 +4,14 @@ import { store, type Side } from './store'
 import { useStore } from './useStore'
 import {
   UP,
+  exactSize,
   formatBytes,
   formatNameColumn,
   formatSize,
   formatTime,
   quickPattern,
   splitExt,
+  titleIfCut,
   type QuickMode,
   type SortKey,
 } from './lib/entries'
@@ -395,7 +397,7 @@ const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSe
         <>
           {icon !== null && <RowIcon icon={icon} />}
           {format.map((c, i) => (
-            <span key={i} className={`c-fmt a-${c.align}${i === nameCol ? ' c-name' : ''}`}>
+            <span key={i} className={`c-fmt a-${c.align}${i === nameCol ? ' c-name' : ''}`} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
               {e === UP ? (i === nameCol ? '..' : '') : (e.f?.[i] ?? (i === nameCol ? e.n : ''))}
             </span>
           ))}
@@ -403,9 +405,16 @@ const Row = memo(function Row({ side, index, entry: e, icon, top, isCursor, isSe
       ) : (
         <>
           {icon !== null && <RowIcon icon={icon} />}
-          <span className="c-name">{e === UP ? '..' : e.d ? e.n : base}</span>
-          <span className="c-ext">{ext}</span>
-          <span className="c-size">{sizeCell(e, dirSize)}</span>
+          {/* A cut name shows in full (extension included) as a tooltip. */}
+          <span className="c-name" onMouseEnter={(ev) => titleIfCut(ev.currentTarget, e === UP ? '..' : e.n)}>
+            {e === UP ? '..' : e.d ? e.n : base}
+          </span>
+          <span className="c-ext" onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
+            {ext}
+          </span>
+          <span className="c-size" title={e === UP ? undefined : exactSize(e.d ? dirSize : e.s)}>
+            {sizeCell(e, dirSize)}
+          </span>
           <span className="c-time">{formatTime(e.m)}</span>
           <span className="c-attr">{e.a.replace('a', '')}</span>
         </>
