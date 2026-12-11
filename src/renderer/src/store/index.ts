@@ -114,6 +114,7 @@ export class Store extends StoreCore {
   unpack = operations.unpack
   find = operations.find
   drives = operations.drives
+  openDrive = operations.openDrive
   viewItem = viewer.viewItem
   viewPath = viewer.viewPath
   viewStep = viewer.viewStep

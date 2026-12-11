@@ -1,6 +1,7 @@
 import type { Entry } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import { findMatch, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
+import { driveKey } from '../lib/drives'
 import { keyHints } from '../lib/keys'
 import { menuFor } from '../lib/menu'
 import type { CursorModel, CursorMove } from '../lib/cursor'
@@ -87,6 +88,8 @@ export async function load(this: Store, side: Side, path: string, opts: { focusN
       quick: samePath(p.path, l.path) ? p.quick : null,
       format: l.format ?? null,
     })
+    const drive = driveKey(l.path)
+    if (drive) this.lastDirs.set(drive, l.path)
     if (side === this.state.active && opts.cd !== false) this.syncShell()
     const names = this.pendingSelect[side]
     this.pendingSelect[side] = null

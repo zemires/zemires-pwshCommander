@@ -108,7 +108,7 @@ All key mappings, named commands and the item context menu come from **`keys.ps1
 TC defaults (`DEFAULT_KEYS` = the shipped keys.ps1):
 - F3–F8, Shift+F6
 - Ins/Space, Num+/Num-/Num*, and + - * on the main keyboard too: "Expand Selection" / "Shrink Selection" (a mask, default `*.*`) and invert, files and folders alike (`..` never). While text the app put on the command line (Ctrl+Enter…) waits there, keys bound to a plain character type it instead (`store.commandLinePending`, in `App.tsx`). Space on a folder also calculates its size (`dirSize` op, .NET enumeration in `Lister.cs`, no junctions followed). The result shows in the Size column and the status totals, and is kept per panel until it navigates away.
-- Alt+F1/F2, Ctrl+R
+- Alt+F1/F2, Ctrl+R. A drive picked in the drive menu (Ctrl+D, Alt+F1/F2; `store.openDrive`, `lib/drives.ts`) opens the other panel's folder when that panel is on the same drive, else the last folder either panel listed on that drive (`lastDirs`, by `driveKey`, this run only), else its root; a folder that no longer lists is skipped quietly.
 - Ctrl+Left/Right, Ctrl+U
 - Ctrl+Enter, Ctrl+P
 - Ctrl+F3…F6, Ctrl+D, Alt+F7

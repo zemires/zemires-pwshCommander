@@ -2,6 +2,7 @@ import type { DriveInfo } from '@shared/protocol'
 import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'
 import * as ps from '../lib/ps'
 import { parentOf, planDrop } from '../lib/drop'
+import { driveCandidates } from '../lib/drives'
 import { type MenuItem, other, type Side } from './types'
 import type { Store } from './index'
 
@@ -295,10 +296,19 @@ export function drives(this: Store, side: Side): void {
         hint: d.provider === 'FileSystem' && d.free != null ? `${Math.round(d.free / 2 ** 30)} GB free` : d.provider,
         run: () => {
           this.activate(side)
-          void this.load(side, d.path)
+          void this.openDrive(side, d)
         },
       }))
       this.openDialog({ kind: 'menu', title: `Drive: ${side} panel`, items, filter: false })
     })
     .catch((e: Error) => this.flash(e.message))
+}
+
+/** Opens a drive chosen in the drive menu: the other panel's folder if it is on that drive, else the
+ *  last folder visited there, else its root. Folders that no longer list are skipped quietly. */
+export async function openDrive(this: Store, side: Side, drive: DriveInfo): Promise<void> {
+  const candidates = driveCandidates(drive, this.state[other(side)].path, this.lastDirs)
+  for (const [i, path] of candidates.entries()) {
+    if (await this.load(side, path, { quiet: i < candidates.length - 1 })) return
+  }
 }

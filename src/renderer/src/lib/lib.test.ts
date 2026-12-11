@@ -95,6 +95,7 @@ describe('sessionLabel', () => {
 import { mediaType, mediaUrl, mimeFor } from '@shared/media'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
 import { findAll, matchFrom, stepMatch } from './textFind'
+import { driveCandidates, driveKey } from './drives'
 
 describe('viewer find', () => {
   it('finds every occurrence, case-insensitive, non-overlapping', () => {
@@ -728,5 +729,24 @@ describe('cursor model (panels and the list popup)', () => {
     expect([...invertSelection(panel(0, ['a', 'c']))]).toEqual(['b', 'd'])
     expect([...allKeys(list(3, 0))]).toEqual([0, 1, 2])
     expect([...invertSelection(list(3, 0, [1]))]).toEqual([0, 2])
+  })
+})
+
+describe('drive menu', () => {
+  const c = { name: 'C', path: 'C:\\' }
+  it('keys paths by drive name', () => {
+    expect(driveKey('C:\\Windows')).toBe('c')
+    expect(driveKey('HKCU:\\Software')).toBe('hkcu')
+    expect(driveKey('Network:\\srv')).toBe('network')
+    expect(driveKey('\\\\srv\\share')).toBe('')
+  })
+  it('goes where the other panel is when it is on the same drive', () => {
+    const last = new Map([['c', 'C:\\Temp']])
+    expect(driveCandidates(c, 'c:\\Users\\me', last)).toEqual(['c:\\Users\\me', 'C:\\'])
+  })
+  it('else goes to the last folder visited on the drive, then the root', () => {
+    expect(driveCandidates(c, 'D:\\x', new Map([['c', 'C:\\Temp']]))).toEqual(['C:\\Temp', 'C:\\'])
+    expect(driveCandidates(c, 'D:\\x', new Map())).toEqual(['C:\\'])
+    expect(driveCandidates(c, 'C:\\', new Map())).toEqual(['C:\\'])
   })
 })
