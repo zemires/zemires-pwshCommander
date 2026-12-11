@@ -105,6 +105,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A rerun for the same tag (e.g. after a failed feed upload) replaces the release's files.
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME '${{ steps.files.outputs.setup }}' '${{ steps.files.outputs.zip }}' --clobber
+            exit $LASTEXITCODE
+          }
           $flags = @('--generate-notes', '--title', "pwshCommander $env:GITHUB_REF_NAME")
           if ($env:GITHUB_REF_NAME -like '*-*') { $flags += '--prerelease' } # v0.2.0-beta.1
           gh release create $env:GITHUB_REF_NAME '${{ steps.files.outputs.setup }}' '${{ steps.files.outputs.zip }}' @flags
@@ -128,10 +134,12 @@ jobs:
       STORAGE_CONTAINER: public
       STORAGE_PREFIX: pwshCommander-releases
     steps:
+      # By name into feed/<runtime>: download-artifact puts the files of a single artifact straight into
+      # path, without a folder named after the artifact.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: update-feed-*
-          path: feed
+          name: update-feed-win-x64
+          path: feed/win-x64
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -145,8 +153,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for dir in feed/update-feed-*; do
-            runtime="${dir#feed/update-feed-}"
+          for dir in feed/*/; do
+            dir="${dir%/}"
+            runtime="$(basename "$dir")"
             target="$STORAGE_PREFIX/$runtime"
             echo "::group::$runtime → $STORAGE_URL/$runtime/"
             ls -la "$dir"
@@ -170,8 +179,8 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          for dir in feed/update-feed-*; do
-            runtime="${dir#feed/update-feed-}"
+          for dir in feed/*/; do
+            runtime="$(basename "$dir")"
             for base in "$STORAGE_URL" "$UPDATE_URL"; do
               url="$base/$runtime/latest.yml"
               curl -fsS "$url" | grep -qx "version: $version" || { echo "::error::$url does not announce $version"; exit 1; }
