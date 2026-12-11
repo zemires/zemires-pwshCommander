@@ -333,6 +333,9 @@ function global:Find-PcIndex($List, [string]$Field, [string]$Value) {
 .SYNOPSIS
 Adds an entry to the right-click menu of panel items. -Extension / -File / -Directory limit it to
 matching items; with several selected items it shows only if every one matches.
+An entry with the title of an existing one replaces it in place; -Before / -After 'Title' place the entry
+(or a separator) next to an existing entry instead, moving it if it existed. Otherwise it goes at the end.
+A -Before / -After entry that does not exist is reported, and the entry is added as without it.
 #>
 function global:Add-PcMenuItem {
     param(
@@ -343,16 +346,33 @@ function global:Add-PcMenuItem {
         [switch]$Directory,
         [switch]$Separator,
         [switch]$Silent,
-        [switch]$Terminal
+        [switch]$Terminal,
+        [string]$Before,
+        [string]$After
     )
-    if ($Separator) { $__pcKeys.menu.Add(@{ separator = $true }); return }
-    if (-not $Title) { $__pcKeys.errors.Add('Add-PcMenuItem: a title is needed.'); return }
-    try { $b = ConvertTo-PcBinding $Do "Add-PcMenuItem '$Title'" } catch { $__pcKeys.errors.Add($_.Exception.Message); return }
-    $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
-    $b.ext = @(foreach ($x in @($Extension)) { if ($x) { $x.TrimStart('.').ToLowerInvariant() } })
-    $b.target = if ($Directory) { 'dir' } elseif ($File -or $b.ext.Count) { 'file' } else { 'all' }
-    $i = Find-PcIndex $__pcKeys.menu 'title' $Title
-    if ($i -ge 0) { $__pcKeys.menu[$i] = $b } else { $__pcKeys.menu.Add($b) }
+    $what = if ($Separator) { 'Add-PcMenuItem -Separator' } else { "Add-PcMenuItem '$Title'" }
+    if ($Before -and $After) { $__pcKeys.errors.Add("${what}: give -Before or -After, not both."); return }
+    if ($Separator) { $b = @{ separator = $true } }
+    else {
+        if (-not $Title) { $__pcKeys.errors.Add('Add-PcMenuItem: a title is needed.'); return }
+        try { $b = ConvertTo-PcBinding $Do $what } catch { $__pcKeys.errors.Add($_.Exception.Message); return }
+        $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
+        $b.ext = @(foreach ($x in @($Extension)) { if ($x) { $x.TrimStart('.').ToLowerInvariant() } })
+        $b.target = if ($Directory) { 'dir' } elseif ($File -or $b.ext.Count) { 'file' } else { 'all' }
+    }
+    $menu = $__pcKeys.menu
+    $own = if ($Separator) { -1 } else { Find-PcIndex $menu 'title' $Title }
+    $anchor = if ($Before) { $Before } else { $After }
+    if ($anchor -and -not [string]::Equals($anchor, $Title, [StringComparison]::OrdinalIgnoreCase)) {
+        if ((Find-PcIndex $menu 'title' $anchor) -ge 0) {
+            if ($own -ge 0) { $menu.RemoveAt($own) }
+            $at = Find-PcIndex $menu 'title' $anchor
+            $menu.Insert($(if ($After) { $at + 1 } else { $at }), $b)
+            return
+        }
+        $__pcKeys.errors.Add("${what}: no menu entry '$anchor' to place it next to.")
+    }
+    if ($own -ge 0) { $menu[$own] = $b } else { $menu.Add($b) }
 }
 
 <#

@@ -5,7 +5,8 @@
 # file and can add, replace or remove what it defines:
 #   Set-PcKey on a chord bound here replaces it, Remove-PcKey <chord> unbinds it;
 #   Add-PcCommand / Add-PcMenuItem with a name / title used here replace it, Remove-PcCommand <name> and
-#   Remove-PcMenuItem <title> drop it; Clear-PcKeys [-Keys] [-Commands] [-Menu] drops all of this.
+#   Remove-PcMenuItem <title> drop it; Add-PcMenuItem -Before / -After 'Title' places an entry (or a
+#   separator) next to one of these; Clear-PcKeys [-Keys] [-Commands] [-Menu] drops all of this.
 # Both files are dot-sourced into the pwsh session; run "Reload key mappings" (Ctrl+Shift+P) after editing.
 #
 #   Set-PcKey <chord> <action>                 UI action (list below) or a command from Add-PcCommand

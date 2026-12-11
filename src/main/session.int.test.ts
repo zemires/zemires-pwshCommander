@@ -430,6 +430,29 @@ describe('PwshSession + bridge', () => {
       expect(def.commands.map((c) => c.name)).toEqual(['zip', 'extra'])
       expect(def.commands[0].title).toBe('Mine')
 
+      const placed = join(dir, 'keys-placed.ps1')
+      writeFileSync(
+        placed,
+        [
+          "Add-PcMenuItem 'First' -Before 'Open' { 1 }",
+          "Add-PcMenuItem 'Hash' -After 'copy' { 2 }",
+          "Add-PcMenuItem -Separator -After 'Hash'",
+          "Add-PcMenuItem 'View' -File view -After 'Properties'",
+          "Add-PcMenuItem 'Lost' -Before 'Nope' { 3 }",
+          "Add-PcMenuItem 'Both' -Before 'Open' -After 'Open' { 4 }",
+        ].join('\n'),
+      )
+      const p = await loadKeys(placed)
+      expect(p.errors).toEqual([
+        "Add-PcMenuItem 'Lost': no menu entry 'Nope' to place it next to.",
+        "Add-PcMenuItem 'Both': give -Before or -After, not both.",
+      ])
+      const pt = p.menu.map((m) => (m.separator ? '-' : m.title))
+      expect(pt.slice(0, 2)).toEqual(['First', 'Open'])
+      expect(pt.slice(pt.indexOf('Copy'), pt.indexOf('Copy') + 3)).toEqual(['Copy', 'Hash', '-'])
+      expect(pt.filter((t) => t === 'View')).toHaveLength(1) // moved, not duplicated
+      expect(pt.slice(-3)).toEqual(['Properties', 'View', 'Lost'])
+
       const cleared = join(dir, 'keys-clear.ps1')
       writeFileSync(cleared, ['Clear-PcKeys -Keys -Menu', 'Set-PcKey F5 copy'].join('\n'))
       const c = await loadKeys(cleared)

@@ -25,8 +25,9 @@ export const USER_KEYS_TEMPLATE = `# pwshCommander: your key mappings and item c
 #   Add-PcCommand <name> { PowerShell }                       named command; replaces one of the same name
 #   Remove-PcCommand <name>
 #   Add-PcMenuItem 'Title' <action | { PowerShell }> [-Extension zip,7z] [-File] [-Directory]
-#        replaces the menu entry with that title in place, else adds it at the end
-#   Add-PcMenuItem -Separator
+#        replaces the menu entry with that title in place, else adds it at the end;
+#        -Before 'Title' / -After 'Title' place it (or moves it) next to another entry
+#   Add-PcMenuItem -Separator [-Before 'Title' | -After 'Title']
 #   Remove-PcMenuItem 'Title'
 #   Clear-PcKeys [-Keys] [-Commands] [-Menu]                  drops the defaults (all, or that part)
 #
@@ -37,7 +38,7 @@ export const USER_KEYS_TEMPLATE = `# pwshCommander: your key mappings and item c
 # Examples:
 #   Set-PcKey F2 { Get-FileHash $selPaths | Format-Table -AutoSize } -Title 'Hash'
 #   Remove-PcKey Ctrl+U
-#   Add-PcMenuItem 'Open in VS Code' { code $selPaths }
+#   Add-PcMenuItem 'Open in VS Code' -After 'Edit' { code $selPaths }
 #   Remove-PcMenuItem 'Pack…'
 `
 
