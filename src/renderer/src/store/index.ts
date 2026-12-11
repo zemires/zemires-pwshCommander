@@ -1,0 +1,120 @@
+import { StoreCore } from './core'
+import * as actions from './actions'
+import * as listPopup from './listPopup'
+import * as operations from './operations'
+import * as panels from './panels'
+import * as sessions from './sessions'
+import * as viewer from './viewer'
+
+export type {
+  ContextMenuItem,
+  ContextMenuState,
+  Dialog,
+  ListPopup,
+  MenuItem,
+  Panel,
+  PanelView,
+  SessionInfo,
+  Side,
+  State,
+} from './types'
+export { other } from './types'
+export { ACTION_TITLES } from './actions'
+
+/**
+ * The renderer's state and every action. StoreCore holds the state and the shared helpers; the
+ * modules hold the rest as functions on `this: Store`, bound here so that `store.load(…)` works as before.
+ */
+export class Store extends StoreCore {
+  readonly actions = actions.createActions(this)
+
+  init = sessions.init
+  startSession = sessions.startSession
+  attachTerminal = sessions.attachTerminal
+  noteTerminalSize = sessions.noteTerminalSize
+  session = sessions.session
+  updateSession = sessions.updateSession
+  onEvent = sessions.onEvent
+  onKeys = sessions.onKeys
+  onJobs = sessions.onJobs
+  toggleJobs = sessions.toggleJobs
+  stopJob = sessions.stopJob
+  clearJobs = sessions.clearJobs
+  checkUpdate = sessions.checkUpdate
+  installUpdate = sessions.installUpdate
+  newSession = sessions.newSession
+  switchSession = sessions.switchSession
+  cycleSession = sessions.cycleSession
+  closeSession = sessions.closeSession
+  removeSession = sessions.removeSession
+  openStart = panels.openStart
+  onSelect = panels.onSelect
+  selectNames = panels.selectNames
+  load = panels.load
+  toggleView = panels.toggleView
+  reload = panels.reload
+  arrange = panels.arrange
+  previewConfig = panels.previewConfig
+  saveConfig = panels.saveConfig
+  applyHidden = panels.applyHidden
+  cursorEntry = panels.cursorEntry
+  targets = panels.targets
+  pathsArg = panels.pathsArg
+  panelModel = panels.panelModel
+  moveCursor = panels.moveCursor
+  moveTarget = panels.moveTarget
+  moveBy = panels.moveBy
+  clickRow = panels.clickRow
+  selectTo = panels.selectTo
+  selectRange = panels.selectRange
+  toggle = panels.toggle
+  openQuick = panels.openQuick
+  setQuickText = panels.setQuickText
+  searchStep = panels.searchStep
+  closeQuick = panels.closeQuick
+  applyFilter = panels.applyFilter
+  calcDirSize = panels.calcDirSize
+  selectWhere = panels.selectWhere
+  activate = panels.activate
+  menuTargets = panels.menuTargets
+  openContextMenu = panels.openContextMenu
+  openShellMenu = panels.openShellMenu
+  shellMenuFor = panels.shellMenuFor
+  closeContextMenu = panels.closeContextMenu
+  commitRename = panels.commitRename
+  cancelRename = panels.cancelRename
+  sortBy = panels.sortBy
+  setList = listPopup.setList
+  closeList = listPopup.closeList
+  listModel = listPopup.listModel
+  listMove = listPopup.listMove
+  listToggle = listPopup.listToggle
+  listClick = listPopup.listClick
+  listSelectTo = listPopup.listSelectTo
+  listTargets = listPopup.listTargets
+  listProvider = listPopup.listProvider
+  listPathTargets = listPopup.listPathTargets
+  listGoTo = listPopup.listGoTo
+  listRun = listPopup.listRun
+  listAction = listPopup.listAction
+  listShellMenu = listPopup.listShellMenu
+  listOpen = listPopup.listOpen
+  runOnSelection = operations.runOnSelection
+  maskDialog = operations.maskDialog
+  transfer = operations.transfer
+  transferDialog = operations.transferDialog
+  permanentDelete = operations.permanentDelete
+  remove = operations.remove
+  removeDialog = operations.removeDialog
+  pack = operations.pack
+  unpack = operations.unpack
+  find = operations.find
+  drives = operations.drives
+  viewItem = viewer.viewItem
+  viewPath = viewer.viewPath
+  viewStep = viewer.viewStep
+  dispatch = actions.dispatch
+  runBinding = actions.runBinding
+}
+
+export const store = new Store()

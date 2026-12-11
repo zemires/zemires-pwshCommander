@@ -1,0 +1,225 @@
+import type { DriveInfo } from '@shared/protocol'
+import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'
+import * as ps from '../lib/ps'
+import { type MenuItem, other, type Side } from './types'
+import type { Store } from './index'
+
+/** File operations and their dialogs: copy/move, delete, pack/unpack, mask selection, find, drives. */
+
+/** Run a file operation on the selection; like TC, clear the selection when it succeeds. */
+export function runOnSelection(this: Store, side: Side, script: string): void {
+  void this.run(script).then((ok) => {
+    if (ok && this.state[side].selected.size > 0) this.setPanel(side, { selected: new Set() })
+  })
+}
+
+export function maskDialog(this: Store, select: boolean): void {
+  this.openDialog({
+    kind: 'input',
+    title: select ? 'Expand Selection' : 'Shrink Selection',
+    label: 'Mask (e.g. *.txt *.md)',
+    value: '*.*',
+    onSubmit: (mask) => {
+      const re = maskToRegExp(mask === '*.*' ? '*' : mask)
+      this.selectWhere((e) => re.test(e.n), select)
+    },
+  })
+}
+
+export function transfer(this: Store, kind: 'copy' | 'move'): void {
+  const names = this.targets()
+  if (names.length === 0) return
+  const side = this.state.active
+  const destPanel = this.panel(other(side))
+  this.transferDialog(kind, names, this.pathsArg(names), this.panel().provider, destPanel.path, destPanel.provider, (script) =>
+    this.runOnSelection(side, script),
+  )
+}
+
+/**
+ * F5/F6: asks for the destination, then hands the command to `run`. names label the dialog; arg is the
+ * -LiteralPath argument (quoted paths or $selPaths).
+ */
+export function transferDialog(
+  this: Store,
+  kind: 'copy' | 'move',
+  names: string[],
+  arg: string,
+  srcProvider: string,
+  dest: string,
+  destProvider: string,
+  run: (script: string) => void,
+): void {
+  const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
+  const fs = srcProvider === 'FileSystem'
+  // Into or out of a zip archive: the bridge's archive cmdlets, whose destination is always a folder.
+  const archive = (to: string): boolean => srcProvider === 'Archive' || ps.isArchivePath(to)
+  const viaArchive = srcProvider === 'Archive' || destProvider === 'Archive'
+  this.openDialog({
+    kind: 'input',
+    title: kind === 'copy' ? `Copy ${what}` : `Move / rename ${what}`,
+    label: 'To',
+    value: names.length === 1 && kind === 'move' && !viaArchive ? joinPath(dest, names[0]) : dest,
+    onSubmit: (to) => {
+      to = to.trim()
+      if (!to) return
+      if (archive(to)) return run(ps.archiveCopyCmd(arg, to, kind === 'move'))
+      run(kind === 'copy' ? ps.copyCmd(arg, to) : ps.moveCmd(arg, to))
+    },
+    onJob:
+      fs && !viaArchive
+        ? (to) => {
+            to = to.trim()
+            if (!to) return
+            // Jobs know no archives: a typed archive destination runs in the foreground instead.
+            if (archive(to)) return run(ps.archiveCopyCmd(arg, to, kind === 'move'))
+            run(ps.jobCmd(kind === 'copy' ? 'Copy' : 'Move', arg, to))
+          }
+        : undefined,
+  })
+}
+
+/**
+ * F8/Del follow the setting (Recycle Bin by default); Shift+F8/Shift+Del (`deletePermanent`) always do
+ * the opposite.
+ */
+export function permanentDelete(this: Store, shift: boolean): boolean {
+  return this.state.config.deleteToRecycleBin === shift
+}
+
+export function remove(this: Store, permanent: boolean): void {
+  const names = this.targets()
+  if (names.length === 0) return
+  const side = this.state.active
+  this.removeDialog(permanent, names, this.pathsArg(names), this.panel().provider, (script) => this.runOnSelection(side, script))
+}
+
+/** F8/Shift+F8: confirms, then hands the command to `run`. */
+export function removeDialog(this: Store, permanent: boolean, names: string[], arg: string, provider: string, run: (script: string) => void): void {
+  const fs = provider === 'FileSystem'
+  const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
+  this.openDialog({
+    kind: 'confirm',
+    title: permanent || !fs ? 'Delete permanently' : 'Delete',
+    message: permanent || !fs ? `Delete ${what} permanently? This cannot be undone.` : `Move ${what} to the Recycle Bin?`,
+    confirmLabel: 'Delete',
+    danger: permanent || !fs,
+    onConfirm: () => run(provider === 'Archive' ? ps.archiveRemoveCmd(arg) : ps.deleteCmd(arg, permanent, fs)),
+    onJob: fs ? () => run(ps.jobCmd(permanent ? 'Delete' : 'Recycle', arg)) : undefined,
+  })
+}
+
+/** Alt+F5: pack the selection into a zip archive, proposed in the other panel's folder. */
+export function pack(this: Store): void {
+  const side = this.state.active
+  const p = this.panel()
+  const names = this.targets()
+  if (names.length === 0) return
+  if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Only files and folders can be packed')
+  const o = this.panel(other(side))
+  // Never propose a zip inside a zip: then the archive goes next to the source.
+  const dir = o.provider === 'FileSystem' ? o.path : p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : p.path
+  const items = p.entries.filter((e) => e !== UP && names.includes(e.n))
+  const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
+  const arg = this.pathsArg(names)
+  this.openDialog({
+    kind: 'input',
+    title: `Pack ${what}`,
+    label: 'Into zip archive (added to if it exists)',
+    value: joinPath(/^[a-z]:$/i.test(dir) ? dir + '\\' : dir, ps.packName(items, p.path)),
+    onSubmit: (to) => {
+      to = to.trim()
+      if (!to) return
+      // The cursor goes to the new archive in the panel that shows its folder.
+      for (const s of [other(side), side]) {
+        if (samePath(this.state[s].path, to.replace(/[\\/][^\\/]*$/, ''))) {
+          this.pendingFocus[s] = to.split(/[\\/]/).pop() ?? null
+          break
+        }
+      }
+      this.runOnSelection(side, ps.packCmd(arg, to))
+    },
+    onJob: (to) => {
+      to = to.trim()
+      if (to) this.runOnSelection(side, ps.jobCmd('Pack', arg, to))
+    },
+  })
+}
+
+/**
+ * Alt+F6: unpack. Selected zip files are unpacked into the other panel's folder; inside an archive
+ * the selected entries are copied out there.
+ */
+export function unpack(this: Store): void {
+  const side = this.state.active
+  const p = this.panel()
+  const names = this.targets()
+  if (names.length === 0) return
+  const dest = this.panel(other(side)).path
+  const arg = this.pathsArg(names)
+  if (p.provider === 'Archive') {
+    const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
+    return this.openDialog({
+      kind: 'input',
+      title: `Unpack ${what}`,
+      label: 'To folder',
+      value: dest,
+      onSubmit: (to) => to.trim() && this.runOnSelection(side, ps.archiveCopyCmd(arg, to.trim(), false)),
+      onJob: (to) => to.trim() && this.runOnSelection(side, ps.jobCmd('Extract', arg, to.trim())),
+    })
+  }
+  const zips = names.filter((n) => /\.zip$/i.test(n))
+  if (p.provider !== 'FileSystem' || zips.length === 0) return this.flash('Select zip archives to unpack')
+  if (zips.length < names.length) return this.flash('Only zip archives can be unpacked: deselect the other items')
+  const what = zips.length === 1 ? `"${zips[0]}"` : `${zips.length} archives`
+  this.openDialog({
+    kind: 'input',
+    title: `Unpack ${what}`,
+    label: 'To folder',
+    value: dest,
+    onSubmit: (to) => to.trim() && this.runOnSelection(side, ps.unpackCmd(arg, to.trim())),
+    onJob: (to) => to.trim() && this.runOnSelection(side, ps.jobCmd('Unpack', arg, to.trim())),
+  })
+}
+
+/**
+ * Alt+F7: results are written to the terminal and kept in $found (Find-PcItem -OutVariable found), then
+ * shown in the list popup (Show-PcList $found).
+ */
+export function find(this: Store): void {
+  const side = this.state.active
+  const p = this.state[side]
+  if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Find searches file-system folders and zip archives')
+  this.openDialog({
+    kind: 'find',
+    title: 'Find files',
+    folder: p.path,
+    selected: p.selected.size,
+    options: { ...this.lastFind, paths: p.path },
+    onSubmit: (o, onlySelected) => {
+      this.lastFind = o
+      // "Search in" takes several folders separated by ';'.
+      const typed = o.paths.split(';').map((s) => s.trim()).filter(Boolean)
+      const paths = onlySelected && p.selected.size > 0 ? '$selPaths' : typed.map(ps.q).join(',') || ps.q(p.path)
+      void this.run(ps.findAndShowCmd({ ...o, paths }))
+    },
+  })
+}
+
+export function drives(this: Store, side: Side): void {
+  window.pc
+    .request('drives', {})
+    .then((drives: DriveInfo[]) => {
+      const fsFirst = [...drives].sort((a, b) => Number(b.provider === 'FileSystem') - Number(a.provider === 'FileSystem'))
+      const items: MenuItem[] = fsFirst.map((d) => ({
+        label: d.provider === 'FileSystem' ? `${d.name}:  ${d.description ?? ''}`.trim() : `${d.name}:`,
+        hint: d.provider === 'FileSystem' && d.free != null ? `${Math.round(d.free / 2 ** 30)} GB free` : d.provider,
+        run: () => {
+          this.activate(side)
+          void this.load(side, d.path)
+        },
+      }))
+      this.openDialog({ kind: 'menu', title: `Drive: ${side} panel`, items, filter: false })
+    })
+    .catch((e: Error) => this.flash(e.message))
+}

@@ -1,0 +1,326 @@
+import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
+import { updateText } from '@shared/update'
+import { samePath } from '../lib/entries'
+import { isJobActive } from '../lib/jobs'
+import { defaultKeymap, keymapFromDef } from '../lib/keys'
+import * as ps from '../lib/ps'
+import { mirrored, newSessionInfo, other, type SessionInfo } from './types'
+import type { Store } from './index'
+
+/** Startup, bridge events, PowerShell sessions (terminal tabs), jobs and updates. */
+
+export async function init(this: Store): Promise<void> {
+  const [config, last] = await Promise.all([window.pc.getConfig(), window.pc.lastPaths()])
+  this.lastPaths = last
+  this.set({ config, terminalHeight: config.terminalHeight, showHidden: config.showHidden })
+  // The last run's sort orders and views apply before the first listing arrives.
+  if (last.leftSort) this.setPanel('left', { sort: last.leftSort })
+  if (last.rightSort) this.setPanel('right', { sort: last.rightSort })
+  if (last.leftView) this.setPanel('left', { view: last.leftView })
+  if (last.rightView) this.setPanel('right', { view: last.rightView })
+  window.pc.onEvent((id, e) => this.onEvent(id, e))
+  window.pc.onPtyData((id, data) => {
+    const write = this.terminals.get(id)
+    if (write) write(data)
+    else {
+      const buf = this.termBuffers.get(id) ?? []
+      buf.push(data)
+      this.termBuffers.set(id, buf)
+    }
+  })
+  window.pc.onUpdate((update) => this.set({ update }))
+  void window.pc.updateState().then((update) => this.set({ update }))
+}
+
+/** Called by the first session's terminal once it knows its size. Resolves with the session's id. */
+export async function startSession(this: Store, cols: number, rows: number): Promise<number> {
+  this.termSize = { cols, rows }
+  const { home, id } = await window.pc.start(cols, rows)
+  this.home = home
+  const first = this.state.sessions[0]
+  this.set({ sessions: [{ ...first, id }], activeSession: id })
+  return id
+}
+
+/** A terminal shows session id's output from now on (buffered output first). Returns the unregister. */
+export function attachTerminal(this: Store, id: number, write: (data: string) => void, size: { cols: number; rows: number }): () => void {
+  this.termSize = size
+  this.terminals.set(id, write)
+  const buf = this.termBuffers.get(id)
+  this.termBuffers.delete(id)
+  if (buf) write(buf.join(''))
+  return () => {
+    if (this.terminals.get(id) === write) this.terminals.delete(id)
+  }
+}
+
+/** The terminal was resized (cells), for sessions started later. */
+export function noteTerminalSize(this: Store, cols: number, rows: number): void {
+  this.termSize = { cols, rows }
+}
+
+export function session(this: Store, id: number): SessionInfo | undefined {
+  return this.state.sessions.find((s) => s.id === id)
+}
+
+/** Updates a session's record; the active one's also shows at the top level of the state. */
+export function updateSession(this: Store, id: number, patch: Partial<SessionInfo>): void {
+  const cur = this.session(id)
+  if (!cur) return
+  const next = { ...cur, ...patch }
+  const sessions = this.state.sessions.map((s) => (s.id === id ? next : s))
+  this.set(id === this.state.activeSession ? { sessions, ...mirrored(next) } : { sessions })
+}
+
+export function onEvent(this: Store, id: number, e: BridgeEvent): void {
+  const isActive = id === this.state.activeSession
+  switch (e.t) {
+    case 'hello': {
+      this.shells.set(id, e.location)
+      this.updateSession(id, { ready: true, psVersion: e.psVersion, location: e.location })
+      if (this.started) {
+        // A later session: it starts in the panel's folder when that is on disk; cd it there otherwise
+        // (registry, archives…).
+        if (isActive) this.syncShell()
+        break
+      }
+      this.started = true
+      const c = this.state.config
+      const last = this.lastPaths ?? { left: '', right: '' }
+      const home = this.home || e.location
+      void Promise.all([
+        this.openStart('right', [last.right, c.rightPath, home], { cd: false }),
+        this.openStart('left', [last.left, c.leftPath, home]),
+      ]).then(() => {
+        this.lastPaths = null
+        this.rememberPaths()
+      })
+      break
+    }
+    case 'prompt':
+      this.shells.set(id, e.location)
+      // The command ended: bars it never completed (Ctrl+C, errors) go too.
+      this.updateSession(id, { busy: false, progress: [], location: e.location })
+      // Location changes arrive as 'loc' events; here we only refresh what the command may have changed.
+      void this.reload('left')
+      void this.reload('right')
+      if (!isActive) break
+      this.cmdDirty = false
+      if (this.returnFocusOnPrompt) {
+        this.returnFocusOnPrompt = false
+        this.setFocus('panel')
+      }
+      break
+    case 'busy':
+      if (isActive) this.cmdDirty = false
+      this.updateSession(id, { busy: true })
+      break
+    case 'loc': {
+      // Our own cd (set optimistically) is no news; that matters inside an archive, where the shell
+      // stays in the archive's folder and the panel must not follow it there.
+      const own = samePath(e.path, this.shells.get(id) ?? '')
+      this.shells.set(id, e.path)
+      this.updateSession(id, { location: e.path })
+      if (isActive && !own && !samePath(this.panel().path, e.path)) void this.load(this.state.active, e.path, { cd: false })
+      break
+    }
+    case 'exit':
+      // A session we closed ourselves is already gone: its exit is no news.
+      if (!this.session(id)) break
+      if (this.state.sessions.length > 1) this.removeSession(id)
+      else this.set({ ready: false, message: `pwsh exited (code ${e.code}). Close the window or restart the app.` })
+      break
+    case 'log':
+      console.warn('[bridge]', e.message)
+      break
+    case 'jobs':
+      this.onJobs(id, e.jobs)
+      break
+    case 'network':
+      for (const side of ['left', 'right'] as const) if (this.state[side].provider === 'Network') void this.reload(side)
+      break
+    case 'progress':
+      this.updateSession(id, { progress: e.bars })
+      break
+    case 'keys':
+      // Every session loads keys.ps1; the active one's (the one just started or reloaded) counts.
+      if (isActive) this.onKeys(e.def)
+      break
+    case 'admin':
+      this.updateSession(id, { admin: e.running })
+      break
+    case 'list':
+      this.closeContextMenu()
+      this.set({
+        list: { title: e.title, provider: e.provider, items: e.items, format: e.format, cursor: 0, selected: new Set() },
+        focus: 'panel',
+      })
+      this.scheduleSelection()
+      break
+    case 'select':
+      if (isActive) this.onSelect(e.side === 'other' ? other(this.state.active) : this.state.active, e.names, e.dir, e.add)
+      break
+  }
+}
+
+/** keys.ps1 loaded: it alone defines the keys, unless it defined none (missing or broken file). */
+export function onKeys(this: Store, def: PcKeysDef): void {
+  const km = keymapFromDef(def.keys)
+  const errors = [...def.errors, ...km.errors]
+  const known = new Set([...Object.keys(this.actions), ...def.commands.map((c) => c.name)])
+  const check = (action: string | undefined, where: string): void => {
+    if (action && !known.has(action)) errors.push(`unknown action '${action}' (${where})`)
+  }
+  for (const [chord, action] of km.map) if (!action.startsWith('ps:')) check(action, chord)
+  for (const m of def.menu) check(m.action, `menu '${m.title}'`)
+
+  if (km.map.size > 0) {
+    this.keymap = km.map
+    this.keyScripts = km.scripts
+    this.set({ keysDef: def, keyTitles: km.titles })
+  } else if (this.state.keysDef && this.state.keysDef.keys.length > 0) {
+    // A reload of a broken file (syntax error): keep the keys that work until it is fixed.
+    errors.push('no keys defined, keeping the previous ones')
+  } else {
+    this.keymap = defaultKeymap()
+    this.keyScripts = []
+    this.set({ keysDef: def, keyTitles: new Map() })
+    errors.push('no keys defined, using the built-in ones')
+  }
+  if (errors.length > 0) {
+    for (const err of errors) console.warn('[keys.ps1]', err)
+    this.flash(`keys.ps1: ${errors[0]}${errors.length > 1 ? ` (+${errors.length - 1} more, see the terminal)` : ''}`)
+    // The terminal shows pwsh's own errors already; list ours there too.
+    const lines = errors.map((x) => `  ${x}`).join('\n')
+    void this.run(`Write-Warning ${ps.q(`keys.ps1 problems:\n${lines}`)}`, { kind: 'silent' })
+  }
+}
+
+/** A job that just finished may have changed files: refresh both panels and say how it ended. */
+export function onJobs(this: Store, id: number, jobs: JobInfo[]): void {
+  const before = new Map((this.session(id)?.jobs ?? []).map((j) => [j.id, j]))
+  const finished = jobs.filter((j) => {
+    if (isJobActive(j.state)) return false
+    const b = before.get(j.id)
+    // A short job can finish before it is first seen.
+    return b ? isJobActive(b.state) : j.ended > Date.now() - 5000
+  })
+  this.updateSession(id, { jobs })
+  if (finished.length === 0) return
+  void this.reload('left')
+  void this.reload('right')
+  const j = finished[0]
+  const how =
+    j.state === 'Completed' && j.errors > 0
+      ? `completed with ${j.errors} error${j.errors > 1 ? 's' : ''}`
+      : j.state === 'Stopped'
+        ? 'cancelled'
+        : j.state.toLowerCase()
+  this.flash(`Job "${j.name}" ${how}${j.error ? `: ${j.error}` : ''}`)
+}
+
+export function toggleJobs(this: Store, open = !this.state.jobsOpen): void {
+  this.set({ jobsOpen: open })
+}
+
+export function stopJob(this: Store, id: number): void {
+  window.pc.request('jobStop', { job: id }).catch((e: Error) => this.flash(e.message))
+}
+
+export function clearJobs(this: Store): void {
+  void this.run(ps.CLEAR_JOBS, { kind: 'silent' })
+}
+
+/** Palette "Check for updates": the result flashes in the top bar. */
+export async function checkUpdate(this: Store): Promise<void> {
+  const update = await window.pc.checkUpdate()
+  this.set({ update })
+  if (update.status === 'ready') this.installUpdate()
+  else this.flash(updateText(update))
+}
+
+/** A downloaded update: confirm, since the restart ends the pwsh session and whatever runs in it. */
+export function installUpdate(this: Store): void {
+  const u = this.state.update
+  if (u.status !== 'ready') return this.flash(updateText(u))
+  this.openDialog({
+    kind: 'confirm',
+    title: 'Restart to update',
+    message: `pwshCommander ${u.version} is ready. Restart now to install it? The PowerShell sessions end, with anything still running in them, and a new one starts in the new version.`,
+    confirmLabel: 'Restart',
+    onConfirm: () => void window.pc.installUpdate(),
+  })
+}
+
+/** A new pwsh session in the active panel's folder; it becomes the active one. */
+export async function newSession(this: Store): Promise<void> {
+  if (!this.started) return
+  const p = this.panel()
+  const cwd = p.provider === 'FileSystem' ? p.path : p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : ''
+  try {
+    const id = await window.pc.newSession(this.termSize.cols, this.termSize.rows, cwd)
+    this.shells.set(id, '')
+    this.set({ sessions: [...this.state.sessions, newSessionInfo(++this.sessionKey, id, p.path)] })
+    this.switchSession(id)
+  } catch (e) {
+    this.flash((e as Error).message)
+  }
+}
+
+/** Shows session id in the terminal; the active panel goes to its location, the other stays. */
+export function switchSession(this: Store, id: number, focusTerminal = true): void {
+  const s = this.session(id)
+  if (!s) return
+  if (id !== this.state.activeSession) {
+    window.pc.activateSession(id)
+    this.cmdDirty = false
+    this.returnFocusOnPrompt = false
+    this.set({ activeSession: id, ...mirrored(s) })
+    const loc = this.shells.get(id) || s.location
+    if (loc && !samePath(this.panel().path, loc)) void this.load(this.state.active, loc, { cd: false })
+    // $sel, $cur… live in each session: the new one gets the current selection.
+    this.scheduleSelection()
+  }
+  if (focusTerminal) this.setFocus('terminal')
+}
+
+/** The next (1) or previous (-1) session, wrapping around. */
+export function cycleSession(this: Store, step: 1 | -1): void {
+  const list = this.state.sessions
+  if (list.length < 2) return
+  const i = list.findIndex((s) => s.id === this.state.activeSession)
+  this.switchSession(list[(i + step + list.length) % list.length].id)
+}
+
+/** Ends a session (asks first while a command runs in it). The last one cannot be closed. */
+export function closeSession(this: Store, id: number = this.state.activeSession): void {
+  const s = this.session(id)
+  if (!s) return
+  if (this.state.sessions.length < 2) return this.flash('The last PowerShell session cannot be closed')
+  const close = (): void => {
+    void window.pc.closeSession(id)
+    this.removeSession(id)
+  }
+  if (!s.busy) return close()
+  this.openDialog({
+    kind: 'confirm',
+    title: 'Close session',
+    message: 'A command is still running in this PowerShell session. Close it anyway? The command is stopped.',
+    detail: s.location,
+    confirmLabel: 'Close session',
+    danger: true,
+    onConfirm: close,
+  })
+}
+
+/** Drops a session that is gone (closed or exited); a neighbour takes over if it was active. */
+export function removeSession(this: Store, id: number): void {
+  const list = this.state.sessions
+  const i = list.findIndex((s) => s.id === id)
+  if (i < 0) return
+  if (id === this.state.activeSession && list.length > 1) this.switchSession(list[i + 1 < list.length ? i + 1 : i - 1].id, false)
+  this.set({ sessions: this.state.sessions.filter((s) => s.id !== id) })
+  this.shells.delete(id)
+  this.terminals.delete(id)
+  this.termBuffers.delete(id)
+}

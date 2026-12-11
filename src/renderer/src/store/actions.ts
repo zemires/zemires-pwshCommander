@@ -1,0 +1,298 @@
+import { joinPath, samePath, UP } from '../lib/entries'
+import { keyHints } from '../lib/keys'
+import * as cursorModel from '../lib/cursor'
+import * as ps from '../lib/ps'
+import { type MenuItem, other } from './types'
+import type { Store } from './index'
+
+/** Labels for the command palette. */
+export const ACTION_TITLES: Record<string, string> = {
+  view: 'View file',
+  edit: 'Edit file',
+  copy: 'Copy',
+  move: 'Move / rename',
+  pack: 'Pack into zip archive',
+  unpack: 'Unpack zip archives',
+  rename: 'Rename in place',
+  toggleSelectSize: 'Select and calculate folder size',
+  mkdir: 'New folder',
+  delete: 'Delete (as set in Settings)',
+  deletePermanent: 'Delete the other way (Shift)',
+  drivesLeft: 'Drives: left panel',
+  drivesRight: 'Drives: right panel',
+  find: 'Find files',
+  swapPanels: 'Swap panels',
+  openInOther: 'Open in other panel',
+  reread: 'Reread',
+  selectMask: 'Expand selection (by mask)',
+  deselectMask: 'Shrink selection (by mask)',
+  invertSelection: 'Invert selection',
+  selectAll: 'Select all',
+  deselectAll: 'Deselect all',
+  sortName: 'Sort by name',
+  sortExt: 'Sort by extension',
+  sortTime: 'Sort by time',
+  sortSize: 'Sort by size',
+  hotlist: 'Directory hotlist',
+  toggleHidden: 'Show / hide hidden files',
+  toggleView: 'Switch view: normal / PowerShell format',
+  toggleTerminal: 'Focus terminal / panels',
+  settings: 'Settings',
+  about: 'About pwshCommander',
+  jobs: 'Background jobs',
+  quickFilter: 'Quick filter',
+  quickSearch: 'Quick search',
+  clearFilter: 'Clear quick filter',
+  clearJobs: 'Clear finished jobs',
+  contextMenu: 'Item menu',
+  shellMenu: 'Windows context menu',
+  properties: 'Properties (Windows)',
+  editKeys: 'Edit key mappings and menu (keys.ps1)',
+  viewDefaultKeys: 'View default key mappings and menu',
+  reloadKeys: 'Reload key mappings and menu',
+  openConfig: 'Open config.json',
+  root: 'Go to root',
+  adminRun: 'Run as administrator… (Invoke-PcAdmin)',
+  stopAdmin: 'Stop administrator helper',
+  checkUpdate: 'Check for updates',
+  installUpdate: 'Restart to update',
+  newSession: 'New PowerShell session (terminal tab)',
+  closeSession: 'Close PowerShell session',
+  nextSession: 'Next PowerShell session',
+  prevSession: 'Previous PowerShell session',
+}
+
+/** The UI actions by id: what keys, menus and the palette run. */
+export function createActions(s: Store): Record<string, () => void> {
+  return {
+    cursorUp: () => s.moveBy('cursorUp'),
+    cursorDown: () => s.moveBy('cursorDown'),
+    pageUp: () => s.moveBy('pageUp'),
+    pageDown: () => s.moveBy('pageDown'),
+    home: () => s.moveBy('home'),
+    end: () => s.moveBy('end'),
+    switchPanel: () => s.activate(other(s.state.active)),
+
+    toggleSelect: () => {
+      s.toggle(s.state.active, s.panel().cursor)
+      s.moveCursor(s.panel().cursor + 1)
+    },
+    /** Space (TC): like Ins, and a folder under the cursor also gets its size calculated. */
+    toggleSelectSize: () => {
+      const side = s.state.active
+      const cursor = s.panel().cursor
+      s.toggle(side, cursor)
+      s.calcDirSize(side, cursor)
+      s.moveCursor(cursor + 1)
+    },
+    selectDown: () => {
+      s.toggle(s.state.active, s.panel().cursor)
+      s.moveCursor(s.panel().cursor + 1)
+    },
+    selectUp: () => {
+      s.toggle(s.state.active, s.panel().cursor)
+      s.moveCursor(s.panel().cursor - 1)
+    },
+    selectPageUp: () => s.selectTo(s.moveTarget('pageUp')),
+    selectPageDown: () => s.selectTo(s.moveTarget('pageDown')),
+    selectHome: () => s.selectTo(s.moveTarget('home')),
+    selectEnd: () => s.selectTo(s.moveTarget('end')),
+    selectAll: () => s.selectWhere(() => true, true),
+    deselectAll: () => s.setPanel(s.state.active, { selected: new Set() }),
+    invertSelection: () => s.setPanel(s.state.active, { selected: cursorModel.invertSelection(s.panelModel(s.state.active)) }),
+    selectMask: () => s.maskDialog(true),
+    deselectMask: () => s.maskDialog(false),
+
+    open: () => {
+      if (s.cmdDirty) {
+        s.cmdDirty = false
+        window.pc.ptyWrite(s.state.activeSession, '\r')
+        return
+      }
+      const p = s.panel()
+      const e = s.cursorEntry()
+      if (!e) return
+      if (e === UP) return s.actions.parent()
+      // Folders, and zip archives, which open like folders.
+      if (e.d || (p.provider === 'FileSystem' && /\.zip$/i.test(e.n))) return void s.load(s.state.active, joinPath(p.path, e.n))
+      if (p.provider === 'Archive') return void s.run(ps.archiveOpenCmd(joinPath(p.path, e.n)))
+      if (p.provider !== 'FileSystem') return s.actions.view()
+      const { script, terminal } = ps.openCmd(e.n, samePath(p.path, s.shellLocation) ? null : p.path)
+      s.run(script, { terminal })
+    },
+    openWith: () => {
+      const e = s.cursorEntry()
+      if (!e || e === UP || e.d) return
+      const path = joinPath(s.panel().path, e.n)
+      s.run(s.panel().provider === 'Archive' ? ps.archiveOpenCmd(path) : `Invoke-Item -LiteralPath ${ps.q(path)}`)
+    },
+    parent: () => {
+      const p = s.panel()
+      if (!p.parent) return
+      const leaf = p.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+      void s.load(s.state.active, p.parent, { focusName: leaf })
+    },
+    root: () => {
+      const p = s.panel()
+      const m = /^(.*?:\\|\\\\[^\\]+\\[^\\]+\\?)/.exec(p.path)
+      if (m) void s.load(s.state.active, m[1])
+    },
+    reread: () => {
+      void s.reload('left')
+      void s.reload('right')
+    },
+
+    view: () => s.viewItem(),
+    edit: () => {
+      const e = s.cursorEntry()
+      if (!e || e === UP || e.d) return
+      if (s.panel().provider === 'Archive') return s.flash('Files inside an archive cannot be edited: copy them out first (F5)')
+      const c = s.state.config
+      s.run(ps.editCmd(c.editor, joinPath(s.panel().path, e.n)), { terminal: c.editorInTerminal })
+    },
+
+    copy: () => s.transfer('copy'),
+    move: () => s.transfer('move'),
+    pack: () => s.pack(),
+    unpack: () => s.unpack(),
+    delete: () => s.remove(s.permanentDelete(false)),
+    deletePermanent: () => s.remove(s.permanentDelete(true)),
+    mkdir: () => {
+      const side = s.state.active
+      s.openDialog({
+        kind: 'input',
+        title: 'New folder',
+        label: 'Folder name',
+        value: '',
+        onSubmit: (name) => {
+          if (!name.trim()) return
+          const p = s.state[side]
+          s.pendingFocus[side] = name.trim().split(/[\\/]/)[0]
+          if (p.provider === 'Archive') return void s.run(ps.archiveMkdirCmd(joinPath(p.path, name.trim())))
+          const target = samePath(p.path, s.shellLocation) ? name.trim() : joinPath(p.path, name.trim())
+          s.run(ps.mkdirCmd(target))
+        },
+      })
+    },
+    rename: () => {
+      const e = s.cursorEntry()
+      if (!e || e === UP) return
+      s.setPanel(s.state.active, { renaming: true })
+    },
+    find: () => s.find(),
+
+    drivesLeft: () => s.drives('left'),
+    drivesRight: () => s.drives('right'),
+    openInOther: () => {
+      const p = s.panel()
+      const e = s.cursorEntry()
+      const path = e && e.d ? (e === UP ? p.parent ?? p.path : joinPath(p.path, e.n)) : p.path
+      void s.load(other(s.state.active), path, { cd: false })
+    },
+    swapPanels: () => {
+      const { left, right } = s.state
+      s.set({ left: right, right: left })
+      s.scheduleSelection()
+      s.syncShell()
+    },
+
+    nameToCmd: () => {
+      const e = s.cursorEntry()
+      if (e && e !== UP) s.putOnCommandLine(ps.cmdLineToken(e.n))
+    },
+    pathToCmd: () => {
+      const e = s.cursorEntry()
+      if (e && e !== UP) s.putOnCommandLine(ps.cmdLineToken(joinPath(s.panel().path, e.n)))
+    },
+    dirToCmd: () => s.putOnCommandLine(ps.cmdLineToken(s.panel().path)),
+    paste: () => s.pasteToCommandLine(),
+
+    sortName: () => s.sortBy('name'),
+    sortExt: () => s.sortBy('ext'),
+    sortTime: () => s.sortBy('time'),
+    sortSize: () => s.sortBy('size'),
+    // The choice is saved, like the Settings checkbox.
+    toggleHidden: () => void s.saveConfig({ showHidden: !s.state.showHidden }),
+    toggleView: () => s.toggleView(),
+
+    hotlist: () => {
+      const side = s.state.active
+      const items: MenuItem[] = s.state.config.hotlist.map((path) => ({ label: path, run: () => void s.load(side, path) }))
+      items.push({ label: 'Edit hotlist in config.json…', run: () => void window.pc.openConfig() })
+      s.openDialog({ kind: 'menu', title: 'Directory hotlist', items, filter: items.length > 8 })
+    },
+    toggleTerminal: () => s.setFocus(s.state.focus === 'terminal' ? 'panel' : 'terminal'),
+    openConfig: () => void window.pc.openConfig(),
+    settings: () => s.openDialog({ kind: 'settings', title: 'Settings' }),
+    about: () => s.openDialog({ kind: 'about', title: 'About pwshCommander' }),
+    jobs: () => s.toggleJobs(),
+    quickFilter: () => s.openQuick('filter'),
+    quickSearch: () => s.openQuick('search'),
+    clearFilter: () => s.applyFilter(s.state.active, ''),
+    clearJobs: () => s.clearJobs(),
+    contextMenu: () => {
+      const side = s.state.active
+      const row = document.querySelector(`.panel[data-side="${side}"] .row.is-cursor`)?.getBoundingClientRect()
+      s.openContextMenu(side, undefined, row ? row.left + 24 : 100, row ? row.bottom : 100)
+    },
+    shellMenu: () => {
+      const side = s.state.active
+      const row = document.querySelector(`.panel[data-side="${side}"] .row.is-cursor`)?.getBoundingClientRect()
+      void s.openShellMenu(side, undefined, row ? row.left + 24 : 100, row ? row.bottom : 100)
+    },
+    properties: () => void s.openShellMenu(s.state.active, undefined, 0, 0, false, 'properties'),
+    editKeys: () => void window.pc.openKeys(),
+    viewDefaultKeys: () => {
+      const p = s.state.keysDef?.defaultPath
+      if (p) s.viewPath(p, 'FileSystem', -1)
+      else s.flash('The default keys.ps1 has not loaded yet')
+    },
+    reloadKeys: () => void s.run('. $__pcLoadKeys', { kind: 'silent' }),
+    adminRun: () => s.typeToTerminal('Invoke-PcAdmin {  }\x1b[D\x1b[D'),
+    stopAdmin: () => void s.run('Stop-PcAdmin'),
+    checkUpdate: () => void s.checkUpdate(),
+    installUpdate: () => s.installUpdate(),
+    newSession: () => void s.newSession(),
+    closeSession: () => s.closeSession(),
+    nextSession: () => s.cycleSession(1),
+    prevSession: () => s.cycleSession(-1),
+    commandPalette: () => {
+      const keyFor = keyHints(s.keymap)
+      const scripted = [...s.keymap].filter(([, a]) => a.startsWith('ps:'))
+      const items: MenuItem[] = [
+        ...(s.state.keysDef?.commands ?? []).map((c) => ({
+          label: c.title || c.name,
+          hint: keyFor.get(c.name) ?? 'command',
+          run: () => s.runBinding(c),
+        })),
+        ...scripted.map(([chord, a]) => ({
+          label: s.keyScripts[Number(a.slice(3))]?.title || `PowerShell on ${chord}`,
+          hint: chord,
+          run: () => s.dispatch(a),
+        })),
+        ...Object.entries(ACTION_TITLES).map(([id, label]) => ({ label, hint: keyFor.get(id), run: () => s.dispatch(id) })),
+      ]
+      s.openDialog({ kind: 'menu', title: 'Commands', items, filter: true })
+    },
+  }
+}
+
+/** A UI action id, a keys.ps1 command name, or "ps:<n>" (a Set-PcKey scriptblock). */
+export function dispatch(this: Store, action: string): void {
+  if (action.startsWith('ps:')) {
+    const b = this.keyScripts[Number(action.slice(3))]
+    if (b) this.runBinding(b)
+    return
+  }
+  const fn = (this.actions as Record<string, (() => void) | undefined>)[action]
+  if (fn) return fn()
+  const c = this.state.keysDef?.commands.find((x) => x.name === action)
+  if (c) this.runBinding(c)
+  else this.flash(`Unknown action: ${action}`)
+}
+
+/** PowerShell from keys.ps1: typed in the terminal (history), or silent. */
+export function runBinding(this: Store, b: { script?: string; action?: string; silent?: boolean; terminal?: boolean }): void {
+  if (b.action) return this.dispatch(b.action)
+  if (b.script) void this.run(b.script, { terminal: b.terminal, kind: b.silent ? 'silent' : 'typed' })
+}

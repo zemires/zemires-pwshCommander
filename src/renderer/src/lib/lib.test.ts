@@ -31,6 +31,7 @@ import { adminCmd, isAdminCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { sessionLabel } from './sessions'
+import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
 
 describe('exactSize', () => {
   it('groups the digits and names the unit', () => {
@@ -612,5 +613,65 @@ describe('keys.ps1 creation', () => {
     expect(isOldFullCopy(old)).toBe(true)
     expect(isOldFullCopy(USER_KEYS_TEMPLATE)).toBe(false)
     expect(isOldFullCopy(buildUserKeys({ keys: { F3: 'edit' } }))).toBe(false)
+  })
+})
+
+describe('cursor model (panels and the list popup)', () => {
+  // A panel: ".." first (not selectable), selection by name.
+  const names = ['..', 'a', 'b', 'c', 'd']
+  const panel = (cursor: number, selected: string[] = []): CursorModel<string> => ({
+    count: names.length,
+    cursor,
+    selected: new Set(selected),
+    key: (i) => (i > 0 && i < names.length ? names[i] : undefined),
+  })
+  // The list popup: selection by index.
+  const list = (count: number, cursor: number, selected: number[] = []): CursorModel<number> => ({
+    count,
+    cursor,
+    selected: new Set(selected),
+    key: (i) => (i >= 0 && i < count ? i : undefined),
+  })
+
+  it('moves and clamps the cursor', () => {
+    expect(moveTarget('cursorUp', 3, 10, 4)).toBe(2)
+    expect(moveTarget('cursorDown', 3, 10, 4)).toBe(4)
+    expect(moveTarget('pageUp', 3, 10, 4)).toBe(-1)
+    expect(moveTarget('pageDown', 3, 10, 4)).toBe(7)
+    expect(moveTarget('home', 3, 10, 4)).toBe(0)
+    expect(moveTarget('end', 3, 10, 4)).toBe(9)
+    expect(clampCursor(-1, 10)).toBe(0)
+    expect(clampCursor(12, 10)).toBe(9)
+    expect(clampCursor(5, 0)).toBe(0)
+  })
+
+  it('toggles an item, never ".." or a missing one', () => {
+    expect([...toggleAt(panel(1), 2)!]).toEqual(['b'])
+    expect([...toggleAt(panel(1, ['b']), 2)!]).toEqual([])
+    expect(toggleAt(panel(0), 0)).toBeNull()
+    expect(toggleAt(panel(0), 9)).toBeNull()
+    expect([...toggleAt(list(3, 0, [1]), 2)!]).toEqual([1, 2])
+    expect(toggleAt(list(3, 0), 3)).toBeNull()
+  })
+
+  it('adds ranges in either direction, skipping ".." and stopping at the end', () => {
+    expect([...selectRange(panel(0), 0, 2)].sort()).toEqual(['a', 'b'])
+    expect([...selectRange(panel(4, ['a']), 4, 3)].sort()).toEqual(['a', 'c', 'd'])
+    expect([...selectRange(list(4, 1), 1, 99)]).toEqual([1, 2, 3])
+    expect([...selectRange(list(0, 0), 0, 3)]).toEqual([])
+  })
+
+  it('selects to an index (Shift+Home/End/PgUp/PgDn) and moves the cursor there', () => {
+    expect(selectTo(panel(2), 99)).toEqual({ cursor: 4, selected: new Set(['b', 'c', 'd']) })
+    expect(selectTo(panel(2), -5)).toEqual({ cursor: 0, selected: new Set(['a', 'b']) })
+    expect(selectTo(list(5, 3, [0]), 1)).toEqual({ cursor: 1, selected: new Set([0, 1, 2, 3]) })
+    expect(selectTo(list(0, 0), 3)).toBeNull()
+  })
+
+  it('selects all and inverts, ".." never', () => {
+    expect([...allKeys(panel(0))]).toEqual(['a', 'b', 'c', 'd'])
+    expect([...invertSelection(panel(0, ['a', 'c']))]).toEqual(['b', 'd'])
+    expect([...allKeys(list(3, 0))]).toEqual([0, 1, 2])
+    expect([...invertSelection(list(3, 0, [1]))]).toEqual([0, 2])
   })
 })
