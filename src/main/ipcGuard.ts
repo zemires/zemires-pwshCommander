@@ -1,0 +1,120 @@
+// Defense in depth for IPC from the renderer: who may call, and what the arguments must look like.
+// Pure (no Electron imports), so it is unit-tested in ipcGuard.test.ts.
+
+import { DEFAULT_CONFIG, type Config } from '../shared/config'
+import type { BridgeOp, IconRequest, PanelSnapshot } from '../shared/protocol'
+
+/** A call whose arguments do not have the expected shape. */
+export class IpcArgError extends TypeError {}
+
+/**
+ * The bridge ops the renderer may send through `IPC.request`. `icons` and `shellMenu` are not among them:
+ * main sends those itself (shellMenu needs the HWND and screen pixels only main knows).
+ */
+export const RENDERER_OPS = ['list', 'drives', 'read', 'dirSize', 'run', 'cd', 'media', 'jobStop'] as const satisfies readonly BridgeOp[]
+export type RendererOp = (typeof RENDERER_OPS)[number]
+
+export function rendererOp(v: unknown): RendererOp {
+  if (typeof v === 'string' && (RENDERER_OPS as readonly string[]).includes(v)) return v as RendererOp
+  throw new IpcArgError(`Bridge op not allowed: ${String(v)}`)
+}
+
+/** An integer in [min, max]. */
+export function int(v: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw new IpcArgError(`Expected an integer in ${min}..${max}`)
+  return v
+}
+
+/** A finite number (window coordinates). */
+export function num(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new IpcArgError('Expected a finite number')
+  return v
+}
+
+export function str(v: unknown): string {
+  if (typeof v !== 'string') throw new IpcArgError('Expected a string')
+  return v
+}
+
+export function optStr(v: unknown): string | undefined {
+  return v === undefined || v === null ? undefined : str(v)
+}
+
+export function optBool(v: unknown): boolean | undefined {
+  if (v === undefined || v === null) return undefined
+  if (typeof v !== 'boolean') throw new IpcArgError('Expected a boolean')
+  return v
+}
+
+export function strArray(v: unknown): string[] {
+  if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) throw new IpcArgError('Expected an array of strings')
+  return v
+}
+
+/** A plain object (not null, not an array). */
+export function obj(v: unknown): Record<string, unknown> {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new IpcArgError('Expected an object')
+  return v as Record<string, unknown>
+}
+
+/** Terminal size in character cells. */
+export const cells = (v: unknown): number => int(v, 1, 10_000)
+
+export function panelSnapshot(v: unknown): PanelSnapshot {
+  const o = obj(v)
+  return {
+    dir: str(o.dir),
+    provider: str(o.provider),
+    selected: strArray(o.selected),
+    cursor: o.cursor === null ? null : str(o.cursor),
+  }
+}
+
+const ICON_KINDS: readonly string[] = ['ext', 'dir', 'path']
+
+export function iconRequests(v: unknown): IconRequest[] {
+  if (!Array.isArray(v)) throw new IpcArgError('Expected an array of icon requests')
+  return v.map((x) => {
+    const o = obj(x)
+    const kind = str(o.kind)
+    if (!ICON_KINDS.includes(kind)) throw new IpcArgError(`Unknown icon kind: ${kind}`)
+    return { key: str(o.key), path: str(o.path), kind: kind as IconRequest['kind'] }
+  })
+}
+
+/**
+ * A config patch keeps only known settings whose value has the default's type (mergeConfig clamps the
+ * ranges when the file is read).
+ */
+export function configPatch(v: unknown): Partial<Config> {
+  const o = obj(v)
+  const out: Record<string, unknown> = {}
+  for (const [k, def] of Object.entries(DEFAULT_CONFIG)) {
+    if (!(k in o)) continue
+    const x = o[k]
+    const ok = Array.isArray(def) ? Array.isArray(x) && x.every((s) => typeof s === 'string') : typeof x === typeof def
+    if (!ok) throw new IpcArgError(`Invalid value for ${k}`)
+    out[k] = x
+  }
+  return out as Partial<Config>
+}
+
+/** A URL without its query and fragment, for comparing the page a frame shows. */
+function base(u: URL): string {
+  return `${u.protocol}//${u.host}${u.pathname}`
+}
+
+/**
+ * Whether a frame URL is the app's own page: the dev server's origin under HMR, else exactly the packaged
+ * renderer's index.html (a file: URL).
+ */
+export function isAppUrl(url: string | undefined, app: { devUrl?: string; fileUrl: string }): boolean {
+  if (!url) return false
+  try {
+    const u = new URL(url)
+    if (app.devUrl) return u.origin === new URL(app.devUrl).origin
+    return u.protocol === 'file:' && base(u).toLowerCase() === base(new URL(app.fileUrl)).toLowerCase()
+  } catch {
+    return false
+  }
+}

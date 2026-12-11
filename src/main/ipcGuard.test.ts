@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+import * as v from './ipcGuard'
+
+const fileUrl = 'file:///C:/Program%20Files/pwshCommander/resources/app.asar/out/renderer/index.html'
+
+describe('IPC sender check', () => {
+  it('accepts only the built index.html when there is no dev server', () => {
+    expect(v.isAppUrl(fileUrl, { fileUrl })).toBe(true)
+    expect(v.isAppUrl(`${fileUrl}#x`, { fileUrl })).toBe(true)
+    expect(v.isAppUrl('file:///C:/Users/x/evil.html', { fileUrl })).toBe(false)
+    expect(v.isAppUrl('https://example.com/', { fileUrl })).toBe(false)
+    expect(v.isAppUrl(undefined, { fileUrl })).toBe(false)
+    expect(v.isAppUrl('', { fileUrl })).toBe(false)
+  })
+
+  it('accepts the dev server origin under HMR, and nothing else', () => {
+    const app = { fileUrl, devUrl: 'http://localhost:5173' }
+    expect(v.isAppUrl('http://localhost:5173/', app)).toBe(true)
+    expect(v.isAppUrl('http://localhost:5173/index.html?t=1', app)).toBe(true)
+    expect(v.isAppUrl('http://localhost:5174/', app)).toBe(false)
+    expect(v.isAppUrl('https://example.com/', app)).toBe(false)
+    expect(v.isAppUrl(fileUrl, app)).toBe(false)
+  })
+})
+
+describe('IPC argument shapes', () => {
+  it('allows only the renderer bridge ops', () => {
+    expect(v.rendererOp('list')).toBe('list')
+    expect(v.rendererOp('run')).toBe('run')
+    expect(() => v.rendererOp('shellMenu')).toThrow(v.IpcArgError)
+    expect(() => v.rendererOp('icons')).toThrow(v.IpcArgError)
+    expect(() => v.rendererOp('toString')).toThrow(v.IpcArgError)
+    expect(() => v.rendererOp(1)).toThrow(v.IpcArgError)
+  })
+
+  it('checks numbers and strings', () => {
+    expect(v.cells(80)).toBe(80)
+    expect(() => v.cells(0)).toThrow()
+    expect(() => v.cells(1.5)).toThrow()
+    expect(() => v.int('1')).toThrow()
+    expect(() => v.int(-1)).toThrow()
+    expect(v.num(-3.5)).toBe(-3.5)
+    expect(() => v.num(Number.NaN)).toThrow()
+    expect(() => v.str(1)).toThrow()
+    expect(v.optStr(undefined)).toBeUndefined()
+    expect(v.optBool(null)).toBeUndefined()
+    expect(() => v.optBool('yes')).toThrow()
+    expect(v.strArray(['a', 'b'])).toEqual(['a', 'b'])
+    expect(() => v.strArray(['a', 1])).toThrow()
+    expect(() => v.strArray('a')).toThrow()
+    expect(() => v.obj([])).toThrow()
+    expect(() => v.obj(null)).toThrow()
+  })
+
+  it('checks panel snapshots and icon requests', () => {
+    const snap = { dir: 'C:\\', provider: 'FileSystem', selected: ['C:\\a'], cursor: null }
+    expect(v.panelSnapshot({ ...snap, extra: 1 })).toEqual(snap)
+    expect(() => v.panelSnapshot({ ...snap, selected: [1] })).toThrow()
+    expect(v.iconRequests([{ key: '.txt', path: 'a.txt', kind: 'ext' }])).toEqual([{ key: '.txt', path: 'a.txt', kind: 'ext' }])
+    expect(() => v.iconRequests([{ key: '.txt', path: 'a.txt', kind: 'exe' }])).toThrow()
+  })
+
+  it('keeps only known config settings of the right type', () => {
+    expect(v.configPatch({ showHidden: true, unknown: 'x', hotlist: ['C:\\'] })).toEqual({ showHidden: true, hotlist: ['C:\\'] })
+    expect(() => v.configPatch({ showHidden: 'yes' })).toThrow()
+    expect(() => v.configPatch({ hotlist: [1] })).toThrow()
+  })
+})

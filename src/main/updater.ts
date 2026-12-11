@@ -30,11 +30,14 @@ export class Updater {
     return this.state
   }
 
-  /** Starts checking when the app is packaged with an update URL (or PWSHCMD_UPDATE_URL is set). */
+  /**
+   * Starts checking when the app is packaged with an update URL, or PWSHCMD_UPDATE_URL is set (packaged:
+   * only a loopback one, see resolveFeedUrl).
+   */
   start(): void {
     const yml = join(process.resourcesPath, 'app-update.yml')
     const shipped = app.isPackaged && existsSync(yml) ? readFileSync(yml, 'utf8') : undefined
-    this.feedUrl = app.isPackaged || process.env.PWSHCMD_UPDATE_URL ? resolveFeedUrl(process.env, shipped) : undefined
+    this.feedUrl = app.isPackaged || process.env.PWSHCMD_UPDATE_URL ? resolveFeedUrl(process.env, shipped, app.isPackaged) : undefined
     if (!this.feedUrl) return
 
     // The NSIS updater reads app-update.yml again while downloading; give a build without one its own.
