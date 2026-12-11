@@ -198,6 +198,7 @@ export function find(this: Store): void {
     options: { ...this.lastFind, paths: p.path },
     onSubmit: (o, onlySelected) => {
       this.lastFind = o
+      this.findList = { title: ps.findListTitle(o), text: ps.viewerFindText(o) }
       // "Search in" takes several folders separated by ';'.
       const typed = o.paths.split(';').map((s) => s.trim()).filter(Boolean)
       const paths = onlySelected && p.selected.size > 0 ? '$selPaths' : typed.map(ps.q).join(',') || ps.q(p.path)

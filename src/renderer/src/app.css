@@ -869,6 +869,36 @@ kbd {
 
 .viewer { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .viewer-meta { margin: 0 0 var(--sp-2); font-size: var(--fs-caption); color: var(--text-muted); }
+.viewer-bar { display: flex; align-items: center; gap: var(--sp-3); margin: 0 0 var(--sp-2); }
+.viewer-bar > .viewer-meta { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-find { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
+.viewer-find > .input { width: 220px; height: 28px; }
+.viewer-find-count {
+  min-width: 64px;
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.viewer-find-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--text-body);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.viewer-find-btn svg { width: 16px; height: 16px; }
+.viewer-find-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--border-strong); }
+.viewer-find-btn:focus-visible { outline: none; border-color: var(--accent); }
+.viewer-find-btn:disabled { color: var(--text-muted); opacity: 0.5; cursor: default; }
+/* Matches (CSS Custom Highlight API): all of them faint, the current one in the accent. */
+::highlight(viewer-find) { background-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+::highlight(viewer-find-current) { background-color: var(--accent); color: #000; }
 .viewer-text {
   flex: 1;
   margin: 0;

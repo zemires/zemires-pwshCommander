@@ -245,4 +245,7 @@ export class StoreCore {
     textRegex: false,
     notContaining: false,
   }
+
+  /** The list popup the last search will open (by title) and its text, which the viewer's find box starts with. */
+  findList: { title: string; text: string } | null = null
 }

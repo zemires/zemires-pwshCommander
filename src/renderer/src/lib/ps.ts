@@ -186,8 +186,21 @@ export function showListCmd(expression: string, title: string): string {
  * listing it in the terminal, then $found opens in the list popup.
  */
 export function findAndShowCmd(o: FindOptions): string {
+  return `${findCmd(o)} | Out-Null; ${showListCmd('$' + FIND_VARIABLE, findListTitle(o))}`
+}
+
+/** The title of the list popup a search opens. */
+export function findListTitle(o: FindOptions): string {
   const what = [o.name.trim() || '*', o.text ? `containing "${o.text}"` : ''].filter(Boolean).join(' ')
-  return `${findCmd(o)} | Out-Null; ${showListCmd('$' + FIND_VARIABLE, `Find: ${what}`)}`
+  return `Find: ${what}`
+}
+
+/**
+ * What the viewer's find box starts with for files from a search's list: its text, when that is a plain text
+ * the files contain (not a regular expression, not "NOT containing").
+ */
+export function viewerFindText(o: FindOptions): string {
+  return o.textRegex || o.notContaining ? '' : o.text
 }
 
 /** Text typed into the command line by Ctrl+Enter & co: quote only when needed. */

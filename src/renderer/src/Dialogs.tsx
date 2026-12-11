@@ -3,6 +3,7 @@ import { store, type Dialog, type MenuItem } from './store'
 import { useStore } from './useStore'
 import { formatBytes } from './lib/entries'
 import { languageFor } from './lib/languages'
+import { FIND_LIMIT, findAll, matchFrom, stepMatch } from './lib/textFind'
 import { Settings } from './Settings'
 import { About } from './About'
 import { FindDialog } from './FindDialog'
@@ -278,6 +279,101 @@ function duration(seconds: number): string {
   return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`
 }
 
+interface TextFind {
+  query: string
+  setQuery: (q: string) => void
+  /** Matches found (at most FIND_LIMIT), the current one's index (-1: none) and whether the limit cut them off. */
+  count: number
+  current: number
+  capped: boolean
+  step: (dir: 1 | -1) => void
+}
+
+/**
+ * Find in the viewer's text. Matches are marked with the CSS Custom Highlight API (`::highlight(viewer-find)`),
+ * so the DOM, plain or highlight.js markup, is never changed. Offsets count in the text as the element holds
+ * it: highlight.js markup is parsed as HTML, which turns CRLF and lone CR into LF.
+ */
+function useTextFind(
+  pre: React.RefObject<HTMLPreElement | null>,
+  text: string | null,
+  markup: boolean,
+  initial = '',
+): TextFind {
+  // `text` is the file the index belongs to: another file (PgUp/PgDn) starts again at its first match.
+  const [search, setSearch] = useState({ query: initial, index: 0, text: null as string | null })
+  const domText = useMemo(() => (text === null ? '' : markup ? text.replace(/\r\n?/g, '\n') : text), [text, markup])
+  const starts = useMemo(() => findAll(domText, search.query), [domText, search.query])
+  const index = search.text === text ? search.index : 0
+  const current = index < starts.length ? index : starts.length ? 0 : -1
+  // Where a changed query continues from: the current match, so typing more keeps it while it still matches.
+  const anchor = useRef(0)
+  const ranges = useRef<Range[]>([])
+  useEffect(() => {
+    const el = pre.current
+    ranges.current = el ? rangesAt(el, starts, search.query.length) : []
+    if (ranges.current.length === 0) return
+    CSS.highlights.set('viewer-find', new Highlight(...ranges.current))
+    return () => {
+      CSS.highlights.delete('viewer-find')
+    }
+  }, [pre, starts, search.query, markup])
+  useEffect(() => {
+    const range = ranges.current[current]
+    if (!range) return
+    anchor.current = starts[current]
+    const mark = new Highlight(range)
+    mark.priority = 1
+    CSS.highlights.set('viewer-find-current', mark)
+    if (pre.current) scrollToRange(pre.current, range)
+    return () => {
+      CSS.highlights.delete('viewer-find-current')
+    }
+  }, [pre, starts, current, markup])
+  return {
+    query: search.query,
+    setQuery: (query) => setSearch({ query, index: matchFrom(findAll(domText, query), anchor.current), text }),
+    count: starts.length,
+    current,
+    capped: starts.length >= FIND_LIMIT,
+    step: (dir) => setSearch((s) => ({ ...s, index: stepMatch(starts.length, current, dir), text })),
+  }
+}
+
+/** DOM ranges for matches of `length` at `starts` (ascending) in the text nodes under `root`. */
+function rangesAt(root: Node, starts: readonly number[], length: number): Range[] {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode() as Text | null
+  let base = 0
+  // Moves to the node holding `offset`: a start belongs to the node it begins, an end to the node it closes.
+  const seek = (offset: number, end: boolean): boolean => {
+    while (node && (end ? base + node.length < offset : base + node.length <= offset)) {
+      base += node.length
+      node = walker.nextNode() as Text | null
+    }
+    return node !== null
+  }
+  const out: Range[] = []
+  for (const s of starts) {
+    if (!seek(s, false) || !node) break
+    const r = new Range()
+    r.setStart(node, s - base)
+    if (!seek(s + length, true) || !node) break
+    r.setEnd(node, s + length - base)
+    out.push(r)
+  }
+  return out
+}
+
+/** Scrolls `box` so the range shows, a third down and in from the left, if it is out of view. */
+function scrollToRange(box: HTMLElement, range: Range): void {
+  const r = range.getBoundingClientRect()
+  const b = box.getBoundingClientRect()
+  const margin = 24
+  if (r.top < b.top + margin || r.bottom > b.bottom - margin) box.scrollTop += r.top - b.top - b.height / 3
+  if (r.left < b.left + margin || r.right > b.right - margin) box.scrollLeft += r.left - b.left - b.width / 3
+}
+
 function Viewer({ d, close }: { d: Of<'viewer'>; close: () => void }): React.JSX.Element {
   const ref = useRef<HTMLPreElement>(null)
   useEffect(() => ref.current?.focus(), [d.head])
@@ -293,11 +389,24 @@ function Viewer({ d, close }: { d: Of<'viewer'>; close: () => void }): React.JSX
     }
   }, [text, d.title])
   const shown = hl && hl.text === text ? hl.result : null
+  const find = useTextFind(ref, text, shown !== null, d.find)
+  const findBox = useRef<HTMLInputElement>(null)
+  const focusFind = (): void => {
+    findBox.current?.focus()
+    findBox.current?.select()
+  }
   return (
     <div
       className="viewer"
       onKeyDown={(e) => {
-        if (e.key === 'Escape' || e.key === 'F3' || e.key === 'q') {
+        if (text !== null && ((e.ctrlKey && e.key.toLowerCase() === 'f') || e.key === 'F7' || e.key === '/')) {
+          e.preventDefault()
+          focusFind()
+        } else if (e.key === 'F3' && find.count > 0) {
+          // As in TC's lister: F3 / Shift+F3 find the next / previous match once there is a search.
+          e.preventDefault()
+          find.step(e.shiftKey ? -1 : 1)
+        } else if (e.key === 'Escape' || e.key === 'F3' || e.key === 'q') {
           e.preventDefault()
           close()
         } else if (e.key === 'PageDown' || e.key === 'PageUp') {
@@ -313,11 +422,70 @@ function Viewer({ d, close }: { d: Of<'viewer'>; close: () => void }): React.JSX
       {!d.error && !d.media && !d.head && <p className="dialog-message">Loading…</p>}
       {d.head && (
         <>
-          <p className="viewer-meta">
-            {formatBytes(d.head.size)} B{d.head.truncated ? ' · showing the first 4 MB' : ''}
-            {shown ? ` · ${shown.language}` : ''}
-            {' · '}Esc to close
-          </p>
+          <div className="viewer-bar">
+            <p className="viewer-meta">
+              {formatBytes(d.head.size)} B{d.head.truncated ? ' · showing the first 4 MB' : ''}
+              {shown ? ` · ${shown.language}` : ''}
+              {' · '}Esc to close
+            </p>
+            {!d.head.binary && (
+              <div className="viewer-find" role="search">
+                <input
+                  ref={findBox}
+                  className="input"
+                  type="search"
+                  placeholder="Find (Ctrl+F)"
+                  aria-label="Find in file"
+                  spellCheck={false}
+                  value={find.query}
+                  onChange={(e) => find.setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === 'F3') {
+                      e.preventDefault()
+                      find.step(e.shiftKey ? -1 : 1)
+                    } else if (e.key === 'Escape' && find.query) {
+                      e.preventDefault()
+                      find.setQuery('')
+                      ref.current?.focus()
+                    } else if (e.key === 'Escape') return // closes the viewer
+                    else if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+                      e.preventDefault()
+                      e.currentTarget.select()
+                    }
+                    // Typed characters (q, /, PgUp…) belong to the box, not to the viewer's keys.
+                    e.stopPropagation()
+                  }}
+                />
+                <span className="viewer-find-count" aria-live="polite">
+                  {find.query ? (find.count ? `${find.current + 1} / ${find.count}${find.capped ? '+' : ''}` : '0 / 0') : ''}
+                </span>
+                <button
+                  type="button"
+                  className="viewer-find-btn"
+                  title="Previous match (Shift+Enter, Shift+F3)"
+                  aria-label="Previous match"
+                  disabled={find.count === 0}
+                  onClick={() => find.step(-1)}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m6 15 6-6 6 6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="viewer-find-btn"
+                  title="Next match (Enter, F3)"
+                  aria-label="Next match"
+                  disabled={find.count === 0}
+                  onClick={() => find.step(1)}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+              </div>
+            )}
+          </div>
           {d.head.binary ? (
             <p className="dialog-message">Binary file. Use F4 or Enter to open it with another program.</p>
           ) : shown ? (
