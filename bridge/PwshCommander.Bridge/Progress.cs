@@ -159,9 +159,9 @@ internal sealed class ProgressUI(PSHostUserInterface inner) : PSHostUserInterfac
     public override int PromptForChoice(string caption, string message, Collection<ChoiceDescription> choices, int defaultChoice) =>
         inner.PromptForChoice(caption, message, choices, defaultChoice);
 
-    public Collection<int> PromptForChoice(string caption, string message, Collection<ChoiceDescription> choices, IEnumerable<int> defaultChoices)
+    public Collection<int> PromptForChoice(string? caption, string? message, Collection<ChoiceDescription> choices, IEnumerable<int>? defaultChoices)
     {
         if (inner is IHostUISupportsMultipleChoiceSelection multi) return multi.PromptForChoice(caption, message, choices, defaultChoices);
-        return [inner.PromptForChoice(caption, message, choices, defaultChoices.FirstOrDefault(-1))];
+        return [inner.PromptForChoice(caption ?? "", message ?? "", choices, defaultChoices?.FirstOrDefault(-1) ?? -1)];
     }
 }
