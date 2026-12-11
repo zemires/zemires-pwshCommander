@@ -515,8 +515,14 @@ describe('PwshSession + bridge', () => {
   describe('jobs', () => {
     const waitForJob = (pred: (j: JobInfo) => boolean, timeout = 20000): Promise<JobInfo> =>
       new Promise((res, rej) => {
-        const timer = setTimeout(() => rej(new Error('timeout waiting for job state')), timeout)
+        // The last states seen, so a timeout says where the job got stuck.
+        let last: Pick<JobInfo, 'name' | 'state' | 'errors' | 'error'>[] = []
+        const timer = setTimeout(() => {
+          s.off('event', on)
+          rej(new Error(`timeout waiting for job state; last jobs: ${JSON.stringify(last)}`))
+        }, timeout)
         const on = (e: BridgeEvent): void => {
+          if (e.t === 'jobs') last = e.jobs.map(({ name, state, errors, error }) => ({ name, state, errors, error }))
           const hit = e.t === 'jobs' ? e.jobs.find(pred) : undefined
           if (hit) {
             clearTimeout(timer)
@@ -548,20 +554,23 @@ describe('PwshSession + bridge', () => {
       mkdirSync(join(src, 'in'), { recursive: true })
       writeFileSync(join(src, 'in', 'f.txt'), 'zipped')
       const zip = join(dir, 'jobzip.zip')
-      const packed = waitForJob((j) => j.name === `Pack jobzip → ${zip}` && j.state === 'Completed')
+      // Wait for the job to end in any state, then check it: a failed job reports its error instead of a timeout.
+      const ended = (name: string): Promise<JobInfo> => waitForJob((j) => j.name === name && ['Completed', 'Failed', 'Stopped'].includes(j.state))
+      const ok = { state: 'Completed', errors: 0 }
+      const packed = ended(`Pack jobzip → ${zip}`)
       expect((await s.request('run', { kind: 'typed', script: ps.jobCmd('Pack', q(src), zip) }))?.success).toBe(true)
-      expect((await packed).errors).toBe(0)
+      expect(await packed).toMatchObject(ok)
 
       const out = join(dir, 'jobunzip')
-      const unpacked = waitForJob((j) => j.name === `Unpack jobzip.zip → ${out}` && j.state === 'Completed')
+      const unpacked = ended(`Unpack jobzip.zip → ${out}`)
       await s.request('run', { kind: 'typed', script: ps.jobCmd('Unpack', q(zip), out) })
-      expect((await unpacked).errors).toBe(0)
+      expect(await unpacked).toMatchObject(ok)
       expect(readFileSync(join(out, 'jobzip', 'in', 'f.txt'), 'utf8')).toBe('zipped')
 
       const out2 = join(dir, 'jobextract')
-      const extracted = waitForJob((j) => j.name === `Extract in → ${out2}` && j.state === 'Completed')
+      const extracted = ended(`Extract in → ${out2}`)
       await s.request('run', { kind: 'typed', script: ps.jobCmd('Extract', q(join(zip, 'jobzip', 'in')), out2) })
-      expect((await extracted).errors).toBe(0)
+      expect(await extracted).toMatchObject(ok)
       expect(readFileSync(join(out2, 'in', 'f.txt'), 'utf8')).toBe('zipped')
     }, 30000)
 
