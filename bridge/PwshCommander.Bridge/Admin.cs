@@ -19,52 +19,7 @@ namespace PwshCommander.Bridge;
 //
 // The pipe is created by this (unelevated) session with one instance only. Both ends check the other's
 // process id (GetNamedPipeClientProcessId/ServerProcessId), so neither a process squatting on the pipe
-// name nor another client can talk to the elevated helper.
-
-/// <summary>Newline-delimited JSON over a pipe stream.</summary>
-internal sealed class JsonLines : IDisposable
-{
-    private readonly PipeStream _stream;
-    private readonly StreamReader _reader;
-    private readonly StreamWriter _writer;
-    private readonly object _lock = new();
-
-    public JsonLines(PipeStream stream)
-    {
-        _stream = stream;
-        _reader = new StreamReader(stream, new UTF8Encoding(false));
-        _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
-    }
-
-    public bool Connected => _stream.IsConnected;
-
-    public void Send(object message)
-    {
-        var line = JsonSerializer.Serialize(message);
-        lock (_lock) _writer.WriteLine(line);
-    }
-
-    /// <summary>The next message; null when the other end has gone.</summary>
-    public JsonElement? Read()
-    {
-        while (true)
-        {
-            string? line;
-            try { line = _reader.ReadLine(); }
-            catch (IOException) { return null; }
-            catch (ObjectDisposedException) { return null; }
-            if (line is null) return null;
-            if (line.Length == 0) continue;
-            using var doc = JsonDocument.Parse(line);
-            return doc.RootElement.Clone();
-        }
-    }
-
-    public void Dispose()
-    {
-        try { _stream.Dispose(); } catch { /* already broken */ }
-    }
-}
+// name nor another client can talk to the elevated helper. Messages are newline-delimited JSON (JsonLines).
 
 internal static class AdminNative
 {
@@ -360,11 +315,8 @@ public static class AdminHost
 
     private static void ServeCore(string pipeName, int serverPid, SessionState session, System.Management.Automation.Host.PSHost host)
     {
-        // Asynchronous (overlapped): on a synchronous handle the reader thread's pending read blocks every write.
-        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-        client.Connect(10000);
-        if (!AdminNative.GetNamedPipeServerProcessId(client.SafePipeHandle, out var pid) || pid != serverPid) return;
-        using var io = new JsonLines(client);
+        using var io = JsonLines.Connect(pipeName, 10000,
+            client => AdminNative.GetNamedPipeServerProcessId(client.SafePipeHandle, out var pid) && pid == serverPid);
         _io = io;
         Selection.Register(session.PSVariable);
         Progress.Forward = SendProgress;
@@ -376,9 +328,10 @@ public static class AdminHost
         string? currentId = null;
         var reader = new Thread(() =>
         {
-            while (io.Read() is { } m)
+            while (io.Read(onBadLine: _ => { }) is { } m)
             {
-                var t = m.GetProperty("t").GetString();
+                if (m.ValueKind != JsonValueKind.Object || !m.TryGetProperty("t", out var te)) continue;
+                var t = te.ValueKind == JsonValueKind.String ? te.GetString() : null;
                 if (t == "exit") break;
                 if (t == "stop")
                 {

@@ -40,7 +40,8 @@ There are three processes, plus the pwsh child:
 1. **Electron main** (`src/main`):
    - `session.ts` (`PwshSession`) spawns `pwsh -NoExit -Command ". 'resources/bridge/init.ps1'"` under ConPTY with `node-pty`.
    - It also runs a per-session named-pipe **server**. The bridge connects back to it using `$env:PWSHCMD_PIPE`.
-   - The protocol is newline-delimited JSON, typed in `src/shared/protocol.ts`.
+   - The protocol is newline-delimited JSON, typed in `src/shared/protocol.ts`. On the bridge side, `JsonLines.cs` is the one transport for this pipe and the admin helper's.
+   - Every request settles. Main sends nothing on a connection until its `hello` carries `term.pid` (else it drops the connection). Main rejects all pending requests when the pipe closes, and fails a request after its op's timeout (`REQUEST_TIMEOUTS`: 30 s by default, none for `run`, `cd` and `shellMenu`). The bridge (`Engine.Handlers` + `Respond`) answers every request that has an id, also a malformed one (`ok:false`).
    - `index.ts` coalesces PTY output (one IPC message per tick) and exposes IPC (`src/shared/ipc.ts`).
 2. **Renderer** (`src/renderer`, sandboxed, `window.pc` from the preload):
    - `store.ts` holds all state and every action (TC keymap → action id → PowerShell from `lib/ps.ts`).
