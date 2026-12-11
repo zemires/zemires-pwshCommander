@@ -40,7 +40,8 @@ There are three processes, plus the pwsh child:
 1. **Electron main** (`src/main`):
    - `session.ts` (`PwshSession`) spawns `pwsh -NoExit -Command ". 'resources/bridge/init.ps1'"` under ConPTY with `node-pty`.
    - It also runs a per-session named-pipe **server**. The bridge connects back to it using `$env:PWSHCMD_PIPE`.
-   - The protocol is newline-delimited JSON, typed in `src/shared/protocol.ts`.
+   - The protocol is newline-delimited JSON, typed in `src/shared/protocol.ts`. On the bridge side, `JsonLines.cs` is the one transport for this pipe and the admin helper's.
+   - Every request settles. Main sends nothing on a connection until its `hello` carries `term.pid` (else it drops the connection). Main rejects all pending requests when the pipe closes, and fails a request after its op's timeout (`REQUEST_TIMEOUTS`: 30 s by default, none for `run`, `cd` and `shellMenu`). The bridge (`Engine.Handlers` + `Respond`) answers every request that has an id, also a malformed one (`ok:false`).
    - `index.ts` coalesces PTY output (one IPC message per tick) and exposes IPC (`src/shared/ipc.ts`).
    - The renderer can type into a full pwsh session, so main guards it (`ipcGuard.ts`, unit-tested):
      - Every channel is registered through `handle`/`on` in `index.ts`, which reject a call whose `senderFrame` URL is not the app's own page (`isAppUrl`: the built `index.html` as a `file:` URL, or the `ELECTRON_RENDERER_URL` origin under HMR) and parse the arguments first (integers for ids and terminal sizes, strings, string arrays, `PanelSnapshot`, `IconRequest[]`; a bad shape rejects the invoke, or is logged and dropped for `send`).
@@ -163,6 +164,7 @@ Zip archives open like folders (Enter on a `.zip`):
   - `Expand-PcArchive` (Alt+F6 `unpack`): inside an archive, `unpack` copies the selected entries out instead.
   - The store picks them when either panel, or a typed destination (`ps.isArchivePath`), involves an archive. Their destination is always a folder; one item failing does not stop the rest.
 - `ArchiveOps` opens each archive once per operation, in Update mode if it is written. ZipArchive rewrites the whole file on dispose, and buffers entries read from an archive it also writes. It refuses copying onto the same place or a folder into itself. It does not follow junctions.
+- Every file-system path built from an entry name goes through `ArchivePath.SafeJoin` (Zip Slip): `..`, rooted, drive-qualified and `:stream` names are refused. A source with such an entry fails before any of it is written; the other sources still run. The media view's and `Invoke-PcArchiveItem`'s extraction use it too. Files extracted from an archive get the archive's Mark of the Web (`Zone.Identifier`, `ArchivePath.ReadMotw`/`WriteMotw`), as Explorer does.
 - Shift+Enter in the pack and unpack dialogs runs them as jobs: `Start-PcJob Pack|Unpack|Extract` (Extract copies entries out of an archive). The thread job imports the bridge module and runs the same cmdlets, whose `Write-Progress` the jobs dropdown shows.
 - Inside archives there are no copy/move/delete jobs or edit (F4), and delete is permanent.
 

@@ -58,7 +58,7 @@ internal sealed class Media
         }
         var zipInfo = new FileInfo(zip);
         var dir = Path.Combine(TempRoot, "view", Hash($"{zip}|{zipInfo.Length}|{zipInfo.LastWriteTimeUtc.Ticks}"));
-        var target = Path.Combine(dir, ArchivePath.Inner(inner).Replace('/', '\\'));
+        var target = ArchivePath.SafeJoin(dir, ArchivePath.Inner(inner));
         if (File.Exists(target)) return target;
         using var za = Archive.OpenRead(zip);
         var name = ArchivePath.Inner(inner);
@@ -70,6 +70,7 @@ internal sealed class Media
         using (var dst = File.Create(part))
             src.CopyTo(dst);
         File.Move(part, target, overwrite: true);
+        ArchivePath.WriteMotw(target, ArchivePath.ReadMotw(zip));
         return target;
     }
 

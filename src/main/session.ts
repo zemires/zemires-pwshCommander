@@ -23,6 +23,27 @@ export interface SessionOptions {
 interface Pending {
   resolve: (v: unknown) => void
   reject: (e: Error) => void
+  timer?: ReturnType<typeof setTimeout>
+}
+
+/** How long a request may take before it fails, in ms. */
+export const DEFAULT_REQUEST_TIMEOUT = 30_000
+
+/**
+ * Per-op timeouts; null waits for ever. `run` and `cd` go through the main runspace and wait for a user's
+ * command to finish; the Windows menu waits for the user's choice and then runs the verb.
+ */
+export const REQUEST_TIMEOUTS: Partial<Record<BridgeOp, number | null>> = {
+  run: null,
+  cd: null,
+  shellMenu: null,
+  // A Network: listing waits for the first scan (up to 60 s); shares and zips on slow links.
+  list: 120_000,
+  read: 60_000,
+  // Extracting a big zip entry or decoding a large image.
+  media: 300_000,
+  // A whole drive.
+  dirSize: 30 * 60_000,
 }
 
 /**
@@ -38,6 +59,8 @@ export class PwshSession extends EventEmitter {
   private pending = new Map<string, Pending>()
   private outbox: string[] = []
   private buffer = ''
+  /** The connection's hello came from the pwsh we started (its pid); until then nothing is sent. */
+  private verified = false
   private seq = 0
   readonly pipeName = `pwshcmd-${process.pid}-${randomUUID().slice(0, 8)}`
   ready = false
@@ -84,14 +107,20 @@ export class PwshSession extends EventEmitter {
           return
         }
         this.socket = socket
+        this.verified = false
+        this.buffer = ''
         socket.setEncoding('utf8')
         socket.on('data', (chunk: string) => this.onSocketData(chunk))
+        socket.on('error', () => {
+          /* 'close' follows */
+        })
         socket.on('close', () => {
+          if (this.socket !== socket) return
           this.socket = null
           this.ready = false
+          this.verified = false
+          this.rejectAll('bridge disconnected')
         })
-        for (const line of this.outbox) socket.write(line)
-        this.outbox = []
       })
       this.server.once('error', reject)
       this.server.listen(`\\\\.\\pipe\\${this.pipeName}`, () => resolve())
@@ -111,10 +140,20 @@ export class PwshSession extends EventEmitter {
       } catch {
         continue
       }
+      if (!this.verified) {
+        // The first message must be the hello of the pwsh we started: anything else on our pipe is dropped.
+        if (msg.t !== 'hello' || msg.pid !== this.term?.pid) {
+          this.socket?.destroy()
+          return
+        }
+        this.verified = true
+        for (const l of this.outbox) this.socket?.write(l)
+        this.outbox = []
+      }
       if (msg.t === 'res') {
         const p = this.pending.get(msg.id)
         if (!p) continue
-        this.pending.delete(msg.id)
+        this.settle(msg.id)
         if (msg.ok) p.resolve(msg.data)
         else p.reject(new Error(msg.error ?? 'bridge error'))
       } else {
@@ -129,16 +168,46 @@ export class PwshSession extends EventEmitter {
 
   private send(obj: unknown): void {
     const line = JSON.stringify(obj) + '\n'
-    if (this.socket) this.socket.write(line)
+    if (this.socket && this.verified) this.socket.write(line)
     else this.outbox.push(line)
   }
 
-  request<K extends BridgeOp>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']> {
+  /**
+   * Sends a request and waits for its reply. It fails when the bridge reports an error, when the op's
+   * timeout (`REQUEST_TIMEOUTS`) passes, or when the connection closes.
+   */
+  request<K extends BridgeOp>(
+    op: K,
+    args: BridgeOps[K]['args'],
+    timeout: number | null = REQUEST_TIMEOUTS[op] === undefined ? DEFAULT_REQUEST_TIMEOUT : REQUEST_TIMEOUTS[op],
+  ): Promise<BridgeOps[K]['reply']> {
     const id = String(++this.seq)
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
+      const p: Pending = { resolve: resolve as (v: unknown) => void, reject }
+      if (timeout !== null) {
+        p.timer = setTimeout(() => {
+          if (this.pending.get(id) !== p) return
+          this.pending.delete(id)
+          reject(new Error(`${op}: no answer from pwsh within ${Math.round(timeout / 1000)} s`))
+        }, timeout)
+      }
+      this.pending.set(id, p)
       this.send({ t: 'req', id, op, ...args })
     })
+  }
+
+  /** Removes a pending request and its timer. */
+  private settle(id: string): void {
+    const p = this.pending.get(id)
+    if (p?.timer) clearTimeout(p.timer)
+    this.pending.delete(id)
+  }
+
+  private rejectAll(reason: string): void {
+    const all = [...this.pending.values()]
+    for (const p of all) if (p.timer) clearTimeout(p.timer)
+    this.pending.clear()
+    for (const p of all) p.reject(new Error(reason))
   }
 
   setSelection(active: PanelSnapshot, other: PanelSnapshot): void {
@@ -159,8 +228,7 @@ export class PwshSession extends EventEmitter {
   }
 
   dispose(): void {
-    for (const p of this.pending.values()) p.reject(new Error('session closed'))
-    this.pending.clear()
+    this.rejectAll('session closed')
     this.socket?.destroy()
     this.server?.close()
     try {

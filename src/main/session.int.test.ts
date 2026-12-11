@@ -242,6 +242,30 @@ describe('PwshSession + bridge', () => {
       expect(readFileSync(join(out2, 'zsrc', 'renamed', 'one.txt'), 'utf8')).toBe('first')
       expect(existsSync(join(out2, 'zsrc', 'new'))).toBe(true)
     }, 20000)
+
+    it('refuses entries that would land outside the destination and keeps the Mark of the Web', async () => {
+      const evil = join(dir, 'zevil', 'evil.zip')
+      mkdirSync(dirname(evil), { recursive: true })
+      const entries = ['../escape.txt', 'ok/../../escape2.txt', 'C:/escape3.txt', 'good.txt'].map(q).join(',')
+      const make =
+        `$f = [IO.File]::Create(${q(evil)}); $z = [IO.Compression.ZipArchive]::new($f, 'Create'); ` +
+        `foreach ($n in ${entries}) { $w = [IO.StreamWriter]::new($z.CreateEntry($n).Open()); $w.Write('x'); $w.Dispose() }; ` +
+        `$z.Dispose(); Set-Content -LiteralPath ${q(evil)} -Stream Zone.Identifier -Value "[ZoneTransfer]\`r\`nZoneId=3"`
+      expect((await typed(make))?.success).toBe(true)
+
+      const out = join(dir, 'zevil', 'out')
+      // The hostile sources fail ($? false); the good one is still unpacked.
+      expect((await typed(ps.unpackCmd(q(evil), out)))?.success).toBe(false)
+      expect(readFileSync(join(out, 'good.txt'), 'utf8')).toBe('x')
+      expect(readFileSync(join(out, 'good.txt:Zone.Identifier'), 'utf8')).toContain('ZoneId=3')
+      for (const p of [join(dir, 'zevil', 'escape.txt'), join(dir, 'escape2.txt'), join(dir, 'zevil', 'escape2.txt'), 'C:\\escape3.txt'])
+        expect(existsSync(p)).toBe(false)
+
+      // Copying the folder out of the archive and viewing the entry are refused too.
+      expect((await typed(ps.archiveCopyCmd(q(`${evil}\\ok`), out, false)))?.success).toBe(false)
+      expect(existsSync(join(dir, 'zevil', 'escape2.txt'))).toBe(false)
+      await expect(s.request('media', { path: `${evil}\\ok\\..\\..\\escape2.txt`, decode: false })).rejects.toThrow(/Unsafe path/)
+    }, 30000)
   })
 
   it('finds files by name and text, inside zip archives too, and keeps them in $found', async () => {
@@ -754,6 +778,46 @@ describe('PwshSession + bridge', () => {
       expect(text).toContain('hosted-red')
     }, 20000)
   })
+
+  it('says hello from the pwsh it started', () => {
+    expect(mainPid).toBe(s.pid)
+  })
+
+  it('answers malformed requests with an error instead of hanging', async () => {
+    type AnyRequest = (op: string, args: unknown, timeout?: number | null) => Promise<unknown>
+    const req = s.request.bind(s) as unknown as AnyRequest
+    // Missing and ill-typed fields, in the background lane, the STA threads and the main lane.
+    await expect(req('jobStop', {}, 5000)).rejects.toThrow(/missing field 'job'/)
+    await expect(req('jobStop', { job: 'x' }, 5000)).rejects.toThrow()
+    await expect(req('list', { path: 42 }, 5000)).rejects.toThrow(/'path' must be a string/)
+    await expect(req('shellMenu', { paths: [dir] }, 5000)).rejects.toThrow(/missing field 'x'/)
+    await expect(req('icons', {}, 5000)).rejects.toThrow(/missing field 'items'/)
+    await expect(req('cd', { path: ['a'] }, 5000)).rejects.toThrow(/'path' must be a string/)
+    await expect(req('nope', {}, 5000)).rejects.toThrow(/unknown op: nope/)
+    // The session still works.
+    expect((await s.request('list', { path: dir })).items.some((i) => i.n === 'a.txt')).toBe(true)
+  })
+
+  it('fails pending requests when the pipe closes', async () => {
+    const s2 = new PwshSession({ bridgeDir, cwd: dir, cols: 100, rows: 20 })
+    try {
+      const hello = waitFor(s2, 'hello', 30000)
+      await s2.start()
+      await hello
+      await waitFor(s2, 'prompt', 30000).catch(() => undefined)
+      // A command that keeps the main lane busy, so the cd behind it waits.
+      const busy = waitFor(s2, 'busy')
+      const running = s2.request('run', { kind: 'typed', script: 'Start-Sleep -Seconds 2; [PwshCommander.Bridge.Engine]::Disconnect()' })
+      await busy
+      const cd = s2.request('cd', { path: join(dir, 'sub') })
+      await expect(running).rejects.toThrow(/bridge disconnected/)
+      await expect(cd).rejects.toThrow(/bridge disconnected/)
+      // Requests while disconnected time out rather than wait for ever.
+      await expect(s2.request('drives', {}, 500)).rejects.toThrow(/no answer/)
+    } finally {
+      s2.dispose()
+    }
+  }, 60000)
 
   it('reads a file head for the viewer', async () => {
     const h = await s.request('read', { path: join(dir, 'a.txt') })
