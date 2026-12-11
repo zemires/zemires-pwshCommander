@@ -233,6 +233,8 @@ export type BridgeEvent =
    */
   | { t: 'select'; side: 'active' | 'other'; names: string[]; dir: string | null; add: boolean }
   | { t: 'log'; level: string; message: string }
+  /** A network scan (NetworkProvider) found other computers than before: panels on Network:\ reload. */
+  | { t: 'network' }
   | { t: 'exit'; code: number }
 
 export interface BridgeReply {

@@ -550,6 +550,9 @@ class Store {
       case 'jobs':
         this.onJobs(id, e.jobs)
         break
+      case 'network':
+        for (const side of ['left', 'right'] as const) if (this.state[side].provider === 'Network') void this.reload(side)
+        break
       case 'progress':
         this.updateSession(id, { progress: e.bars })
         break

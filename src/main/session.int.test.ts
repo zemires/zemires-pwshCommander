@@ -81,6 +81,43 @@ describe('PwshSession + bridge', () => {
     expect((await s.request('list', { path: 'Function:\\' })).items.length).toBeGreaterThan(0)
   })
 
+  it('browses the network: computers, a server’s shares, then the share through FileSystem', async () => {
+    // Registered by importing the bridge module in init.ps1 (main session) and in the listing pool.
+    expect((await s.request('run', { kind: 'typed', script: 'Get-PSDrive Network -ErrorAction Stop | Out-Null' }))?.success).toBe(true)
+    expect(((await s.request('drives', {})) as { name: string }[]).some((d) => d.name === 'Network')).toBe(true)
+    const root = await s.request('list', { path: 'Network:\\' })
+    expect(root).toMatchObject({ provider: 'Network', path: 'Network:\\', parent: null })
+    // A bare server, as \\server, is its folder on the Network drive.
+    const server = await s.request('list', { path: '\\\\localhost' })
+    expect(server).toMatchObject({ provider: 'Network', path: 'Network:\\localhost', parent: 'Network:\\' })
+    // With a WSL distribution installed, \\wsl.localhost is listed with the distributions as its shares.
+    const wsl = await s.request('list', { path: '\\\\wsl.localhost' }).catch(() => null)
+    if (wsl && wsl.items.length > 0) {
+      expect(wsl.items.every((i) => i.d)).toBe(true)
+      expect(root.items.some((i) => i.n === 'wsl.localhost' && i.d)).toBe(true)
+    }
+    // Below the share: plain UNC paths of the FileSystem provider, the share's parent being its server.
+    if (existsSync('\\\\localhost\\C$\\Windows')) {
+      const share = await s.request('list', { path: 'Network:\\localhost\\C$' })
+      expect(share).toMatchObject({ provider: 'FileSystem', path: '\\\\localhost\\C$', parent: 'Network:\\localhost' })
+      expect(share.items.some((i) => i.n === 'Windows' && i.d)).toBe(true)
+      // From Network:, a panel's cd to the share lands on the FileSystem provider, not on Network::\server\share.
+      let loc = waitFor(s, 'loc')
+      await s.request('cd', { path: 'Network:\\localhost' })
+      expect((await loc).path).toBe('Network:\\localhost')
+      loc = waitFor(s, 'loc')
+      await s.request('cd', { path: '\\\\localhost\\C$' })
+      expect(await loc).toMatchObject({ path: '\\\\localhost\\C$', provider: 'FileSystem' })
+      // Typed there by the user, it stays in the Network provider: reported on the Network drive, listed as UNC.
+      loc = waitFor(s, 'loc')
+      await s.request('run', { kind: 'typed', script: "Set-Location Network:\\localhost; Set-Location '\\\\localhost\\C$\\Windows'" })
+      expect((await loc).path).toMatch(/^Network:\\localhost/)
+      const typed = await s.request('list', { path: 'PwshCommander.Bridge\\Network::\\localhost\\C$\\Windows' })
+      expect(typed).toMatchObject({ provider: 'FileSystem', path: '\\\\localhost\\C$\\Windows' })
+      await s.request('cd', { path: dir })
+    }
+  }, 60000)
+
   it('formats a listing with the table view of the items’ format data', async () => {
     expect((await s.request('list', { path: dir })).format).toBeNull() // only when asked for
     const l = await s.request('list', { path: dir, format: true })

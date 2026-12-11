@@ -133,7 +133,7 @@ public static class Engine
                 Enqueue(new MainRequest { Id = id, Kind = Str("kind") == "silent" ? "silent" : "typed", Script = Str("script") });
                 break;
             case "cd":
-                Enqueue(new MainRequest { Id = id, Kind = "silent", Script = "Set-Location -LiteralPath " + Quote(Str("path")), IsCd = true });
+                Enqueue(new MainRequest { Id = id, Kind = "silent", Script = "Set-Location -LiteralPath " + Quote(Paths.ForCd(Str("path"))), IsCd = true });
                 break;
             default:
                 Reply(id, false, null, "unknown op: " + op);
@@ -256,7 +256,7 @@ public static class Engine
 
     public static void OnLocation(string path, string provider)
     {
-        if (provider == "FileSystem") path = Paths.Plain(path);
+        path = Paths.Plain(path);
         if (string.Equals(path, _lastLocation, StringComparison.OrdinalIgnoreCase)) return;
         _lastLocation = path;
         _pipe?.Send(new { t = "loc", path, provider });
