@@ -59,6 +59,10 @@ public static class Jobs
         List<Job> jobs;
         lock (Lock) jobs = _jobs;
         var recent = jobs.OrderByDescending(j => j.Id).Take(Max).ToList();
+        // Read each state once, before the snapshot: polling goes on while what was sent says "running". Checking
+        // the live states afterwards lost a job that finished in between: "Running" was sent, polling stopped,
+        // and "Completed" waited for the next prompt.
+        var states = recent.Select(j => j.JobStateInfo.State).ToList();
         var snapshot = recent.Select(Snapshot).ToList();
         var json = JsonSerializer.Serialize(snapshot);
         if (json != _lastSent)
@@ -67,7 +71,7 @@ public static class Jobs
             _send?.Invoke(new { t = "jobs", jobs = snapshot });
         }
         // Poll only while something is running; the next prompt or Stop kicks it again.
-        if (recent.Any(j => !IsFinished(j.JobStateInfo.State)))
+        if (states.Any(s => !IsFinished(s)))
             lock (Lock) _timer?.Change(300, Timeout.Infinite);
     }
 

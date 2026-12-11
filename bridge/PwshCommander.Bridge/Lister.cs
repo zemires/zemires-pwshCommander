@@ -17,11 +17,20 @@ internal sealed class Lister : IDisposable
 
     private const string ListScript = """
         param($p)
+        # A bare server (\\server) is its folder on the Network drive: its shares.
+        if ($p -match '^\\\\([^\\]+)\\?$') { $p = 'Network:\' + $Matches[1] }
         $r = Resolve-Path -LiteralPath $p -ErrorAction Stop | Select-Object -First 1
+        # Network:\server\share\... is the share itself, listed by the FileSystem provider.
+        if ($r.Provider.Name -eq 'Network') {
+            $unc = [PwshCommander.Bridge.NetworkProvider]::ToUnc($r.ProviderPath)
+            if ($unc) { $r = Resolve-Path -LiteralPath $unc -ErrorAction Stop | Select-Object -First 1 }
+        }
         # File-system paths without the provider prefix pwsh adds on shares without a drive letter
-        # (Microsoft.PowerShell.Core\FileSystem::\\server\share); a share's root has no parent.
+        # (Microsoft.PowerShell.Core\FileSystem::\\server\share); a share's parent is its server on the Network drive.
         $path = if ($r.Provider.Name -eq 'FileSystem') { $r.ProviderPath } else { $r.Path }
-        $parent = if ($path -match '^\\\\[^\\]+\\[^\\]+\\?$') { '' } else { Split-Path -Path $path -Parent }
+        $parent = if ($path -match '^\\\\([^\\]+)\\[^\\]+\\?$') { 'Network:\' + $Matches[1] }
+            elseif ($r.Provider.Name -eq 'Network' -and $path -match '^Network:\\[^\\]+\\?$') { 'Network:\' }
+            else { Split-Path -Path $path -Parent }
         $items = @(Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue -ErrorVariable gciErr)
         [pscustomobject]@{
             Path     = $path
@@ -33,7 +42,7 @@ internal sealed class Lister : IDisposable
         """;
 
     private const string DrivesScript = """
-        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias' } |
+        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias','Network' } |
             ForEach-Object {
                 [pscustomobject]@{
                     name = $_.Name; root = $_.Root; provider = $_.Provider.Name
@@ -50,6 +59,8 @@ internal sealed class Lister : IDisposable
         var iss = InitialSessionState.CreateDefault2();
         iss.ExecutionPolicy = ExecutionPolicy.Bypass;
         iss.ThreadOptions = PSThreadOptions.ReuseThread;
+        // The main session gets it by importing the bridge module (init.ps1); the pool lists it too.
+        iss.Providers.Add(new SessionStateProviderEntry(NetworkProvider.ProviderName, typeof(NetworkProvider), null));
         _pool = RunspaceFactory.CreateRunspacePool(iss);
         _pool.SetMinRunspaces(1);
         _pool.SetMaxRunspaces(4);
@@ -76,6 +87,7 @@ internal sealed class Lister : IDisposable
     /// <summary>A folder's items; with <paramref name="format"/>, also their PowerShell table format (ListFormat).</summary>
     public object List(string path, bool format = false)
     {
+        path = Paths.Plain(path);
         // A folder inside a zip archive (or the archive itself, opened like a folder).
         if (ArchivePath.TrySplit(path, out var zip, out var inner)) return Archive.List(zip, inner);
         var result = Run(ListScript, path);

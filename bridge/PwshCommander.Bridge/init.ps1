@@ -12,6 +12,7 @@ if (-not $env:PWSHCMD_PIPE) { return }
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 Import-Module PSReadLine -ErrorAction SilentlyContinue
+# Also registers the bridge's providers: Network (Network:\ → computers → shares → \\server\share).
 Import-Module (Join-Path $PSScriptRoot 'PwshCommander.Bridge.dll')
 
 [PwshCommander.Bridge.Engine]::Connect(

@@ -81,6 +81,43 @@ describe('PwshSession + bridge', () => {
     expect((await s.request('list', { path: 'Function:\\' })).items.length).toBeGreaterThan(0)
   })
 
+  it('browses the network: computers, a server’s shares, then the share through FileSystem', async () => {
+    // Registered by importing the bridge module in init.ps1 (main session) and in the listing pool.
+    expect((await s.request('run', { kind: 'typed', script: 'Get-PSDrive Network -ErrorAction Stop | Out-Null' }))?.success).toBe(true)
+    expect(((await s.request('drives', {})) as { name: string }[]).some((d) => d.name === 'Network')).toBe(true)
+    const root = await s.request('list', { path: 'Network:\\' })
+    expect(root).toMatchObject({ provider: 'Network', path: 'Network:\\', parent: null })
+    // A bare server, as \\server, is its folder on the Network drive.
+    const server = await s.request('list', { path: '\\\\localhost' })
+    expect(server).toMatchObject({ provider: 'Network', path: 'Network:\\localhost', parent: 'Network:\\' })
+    // With a WSL distribution installed, \\wsl.localhost is listed with the distributions as its shares.
+    const wsl = await s.request('list', { path: '\\\\wsl.localhost' }).catch(() => null)
+    if (wsl && wsl.items.length > 0) {
+      expect(wsl.items.every((i) => i.d)).toBe(true)
+      expect(root.items.some((i) => i.n === 'wsl.localhost' && i.d)).toBe(true)
+    }
+    // Below the share: plain UNC paths of the FileSystem provider, the share's parent being its server.
+    if (existsSync('\\\\localhost\\C$\\Windows')) {
+      const share = await s.request('list', { path: 'Network:\\localhost\\C$' })
+      expect(share).toMatchObject({ provider: 'FileSystem', path: '\\\\localhost\\C$', parent: 'Network:\\localhost' })
+      expect(share.items.some((i) => i.n === 'Windows' && i.d)).toBe(true)
+      // From Network:, a panel's cd to the share lands on the FileSystem provider, not on Network::\server\share.
+      let loc = waitFor(s, 'loc')
+      await s.request('cd', { path: 'Network:\\localhost' })
+      expect((await loc).path).toBe('Network:\\localhost')
+      loc = waitFor(s, 'loc')
+      await s.request('cd', { path: '\\\\localhost\\C$' })
+      expect(await loc).toMatchObject({ path: '\\\\localhost\\C$', provider: 'FileSystem' })
+      // Typed there by the user, it stays in the Network provider: reported on the Network drive, listed as UNC.
+      loc = waitFor(s, 'loc')
+      await s.request('run', { kind: 'typed', script: "Set-Location Network:\\localhost; Set-Location '\\\\localhost\\C$\\Windows'" })
+      expect((await loc).path).toMatch(/^Network:\\localhost/)
+      const typed = await s.request('list', { path: 'PwshCommander.Bridge\\Network::\\localhost\\C$\\Windows' })
+      expect(typed).toMatchObject({ provider: 'FileSystem', path: '\\\\localhost\\C$\\Windows' })
+      await s.request('cd', { path: dir })
+    }
+  }, 60000)
+
   it('formats a listing with the table view of the items’ format data', async () => {
     expect((await s.request('list', { path: dir })).format).toBeNull() // only when asked for
     const l = await s.request('list', { path: dir, format: true })
@@ -478,8 +515,14 @@ describe('PwshSession + bridge', () => {
   describe('jobs', () => {
     const waitForJob = (pred: (j: JobInfo) => boolean, timeout = 20000): Promise<JobInfo> =>
       new Promise((res, rej) => {
-        const timer = setTimeout(() => rej(new Error('timeout waiting for job state')), timeout)
+        // The last states seen, so a timeout says where the job got stuck.
+        let last: Pick<JobInfo, 'name' | 'state' | 'errors' | 'error'>[] = []
+        const timer = setTimeout(() => {
+          s.off('event', on)
+          rej(new Error(`timeout waiting for job state; last jobs: ${JSON.stringify(last)}`))
+        }, timeout)
         const on = (e: BridgeEvent): void => {
+          if (e.t === 'jobs') last = e.jobs.map(({ name, state, errors, error }) => ({ name, state, errors, error }))
           const hit = e.t === 'jobs' ? e.jobs.find(pred) : undefined
           if (hit) {
             clearTimeout(timer)
@@ -511,20 +554,23 @@ describe('PwshSession + bridge', () => {
       mkdirSync(join(src, 'in'), { recursive: true })
       writeFileSync(join(src, 'in', 'f.txt'), 'zipped')
       const zip = join(dir, 'jobzip.zip')
-      const packed = waitForJob((j) => j.name === `Pack jobzip → ${zip}` && j.state === 'Completed')
+      // Wait for the job to end in any state, then check it: a failed job reports its error instead of a timeout.
+      const ended = (name: string): Promise<JobInfo> => waitForJob((j) => j.name === name && ['Completed', 'Failed', 'Stopped'].includes(j.state))
+      const ok = { state: 'Completed', errors: 0 }
+      const packed = ended(`Pack jobzip → ${zip}`)
       expect((await s.request('run', { kind: 'typed', script: ps.jobCmd('Pack', q(src), zip) }))?.success).toBe(true)
-      expect((await packed).errors).toBe(0)
+      expect(await packed).toMatchObject(ok)
 
       const out = join(dir, 'jobunzip')
-      const unpacked = waitForJob((j) => j.name === `Unpack jobzip.zip → ${out}` && j.state === 'Completed')
+      const unpacked = ended(`Unpack jobzip.zip → ${out}`)
       await s.request('run', { kind: 'typed', script: ps.jobCmd('Unpack', q(zip), out) })
-      expect((await unpacked).errors).toBe(0)
+      expect(await unpacked).toMatchObject(ok)
       expect(readFileSync(join(out, 'jobzip', 'in', 'f.txt'), 'utf8')).toBe('zipped')
 
       const out2 = join(dir, 'jobextract')
-      const extracted = waitForJob((j) => j.name === `Extract in → ${out2}` && j.state === 'Completed')
+      const extracted = ended(`Extract in → ${out2}`)
       await s.request('run', { kind: 'typed', script: ps.jobCmd('Extract', q(join(zip, 'jobzip', 'in')), out2) })
-      expect((await extracted).errors).toBe(0)
+      expect(await extracted).toMatchObject(ok)
       expect(readFileSync(join(out2, 'in', 'f.txt'), 'utf8')).toBe('zipped')
     }, 30000)
 

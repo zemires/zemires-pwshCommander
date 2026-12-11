@@ -15,6 +15,21 @@ internal static class Paths
         if (string.IsNullOrEmpty(path)) return path;
         if (path.StartsWith(Qualified, StringComparison.OrdinalIgnoreCase)) return path[Qualified.Length..];
         if (path.StartsWith(Short, StringComparison.OrdinalIgnoreCase)) return path[Short.Length..];
+        // The Network provider without its drive, as pwsh reports it after `cd \\server\share` typed while on
+        // Network: (a path starting with \ is relative to the current provider): back on the drive.
+        foreach (var prefix in NetworkPrefixes)
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return NetworkProvider.ProviderName + @":\" + path[prefix.Length..].TrimStart('\\');
         return path;
     }
+
+    private static readonly string[] NetworkPrefixes =
+        { @"PwshCommander.Bridge\" + NetworkProvider.ProviderName + "::", NetworkProvider.ProviderName + "::" };
+
+    /// <summary>
+    /// A path for Set-Location: a UNC path is pinned to the FileSystem provider, since in another provider
+    /// (Network:, HKCU:) a path starting with \ is taken as relative to that provider's root.
+    /// </summary>
+    public static string ForCd(string path) =>
+        path.StartsWith(@"\\", StringComparison.Ordinal) ? Short + path : path;
 }
