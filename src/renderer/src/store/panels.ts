@@ -1,0 +1,458 @@
+import type { Entry } from '@shared/protocol'
+import type { Config } from '@shared/config'
+import { findMatch, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
+import { keyHints } from '../lib/keys'
+import { menuFor } from '../lib/menu'
+import type { CursorModel, CursorMove } from '../lib/cursor'
+import * as cursorModel from '../lib/cursor'
+import * as ps from '../lib/ps'
+import type { PanelView, Side } from './types'
+import type { Store } from './index'
+
+/** The panels: listing, cursor and selection, quick filter and search, sorting, renaming, item menus. */
+
+/** Keep calculated folder sizes for folders that still exist after a re-list. */
+export function keepExisting(sizes: ReadonlyMap<string, number | null>, items: Entry[]): ReadonlyMap<string, number | null> {
+  if (sizes.size === 0) return sizes
+  const dirs = new Set(items.filter((i) => i.d).map((i) => i.n))
+  return new Map([...sizes].filter(([n]) => dirs.has(n)))
+}
+
+/** Opens the first folder that lists: the last run's, the configured start folder, then home. */
+export async function openStart(this: Store, side: Side, candidates: string[], opts: { cd?: boolean } = {}): Promise<void> {
+  const seen = new Set<string>()
+  for (const path of candidates) {
+    if (!path || seen.has(path.toLowerCase())) continue
+    seen.add(path.toLowerCase())
+    if (await this.load(side, path, { ...opts, quiet: true })) return
+  }
+}
+
+/** Select-PcItem: selects the names in a panel, after going to their folder when dir is given. */
+export function onSelect(this: Store, side: Side, names: string[], dir: string | null, add: boolean): void {
+  if (dir && !samePath(this.state[side].path, dir)) {
+    this.pendingSelect[side] = names
+    void this.load(side, dir, { cd: side === this.state.active, focusName: names[0] }).then((ok) => {
+      if (!ok) this.pendingSelect[side] = null
+    })
+    return
+  }
+  this.selectNames(side, names, add)
+}
+
+/** Selects the panel's entries with these names (case-insensitive); flashes how many it did not find. */
+export function selectNames(this: Store, side: Side, names: string[], add: boolean): void {
+  const p = this.state[side]
+  const byName = new Map(p.entries.filter((e) => e !== UP).map((e) => [e.n.toLowerCase(), e.n]))
+  const selected = new Set(add ? p.selected : [])
+  let missing = 0
+  for (const n of names) {
+    const real = byName.get(n.toLowerCase())
+    if (real) selected.add(real)
+    else missing++
+  }
+  this.setPanel(side, { selected })
+  if (missing > 0) this.flash(`Select-PcItem: ${missing} of ${names.length} items not found in the panel`)
+}
+
+/** Lists a folder into a panel. Resolves false when it could not be listed (quiet: without a message). */
+export async function load(this: Store, side: Side, path: string, opts: { focusName?: string; cd?: boolean; quiet?: boolean } = {}): Promise<boolean> {
+  const token = ++this.loadToken[side]
+  this.setPanel(side, { loading: true })
+  try {
+    const l = await window.pc.request('list', { path, format: this.state[side].view === 'format' })
+    if (token !== this.loadToken[side]) return false
+    const p = this.state[side]
+    // The quick filter belongs to the folder it was typed in.
+    const filter = samePath(p.path, l.path) ? p.filter : ''
+    const entries = this.arrange(l.items, p.sort, l.parent, filter)
+    const focus = opts.focusName ?? this.pendingFocus[side]
+    this.pendingFocus[side] = null
+    let cursor = 0
+    if (focus) cursor = Math.max(0, entries.findIndex((x) => x.n.toLowerCase() === focus.toLowerCase()))
+    this.setPanel(side, {
+      path: l.path,
+      provider: l.provider,
+      parent: l.parent,
+      archive: l.archive ?? '',
+      raw: l.items,
+      entries,
+      cursor,
+      selected: new Set(),
+      loading: false,
+      error: null,
+      renaming: false,
+      dirSizes: samePath(p.path, l.path) ? keepExisting(p.dirSizes, l.items) : new Map(),
+      filter,
+      quick: samePath(p.path, l.path) ? p.quick : null,
+      format: l.format ?? null,
+    })
+    if (side === this.state.active && opts.cd !== false) this.syncShell()
+    const names = this.pendingSelect[side]
+    this.pendingSelect[side] = null
+    if (names) this.selectNames(side, names, false)
+    return true
+  } catch (err) {
+    if (token !== this.loadToken[side]) return false
+    this.setPanel(side, { loading: false })
+    if (!opts.quiet) this.flash((err as Error).message)
+    return false
+  }
+}
+
+/**
+ * Switches a panel between the normal columns and the PowerShell format view (the items' table view from
+ * their format data). The panel re-lists, keeping cursor and selection.
+ */
+export function toggleView(this: Store, side: Side = this.state.active): void {
+  const p = this.state[side]
+  const view: PanelView = p.view === 'format' ? 'normal' : 'format'
+  this.setPanel(side, { view, format: view === 'normal' ? null : p.format })
+  void this.reload(side)
+}
+
+/** Re-list keeping cursor and selection by name. Falls back to the nearest existing parent. */
+export async function reload(this: Store, side: Side): Promise<void> {
+  const p = this.state[side]
+  // A listing on its way is newer anyway; re-listing the old folder would cancel it (Select-PcItem's
+  // go-to-folder races the prompt's reload).
+  if (!p.path || p.loading) return
+  const token = ++this.loadToken[side]
+  try {
+    const l = await window.pc.request('list', { path: p.path, format: p.view === 'format' })
+    if (token !== this.loadToken[side]) return
+    const cur = this.state[side]
+    const entries = this.arrange(l.items, cur.sort, l.parent, cur.filter)
+    const want = this.pendingFocus[side] ?? cur.entries[cur.cursor]?.n
+    this.pendingFocus[side] = null
+    let cursor = want ? entries.findIndex((x) => x.n.toLowerCase() === want.toLowerCase()) : -1
+    if (cursor < 0) cursor = Math.min(cur.cursor, entries.length - 1)
+    const names = new Set(l.items.map((x) => x.n))
+    const selected = new Set([...cur.selected].filter((n) => names.has(n)))
+    this.setPanel(side, {
+      raw: l.items,
+      entries,
+      cursor: Math.max(0, cursor),
+      selected,
+      parent: l.parent,
+      provider: l.provider,
+      archive: l.archive ?? '',
+      dirSizes: keepExisting(cur.dirSizes, l.items),
+      format: l.format ?? null,
+    })
+  } catch {
+    if (token !== this.loadToken[side]) return
+    if (p.parent) void this.load(side, p.parent, { cd: side === this.state.active })
+  }
+}
+
+export function arrange(this: Store, items: Entry[], sort: SortSpec, parent: string | null, filter: string): Entry[] {
+  let sorted = sortEntries(items, sort, this.state.showHidden)
+  const re = quickPattern(filter, 'filter')
+  if (re) sorted = sorted.filter((e) => re.test(e.n))
+  return parent ? [UP, ...sorted] : sorted
+}
+
+/** Apply settings for live preview without saving them. */
+export function previewConfig(this: Store, patch: Partial<Config>): void {
+  this.set({ config: { ...this.state.config, ...patch } })
+  if (patch.showHidden !== undefined) this.applyHidden(patch.showHidden)
+}
+
+export async function saveConfig(this: Store, patch: Partial<Config>): Promise<void> {
+  try {
+    const config = await window.pc.saveConfig(patch)
+    this.set({ config })
+    this.applyHidden(config.showHidden)
+  } catch (e) {
+    this.flash(`Could not save settings: ${(e as Error).message}`)
+  }
+}
+
+/** Shows or hides hidden items in both panels, keeping the cursor on its item. */
+export function applyHidden(this: Store, show: boolean): void {
+  if (show === this.state.showHidden) return
+  this.set({ showHidden: show })
+  for (const s of ['left', 'right'] as const) {
+    const p = this.state[s]
+    const name = p.entries[p.cursor]?.n
+    const entries = this.arrange(p.raw, p.sort, p.parent, p.filter)
+    this.setPanel(s, { entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
+  }
+}
+
+export function cursorEntry(this: Store, side: Side = this.state.active): Entry | undefined {
+  const p = this.state[side]
+  return p.entries[p.cursor]
+}
+
+/** Selected names, or the cursor item (never ".."). */
+export function targets(this: Store, side: Side = this.state.active): string[] {
+  const p = this.state[side]
+  if (p.selected.size > 0) return p.entries.filter((e) => p.selected.has(e.n)).map((e) => e.n)
+  const c = p.entries[p.cursor]
+  return c && c !== UP ? [c.n] : []
+}
+
+export function pathsArg(this: Store, names: string[]): string {
+  const p = this.panel()
+  return ps.pathsArg(
+    names,
+    names.map((n) => joinPath(p.path, n)),
+    samePath(p.path, this.shellLocation),
+  )
+}
+
+/** A panel's cursor and selection for lib/cursor: selection by name, ".." not selectable. */
+export function panelModel(this: Store, side: Side): CursorModel<string> {
+  const p = this.state[side]
+  return {
+    count: p.entries.length,
+    cursor: p.cursor,
+    selected: p.selected,
+    key: (i) => {
+      const e = p.entries[i]
+      return e && e !== UP ? e.n : undefined
+    },
+  }
+}
+
+export function moveCursor(this: Store, to: number, side: Side = this.state.active): void {
+  const p = this.state[side]
+  const cursor = cursorModel.clampCursor(to, p.entries.length)
+  if (cursor !== p.cursor) this.setPanel(side, { cursor })
+}
+
+/** Where a cursor key takes the active panel's cursor (not clamped). */
+export function moveTarget(this: Store, move: CursorMove): number {
+  const p = this.panel()
+  return cursorModel.moveTarget(move, p.cursor, p.entries.length, this.pageSize[this.state.active])
+}
+
+/** cursorUp…end in the active panel. */
+export function moveBy(this: Store, move: CursorMove): void {
+  this.moveCursor(this.moveTarget(move))
+}
+
+/** Ctrl+click toggles the item; Shift+click selects from the cursor item to the clicked one. */
+export function clickRow(this: Store, side: Side, index: number, toggle: boolean, range = false): void {
+  if (side !== this.state.active) this.activate(side)
+  if (range) this.selectRange(side, this.state[side].cursor, index)
+  this.moveCursor(index, side)
+  if (toggle && !range) this.toggle(side, index)
+  this.setFocus('panel')
+}
+
+/** Shift+Home/End/PgUp/PgDn: selects from the cursor item to `index` and moves the cursor there. */
+export function selectTo(this: Store, index: number): void {
+  const side = this.state.active
+  const r = cursorModel.selectTo(this.panelModel(side), index)
+  if (!r) return
+  this.setPanel(side, { selected: r.selected })
+  this.moveCursor(r.cursor)
+}
+
+/** Adds the items from `from` to `to` (both included, ".." skipped) to the panel's selection. */
+export function selectRange(this: Store, side: Side, from: number, to: number): void {
+  this.setPanel(side, { selected: cursorModel.selectRange(this.panelModel(side), from, to) })
+}
+
+export function toggle(this: Store, side: Side, index: number): void {
+  const selected = cursorModel.toggleAt(this.panelModel(side), index)
+  if (selected) this.setPanel(side, { selected })
+}
+
+/**
+ * Open the box under the active panel. The filter box starts with the current filter to edit it;
+ * the search box starts with `text` (Alt+<character>) and jumps to its first match.
+ */
+export function openQuick(this: Store, mode: QuickMode, text = ''): void {
+  const p = this.panel()
+  this.setPanel(this.state.active, { quick: { mode, text: mode === 'filter' ? p.filter : text } })
+  if (mode === 'search' && text) this.searchStep(0)
+}
+
+export function setQuickText(this: Store, text: string): void {
+  const side = this.state.active
+  const p = this.panel()
+  if (!p.quick) return
+  this.setPanel(side, { quick: { ...p.quick, text } })
+  if (p.quick.mode === 'filter') this.applyFilter(side, text)
+  else this.searchStep(0)
+}
+
+/** Quick search: jump to the next (1) or previous (-1) match; 0 = from the cursor itself, while typing. */
+export function searchStep(this: Store, step: 0 | 1 | -1): void {
+  const p = this.panel()
+  const re = quickPattern(p.quick?.text ?? '', 'search')
+  if (!re || p.entries.length === 0) return
+  const i = findMatch(p.entries, re, p.cursor + step, step === -1 ? -1 : 1)
+  if (i >= 0) this.moveCursor(i)
+}
+
+/** Close the box; the filter stays unless `clear`. */
+export function closeQuick(this: Store, clear = false): void {
+  const side = this.state.active
+  if (clear && this.panel().quick?.mode === 'filter') this.applyFilter(side, '')
+  if (this.panel().quick) this.setPanel(side, { quick: null })
+}
+
+/** Re-filter keeping the cursor on its item; selected items that get hidden are deselected. */
+export function applyFilter(this: Store, side: Side, filter: string): void {
+  const p = this.state[side]
+  if (filter === p.filter) return
+  const name = p.entries[p.cursor]?.n
+  const entries = this.arrange(p.raw, p.sort, p.parent, filter)
+  const visible = new Set(entries.map((x) => x.n))
+  const selected = new Set([...p.selected].filter((n) => visible.has(n)))
+  let cursor = entries.findIndex((x) => x.n === name)
+  // Cursor item filtered out: go to the first match rather than "..".
+  if (cursor < 0) cursor = entries[0] === UP && entries.length > 1 ? 1 : 0
+  this.setPanel(side, { filter, entries, cursor, selected })
+}
+
+/** Space on a folder: calculate its total size in the background and show it in the Size column. */
+export function calcDirSize(this: Store, side: Side, index: number): void {
+  const p = this.state[side]
+  const e = p.entries[index]
+  if (!e || e === UP || !e.d || (p.provider !== 'FileSystem' && p.provider !== 'Archive') || p.dirSizes.get(e.n) === null) return
+  const dir = p.path
+  const put = (size: number | null | undefined): void => {
+    const cur = this.state[side]
+    if (!samePath(cur.path, dir)) return // navigated away meanwhile
+    const dirSizes = new Map(cur.dirSizes)
+    if (size === undefined) dirSizes.delete(e.n)
+    else dirSizes.set(e.n, size)
+    this.setPanel(side, { dirSizes })
+  }
+  put(null)
+  window.pc
+    .request('dirSize', { path: joinPath(dir, e.n) })
+    .then((r) => put(r.size))
+    .catch((err: Error) => {
+      put(undefined)
+      this.flash(err.message)
+    })
+}
+
+export function selectWhere(this: Store, pred: (e: Entry) => boolean, on: boolean): void {
+  const p = this.panel()
+  const selected = new Set(p.selected)
+  for (const e of p.entries) {
+    if (e === UP || !pred(e)) continue
+    if (on) selected.add(e.n)
+    else selected.delete(e.n)
+  }
+  this.setPanel(this.state.active, { selected })
+}
+
+export function activate(this: Store, side: Side): void {
+  if (this.state.active === side) return
+  this.closeQuick()
+  this.set({ active: side })
+  this.scheduleSelection()
+  this.syncShell()
+}
+
+/**
+ * What an item menu acts on ([] = the panel's folder, for ".."; null = nothing).
+ * - Mouse (index = the clicked row): an unselected item becomes the only target (selection cleared,
+ *   cursor moved), so $sel means what was clicked; a selected one targets the selection.
+ * - Keyboard (index undefined): the selection if there is one, else the item at the cursor, as F5/F8 do.
+ */
+export function menuTargets(this: Store, side: Side, index?: number): Entry[] | null {
+  this.activate(side)
+  const p = this.state[side]
+  if (index === undefined) {
+    if (p.selected.size > 0) return p.entries.filter((x) => p.selected.has(x.n))
+    const e = p.entries[p.cursor]
+    return !e ? null : e === UP ? [] : [e]
+  }
+  const e = p.entries[index]
+  if (!e) return null
+  if (e === UP) return []
+  if (!p.selected.has(e.n)) this.setPanel(side, { selected: new Set(), cursor: index })
+  else if (p.cursor !== index) this.setPanel(side, { cursor: index })
+  const cur = this.state[side]
+  return cur.selected.size > 0 ? cur.entries.filter((x) => cur.selected.has(x.n)) : [e]
+}
+
+/** The keys.ps1 item menu at (x, y); index = the right-clicked row, undefined from the keyboard. */
+export function openContextMenu(this: Store, side: Side, index: number | undefined, x: number, y: number): void {
+  const targets = this.menuTargets(side, index)
+  if (!targets || targets.length === 0) return
+  const hints = keyHints(this.keymap)
+  const items = menuFor(this.state.keysDef?.menu ?? [], targets).map((m) =>
+    m.separator
+      ? { label: '', separator: true }
+      : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => this.runBinding(m) },
+  )
+  if (items.length === 0) return this.flash('No menu entries for this item (keys.ps1: Add-PcMenuItem)')
+  this.set({ contextMenu: { x, y, items } })
+}
+
+/**
+ * The Windows (Explorer) context menu, with the same targets as openContextMenu (index undefined =
+ * from the keyboard); on ".." it is the panel's folder. extended = Shift's extra verbs. Rename is
+ * done in place by the app. With verb ("properties") no menu is shown and that verb runs on the targets.
+ */
+export async function openShellMenu(this: Store, side: Side, index: number | undefined, x: number, y: number, extended = false, verb?: string): Promise<void> {
+  this.closeContextMenu()
+  if (this.state[side].provider !== 'FileSystem') {
+    this.activate(side)
+    return this.flash('The Windows menu is only available for files and folders')
+  }
+  const targets = this.menuTargets(side, index)
+  if (!targets) return
+  const dir = this.state[side].path
+  const paths = targets.length === 0 ? [dir] : targets.map((t) => joinPath(dir, t.n))
+  const r = await this.shellMenuFor(paths, x, y, extended, verb)
+  if (r?.verb === 'rename' && !r.invoked) this.actions.rename()
+}
+
+/** The Windows menu (or one verb) for file-system paths; the panels reread when a verb ran. */
+export async function shellMenuFor(
+  this: Store,
+  paths: string[],
+  x: number,
+  y: number,
+  extended = false,
+  verb?: string,
+): Promise<{ verb?: string | null; invoked?: boolean } | null> {
+  try {
+    const r = await window.pc.shellMenu(paths, x, y, extended, verb)
+    if (r.invoked && r.verb?.toLowerCase() !== 'properties') this.actions.reread()
+    return r
+  } catch (err) {
+    this.flash(`Windows menu: ${err instanceof Error ? err.message.replace(/^.*?Error: /, '') : String(err)}`)
+    return null
+  }
+}
+
+export function closeContextMenu(this: Store): void {
+  if (this.state.contextMenu) this.set({ contextMenu: null })
+}
+
+export function commitRename(this: Store, newName: string): void {
+  const side = this.state.active
+  const p = this.state[side]
+  const e = p.entries[p.cursor]
+  this.setPanel(side, { renaming: false })
+  if (!e || e === UP || !newName || newName === e.n) return
+  this.pendingFocus[side] = newName
+  const path = joinPath(p.path, e.n)
+  this.run(p.provider === 'Archive' ? ps.archiveRenameCmd(path, newName) : ps.renameCmd(path, newName))
+}
+
+export function cancelRename(this: Store): void {
+  this.setPanel(this.state.active, { renaming: false })
+}
+
+/** A column header click or Ctrl+F3…F6: a new column sorts ascending, the same column again reverses it. */
+export function sortBy(this: Store, key: SortKey, side: Side = this.state.active): void {
+  const p = this.state[side]
+  const sort = nextSort(p.sort, key)
+  const name = p.entries[p.cursor]?.n
+  const entries = this.arrange(p.raw, sort, p.parent, p.filter)
+  this.setPanel(side, { sort, entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
+}

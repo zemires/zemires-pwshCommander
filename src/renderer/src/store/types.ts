@@ -1,0 +1,212 @@
+import type { Entry, FileHead, JobInfo, ListFormat, ListItem, PcKeysDef, ProgressBar } from '@shared/protocol'
+import type { Config } from '@shared/config'
+import type { MediaKind } from '@shared/media'
+import type { UpdateState } from '@shared/update'
+import type { QuickMode, SortSpec } from '../lib/entries'
+import type { FindOptions } from '../lib/ps'
+
+export type Side = 'left' | 'right'
+export const other = (s: Side): Side => (s === 'left' ? 'right' : 'left')
+
+export interface Panel {
+  path: string
+  provider: string
+  parent: string | null
+  /** The zip file when the panel shows a folder inside an archive (provider "Archive"), else ''. */
+  archive: string
+  raw: Entry[]
+  /** Sorted and filtered; includes the ".." row first when there is a parent. */
+  entries: Entry[]
+  cursor: number
+  selected: ReadonlySet<string>
+  sort: SortSpec
+  loading: boolean
+  error: string | null
+  renaming: boolean
+  /** Folder sizes calculated with Space, by name: null while calculating. Cleared on navigation. */
+  dirSizes: ReadonlyMap<string, number | null>
+  /** Quick filter (Ctrl+S) applied to `entries`; '' = none. Cleared when the panel changes folder. */
+  filter: string
+  /** The open quick filter / quick search box, if any. */
+  quick: { mode: QuickMode; text: string } | null
+  /** 'format': the items as PowerShell formats them (the type's table view from Get-FormatData). */
+  view: PanelView
+  /** The format view's columns from the last listing; null in the normal view, inside archives or on failure. */
+  format: ListFormat | null
+}
+
+export type PanelView = 'normal' | 'format'
+
+export interface MenuItem {
+  label: string
+  hint?: string
+  run: () => void
+}
+
+export type Dialog =
+  | {
+      kind: 'confirm'
+      title: string
+      message: string
+      confirmLabel: string
+      danger?: boolean
+      /** Shown under the message in the terminal font (a command). */
+      detail?: string
+      onConfirm: () => void
+      /** Esc or Cancel. */
+      onCancel?: () => void
+      /** Offers "As job" (Shift+Enter): run the operation as a background job instead. */
+      onJob?: () => void
+    }
+  | {
+      kind: 'input'
+      title: string
+      label: string
+      value: string
+      select?: [number, number]
+      onSubmit: (v: string) => void
+      onJob?: (v: string) => void
+    }
+  | { kind: 'menu'; title: string; items: MenuItem[]; filter: boolean }
+  | {
+      kind: 'viewer'
+      title: string
+      head: FileHead | null
+      error: string | null
+      /** Images, video and audio: shown from a pcmedia: URL instead of as text. */
+      media?: { kind: MediaKind; url: string | null; size: number }
+    }
+  | { kind: 'settings'; title: string }
+  | { kind: 'about'; title: string }
+  | {
+      kind: 'find'
+      title: string
+      /** The active panel's folder, and its selection (for "Only search in selected"). */
+      folder: string
+      selected: number
+      options: FindOptions
+      onSubmit: (o: FindOptions, onlySelected: boolean) => void
+    }
+
+export interface State {
+  ready: boolean
+  psVersion: string
+  active: Side
+  left: Panel
+  right: Panel
+  focus: 'panel' | 'terminal'
+  busy: boolean
+  dialog: Dialog | null
+  config: Config
+  terminalHeight: number
+  showHidden: boolean
+  message: string | null
+  /** The session's 10 most recent PowerShell jobs, newest first. */
+  jobs: JobInfo[]
+  jobsOpen: boolean
+  /** Progress bars of the command running in the terminal, shown bottom right. */
+  progress: ProgressBar[]
+  /** What keys.ps1 defined (null until it has loaded). */
+  keysDef: PcKeysDef | null
+  /** chord → Set-PcKey -Title, for the F-key bar. */
+  keyTitles: ReadonlyMap<string, string>
+  /** The open item context menu (right click, Shift+F10). */
+  contextMenu: ContextMenuState | null
+  /** The elevated helper (Invoke-PcAdmin) is running: commands run as administrator without a UAC prompt. */
+  admin: boolean
+  /** Automatic updates (src/main/updater.ts): the top bar offers a restart once one is downloaded. */
+  update: UpdateState
+  /** The Show-PcList popup (Find Files results), shown over the panels. */
+  list: ListPopup | null
+  /**
+   * The pwsh sessions (terminal tabs). ready, busy, psVersion, admin, jobs and progress above mirror the
+   * active one's.
+   */
+  sessions: SessionInfo[]
+  /** The id (main's) of the session the terminal shows and the panels talk to; 0 until the first starts. */
+  activeSession: number
+}
+
+/** One pwsh session (a terminal tab). */
+export interface SessionInfo {
+  /** Stable React key: the first session's terminal exists before main has given it an id. */
+  key: number
+  /** main's session id (0 until started). */
+  id: number
+  /** pwsh's current location (the tab's title). */
+  location: string
+  ready: boolean
+  busy: boolean
+  psVersion: string
+  admin: boolean
+  jobs: JobInfo[]
+  progress: ProgressBar[]
+}
+
+export type Mirrored = Pick<SessionInfo, 'ready' | 'busy' | 'psVersion' | 'admin' | 'jobs' | 'progress'>
+
+export const mirrored = (s: Mirrored): Mirrored => ({
+  ready: s.ready,
+  busy: s.busy,
+  psVersion: s.psVersion,
+  admin: s.admin,
+  jobs: s.jobs,
+  progress: s.progress,
+})
+
+export const newSessionInfo = (key: number, id: number, location = ''): SessionInfo => ({
+  key,
+  id,
+  location,
+  ready: false,
+  busy: false,
+  psVersion: '',
+  admin: false,
+  jobs: [],
+  progress: [],
+})
+
+/** A Show-PcList popup: items from anywhere, with the panel's commands on their full paths. */
+export interface ListPopup {
+  title: string
+  provider: string
+  items: ListItem[]
+  format: ListFormat | null
+  cursor: number
+  /** Selected item indexes. */
+  selected: ReadonlySet<number>
+}
+
+export interface ContextMenuItem {
+  label: string
+  hint?: string
+  separator?: boolean
+  run?: () => void
+}
+
+export interface ContextMenuState {
+  /** Viewport position of the top-left corner (clamped to the window by the component). */
+  x: number
+  y: number
+  items: ContextMenuItem[]
+}
+
+export const emptyPanel = (): Panel => ({
+  path: '',
+  provider: '',
+  parent: null,
+  archive: '',
+  raw: [],
+  entries: [],
+  cursor: 0,
+  selected: new Set(),
+  sort: { key: 'name', desc: false },
+  loading: true,
+  error: null,
+  renaming: false,
+  dirSizes: new Map(),
+  filter: '',
+  quick: null,
+  view: 'normal',
+  format: null,
+})

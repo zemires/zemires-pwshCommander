@@ -1,0 +1,248 @@
+import type { PanelSnapshot, PcBinding } from '@shared/protocol'
+import { DEFAULT_CONFIG } from '@shared/config'
+import type { LastPaths } from '@shared/ipc'
+import { joinPath, samePath, UP } from '../lib/entries'
+import { defaultKeymap } from '../lib/keys'
+import type { FindOptions } from '../lib/ps'
+import * as ps from '../lib/ps'
+import { type Dialog, emptyPanel, newSessionInfo, other, type Panel, type Side, type State } from './types'
+
+/**
+ * The core every store module shares: the state and its listeners, set/setPanel, run, flash, dialogs,
+ * focus, and pwsh's location and selection. Module functions take `this: Store` (store/index.ts).
+ */
+export class StoreCore {
+  state: State = {
+    ready: false,
+    psVersion: '',
+    active: 'left',
+    left: emptyPanel(),
+    right: emptyPanel(),
+    focus: 'panel',
+    busy: false,
+    dialog: null,
+    config: DEFAULT_CONFIG,
+    terminalHeight: DEFAULT_CONFIG.terminalHeight,
+    showHidden: DEFAULT_CONFIG.showHidden,
+    message: null,
+    jobs: [],
+    jobsOpen: false,
+    progress: [],
+    keysDef: null,
+    keyTitles: new Map(),
+    contextMenu: null,
+    admin: false,
+    update: { status: 'disabled' },
+    list: null,
+    sessions: [newSessionInfo(1, 0)],
+    activeSession: 0,
+  }
+  /** chord → UI action id, keys.ps1 command name, or "ps:<n>" (PowerShell from Set-PcKey). */
+  keymap = defaultKeymap()
+  keyScripts: PcBinding[] = []
+  /** Rows visible per panel; set by the panel component, used for PageUp/PageDown. */
+  pageSize: Record<Side, number> = { left: 20, right: 20 }
+  listeners = new Set<() => void>()
+  loadToken: Record<Side, number> = { left: 0, right: 0 }
+  pendingFocus: Record<Side, string | null> = { left: null, right: null }
+  /** Names Select-PcItem selects once the panel has gone to their folder. */
+  pendingSelect: Record<Side, string[] | null> = { left: null, right: null }
+  /** pwsh's location per session id, set optimistically by our own cd (unlike SessionInfo.location). */
+  shells = new Map<number, string>()
+  /** The active session's location as far as generated commands are concerned. */
+  get shellLocation(): string {
+    return this.shells.get(this.state.activeSession) ?? ''
+  }
+  set shellLocation(v: string) {
+    this.shells.set(this.state.activeSession, v)
+  }
+  /** Terminal output by session id, for the xterm showing it; buffered until that terminal registers. */
+  terminals = new Map<number, (data: string) => void>()
+  termBuffers = new Map<number, string[]>()
+  sessionKey = 1
+  /** The terminal's size in cells, for new sessions. */
+  termSize = { cols: 120, rows: 30 }
+  /** The start folders have been opened (on the first session's hello). */
+  started = false
+  returnFocusOnPrompt = false
+  /** Text was put on the command line from a panel (Ctrl+Enter...): Enter in the panel runs it. */
+  cmdDirty = false
+  selectionScheduled = false
+  /** The user's home folder (from main, once the first session started). */
+  home = ''
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+  get = (): State => this.state
+
+  set(patch: Partial<State>): void {
+    this.state = { ...this.state, ...patch }
+    for (const fn of this.listeners) fn()
+  }
+
+  setPanel(side: Side, patch: Partial<Panel>): void {
+    this.set({ [side]: { ...this.state[side], ...patch } } as Partial<State>)
+    this.scheduleSelection()
+    if (patch.path !== undefined || patch.sort !== undefined || patch.view !== undefined) this.rememberPaths()
+  }
+
+  /** The panels' folders from the last run; null once the start folders are open. */
+  lastPaths: LastPaths | null = { left: '', right: '' }
+  savedPaths = ''
+
+  /** Saves the panels' folders and sort orders for the next start (only after the start folders are open). */
+  rememberPaths(): void {
+    if (this.lastPaths) return
+    const { left, right } = this.state
+    const paths: LastPaths = {
+      left: left.path,
+      right: right.path,
+      leftSort: left.sort,
+      rightSort: right.sort,
+      leftView: left.view,
+      rightView: right.view,
+    }
+    const key = JSON.stringify(paths)
+    if (key === this.savedPaths) return
+    this.savedPaths = key
+    window.pc.saveLastPaths(paths)
+  }
+
+  panel(side: Side = this.state.active): Panel {
+    return this.state[side]
+  }
+
+  /**
+   * Keep pwsh's location on the active panel's directory (silent, coalesced in the bridge). Inside a
+   * zip archive, which pwsh cannot enter, that is the folder holding the archive.
+   */
+  syncShell(): void {
+    const p = this.panel()
+    let dir = p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : p.path
+    if (/^[a-z]:$/i.test(dir)) dir += '\\' // "C:" alone would mean the drive's current folder
+    if (!dir || samePath(dir, this.shellLocation)) return
+    this.shellLocation = dir
+    window.pc.request('cd', { path: dir }).catch((e: Error) => this.flash(e.message))
+  }
+
+  scheduleSelection(): void {
+    if (this.selectionScheduled) return
+    this.selectionScheduled = true
+    requestAnimationFrame(() => {
+      this.selectionScheduled = false
+      const snap = (s: Side): PanelSnapshot => {
+        const p = this.state[s]
+        const cur = p.entries[p.cursor]
+        return {
+          dir: p.path,
+          provider: p.provider,
+          selected: [...p.selected].map((n) => joinPath(p.path, n)),
+          cursor: cur && cur !== UP ? joinPath(p.path, cur.n) : null,
+        }
+      }
+      // While the list popup is open, $sel/$selPaths/$cur are its items (its commands use $selPaths too).
+      const l = this.state.list
+      const active = snap(this.state.active)
+      if (l) {
+        const c = l.items[l.cursor]
+        active.selected = [...l.selected].sort((a, b) => a - b).map((i) => l.items[i]?.p).filter((p): p is string => !!p)
+        active.cursor = c?.p || null
+      }
+      window.pc.setSelection(active, snap(other(this.state.active)))
+    })
+  }
+
+  flash(message: string): void {
+    this.set({ message })
+    window.setTimeout(() => {
+      if (this.state.message === message) this.set({ message: null })
+    }, 5000)
+  }
+
+  setFocus(focus: 'panel' | 'terminal'): void {
+    if (this.state.focus !== focus) this.set({ focus })
+  }
+
+  setTerminalHeight(h: number): void {
+    this.set({ terminalHeight: Math.min(0.85, Math.max(0.15, h)) })
+  }
+
+  openDialog(dialog: Dialog | null): void {
+    this.set({ dialog })
+  }
+
+  /** Run in the user's session as a typed command (echoed, in history). */
+  run(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent' } = {}): Promise<boolean> {
+    if (!this.state.ready) return Promise.resolve(false)
+    if (opts.terminal) {
+      this.returnFocusOnPrompt = true
+      this.setFocus('terminal')
+    }
+    return window.pc
+      .request('run', { script, kind: opts.kind ?? 'typed' })
+      .then((r) => (r?.denied && !ps.isAdminCmd(script) ? this.offerAdmin(script) : r?.success !== false))
+      .catch((e: Error) => {
+        this.flash(e.message)
+        return false
+      })
+  }
+
+  /** The command failed with "access denied": offer to run it again in the elevated helper (like TC). */
+  offerAdmin(script: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.openDialog({
+        kind: 'confirm',
+        title: 'Access denied',
+        message: this.state.admin
+          ? 'This needs administrator rights. Run it again as administrator? (The administrator helper is running: no UAC prompt.)'
+          : 'This needs administrator rights. Run it again as administrator? Windows asks once (UAC); the helper then stays for this session.',
+        detail: script,
+        confirmLabel: 'Retry as administrator',
+        onConfirm: () => resolve(this.run(ps.adminCmd(script))),
+        onCancel: () => resolve(false),
+      })
+    })
+  }
+
+  pasteToCommandLine(): void {
+    void navigator.clipboard.readText().then((t) => t && this.typeToTerminal(t.replace(/\r?\n$/, '')))
+  }
+
+  /** Text typed while a panel has focus goes to the command line (like TC). */
+  typeToTerminal(text: string): void {
+    this.returnFocusOnPrompt = true
+    this.setFocus('terminal')
+    window.pc.ptyWrite(this.state.activeSession, text)
+  }
+
+  /** The app put text on the command line (Ctrl+Enter…) that is not run yet: typed characters go there too. */
+  get commandLinePending(): boolean {
+    return this.cmdDirty
+  }
+
+  putOnCommandLine(text: string): void {
+    this.cmdDirty = true
+    window.pc.ptyWrite(this.state.activeSession, text + ' ')
+  }
+
+  /** Rows per page of the list popup (set by the component). */
+  listPage = 10
+
+  viewToken = 0
+
+  /** Options of the last search in this session; the dialog opens with them (and the panel's folder). */
+  lastFind: FindOptions = {
+    name: '',
+    nameRegex: false,
+    paths: '',
+    depth: -1,
+    archives: false,
+    text: '',
+    caseSensitive: false,
+    wholeWord: false,
+    textRegex: false,
+    notContaining: false,
+  }
+}
