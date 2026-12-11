@@ -8,7 +8,7 @@ import { ContextMenu } from './ContextMenu'
 import { ListPopup } from './ListPopup'
 import { ACTION_TITLES, store } from './store'
 import { useStore } from './useStore'
-import { altSearchChar, chord, printable } from './lib/keys'
+import { altSearchChar, chord, keyHints, printable } from './lib/keys'
 import { fontStack, listMetrics } from './lib/layout'
 import icon from './design-system/assets/zemires_icon.svg'
 
@@ -35,7 +35,10 @@ function fkeys(titles: ReadonlyMap<string, string>, commands: { name: string; ti
     const label = titles.get(key) || FKEY_LABELS[action] || cmd?.title || cmd?.name || ACTION_TITLES[action] || 'PowerShell'
     out.push([key, label, action])
   }
-  out.push(['Ctrl+O', 'Terminal', 'toggleTerminal'], ['Ctrl+⇧+P', 'Commands', 'commandPalette'])
+  out.push(['Ctrl+O', 'Terminal', 'toggleTerminal'])
+  // The key keys.ps1 binds to a new session (Ctrl+N by default); the button works without one too.
+  const newKey = keyHints(store.keymap).get('newSession')
+  out.push([newKey ?? '', 'New tab', 'newSession'], ['Ctrl+⇧+P', 'Commands', 'commandPalette'])
   return out
 }
 
@@ -198,8 +201,8 @@ export function App(): React.JSX.Element {
 
       <nav className="fkeys">
         {fkeys(keyTitles, keysDef?.commands ?? []).map(([key, label, action]) => (
-          <button key={key} className="fkey" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => store.dispatch(action)}>
-            <kbd>{key}</kbd>
+          <button key={`${key}:${action}`} className="fkey" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => store.dispatch(action)}>
+            {key && <kbd>{key}</kbd>}
             {label}
           </button>
         ))}

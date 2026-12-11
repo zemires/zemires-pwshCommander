@@ -4,6 +4,9 @@ import type { UpdateState } from './update'
 
 export const IPC = {
   start: 'session:start',
+  sessionNew: 'session:new',
+  sessionClose: 'session:close',
+  sessionActivate: 'session:activate',
   ptyWrite: 'pty:write',
   ptyResize: 'pty:resize',
   ptyData: 'pty:data',
@@ -85,13 +88,22 @@ export type { IconRequest } from './protocol'
 
 /** The API the preload script exposes as `window.pc`. */
 export interface PcApi {
-  start(cols: number, rows: number): Promise<{ home: string; configPath: string }>
-  ptyWrite(data: string): void
-  ptyResize(cols: number, rows: number): void
-  onPtyData(cb: (data: string) => void): () => void
+  /** Starts the first pwsh session (once per window load; restarts all sessions on a reload). */
+  start(cols: number, rows: number): Promise<{ home: string; configPath: string; id: number }>
+  /** Starts another pwsh session in cwd (home when cwd is not an existing folder); resolves with its id. */
+  newSession(cols: number, rows: number, cwd: string): Promise<number>
+  /** Ends a session (its pwsh is killed). */
+  closeSession(id: number): Promise<void>
+  /** The session bridge requests (request, setSelection, icons, shellMenu) go to. */
+  activateSession(id: number): void
+  ptyWrite(id: number, data: string): void
+  ptyResize(id: number, cols: number, rows: number): void
+  onPtyData(cb: (id: number, data: string) => void): () => void
+  /** Sent to the active session. */
   request<K extends BridgeOp>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
+  /** Sent to the active session. */
   setSelection(active: PanelSnapshot, other: PanelSnapshot): void
-  onEvent(cb: (e: BridgeEvent) => void): () => void
+  onEvent(cb: (id: number, e: BridgeEvent) => void): () => void
   getConfig(): Promise<Config>
   openConfig(): Promise<void>
   /** Persist a partial config to config.json (other keys in the file are kept). Returns the merged config. */
