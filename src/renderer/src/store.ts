@@ -21,7 +21,6 @@ import { updateText, type UpdateState } from '@shared/update'
 import {
   UP,
   findMatch,
-  indexRange,
   itemProvider,
   joinPath,
   maskToRegExp,
@@ -36,6 +35,8 @@ import {
 } from './lib/entries'
 import { defaultKeymap, keyHints, keymapFromDef } from './lib/keys'
 import { menuFor } from './lib/menu'
+import * as cursorModel from './lib/cursor'
+import type { CursorModel, CursorMove } from './lib/cursor'
 import * as ps from './lib/ps'
 
 export type Side = 'left' | 'right'
@@ -1042,10 +1043,35 @@ class Store {
 
   // ------------------------------------------------------------------ cursor & selection
 
+  /** A panel's cursor and selection for lib/cursor: selection by name, ".." not selectable. */
+  private panelModel(side: Side): CursorModel<string> {
+    const p = this.state[side]
+    return {
+      count: p.entries.length,
+      cursor: p.cursor,
+      selected: p.selected,
+      key: (i) => {
+        const e = p.entries[i]
+        return e && e !== UP ? e.n : undefined
+      },
+    }
+  }
+
   moveCursor(to: number, side: Side = this.state.active): void {
     const p = this.state[side]
-    const cursor = Math.max(0, Math.min(p.entries.length - 1, to))
+    const cursor = cursorModel.clampCursor(to, p.entries.length)
     if (cursor !== p.cursor) this.setPanel(side, { cursor })
+  }
+
+  /** Where a cursor key takes the active panel's cursor (not clamped). */
+  private moveTarget(move: CursorMove): number {
+    const p = this.panel()
+    return cursorModel.moveTarget(move, p.cursor, p.entries.length, this.pageSize[this.state.active])
+  }
+
+  /** cursorUp…end in the active panel. */
+  private moveBy(move: CursorMove): void {
+    this.moveCursor(this.moveTarget(move))
   }
 
   /** Ctrl+click toggles the item; Shift+click selects from the cursor item to the clicked one. */
@@ -1060,32 +1086,20 @@ class Store {
   /** Shift+Home/End/PgUp/PgDn: selects from the cursor item to `index` and moves the cursor there. */
   private selectTo(index: number): void {
     const side = this.state.active
-    const p = this.state[side]
-    if (p.entries.length === 0) return
-    const to = Math.max(0, Math.min(index, p.entries.length - 1))
-    this.selectRange(side, p.cursor, to)
-    this.moveCursor(to)
+    const r = cursorModel.selectTo(this.panelModel(side), index)
+    if (!r) return
+    this.setPanel(side, { selected: r.selected })
+    this.moveCursor(r.cursor)
   }
 
   /** Adds the items from `from` to `to` (both included, ".." skipped) to the panel's selection. */
   private selectRange(side: Side, from: number, to: number): void {
-    const p = this.state[side]
-    const selected = new Set(p.selected)
-    for (const i of indexRange(from, Math.min(to, p.entries.length - 1))) {
-      const e = p.entries[i]
-      if (e && e !== UP) selected.add(e.n)
-    }
-    this.setPanel(side, { selected })
+    this.setPanel(side, { selected: cursorModel.selectRange(this.panelModel(side), from, to) })
   }
 
   private toggle(side: Side, index: number): void {
-    const p = this.state[side]
-    const e = p.entries[index]
-    if (!e || e === UP) return
-    const selected = new Set(p.selected)
-    if (selected.has(e.n)) selected.delete(e.n)
-    else selected.add(e.n)
-    this.setPanel(side, { selected })
+    const selected = cursorModel.toggleAt(this.panelModel(side), index)
+    if (selected) this.setPanel(side, { selected })
   }
 
   // ------------------------------------------------------------------ quick filter (Ctrl+S) & quick search (Alt+<character>)
@@ -1302,30 +1316,35 @@ class Store {
     this.scheduleSelection()
   }
 
+  /** The popup's cursor and selection for lib/cursor: selection by index. */
+  private listModel(l: ListPopup): CursorModel<number> {
+    return { count: l.items.length, cursor: l.cursor, selected: l.selected, key: (i) => (l.items[i] ? i : undefined) }
+  }
+
   private listMove(to: number): void {
     const l = this.state.list
-    if (l) this.setList({ cursor: Math.max(0, Math.min(l.items.length - 1, to)) })
+    if (l) this.setList({ cursor: cursorModel.clampCursor(to, l.items.length) })
   }
 
   private listToggle(index: number): void {
     const l = this.state.list
-    if (!l || !l.items[index]) return
-    const selected = new Set(l.selected)
-    if (selected.has(index)) selected.delete(index)
-    else selected.add(index)
-    this.setList({ selected })
+    const selected = l && cursorModel.toggleAt(this.listModel(l), index)
+    if (selected) this.setList({ selected })
   }
 
   /** Ctrl+click toggles the item; Shift+click selects from the cursor item to the clicked one. */
   listClick(index: number, toggle: boolean, range = false): void {
     const l = this.state.list
-    if (range && l && l.items.length > 0) {
-      const selected = new Set(l.selected)
-      for (const i of indexRange(l.cursor, Math.min(index, l.items.length - 1))) selected.add(i)
-      this.setList({ selected })
-    }
+    if (range && l && l.items.length > 0) this.setList({ selected: cursorModel.selectRange(this.listModel(l), l.cursor, index) })
     this.listMove(index)
     if (toggle && !range) this.listToggle(index)
+  }
+
+  /** Shift+Home/End/PgUp/PgDn in the popup: selects from the cursor item to `index` and moves there. */
+  private listSelectTo(index: number): void {
+    const l = this.state.list
+    const r = l && cursorModel.selectTo(this.listModel(l), index)
+    if (r) this.setList({ selected: r.selected, cursor: r.cursor })
   }
 
   /** The selected items, or the item at the cursor. */
@@ -1380,25 +1399,15 @@ class Store {
     const l = this.state.list
     if (!l) return false
     const cur = l.items[l.cursor]
-    const all = l.items.map((_, i) => i)
+    const target = (move: CursorMove): number => cursorModel.moveTarget(move, l.cursor, l.items.length, this.listPage)
     switch (action) {
       case 'cursorUp':
-        this.listMove(l.cursor - 1)
-        return true
       case 'cursorDown':
-        this.listMove(l.cursor + 1)
-        return true
       case 'pageUp':
-        this.listMove(l.cursor - this.listPage)
-        return true
       case 'pageDown':
-        this.listMove(l.cursor + this.listPage)
-        return true
       case 'home':
-        this.listMove(0)
-        return true
       case 'end':
-        this.listMove(l.items.length - 1)
+        this.listMove(target(action))
         return true
       case 'toggleSelect':
       case 'toggleSelectSize':
@@ -1411,25 +1420,25 @@ class Store {
         this.listMove(l.cursor - 1)
         return true
       case 'selectPageUp':
-        this.listClick(Math.max(0, l.cursor - this.listPage), false, true)
+        this.listSelectTo(target('pageUp'))
         return true
       case 'selectPageDown':
-        this.listClick(Math.min(l.items.length - 1, l.cursor + this.listPage), false, true)
+        this.listSelectTo(target('pageDown'))
         return true
       case 'selectHome':
-        this.listClick(0, false, true)
+        this.listSelectTo(target('home'))
         return true
       case 'selectEnd':
-        this.listClick(l.items.length - 1, false, true)
+        this.listSelectTo(target('end'))
         return true
       case 'selectAll':
-        this.setList({ selected: new Set(all) })
+        this.setList({ selected: cursorModel.allKeys(this.listModel(l)) })
         return true
       case 'deselectAll':
         this.setList({ selected: new Set() })
         return true
       case 'invertSelection':
-        this.setList({ selected: new Set(all.filter((i) => !l.selected.has(i))) })
+        this.setList({ selected: cursorModel.invertSelection(this.listModel(l)) })
         return true
       case 'open':
         this.listOpen()
@@ -1515,12 +1524,12 @@ class Store {
   }
 
   private readonly actions = {
-    cursorUp: () => this.moveCursor(this.panel().cursor - 1),
-    cursorDown: () => this.moveCursor(this.panel().cursor + 1),
-    pageUp: () => this.moveCursor(this.panel().cursor - this.pageSize[this.state.active]),
-    pageDown: () => this.moveCursor(this.panel().cursor + this.pageSize[this.state.active]),
-    home: () => this.moveCursor(0),
-    end: () => this.moveCursor(this.panel().entries.length - 1),
+    cursorUp: () => this.moveBy('cursorUp'),
+    cursorDown: () => this.moveBy('cursorDown'),
+    pageUp: () => this.moveBy('pageUp'),
+    pageDown: () => this.moveBy('pageDown'),
+    home: () => this.moveBy('home'),
+    end: () => this.moveBy('end'),
     switchPanel: () => this.activate(other(this.state.active)),
 
     toggleSelect: () => {
@@ -1543,18 +1552,13 @@ class Store {
       this.toggle(this.state.active, this.panel().cursor)
       this.moveCursor(this.panel().cursor - 1)
     },
-    selectPageUp: () => this.selectTo(this.panel().cursor - this.pageSize[this.state.active]),
-    selectPageDown: () => this.selectTo(this.panel().cursor + this.pageSize[this.state.active]),
-    selectHome: () => this.selectTo(0),
-    selectEnd: () => this.selectTo(this.panel().entries.length - 1),
+    selectPageUp: () => this.selectTo(this.moveTarget('pageUp')),
+    selectPageDown: () => this.selectTo(this.moveTarget('pageDown')),
+    selectHome: () => this.selectTo(this.moveTarget('home')),
+    selectEnd: () => this.selectTo(this.moveTarget('end')),
     selectAll: () => this.selectWhere(() => true, true),
     deselectAll: () => this.setPanel(this.state.active, { selected: new Set() }),
-    invertSelection: () => {
-      const p = this.panel()
-      const selected = new Set<string>()
-      for (const e of p.entries) if (e !== UP && !p.selected.has(e.n)) selected.add(e.n)
-      this.setPanel(this.state.active, { selected })
-    },
+    invertSelection: () => this.setPanel(this.state.active, { selected: cursorModel.invertSelection(this.panelModel(this.state.active)) }),
     selectMask: () => this.maskDialog(true),
     deselectMask: () => this.maskDialog(false),
 
