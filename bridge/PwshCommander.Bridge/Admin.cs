@@ -219,6 +219,12 @@ public sealed class InvokePcAdminCommand : PSCmdlet
                 case "progress":
                     WriteProgress(ToRecord(m));
                     break;
+                case "overwrite":
+                    // A command in the helper asks whether to overwrite: the app answers, the helper goes on.
+                    var answer = Overwrite.Relay(m, () => Stopping);
+                    try { io.Send(new { t = "answer", ask = S("ask"), answer }); }
+                    catch (IOException) { /* the helper went away: the next Read says so */ }
+                    break;
                 case "done":
                     return;
             }
@@ -295,6 +301,26 @@ public static class AdminHost
         try { _io?.Send(message); } catch (IOException) { /* the session went away */ }
     }
 
+    /// <summary>
+    /// In the helper: sends an overwrite question to the session (Overwrite.Ask), tagged with the running
+    /// command; null outside the helper. The answer comes back as <c>{t:'answer'}</c> through the reader.
+    /// </summary>
+    internal static Func<object, bool>? SendAsk => _io is null ? null : AskSession;
+
+    private static bool AskSession(object message)
+    {
+        // The question's fields plus the id of the command, so Invoke-PcAdmin takes it as its own.
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(message);
+        var fields = json.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+        fields["id"] = _runId;
+        try
+        {
+            _io!.Send(fields);
+            return true;
+        }
+        catch (IOException) { return false; }
+    }
+
     private static void SendProgress(long source, ProgressRecord r)
     {
         // Cmdlets can report thousands of records a second; the app redraws every 120 ms anyway.
@@ -333,6 +359,12 @@ public static class AdminHost
                 if (m.ValueKind != JsonValueKind.Object || !m.TryGetProperty("t", out var te)) continue;
                 var t = te.ValueKind == JsonValueKind.String ? te.GetString() : null;
                 if (t == "exit") break;
+                if (t == "answer")
+                {
+                    string F(string n) => m.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+                    try { Overwrite.Answer(F("ask"), F("answer")); } catch { /* stopped meanwhile */ }
+                    continue;
+                }
                 if (t == "stop")
                 {
                     var ps = current;
@@ -342,6 +374,7 @@ public static class AdminHost
                 queue.Add(m);
             }
             queue.CompleteAdding();
+            Overwrite.CancelAll();
             current?.BeginStop(null, null);
         })
         { IsBackground = true, Name = "pwshCommander admin reader" };

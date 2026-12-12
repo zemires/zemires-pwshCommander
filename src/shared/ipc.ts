@@ -1,4 +1,4 @@
-import type { BridgeEvent, BridgeOp, BridgeOps, IconRequest, PanelSnapshot } from './protocol'
+import type { BridgeEvent, BridgeOp, BridgeOps, IconRequest, OverwriteAnswer, PanelSnapshot } from './protocol'
 import type { Config } from './config'
 import type { UpdateState } from './update'
 
@@ -20,6 +20,7 @@ export const IPC = {
   openKeys: 'keys:open',
   shellMenu: 'shell:menu',
   startDrag: 'shell:startDrag',
+  overwriteAnswer: 'bridge:overwriteAnswer',
   lastPaths: 'state:lastPaths',
   saveLastPaths: 'state:saveLastPaths',
   about: 'app:about',
@@ -138,6 +139,8 @@ export interface PcApi {
    * Call it from a dragstart handler that prevented the default.
    */
   startDrag(paths: string[]): void
+  /** Answers an overwrite question of session `id` (which may not be the active one). */
+  overwriteAnswer(id: number, ask: string, answer: OverwriteAnswer): Promise<void>
   /** The file-system path of a File dropped on the page ("" when it has none). */
   pathForFile(file: File): string
   /** Automatic updates (src/main/updater.ts). */

@@ -213,8 +213,33 @@ export interface BridgeOps {
     args: { paths: string[]; x: number; y: number; owner: string; extended?: boolean; verb?: string }
     reply: { verb: string | null; invoked: boolean }
   }
+  /** The answer to an `overwrite` question; sent by main to the session that asked (IPC.overwriteAnswer). */
+  overwrite: { args: { ask: string; answer: OverwriteAnswer }; reply: Record<string, never> }
 }
 export type BridgeOp = keyof BridgeOps
+
+/** Answers to "overwrite this existing item?"; the "All" ones last for the rest of the operation. */
+export const OVERWRITE_ANSWERS = ['overwrite', 'skip', 'overwriteAll', 'skipAll', 'cancel'] as const
+export type OverwriteAnswer = (typeof OVERWRITE_ANSWERS)[number]
+
+/** Size (bytes) and last write time (ms since epoch) of the new or the existing item; null when unknown. */
+export interface OverwriteFacts {
+  size: number | null
+  time: number | null
+}
+
+/**
+ * Copy-PcItem, Move-PcItem, the archive cmdlets and Start-PcJob jobs found an existing file at the target and
+ * wait for an answer (the overwrite op). job: the job's name when a background job asks.
+ */
+export interface OverwriteEvent {
+  t: 'overwrite'
+  ask: string
+  target: string
+  src: OverwriteFacts
+  dst: OverwriteFacts
+  job: string | null
+}
 
 /** Unsolicited events from the bridge. */
 export type BridgeEvent =
@@ -240,6 +265,10 @@ export type BridgeEvent =
   | { t: 'log'; level: string; message: string }
   /** A network scan (NetworkProvider) found other computers than before: panels on Network:\ reload. */
   | { t: 'network' }
+  /** An operation waits for "overwrite this existing item?". */
+  | OverwriteEvent
+  /** The question was withdrawn (the command was stopped): close its dialog. */
+  | { t: 'overwriteDone'; ask: string }
   | { t: 'exit'; code: number }
 
 export interface BridgeReply {

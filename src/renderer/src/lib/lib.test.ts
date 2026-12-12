@@ -20,13 +20,13 @@ import {
   splitExt,
   splitPath,
 } from './entries'
-import { cmdLineToken, copyCmd, deleteCmd, editCmd, openCmd, pathsArg, q } from './ps'
+import { cmdLineToken, copyCmd, deleteCmd, editCmd, moveCmd, openCmd, pathsArg, q } from './ps'
 import { altSearchChar, chord, defaultKeymap, keyHints, keymapFromDef, normalizeChord, printable } from './keys'
 import { iconKey } from './icons'
 import { fontStack, formatColumns, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
-import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, findAndShowCmd, findCmd, type FindOptions } from './ps'
+import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, unpackCmd, findAndShowCmd, findCmd, type FindOptions } from './ps'
 import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
@@ -311,6 +311,11 @@ describe('zip archives', () => {
   it('generates the archive commands', () => {
     expect(packCmd("'a','b'", "D:\\t\\it's.zip")).toBe("Compress-PcArchive -LiteralPath 'a','b' -DestinationPath 'D:\\t\\it''s.zip'")
     expect(archiveCopyCmd('$selPaths', 'C:\\a.zip\\sub', true)).toBe("Move-PcArchiveItem -LiteralPath $selPaths -Destination 'C:\\a.zip\\sub'")
+    // The dialogs' "overwrite without asking" checkbox.
+    expect(packCmd("'a'", 'D:\\t.zip', true)).toBe("Compress-PcArchive -LiteralPath 'a' -DestinationPath 'D:\\t.zip' -Force")
+    expect(archiveCopyCmd("'a'", 'D:\\out', false, true)).toBe("Copy-PcArchiveItem -LiteralPath 'a' -Destination 'D:\\out' -Force")
+    expect(unpackCmd("'a.zip'", 'D:\\out')).toBe("Expand-PcArchive -LiteralPath 'a.zip' -DestinationPath 'D:\\out'")
+    expect(unpackCmd("'a.zip'", 'D:\\out', true)).toBe("Expand-PcArchive -LiteralPath 'a.zip' -DestinationPath 'D:\\out' -Force")
   })
 
   it('gives files inside archives their extension icon', () => {
@@ -398,6 +403,7 @@ describe('jobs', () => {
     expect(formatDuration(3780000)).toBe('1h 03m')
     expect(jobCmd('Copy', '$selPaths', "D:\\it's")).toBe("Start-PcJob Copy $selPaths 'D:\\it''s'")
     expect(jobCmd('Recycle', "'a.txt'")).toBe("Start-PcJob Recycle 'a.txt'")
+    expect(jobCmd('Move', "'a.txt'", 'D:\\x', true)).toBe("Start-PcJob Move 'a.txt' 'D:\\x' -Force")
   })
 })
 
@@ -526,7 +532,15 @@ describe('ps', () => {
   })
 
   it('builds commands', () => {
-    expect(copyCmd("'a'", 'D:\\x')).toBe("Copy-Item -LiteralPath 'a' -Destination 'D:\\x' -Recurse")
+    // Files and folders: the bridge's cmdlets, which ask before overwriting unless -Force.
+    expect(copyCmd("'a'", 'D:\\x')).toBe("Copy-PcItem -LiteralPath 'a' -Destination 'D:\\x'")
+    expect(copyCmd("'a'", 'D:\\x', true)).toBe("Copy-PcItem -LiteralPath 'a' -Destination 'D:\\x' -Force")
+    expect(moveCmd('$selPaths', 'D:\\x')).toBe("Move-PcItem -LiteralPath $selPaths -Destination 'D:\\x'")
+    expect(moveCmd("'a'", 'D:\\x', true)).toBe("Move-PcItem -LiteralPath 'a' -Destination 'D:\\x' -Force")
+    // Other providers (registry…): PowerShell's own cmdlets.
+    expect(copyCmd("'a'", 'HKCU:\\x', false, false)).toBe("Copy-Item -LiteralPath 'a' -Destination 'HKCU:\\x' -Recurse")
+    expect(copyCmd("'a'", 'HKCU:\\x', true, false)).toBe("Copy-Item -LiteralPath 'a' -Destination 'HKCU:\\x' -Recurse -Force")
+    expect(moveCmd("'a'", 'HKCU:\\x', false, false)).toBe("Move-Item -LiteralPath 'a' -Destination 'HKCU:\\x'")
     expect(deleteCmd("'a'", false, true)).toBe("Remove-ItemToRecycleBin -LiteralPath 'a'")
     expect(deleteCmd("'a'", false, false)).toBe("Remove-Item -LiteralPath 'a' -Recurse -Force")
     expect(openCmd('tool.EXE')).toEqual({ script: "& '.\\tool.EXE'", terminal: true })

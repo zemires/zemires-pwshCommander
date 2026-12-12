@@ -5,7 +5,7 @@ import { joinPath, samePath, UP } from '../lib/entries'
 import { defaultKeymap } from '../lib/keys'
 import type { FindOptions } from '../lib/ps'
 import * as ps from '../lib/ps'
-import { type Dialog, emptyPanel, newSessionInfo, other, type Panel, type Side, type State } from './types'
+import { type Dialog, emptyPanel, newSessionInfo, other, type OverwriteAsk, type Panel, type Side, type State } from './types'
 
 /**
  * The core every store module shares: the state and its listeners, set/setPanel, run, flash, dialogs,
@@ -173,7 +173,16 @@ export class StoreCore {
     this.set({ terminalHeight: Math.min(0.85, Math.max(0.15, h)) })
   }
 
+  /**
+   * Overwrite questions waiting for an answer (any session, foreground commands and jobs), oldest first. The
+   * first one shows as soon as no other dialog is open.
+   */
+  overwriteAsks: OverwriteAsk[] = []
+
   openDialog(dialog: Dialog | null): void {
+    // A closed dialog makes room for the next overwrite question: an operation is waiting for it.
+    const next = this.overwriteAsks[0]
+    if (dialog === null && next) dialog = { kind: 'overwrite', title: 'File exists', ask: next }
     this.set({ dialog })
   }
 

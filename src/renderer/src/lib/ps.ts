@@ -32,8 +32,16 @@ export function isAdminCmd(script: string): boolean {
   return /^\s*Invoke-PcAdmin\b/i.test(script)
 }
 
-export function copyCmd(paths: string, dest: string): string {
-  return `Copy-Item -LiteralPath ${paths} -Destination ${q(dest)} -Recurse`
+const forceFlag = (force: boolean): string => (force ? ' -Force' : '')
+
+/**
+ * F5. Files and folders: Copy-PcItem, which asks in the app before overwriting an existing file (-Force:
+ * never asks). Other providers (registry…): Copy-Item.
+ */
+export function copyCmd(paths: string, dest: string, force = false, fileSystem = true): string {
+  return fileSystem
+    ? `Copy-PcItem -LiteralPath ${paths} -Destination ${q(dest)}${forceFlag(force)}`
+    : `Copy-Item -LiteralPath ${paths} -Destination ${q(dest)} -Recurse${forceFlag(force)}`
 }
 
 /** Ctrl+C / Ctrl+X in a panel: the items onto the Windows clipboard (Set-PcClipboard, Clipboard.cs). */
@@ -41,8 +49,9 @@ export function clipboardCmd(paths: string, cut: boolean): string {
   return `Set-PcClipboard -LiteralPath ${paths}${cut ? ' -Cut' : ''}`
 }
 
-export function moveCmd(paths: string, dest: string): string {
-  return `Move-Item -LiteralPath ${paths} -Destination ${q(dest)}`
+/** F6. Files and folders: Move-PcItem (asks before overwriting; merges folders). Other providers: Move-Item. */
+export function moveCmd(paths: string, dest: string, force = false, fileSystem = true): string {
+  return `${fileSystem ? 'Move-PcItem' : 'Move-Item'} -LiteralPath ${paths} -Destination ${q(dest)}${forceFlag(force)}`
 }
 
 export function deleteCmd(paths: string, permanent: boolean, fileSystem: boolean): string {
@@ -53,9 +62,12 @@ export function deleteCmd(paths: string, permanent: boolean, fileSystem: boolean
 /** Pack/Unpack/Extract: zip archives (Compress-PcArchive, Expand-PcArchive, Copy-PcArchiveItem out of one). */
 export type JobOp = 'Copy' | 'Move' | 'Recycle' | 'Delete' | 'Pack' | 'Unpack' | 'Extract'
 
-/** The same operation as a background thread job with progress (Start-PcJob, defined in init.ps1). */
-export function jobCmd(op: JobOp, paths: string, dest?: string): string {
-  return `Start-PcJob ${op} ${paths}${dest === undefined ? '' : ` ${q(dest)}`}`
+/**
+ * The same operation as a background thread job with progress (Start-PcJob, defined in init.ps1). The job
+ * asks before overwriting, unless force.
+ */
+export function jobCmd(op: JobOp, paths: string, dest?: string, force = false): string {
+  return `Start-PcJob ${op} ${paths}${dest === undefined ? '' : ` ${q(dest)}`}${forceFlag(force)}`
 }
 
 /** Removes finished jobs, then refreshes the dropdown (a silent run shows no new prompt). */
@@ -71,8 +83,8 @@ export function isArchivePath(path: string): boolean {
   return /\.zip(\\|\/|$)/i.test(path)
 }
 
-export function archiveCopyCmd(paths: string, dest: string, move: boolean): string {
-  return `${move ? 'Move' : 'Copy'}-PcArchiveItem -LiteralPath ${paths} -Destination ${q(dest)}`
+export function archiveCopyCmd(paths: string, dest: string, move: boolean, force = false): string {
+  return `${move ? 'Move' : 'Copy'}-PcArchiveItem -LiteralPath ${paths} -Destination ${q(dest)}${forceFlag(force)}`
 }
 
 export function archiveRemoveCmd(paths: string): string {
@@ -91,13 +103,16 @@ export function archiveOpenCmd(path: string): string {
   return `Invoke-PcArchiveItem -LiteralPath ${q(path)}`
 }
 
-export function packCmd(paths: string, zip: string): string {
-  return `Compress-PcArchive -LiteralPath ${paths} -DestinationPath ${q(zip)}`
+export function packCmd(paths: string, zip: string, force = false): string {
+  return `Compress-PcArchive -LiteralPath ${paths} -DestinationPath ${q(zip)}${forceFlag(force)}`
 }
 
-export function unpackCmd(paths: string, dest: string): string {
-  return `Expand-PcArchive -LiteralPath ${paths} -DestinationPath ${q(dest)}`
+export function unpackCmd(paths: string, dest: string, force = false): string {
+  return `Expand-PcArchive -LiteralPath ${paths} -DestinationPath ${q(dest)}${forceFlag(force)}`
 }
+
+/** The checkbox of the copy, move, pack and unpack dialogs: the command gets -Force. */
+export const OVERWRITE_OPTION = 'Overwrite existing files without asking'
 
 /**
  * The archive name Alt+F5 proposes: one item gives its own name (a file without its extension),

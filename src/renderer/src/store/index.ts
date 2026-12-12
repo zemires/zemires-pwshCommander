@@ -107,6 +107,9 @@ export class Store extends StoreCore {
   dropFiles = operations.dropFiles
   toClipboard = operations.toClipboard
   pasteFiles = operations.pasteFiles
+  askOverwrite = operations.askOverwrite
+  dropOverwriteAsks = operations.dropOverwriteAsks
+  answerOverwrite = operations.answerOverwrite
   permanentDelete = operations.permanentDelete
   remove = operations.remove
   removeDialog = operations.removeDialog

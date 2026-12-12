@@ -95,121 +95,71 @@ Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F24' -BriefDescription 'pwshComm
 # Helpers available to users and to the UI's generated commands (also loaded by the administrator helper).
 . (Join-Path $PSScriptRoot 'helpers.ps1')
 
-# Copy, move or delete as a background thread job that reports progress (the app's "As job" option).
-# Paths are resolved now, against the current location; the job itself sees only absolute paths.
+# Copy, move, delete, pack or unpack as a background thread job that reports progress (the app's "As job"
+# option). Paths are resolved now, against the current location; the job itself sees only absolute paths.
+# Existing targets are asked about in the app while the job runs, unless -Force overwrites them.
 # Get-Job, Receive-Job and Stop-Job work on it as usual.
 function global:Start-PcJob {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory, Position = 0)][ValidateSet('Copy', 'Move', 'Recycle', 'Delete', 'Pack', 'Unpack', 'Extract')][string]$Operation,
         [Parameter(Mandatory, Position = 1)][Alias('FullName', 'PSPath')][string[]]$LiteralPath,
-        [Parameter(Position = 2)][string]$Destination
+        [Parameter(Position = 2)][string]$Destination,
+        [switch]$Force
     )
-    # Pack (Compress-PcArchive into the zip $Destination), Unpack (Expand-PcArchive of zip files into the
-    # folder $Destination) and Extract (Copy-PcArchiveItem of entries out of an archive) run the bridge's
-    # archive cmdlets, which report their own progress. Paths may point into archives, which Convert-Path
-    # cannot resolve.
-    if ($Operation -in 'Pack', 'Unpack', 'Extract') {
+    # Copy and Move (Copy-PcItem, Move-PcItem), Pack (Compress-PcArchive into the zip $Destination), Unpack
+    # (Expand-PcArchive of zip files into the folder $Destination) and Extract (Copy-PcArchiveItem of entries
+    # out of an archive) run the bridge's cmdlets, which report their own progress. They share one overwrite
+    # policy with the job (its name shows in the question; "Overwrite all" lasts for the job). Paths may point
+    # into archives, which Convert-Path cannot resolve.
+    if ($Operation -notin 'Recycle', 'Delete') {
         if (-not $Destination) { throw "$Operation needs a destination." }
         $resolve = { param($p) $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p) }
         $paths = @(foreach ($p in $LiteralPath) { & $resolve $p })
         $Destination = & $resolve $Destination
         $what = if ($paths.Count -eq 1) { Split-Path -Leaf $paths[0] } else { "$($paths.Count) items" }
+        $name = "$Operation $what → $Destination"
+        $policy = [PwshCommander.Bridge.OverwritePolicy]::new([bool]$Force, $name)
         $module = (Get-Module PwshCommander.Bridge).Path
-        Start-ThreadJob -Name "$Operation $what → $Destination" -ArgumentList $Operation, $paths, $Destination, $module -ScriptBlock {
-            param([string]$Operation, [string[]]$Paths, [string]$Destination, [string]$Module)
+        Start-ThreadJob -Name $name -ArgumentList $Operation, $paths, $Destination, $module, $policy -ScriptBlock {
+            param([string]$Operation, [string[]]$Paths, [string]$Destination, [string]$Module, $Policy)
             $ProgressPreference = 'Continue'
             # The assembly is already loaded in this process; importing only makes its cmdlets visible here.
             Import-Module $Module
             switch ($Operation) {
-                'Pack' { Compress-PcArchive -LiteralPath $Paths -DestinationPath $Destination }
-                'Unpack' { Expand-PcArchive -LiteralPath $Paths -DestinationPath $Destination }
-                'Extract' { Copy-PcArchiveItem -LiteralPath $Paths -Destination $Destination }
+                'Copy' { Copy-PcItem -LiteralPath $Paths -Destination $Destination -Policy $Policy }
+                'Move' { Move-PcItem -LiteralPath $Paths -Destination $Destination -Policy $Policy }
+                'Pack' { Compress-PcArchive -LiteralPath $Paths -DestinationPath $Destination -Policy $Policy }
+                'Unpack' { Expand-PcArchive -LiteralPath $Paths -DestinationPath $Destination -Policy $Policy }
+                'Extract' { Copy-PcArchiveItem -LiteralPath $Paths -Destination $Destination -Policy $Policy }
             }
         }
         return
     }
     $paths = @(foreach ($p in $LiteralPath) { Convert-Path -LiteralPath $p })
-    if ($Operation -in 'Copy', 'Move') {
-        if (-not $Destination) { throw "$Operation needs a destination." }
-        $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
-    }
     $what = if ($paths.Count -eq 1) { Split-Path -Leaf $paths[0] } else { "$($paths.Count) items" }
-    $name = if ($Destination) { "$Operation $what → $Destination" } else { "$Operation $what" }
 
-    Start-ThreadJob -Name $name -ArgumentList $Operation, $paths, $Destination -ScriptBlock {
-        param([string]$Operation, [string[]]$Paths, [string]$Destination)
+    Start-ThreadJob -Name "$Operation $what" -ArgumentList $Operation, $paths -ScriptBlock {
+        param([string]$Operation, [string[]]$Paths)
         $ProgressPreference = 'Continue'
-        $st = @{ Done = 0L; Total = 0L; Next = 0L; Watch = [Diagnostics.Stopwatch]::StartNew(); Bytes = $Operation -eq 'Copy' }
+        $st = @{ Done = 0L; Total = $Paths.Count; Next = 0L; Watch = [Diagnostics.Stopwatch]::StartNew() }
 
-        function Format-Size([long]$n) {
-            if ($n -ge 1GB) { '{0:0.0} GB' -f ($n / 1GB) } elseif ($n -ge 1MB) { '{0:0.0} MB' -f ($n / 1MB) } elseif ($n -ge 1KB) { '{0:0} KB' -f ($n / 1KB) } else { "$n B" }
-        }
         # Throttled to 4 updates a second; the app polls the job's progress stream.
-        function Report([string]$current, [switch]$Force, [string]$Status) {
+        function Report([string]$current, [switch]$Force) {
             $now = $st.Watch.ElapsedMilliseconds
             if (-not $Force -and $now -lt $st.Next) { return }
             $st.Next = $now + 250
             $pct = if ($st.Total -gt 0) { [int][Math]::Min(100, 100 * $st.Done / $st.Total) } else { 0 }
-            if (-not $Status) {
-                $Status = if ($st.Bytes) { "$(Format-Size $st.Done) of $(Format-Size $st.Total)" } else { "$($st.Done) of $($st.Total) items" }
-            }
-            Write-Progress -Activity $Operation -Status $Status -CurrentOperation $current -PercentComplete $pct
+            Write-Progress -Activity $Operation -Status "$($st.Done) of $($st.Total) items" -CurrentOperation $current -PercentComplete $pct
         }
 
-        $destIsDir = $Destination -and (Test-Path -LiteralPath $Destination -PathType Container)
-        if ($Operation -in 'Copy', 'Move' -and $Paths.Count -gt 1 -and -not $destIsDir) {
-            New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-            $destIsDir = $true
-        }
-
-        # Work list. Copy expands folders into files so progress follows the bytes copied.
-        $work = [Collections.Generic.List[hashtable]]::new()
-        foreach ($src in $Paths) {
-            $item = Get-Item -LiteralPath $src -Force
-            $target = if ($destIsDir) { Join-Path $Destination $item.Name } else { $Destination }
-            if ($Operation -ne 'Copy') { $work.Add(@{ Src = $item.FullName; Dst = $target }); $st.Total++; continue }
-            if (-not $item.PSIsContainer) { $work.Add(@{ Src = $item.FullName; Dst = $target; Size = $item.Length }); $st.Total += $item.Length; continue }
-            $work.Add(@{ Dir = $target })
-            $root = $item.FullName.TrimEnd('\').Length
-            foreach ($c in Get-ChildItem -LiteralPath $item.FullName -Recurse -Force) {
-                $t = Join-Path $target $c.FullName.Substring($root).TrimStart('\')
-                if ($c.PSIsContainer) { $work.Add(@{ Dir = $t }) }
-                else { $work.Add(@{ Src = $c.FullName; Dst = $t; Size = $c.Length }); $st.Total += $c.Length }
-                Report $c.Name -Status "Counting… $($work.Count) items"
-            }
-        }
         if ($Operation -eq 'Recycle') { Add-Type -AssemblyName Microsoft.VisualBasic }
 
-        foreach ($w in $work) {
+        foreach ($src in $Paths) {
             try {
-                if ($w.Dir) { [void][IO.Directory]::CreateDirectory($w.Dir); continue }
-                $leaf = Split-Path -Leaf $w.Src
-                Report $leaf
+                $w = @{ Src = $src }
+                Report (Split-Path -Leaf $src)
                 switch ($Operation) {
-                    'Copy' {
-                        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($w.Dst))
-                        if ($w.Size -lt 32MB) { [IO.File]::Copy($w.Src, $w.Dst, $true); $st.Done += $w.Size; break }
-                        # Large file: stream it so progress moves; a partial file is removed if stopped or failed.
-                        $ok = $false
-                        $in = [IO.File]::OpenRead($w.Src)
-                        try {
-                            $out = [IO.File]::Create($w.Dst)
-                            try {
-                                $buf = [byte[]]::new(4MB)
-                                while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) { $out.Write($buf, 0, $n); $st.Done += $n; Report $leaf }
-                            }
-                            finally { $out.Dispose() }
-                            $ok = $true
-                        }
-                        finally {
-                            $in.Dispose()
-                            if (-not $ok) { [IO.File]::Delete($w.Dst) }
-                        }
-                        [IO.File]::SetLastWriteTimeUtc($w.Dst, [IO.File]::GetLastWriteTimeUtc($w.Src))
-                        [IO.File]::SetAttributes($w.Dst, [IO.File]::GetAttributes($w.Src))
-                    }
-                    'Move' { Move-Item -LiteralPath $w.Src -Destination $w.Dst -ErrorAction Stop; $st.Done++ }
                     'Delete' { Remove-Item -LiteralPath $w.Src -Recurse -Force -ErrorAction Stop; $st.Done++ }
                     'Recycle' {
                         if (Test-Path -LiteralPath $w.Src -PathType Container) {

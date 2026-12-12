@@ -319,6 +319,17 @@ handle(
   },
 )
 
+// The answer to an overwrite question goes to the session that asked: a job in another tab may ask too.
+handle(
+  IPC.overwriteAnswer,
+  ([id, ask, answer]) => tuple(v.int(id), v.askId(ask), v.overwriteAnswer(answer)),
+  async (id, ask, answer) => {
+    const session = sessions.get(id)
+    if (!session) return
+    await session.request('overwrite', { ask, answer })
+  },
+)
+
 let dragIcon: NativeImage | undefined
 /** The image under the pointer while dragging files out: the app mark, small. */
 function getDragIcon(): NativeImage {

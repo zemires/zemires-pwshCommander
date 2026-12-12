@@ -162,6 +162,12 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'select':
       if (isActive) this.onSelect(e.side === 'other' ? other(this.state.active) : this.state.active, e.names, e.dir, e.add)
       break
+    case 'overwrite':
+      this.askOverwrite({ session: id, e })
+      break
+    case 'overwriteDone':
+      this.dropOverwriteAsks((a) => a.session === id && a.e.ask === e.ask)
+      break
   }
 }
 
@@ -325,4 +331,6 @@ export function removeSession(this: Store, id: number): void {
   this.shells.delete(id)
   this.terminals.delete(id)
   this.termBuffers.delete(id)
+  // Nobody waits for these answers any more.
+  this.dropOverwriteAsks((a) => a.session === id)
 }

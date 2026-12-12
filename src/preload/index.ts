@@ -32,6 +32,7 @@ const api: PcApi = {
   openKeys: () => ipcRenderer.invoke(IPC.openKeys),
   shellMenu: (paths, x, y, extended, verb) => ipcRenderer.invoke(IPC.shellMenu, paths, x, y, extended, verb),
   startDrag: (paths) => ipcRenderer.send(IPC.startDrag, paths),
+  overwriteAnswer: (id, ask, answer) => ipcRenderer.invoke(IPC.overwriteAnswer, id, ask, answer),
   pathForFile: (file) => webUtils.getPathForFile(file),
   updateState: () => ipcRenderer.invoke(IPC.updateState),
   checkUpdate: () => ipcRenderer.invoke(IPC.updateCheck),

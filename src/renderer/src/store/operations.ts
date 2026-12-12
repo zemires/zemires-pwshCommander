@@ -1,9 +1,9 @@
-import type { DriveInfo } from '@shared/protocol'
+import type { DriveInfo, OverwriteAnswer } from '@shared/protocol'
 import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'
 import * as ps from '../lib/ps'
 import { parentOf, planDrop } from '../lib/drop'
 import { driveCandidates } from '../lib/drives'
-import { type MenuItem, other, type Side } from './types'
+import { type MenuItem, other, type OverwriteAsk, type Side } from './types'
 import type { Store } from './index'
 
 /** File operations and their dialogs: copy/move, delete, pack/unpack, mask selection, find, drives. */
@@ -69,7 +69,8 @@ export async function pasteFiles(this: Store): Promise<void> {
   const plan = planDrop(paths, p.path)
   if (plan.paths.length === 0) return this.flash(`Already here: nothing to ${cut ? 'move' : 'copy'}`)
   if (plan.skipped.length > 0) this.flash(`Left out ${plan.skipped.length} item(s) already in or above this folder`)
-  // Every path inline: $selPaths is the panel's selection, not the clipboard.
+  // Every path inline: $selPaths is the panel's selection, not the clipboard. No dialog, so no -Force:
+  // existing files are asked about one by one (with "Overwrite all").
   const arg = ps.pathsArg(plan.names, plan.paths, false, Infinity)
   const script =
     p.provider === 'Archive' || ps.isArchivePath(p.path)
@@ -117,7 +118,8 @@ export function dropFiles(this: Store, side: Side, paths: string[], intoName: st
 
 /**
  * F5/F6: asks for the destination, then hands the command to `run`. names label the dialog; arg is the
- * -LiteralPath argument (quoted paths or $selPaths).
+ * -LiteralPath argument (quoted paths or $selPaths). With the checkbox ticked the command gets -Force;
+ * otherwise each existing file is asked about while it runs.
  */
 export function transferDialog(
   this: Store,
@@ -139,23 +141,47 @@ export function transferDialog(
     title: kind === 'copy' ? `Copy ${what}` : `Move / rename ${what}`,
     label: 'To',
     value: names.length === 1 && kind === 'move' && !viaArchive ? joinPath(dest, names[0]) : dest,
-    onSubmit: (to) => {
+    option: { label: ps.OVERWRITE_OPTION, checked: false },
+    onSubmit: (to, force) => {
       to = to.trim()
       if (!to) return
-      if (archive(to)) return run(ps.archiveCopyCmd(arg, to, kind === 'move'))
-      run(kind === 'copy' ? ps.copyCmd(arg, to) : ps.moveCmd(arg, to))
+      if (archive(to)) return run(ps.archiveCopyCmd(arg, to, kind === 'move', force))
+      run(kind === 'copy' ? ps.copyCmd(arg, to, force, fs) : ps.moveCmd(arg, to, force, fs))
     },
     onJob:
       fs && !viaArchive
-        ? (to) => {
+        ? (to, force) => {
             to = to.trim()
             if (!to) return
             // Jobs know no archives: a typed archive destination runs in the foreground instead.
-            if (archive(to)) return run(ps.archiveCopyCmd(arg, to, kind === 'move'))
-            run(ps.jobCmd(kind === 'copy' ? 'Copy' : 'Move', arg, to))
+            if (archive(to)) return run(ps.archiveCopyCmd(arg, to, kind === 'move', force))
+            run(ps.jobCmd(kind === 'copy' ? 'Copy' : 'Move', arg, to, force))
           }
         : undefined,
   })
+}
+
+// ---------------------------------------------------------------- overwrite questions
+// Copy-PcItem, Move-PcItem, the archive cmdlets and jobs ask before an existing file is overwritten (unless
+// -Force). Questions queue up (several sessions or jobs may ask); the first shows once no dialog is open.
+
+export function askOverwrite(this: Store, a: OverwriteAsk): void {
+  this.overwriteAsks.push(a)
+  if (this.state.dialog === null) this.openDialog(null)
+}
+
+/** Withdrawn questions (the command was stopped, the session closed): their dialog closes. */
+export function dropOverwriteAsks(this: Store, which: (a: OverwriteAsk) => boolean): void {
+  this.overwriteAsks = this.overwriteAsks.filter((a) => !which(a))
+  const d = this.state.dialog
+  if (d?.kind === 'overwrite' && which(d.ask)) this.openDialog(null)
+}
+
+/** The dialog's answer: the operation goes on, and the next question (if any) shows. */
+export function answerOverwrite(this: Store, a: OverwriteAsk, answer: OverwriteAnswer): void {
+  this.overwriteAsks = this.overwriteAsks.filter((x) => x !== a)
+  this.openDialog(null)
+  window.pc.overwriteAnswer(a.session, a.e.ask, answer).catch((e: Error) => this.flash(e.message))
 }
 
 /**
@@ -206,7 +232,8 @@ export function pack(this: Store): void {
     title: `Pack ${what}`,
     label: 'Into zip archive (added to if it exists)',
     value: joinPath(/^[a-z]:$/i.test(dir) ? dir + '\\' : dir, ps.packName(items, p.path)),
-    onSubmit: (to) => {
+    option: { label: 'Replace existing entries without asking', checked: false },
+    onSubmit: (to, force) => {
       to = to.trim()
       if (!to) return
       // The cursor goes to the new archive in the panel that shows its folder.
@@ -216,11 +243,11 @@ export function pack(this: Store): void {
           break
         }
       }
-      this.runOnSelection(side, ps.packCmd(arg, to))
+      this.runOnSelection(side, ps.packCmd(arg, to, force))
     },
-    onJob: (to) => {
+    onJob: (to, force) => {
       to = to.trim()
-      if (to) this.runOnSelection(side, ps.jobCmd('Pack', arg, to))
+      if (to) this.runOnSelection(side, ps.jobCmd('Pack', arg, to, force))
     },
   })
 }
@@ -243,8 +270,9 @@ export function unpack(this: Store): void {
       title: `Unpack ${what}`,
       label: 'To folder',
       value: dest,
-      onSubmit: (to) => to.trim() && this.runOnSelection(side, ps.archiveCopyCmd(arg, to.trim(), false)),
-      onJob: (to) => to.trim() && this.runOnSelection(side, ps.jobCmd('Extract', arg, to.trim())),
+      option: { label: ps.OVERWRITE_OPTION, checked: false },
+      onSubmit: (to, force) => to.trim() && this.runOnSelection(side, ps.archiveCopyCmd(arg, to.trim(), false, force)),
+      onJob: (to, force) => to.trim() && this.runOnSelection(side, ps.jobCmd('Extract', arg, to.trim(), force)),
     })
   }
   const zips = names.filter((n) => /\.zip$/i.test(n))
@@ -256,8 +284,9 @@ export function unpack(this: Store): void {
     title: `Unpack ${what}`,
     label: 'To folder',
     value: dest,
-    onSubmit: (to) => to.trim() && this.runOnSelection(side, ps.unpackCmd(arg, to.trim())),
-    onJob: (to) => to.trim() && this.runOnSelection(side, ps.jobCmd('Unpack', arg, to.trim())),
+    option: { label: ps.OVERWRITE_OPTION, checked: false },
+    onSubmit: (to, force) => to.trim() && this.runOnSelection(side, ps.unpackCmd(arg, to.trim(), force)),
+    onJob: (to, force) => to.trim() && this.runOnSelection(side, ps.jobCmd('Unpack', arg, to.trim(), force)),
   })
 }
 

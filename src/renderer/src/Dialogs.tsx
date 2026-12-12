@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { OverwriteAnswer, OverwriteFacts } from '@shared/protocol'
 import { store, type Dialog, type MenuItem } from './store'
 import { useStore } from './useStore'
 import { formatBytes } from './lib/entries'
@@ -13,8 +14,9 @@ export function DialogHost(): React.JSX.Element | null {
   if (!d) return null
   const close = (): void => store.openDialog(null)
   // Settings preview live; clicking outside must revert them like Cancel does, so only its own buttons close it.
+  // An overwrite question must be answered: an operation waits for it.
   return (
-    <div className="overlay" onMouseDown={d.kind === 'settings' ? undefined : close}>
+    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' ? undefined : close}>
       <div
         className={`dialog dialog-${d.kind}`}
         role="dialog"
@@ -29,6 +31,7 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'settings' && <Settings close={close} />}
         {d.kind === 'about' && <About close={close} />}
         {d.kind === 'find' && <FindDialog d={d} close={close} />}
+        {d.kind === 'overwrite' && <Overwrite d={d} />}
       </div>
     </div>
   )
@@ -92,6 +95,7 @@ function Confirm({ d, close }: { d: Of<'confirm'>; close: () => void }): React.J
 
 function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.Element {
   const ref = useRef<HTMLInputElement>(null)
+  const [option, setOption] = useState(d.option?.checked ?? false)
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -102,12 +106,12 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
   const submit = (): void => {
     const v = ref.current?.value ?? ''
     close()
-    d.onSubmit(v)
+    d.onSubmit(v, option)
   }
   const asJob = (): void => {
     const v = ref.current?.value ?? ''
     close()
-    d.onJob?.(v)
+    d.onJob?.(v, option)
   }
   const canJob = d.onJob !== undefined
   return (
@@ -116,23 +120,28 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
         e.preventDefault()
         submit()
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') close()
+        else if (e.key === 'Enter' && e.shiftKey && canJob) {
+          e.preventDefault()
+          asJob()
+        } else if (d.option && e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'o') {
+          // Alt+O: the checkbox, without leaving the input.
+          e.preventDefault()
+          setOption((o) => !o)
+        }
+      }}
     >
       <label className="dialog-label">
         {d.label}
-        <input
-          ref={ref}
-          className="input"
-          defaultValue={d.value}
-          spellCheck={false}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') close()
-            else if (e.key === 'Enter' && e.shiftKey && canJob) {
-              e.preventDefault()
-              asJob()
-            }
-          }}
-        />
+        <input ref={ref} className="input" defaultValue={d.value} spellCheck={false} />
       </label>
+      {d.option && (
+        <label className="dialog-check" title="Alt+O">
+          <input type="checkbox" className="checkbox" checked={option} onChange={(e) => setOption(e.target.checked)} />
+          {d.option.label} <kbd>Alt+O</kbd>
+        </label>
+      )}
       <div className="dialog-actions">
         {canJob && <JobButton onClick={asJob} />}
         <button type="button" className="btn" onClick={close}>
@@ -143,6 +152,84 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
         </button>
       </div>
     </form>
+  )
+}
+
+const OVERWRITE_BUTTONS: { answer: OverwriteAnswer; label: string; key: string; primary?: boolean }[] = [
+  { answer: 'cancel', label: 'Cancel', key: 'Esc' },
+  { answer: 'skipAll', label: 'Skip all', key: 'K' },
+  { answer: 'skip', label: 'Skip', key: 'S' },
+  { answer: 'overwriteAll', label: 'Overwrite all', key: 'A' },
+  { answer: 'overwrite', label: 'Overwrite', key: 'Enter', primary: true },
+]
+
+const KEY_ANSWERS: Record<string, OverwriteAnswer> = { o: 'overwrite', a: 'overwriteAll', s: 'skip', k: 'skipAll' }
+
+function Facts({ label, f, other }: { label: string; f: OverwriteFacts; other: OverwriteFacts }): React.JSX.Element {
+  const when = f.time === null ? '' : new Date(f.time).toLocaleString()
+  // Which one is newer, as in Total Commander's question.
+  const newer = f.time !== null && other.time !== null && f.time > other.time + 2000
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>
+        {f.size === null ? '' : `${formatBytes(f.size)} (${f.size.toLocaleString()} bytes)`}
+        {when && <span className="overwrite-time">{when}</span>}
+        {newer && <span className="overwrite-newer">newer</span>}
+      </dd>
+    </>
+  )
+}
+
+/**
+ * An operation waits: an item exists at the target. The answer goes to the session that asked; "all" answers
+ * last for the rest of that operation. Esc cancels it (what was done so far stays).
+ */
+function Overwrite({ d }: { d: Of<'overwrite'> }): React.JSX.Element {
+  const ok = useRef<HTMLButtonElement>(null)
+  useEffect(() => ok.current?.focus(), [d])
+  const { e, session } = d.ask
+  const answer = (a: OverwriteAnswer): void => store.answerOverwrite(d.ask, a)
+  const sessions = useStore((s) => s.sessions)
+  const tab = sessions.length > 1 ? sessions.findIndex((s) => s.id === session) + 1 : 0
+  return (
+    <div
+      onKeyDown={(ev) => {
+        if (ev.key === 'Escape') answer('cancel')
+        else if (!ev.ctrlKey && !ev.altKey && KEY_ANSWERS[ev.key.toLowerCase()]) answer(KEY_ANSWERS[ev.key.toLowerCase()])
+        else return
+        ev.preventDefault()
+      }}
+    >
+      <p className="dialog-message">
+        {e.job ? (
+          <>
+            The job <strong>{e.job}</strong> would overwrite an existing file:
+          </>
+        ) : (
+          'This file exists already. Overwrite it?'
+        )}
+      </p>
+      <pre className="dialog-detail">{e.target}</pre>
+      <dl className="overwrite-facts">
+        <Facts label="New" f={e.src} other={e.dst} />
+        <Facts label="Existing" f={e.dst} other={e.src} />
+      </dl>
+      {tab > 0 && <p className="dialog-hint">PowerShell session {tab}</p>}
+      <div className="dialog-actions">
+        {OVERWRITE_BUTTONS.map((b) => (
+          <button
+            key={b.answer}
+            ref={b.primary ? ok : undefined}
+            className={`btn ${b.primary ? 'btn-primary' : ''}`}
+            title={b.key}
+            onClick={() => answer(b.answer)}
+          >
+            {b.label} <kbd>{b.key}</kbd>
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
 
