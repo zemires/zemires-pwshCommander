@@ -2,14 +2,15 @@
 // Pure (no Electron imports), so it is unit-tested in ipcGuard.test.ts.
 
 import { DEFAULT_CONFIG, type Config } from '../shared/config'
-import type { BridgeOp, IconRequest, PanelSnapshot } from '../shared/protocol'
+import { OVERWRITE_ANSWERS, type BridgeOp, type IconRequest, type OverwriteAnswer, type PanelSnapshot } from '../shared/protocol'
 
 /** A call whose arguments do not have the expected shape. */
 export class IpcArgError extends TypeError {}
 
 /**
- * The bridge ops the renderer may send through `IPC.request`. `icons` and `shellMenu` are not among them:
- * main sends those itself (shellMenu needs the HWND and screen pixels only main knows).
+ * The bridge ops the renderer may send through `IPC.request`. `icons`, `shellMenu` and `overwrite` are not
+ * among them: main sends those itself (shellMenu needs the HWND and screen pixels only main knows; overwrite
+ * goes to the session that asked, through IPC.overwriteAnswer).
  */
 export const RENDERER_OPS = ['list', 'drives', 'read', 'dirSize', 'run', 'cd', 'media', 'jobStop', 'clipboard'] as const satisfies readonly BridgeOp[]
 export type RendererOp = (typeof RENDERER_OPS)[number]
@@ -60,6 +61,19 @@ export function absPaths(v: unknown): string[] {
   if (a.length === 0 || a.length > 10_000) throw new IpcArgError('Expected 1..10000 paths')
   for (const p of a) if (!ABSOLUTE_PATH.test(p) || p.includes('\0')) throw new IpcArgError(`Not an absolute path: ${p}`)
   return a
+}
+
+/** An answer to an overwrite question (IPC.overwriteAnswer). */
+export function overwriteAnswer(v: unknown): OverwriteAnswer {
+  if (typeof v === 'string' && (OVERWRITE_ANSWERS as readonly string[]).includes(v)) return v as OverwriteAnswer
+  throw new IpcArgError(`Not an overwrite answer: ${String(v)}`)
+}
+
+/** The id of an overwrite question: the bridge's guid ("N" format, 32 hex digits). */
+export function askId(v: unknown): string {
+  const s = str(v)
+  if (!/^[0-9a-f]{32}$/.test(s)) throw new IpcArgError('Not a question id')
+  return s
 }
 
 /** A plain object (not null, not an array). */

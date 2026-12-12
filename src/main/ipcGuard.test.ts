@@ -31,6 +31,20 @@ describe('IPC argument shapes', () => {
     expect(() => v.rendererOp('icons')).toThrow(v.IpcArgError)
     expect(() => v.rendererOp('toString')).toThrow(v.IpcArgError)
     expect(() => v.rendererOp(1)).toThrow(v.IpcArgError)
+    // Answers go through IPC.overwriteAnswer, to the session that asked.
+    expect(() => v.rendererOp('overwrite')).toThrow(v.IpcArgError)
+  })
+
+  it('checks overwrite answers and question ids', () => {
+    expect(v.overwriteAnswer('overwriteAll')).toBe('overwriteAll')
+    expect(v.overwriteAnswer('cancel')).toBe('cancel')
+    expect(() => v.overwriteAnswer('yes')).toThrow(v.IpcArgError)
+    expect(() => v.overwriteAnswer(undefined)).toThrow(v.IpcArgError)
+    const id = '0123456789abcdef0123456789abcdef'
+    expect(v.askId(id)).toBe(id)
+    expect(() => v.askId('x')).toThrow(v.IpcArgError)
+    expect(() => v.askId(`${id}\n`)).toThrow(v.IpcArgError)
+    expect(() => v.askId(42)).toThrow(v.IpcArgError)
   })
 
   it('checks numbers and strings', () => {

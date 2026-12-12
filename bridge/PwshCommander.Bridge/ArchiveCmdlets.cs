@@ -14,10 +14,15 @@ public abstract class PcArchiveCmdlet : PSCmdlet
 
     protected string Resolve(string path) => SessionState.Path.GetUnresolvedProviderPathFromPSPath(path);
 
+    /// <summary>How existing targets are treated; transfer cmdlets set it from -Force/-Policy.</summary>
+    internal virtual OverwritePolicy Overwrites => OverwritePolicy.Always;
+
     internal ArchiveOps NewOps(string activity)
     {
         // Ctrl+C sets Stopping; operations end between files and still write a consistent archive.
-        var ops = new ArchiveOps { Stopping = () => Stopping };
+        var policy = Overwrites;
+        policy.Stopping = () => Stopping;
+        var ops = new ArchiveOps { Stopping = () => Stopping, Overwrites = policy };
         ops.Progress = (item, done, total) =>
         {
             // Every file would flood the host; the app redraws bars at most every 120 ms anyway.
@@ -47,14 +52,47 @@ public abstract class PcArchiveCmdlet : PSCmdlet
             using var ops = NewOps(activity);
             body(ops);
         }
+        // Cancel in the overwrite question: what was written so far stays, the command fails ($? false).
+        catch (OverwriteCancelledException ex) { WriteError(new ErrorRecord(ex, "PcArchiveCancelled", ErrorCategory.OperationStopped, null)); }
         catch (Exception ex) { Fail(activity, ex); }
         finally { Done(activity); }
     }
 }
 
-/// <summary>Copies files and folders into a folder; source and destination may be inside zip archives.</summary>
+/// <summary>
+/// Cmdlets that write files or entries which may exist already: each one is asked about in the app
+/// (Overwrite / Skip / Overwrite all / Skip all / Cancel), or overwritten with -Force.
+/// </summary>
+public abstract class PcArchiveTransferCmdlet : PcArchiveCmdlet
+{
+    /// <summary>Overwrite existing files and entries without asking.</summary>
+    [Parameter]
+    public SwitchParameter Force { get; set; }
+
+    /// <summary>Shared with the caller (Start-PcJob): carries -Force, "all" answers and the job's name.</summary>
+    [Parameter(DontShow = true)]
+    public OverwritePolicy? Policy { get; set; }
+
+    private OverwritePolicy? _overwrites;
+
+    internal override OverwritePolicy Overwrites
+    {
+        get
+        {
+            if (_overwrites is not null) return _overwrites;
+            _overwrites = Policy ?? new OverwritePolicy();
+            if (Force) _overwrites.Force = true;
+            return _overwrites;
+        }
+    }
+}
+
+/// <summary>
+/// Copies files and folders into a folder; source and destination may be inside zip archives. Existing files
+/// are asked about in the app (-Force: overwritten).
+/// </summary>
 [Cmdlet(VerbsCommon.Copy, "PcArchiveItem")]
-public sealed class CopyPcArchiveItemCommand : PcArchiveCmdlet
+public sealed class CopyPcArchiveItemCommand : PcArchiveTransferCmdlet
 {
     [Parameter(Mandatory = true, Position = 0)]
     [Alias("PSPath", "Path")]
@@ -71,9 +109,12 @@ public sealed class CopyPcArchiveItemCommand : PcArchiveCmdlet
     }
 }
 
-/// <summary>Moves files and folders into a folder; source and destination may be inside zip archives.</summary>
+/// <summary>
+/// Moves files and folders into a folder; source and destination may be inside zip archives. Existing files
+/// are asked about in the app (-Force: overwritten); skipped items stay in the source.
+/// </summary>
 [Cmdlet(VerbsCommon.Move, "PcArchiveItem")]
-public sealed class MovePcArchiveItemCommand : PcArchiveCmdlet
+public sealed class MovePcArchiveItemCommand : PcArchiveTransferCmdlet
 {
     [Parameter(Mandatory = true, Position = 0)]
     [Alias("PSPath", "Path")]
@@ -134,9 +175,12 @@ public sealed class NewPcArchiveFolderCommand : PcArchiveCmdlet
     protected override void EndProcessing() => Run("New folder", ops => ops.NewFolder(Resolve(Path)));
 }
 
-/// <summary>Packs files and folders into a zip archive: created if missing, else added to (same names replaced).</summary>
+/// <summary>
+/// Packs files and folders into a zip archive: created if missing, else added to. Entries of the same name are
+/// asked about in the app (-Force: replaced).
+/// </summary>
 [Cmdlet(VerbsData.Compress, "PcArchive")]
-public sealed class CompressPcArchiveCommand : PcArchiveCmdlet
+public sealed class CompressPcArchiveCommand : PcArchiveTransferCmdlet
 {
     [Parameter(Mandatory = true, Position = 0)]
     [Alias("PSPath", "Path")]
@@ -159,9 +203,12 @@ public sealed class CompressPcArchiveCommand : PcArchiveCmdlet
     }
 }
 
-/// <summary>Unpacks zip archives into a folder (created if missing); existing files are overwritten.</summary>
+/// <summary>
+/// Unpacks zip archives into a folder (created if missing). Existing files are asked about in the app
+/// (-Force: overwritten).
+/// </summary>
 [Cmdlet(VerbsData.Expand, "PcArchive")]
-public sealed class ExpandPcArchiveCommand : PcArchiveCmdlet
+public sealed class ExpandPcArchiveCommand : PcArchiveTransferCmdlet
 {
     [Parameter(Mandatory = true, Position = 0)]
     [Alias("PSPath", "Path")]

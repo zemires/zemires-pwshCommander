@@ -50,7 +50,8 @@ public static class Engine
         Selection.Register(globalSessionState.PSVariable);
         location = Paths.Plain(location);
         _lastLocation = location;
-        _pipe.StartReading("pwshCommander pipe reader", OnMessage, OnBadMessage);
+        // When the app goes away, operations waiting for an overwrite answer stop.
+        _pipe.StartReading("pwshCommander pipe reader", OnMessage, OnBadMessage, Overwrite.CancelAll);
         _pipe.TrySend(new { t = "hello", pid = Environment.ProcessId, psVersion, location });
         ThreadPool.QueueUserWorkItem(_ => _lister.WarmUp());
     }
@@ -120,6 +121,8 @@ public static class Engine
             var job = Required(m, "job").GetInt32();
             return Background(() => Jobs.Stop(job));
         },
+        // The answer to an overwrite question (Overwrite.Ask), from the dialog; the asking thread is waiting.
+        ["overwrite"] = m => Task.FromResult<object?>(Overwrite.Answer(Str(m, "ask"), Str(m, "answer"))),
     };
 
     /// <summary>Requests for the main runspace: queued for the pipeline thread, which replies (init.ps1, EnterReadLine).</summary>

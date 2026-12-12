@@ -117,7 +117,8 @@ Set-PcKey Alt+Enter properties              # Windows Properties of the item or 
 
 # ---------------------------------------------------------------- commands
 Add-PcCommand zip -Title 'Compress selection to archive.zip' {
-    Compress-Archive -LiteralPath $selPaths -DestinationPath (Join-Path $target 'archive.zip') -Force
+    # Added to archive.zip if it exists; entries of the same name are asked about (-Force replaces them).
+    Compress-PcArchive -LiteralPath $selPaths -DestinationPath (Join-Path $target 'archive.zip')
 }
 
 # ---------------------------------------------------------------- right-click menu of panel items
@@ -132,7 +133,8 @@ Add-PcMenuItem 'Delete' delete
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Calculate size' -Directory toggleSelectSize
 Add-PcMenuItem 'Extract here' -Extension zip {
-    foreach ($f in $selPaths) { Expand-Archive -LiteralPath $f -DestinationPath $source -Force }
+    # Existing files are asked about (-Force overwrites them).
+    Expand-PcArchive -LiteralPath $selPaths -DestinationPath $source
 }
 Add-PcMenuItem 'Unpack…' -Extension zip unpack
 Add-PcMenuItem 'Pack…' pack

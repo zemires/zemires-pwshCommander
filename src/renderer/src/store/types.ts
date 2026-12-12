@@ -1,4 +1,4 @@
-import type { Entry, FileHead, JobInfo, ListFormat, ListItem, PcKeysDef, ProgressBar } from '@shared/protocol'
+import type { Entry, FileHead, JobInfo, ListFormat, ListItem, OverwriteEvent, PcKeysDef, ProgressBar } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -64,9 +64,13 @@ export type Dialog =
       label: string
       value: string
       select?: [number, number]
-      onSubmit: (v: string) => void
-      onJob?: (v: string) => void
+      /** A checkbox under the input (Alt+O toggles it); its state is passed to onSubmit/onJob. */
+      option?: { label: string; checked: boolean }
+      onSubmit: (v: string, option: boolean) => void
+      onJob?: (v: string, option: boolean) => void
     }
+  /** An operation waits: overwrite this existing item? (Overwrite / Skip / Overwrite all / Skip all / Cancel) */
+  | { kind: 'overwrite'; title: string; ask: OverwriteAsk }
   | { kind: 'menu'; title: string; items: MenuItem[]; filter: boolean }
   | {
       kind: 'viewer'
@@ -89,6 +93,12 @@ export type Dialog =
       options: FindOptions
       onSubmit: (o: FindOptions, onlySelected: boolean) => void
     }
+
+/** An overwrite question and the session (terminal tab) whose command or job asks it. */
+export interface OverwriteAsk {
+  session: number
+  e: OverwriteEvent
+}
 
 export interface State {
   ready: boolean

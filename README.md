@@ -66,10 +66,10 @@ Set-PcKey Shift+F12 -Title 'Hash' {                  # or any PowerShell
     Get-FileHash -LiteralPath $selPaths
 }
 Add-PcCommand zip -Title 'Compress selection to archive.zip' {
-    Compress-Archive -LiteralPath $selPaths -DestinationPath (Join-Path $target 'archive.zip') -Force
+    Compress-PcArchive -LiteralPath $selPaths -DestinationPath (Join-Path $target 'archive.zip')
 }
 Add-PcMenuItem 'Extract here' -Extension zip {       # right-click menu, only for .zip files
-    foreach ($f in $selPaths) { Expand-Archive -LiteralPath $f -DestinationPath $source -Force }
+    Expand-PcArchive -LiteralPath $selPaths -DestinationPath $source
 }
 Add-PcMenuItem 'Calculate size' -Directory toggleSelectSize
 Add-PcMenuItem -Separator

@@ -247,10 +247,12 @@ internal sealed class ArchiveOps : IDisposable
     private readonly HashSet<string> _write = new(StringComparer.OrdinalIgnoreCase);
     public Action<string, int, int>? Progress; // current item, done, total
     public Func<bool> Stopping = () => false;
+    /// <summary>Existing files and entries at the destination: asked about, unless -Force (see Overwrite).</summary>
+    public OverwritePolicy Overwrites = new();
 
     /// <summary>A file or folder to transfer, with its path relative to the destination folder.</summary>
     // Entries of an archive carry the archive's Mark of the Web (Motw).
-    private sealed record Item(string Rel, bool IsDir, DateTimeOffset Time, Func<Stream>? Open, string? FsPath, string? Motw = null);
+    private sealed record Item(string Rel, bool IsDir, DateTimeOffset Time, Func<Stream>? Open, string? FsPath, string? Motw = null, long? Size = null);
 
     /// <summary>Declare the archives that will be written before any is opened (one handle per file).</summary>
     public void WillWrite(string zip) => _write.Add(System.IO.Path.GetFullPath(zip));
@@ -274,7 +276,7 @@ internal sealed class ArchiveOps : IDisposable
             var motw = ArchivePath.ReadMotw(zip);
             if (h.Find(inner) is { } file && !inner.EndsWith('/'))
             {
-                items.Add(new Item(leaf, false, file.LastWriteTime, Opener(h, file), null, motw));
+                items.Add(new Item(leaf, false, file.LastWriteTime, Opener(h, file), null, motw, file.Length));
                 return items;
             }
             if (!h.IsFolder(inner)) throw new FileNotFoundException("Not found: " + source);
@@ -284,7 +286,7 @@ internal sealed class ArchiveOps : IDisposable
                 var rel = e.FullName.Replace('\\', '/')[(inner.Length + 1)..];
                 if (rel.Length == 0) continue;
                 var isDir = rel.EndsWith('/');
-                items.Add(new Item(leaf + "/" + rel.TrimEnd('/'), isDir, e.LastWriteTime, isDir ? null : Opener(h, e), null, motw));
+                items.Add(new Item(leaf + "/" + rel.TrimEnd('/'), isDir, e.LastWriteTime, isDir ? null : Opener(h, e), null, motw, isDir ? null : e.Length));
             }
             return items;
         }
@@ -319,7 +321,7 @@ internal sealed class ArchiveOps : IDisposable
     }
 
     private static Item FileItem(string rel, FileInfo f) =>
-        new(rel, false, f.LastWriteTime, () => new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), f.FullName);
+        new(rel, false, f.LastWriteTime, () => new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), f.FullName, Size: f.Length);
 
     /// <summary>
     /// An entry of an archive that is also written in this operation is buffered first: ZipArchive in
@@ -369,18 +371,24 @@ internal sealed class ArchiveOps : IDisposable
         foreach (var (source, items) in plans)
         {
             if (Stopping()) return;
+            var written = new List<Item>();
+            var skipped = false;
             try
             {
                 foreach (var it in items)
                 {
                     if (Stopping()) return;
                     if (!it.IsDir) Progress?.Invoke(it.Rel, done, total);
-                    if (destZip is not null) WriteToZip(Zip(destZip), destInner, it);
-                    else WriteToFs(dest, it);
+                    var wrote = destZip is not null ? WriteToZip(Zip(destZip), destZip, destInner, it) : WriteToFs(dest, it);
+                    if (wrote) written.Add(it);
+                    else skipped = true;
                     if (!it.IsDir) done++;
                 }
-                if (move) Delete(source);
+                // Moved: the source goes, except what was skipped (and the folders that still hold it).
+                if (move && !skipped) Delete(source);
+                else if (move) DeleteMoved(source, written);
             }
+            catch (OverwriteCancelledException) { throw; }
             catch (Exception ex) { error(source, ex); }
         }
     }
@@ -402,42 +410,83 @@ internal sealed class ArchiveOps : IDisposable
             throw new InvalidOperationException($"Cannot copy a folder into itself: {source}");
     }
 
-    private static void WriteToZip(ZipHandle h, string destInner, Item it)
+    /// <summary>The choice for an existing target; throws on Cancel.</summary>
+    private bool MayOverwrite(string target, Item it, ItemFacts existing)
+    {
+        var choice = Overwrites.Decide(target, new ItemFacts(it.Size, it.Time), existing);
+        if (choice == OverwriteChoice.Cancel) throw new OverwriteCancelledException();
+        return choice == OverwriteChoice.Overwrite;
+    }
+
+    /// <summary>Writes one item into an archive; false when an existing entry was kept (skipped).</summary>
+    private bool WriteToZip(ZipHandle h, string zip, string destInner, Item it)
     {
         var name = (destInner.Length > 0 ? destInner + "/" : "") + it.Rel;
         if (it.IsDir)
         {
             if (h.Find(name + "/") is null && !h.IsFolder(name)) h.Create(name + "/", it.Time);
-            return;
+            return true;
         }
+        if (h.Find(name) is { } old && !MayOverwrite(ArchivePath.Virtual(zip, name), it, new ItemFacts(old.Length, old.LastWriteTime)))
+            return false;
         // Opened before Create replaces an entry of the same name (sources in this archive are buffered).
         using var input = it.Open!();
         var e = h.Create(name, it.Time);
         using var output = e.Open();
         input.CopyTo(output);
+        return true;
     }
 
-    private static void WriteToFs(string dest, Item it)
+    /// <summary>Writes one item to the file system; false when an existing file was kept (skipped).</summary>
+    private bool WriteToFs(string dest, Item it)
     {
         var target = ArchivePath.SafeJoin(dest, it.Rel);
         if (it.IsDir)
         {
             Directory.CreateDirectory(target);
-            return;
+            return true;
         }
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
+        if (it.FsPath is not null && string.Equals(System.IO.Path.GetFullPath(it.FsPath), System.IO.Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Source and destination are the same file: " + target);
+        if (File.Exists(target) && !MayOverwrite(target, it, ItemFacts.Of(new FileInfo(target)))) return false;
         if (it.FsPath is not null)
         {
-            if (string.Equals(System.IO.Path.GetFullPath(it.FsPath), System.IO.Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Source and destination are the same file: " + target);
             File.Copy(it.FsPath, target, overwrite: true);
-            return;
+            return true;
         }
         using (var input = it.Open!())
         using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
             input.CopyTo(output);
         ArchivePath.WriteMotw(target, it.Motw);
         try { File.SetLastWriteTime(target, it.Time.LocalDateTime); } catch { /* keep the copy */ }
+        return true;
+    }
+
+    /// <summary>
+    /// After a move with skipped items: deletes only the items written (files first, then folders left empty),
+    /// so what was skipped stays where it was.
+    /// </summary>
+    private void DeleteMoved(string source, List<Item> written)
+    {
+        if (ArchivePath.TrySplit(source, out var zip, out var inner) && inner.Length > 0)
+        {
+            var h = Zip(zip);
+            var parent = ArchivePath.ParentOf(inner);
+            string Name(Item it) => (parent.Length > 0 ? parent + "/" : "") + it.Rel;
+            foreach (var it in written.Where(i => !i.IsDir))
+                if (h.Find(Name(it)) is { } e) h.Delete(e);
+            foreach (var it in written.Where(i => i.IsDir).OrderByDescending(i => i.Rel.Length))
+            {
+                // Only folder entries left below it: nothing was skipped there.
+                var left = h.Under(Name(it));
+                if (left.All(e => e.FullName.Replace('\\', '/').EndsWith('/'))) foreach (var e in left) h.Delete(e);
+            }
+            return;
+        }
+        foreach (var it in written.Where(i => !i.IsDir && i.FsPath is not null)) File.Delete(it.FsPath!);
+        foreach (var it in written.Where(i => i.IsDir && i.FsPath is not null).OrderByDescending(i => i.FsPath!.Length))
+            if (Directory.Exists(it.FsPath) && !Directory.EnumerateFileSystemEntries(it.FsPath!).Any()) Directory.Delete(it.FsPath!);
     }
 
     // ------------------------------------------------------------------ delete / rename / folder
