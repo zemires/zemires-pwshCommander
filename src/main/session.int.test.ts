@@ -813,7 +813,8 @@ describe('PwshSession + bridge', () => {
       const ro = join(dir, 'ro.txt')
       writeFileSync(ro, 'locked')
       chmodSync(ro, 0o444) // read-only: overwriting it fails inside the job
-      const done = waitForJob((j) => j.name.startsWith('Copy a.txt') && !['Running', 'NotStarted'].includes(j.state))
+      // By its whole name: the previous test leaves a stopped "Copy a.txt → …" job behind.
+      const done = waitForJob((j) => j.name === `Copy a.txt → ${ro}` && !['Running', 'NotStarted'].includes(j.state))
       // -Force: no question, the overwrite itself fails.
       await s.request('run', { kind: 'typed', script: `Start-PcJob Copy '${join(dir, 'a.txt')}' '${ro}' -Force | Out-Null` })
       const j = await done
