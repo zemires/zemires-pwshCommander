@@ -667,6 +667,8 @@ kbd {
 /* A checkbox under a dialog's input (the copy dialog's "Overwrite existing files without asking"). */
 .dialog-check { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-3); font-size: var(--fs-small); color: var(--text-body); cursor: pointer; }
 .dialog-check .checkbox { flex: none; }
+/* Alt+<letter> accelerator of a dialog control (Accel.tsx). */
+.accel { text-decoration: underline; text-underline-offset: 2px; }
 .dialog-hint { margin: 0 0 var(--sp-2); font-size: var(--fs-caption); color: var(--text-muted); }
 
 .dialog-overwrite { width: min(640px, 94vw); }

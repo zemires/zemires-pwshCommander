@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Dialog } from './store'
 import { FIND_VARIABLE, type FindOptions } from './lib/ps'
+import { Mn, accelOf, handleAccel } from './Accel'
 
 type Props = { d: Extract<Dialog, { kind: 'find' }>; close: () => void }
 
@@ -16,13 +17,29 @@ export function FindDialog({ d, close }: Props): React.JSX.Element {
   const [findText, setFindText] = useState(d.options.text !== '')
   const [onlySelected, setOnlySelected] = useState(false)
   const first = useRef<HTMLInputElement>(null)
+  const textInput = useRef<HTMLInputElement>(null)
+  // Checking "Find text" (Alt+T or a click) moves to the text box once it is enabled.
+  const focusText = useRef(false)
   useEffect(() => first.current?.select(), [])
+  useEffect(() => {
+    if (!findText || !focusText.current) return
+    focusText.current = false
+    textInput.current?.focus()
+    textInput.current?.select()
+  }, [findText])
 
   const set = <K extends keyof FindOptions>(key: K, value: FindOptions[K]): void => setO((x) => ({ ...x, [key]: value }))
   const check = (key: 'nameRegex' | 'archives' | 'caseSensitive' | 'wholeWord' | 'textRegex' | 'notContaining', label: string, disabled = false) => (
     <label className={`find-check${disabled ? ' is-disabled' : ''}`}>
-      <input type="checkbox" className="checkbox" checked={o[key]} disabled={disabled} onChange={(e) => set(key, e.target.checked)} />
-      {label}
+      <input
+        type="checkbox"
+        className="checkbox"
+        checked={o[key]}
+        disabled={disabled}
+        data-accel={accelOf(label)}
+        onChange={(e) => set(key, e.target.checked)}
+      />
+      <Mn>{label}</Mn>
     </label>
   )
 
@@ -39,6 +56,7 @@ export function FindDialog({ d, close }: Props): React.JSX.Element {
         submit()
       }}
       onKeyDown={(e) => {
+        if (handleAccel(e)) return
         if (e.key === 'Escape') {
           e.preventDefault()
           close()
@@ -46,9 +64,10 @@ export function FindDialog({ d, close }: Props): React.JSX.Element {
       }}
     >
       <label className="find-row">
-        <span>Search for</span>
+        <Mn>Search &for</Mn>
         <input
           ref={first}
+          data-accel="f"
           className="input"
           value={o.name}
           placeholder={o.nameRegex ? 'Regular expression; several separated by ;' : '*.txt;*.log  ·  text matches inside names  ·  | excludes: *.cs | *.g.cs'}
@@ -57,8 +76,9 @@ export function FindDialog({ d, close }: Props): React.JSX.Element {
         />
       </label>
       <label className="find-row">
-        <span>Search in</span>
+        <Mn>Search &in</Mn>
         <input
+          data-accel="i"
           className="input"
           value={onlySelected ? `${d.selected} selected item${d.selected === 1 ? '' : 's'}` : o.paths}
           disabled={onlySelected}
@@ -69,21 +89,22 @@ export function FindDialog({ d, close }: Props): React.JSX.Element {
       </label>
 
       <div className="find-options">
-        {check('nameRegex', 'RegEx (names)')}
+        {check('nameRegex', '&RegEx (names)')}
         <label className={`find-check${d.selected === 0 ? ' is-disabled' : ''}`}>
           <input
             type="checkbox"
             className="checkbox"
             checked={onlySelected}
             disabled={d.selected === 0}
+            data-accel="o"
             onChange={(e) => setOnlySelected(e.target.checked)}
           />
-          Only search in selected folders/files
+          <Mn>&Only search in selected folders/files</Mn>
         </label>
-        {check('archives', 'Search zip archives')}
+        {check('archives', 'Search &zip archives')}
         <label className="find-check">
-          Search in subfolders
-          <select className="input find-depth" value={o.depth} onChange={(e) => set('depth', Number(e.target.value))}>
+          <Mn>Search in s&ubfolders</Mn>
+          <select data-accel="u" className="input find-depth" value={o.depth} onChange={(e) => set('depth', Number(e.target.value))}>
             {DEPTHS.map(([v, label]) => (
               <option key={v} value={v}>
                 {label}
@@ -95,10 +116,22 @@ export function FindDialog({ d, close }: Props): React.JSX.Element {
 
       <div className="find-row">
         <label className="find-check">
-          <input type="checkbox" className="checkbox" checked={findText} onChange={(e) => setFindText(e.target.checked)} />
-          Find text
+          <input
+            type="checkbox"
+            className="checkbox"
+            checked={findText}
+            data-accel="t"
+            onChange={(e) => {
+              focusText.current = e.target.checked
+              // The text box is about to be disabled: keep the focus inside the dialog.
+              if (!e.target.checked && document.activeElement === textInput.current) e.target.focus()
+              setFindText(e.target.checked)
+            }}
+          />
+          <Mn>Find &text</Mn>
         </label>
         <input
+          ref={textInput}
           className="input"
           value={o.text}
           disabled={!findText}
@@ -107,10 +140,10 @@ export function FindDialog({ d, close }: Props): React.JSX.Element {
         />
       </div>
       <div className="find-options">
-        {check('wholeWord', 'Whole words only', !findText)}
-        {check('caseSensitive', 'Case sensitive', !findText)}
-        {check('textRegex', 'RegEx (text)', !findText)}
-        {check('notContaining', 'Find files NOT containing the text', !findText)}
+        {check('wholeWord', '&Whole words only', !findText)}
+        {check('caseSensitive', '&Case sensitive', !findText)}
+        {check('textRegex', 'Reg&Ex (text)', !findText)}
+        {check('notContaining', 'Find files &NOT containing the text', !findText)}
       </div>
 
       <p className="settings-hint">
