@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { LIMITS, type Config } from '@shared/config'
 import { store } from './store'
+import { Mn, handleAccel } from './Accel'
 
 type FontKeys =
   | 'listFontFamily'
@@ -23,15 +24,17 @@ function NumberField(props: {
   limits: readonly [number, number]
   step: number
   unit: string
+  accel: string
   onValue: (v: number) => void
 }): React.JSX.Element {
-  const { value, limits, step, unit, onValue } = props
+  const { value, limits, step, unit, accel, onValue } = props
   const [text, setText] = useState(String(value))
   const [lo, hi] = limits
   return (
     <>
       <input
         className="input input-num"
+        data-accel={accel}
         type="number"
         min={lo}
         max={hi}
@@ -96,8 +99,8 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
     store.previewConfig(next)
   }
 
-  const numField = (key: NumKey, unit: string, step = 1): React.JSX.Element => (
-    <NumberField value={draft[key]} limits={LIMITS[key]} step={step} unit={unit} onValue={(v) => update(key, v)} />
+  const numField = (key: NumKey, unit: string, step: number, accel: string): React.JSX.Element => (
+    <NumberField value={draft[key]} limits={LIMITS[key]} step={step} unit={unit} accel={accel} onValue={(v) => update(key, v)} />
   )
 
   const cancel = (): void => {
@@ -118,6 +121,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
         save()
       }}
       onKeyDown={(e) => {
+        if (handleAccel(e)) return
         if (e.key === 'Escape') {
           e.preventDefault()
           cancel()
@@ -133,9 +137,10 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
       <fieldset className="settings-group">
         <legend>File list</legend>
         <label className="settings-row">
-          <span>Font</span>
+          <Mn>&Font</Mn>
           <input
             ref={first}
+            data-accel="f"
             className="input"
             list="font-families"
             placeholder="Stack Sans Text (default)"
@@ -145,16 +150,16 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
           />
         </label>
         <label className="settings-row">
-          <span>Size</span>
-          {numField('listFontSize', 'px')}
+          <Mn>&Size</Mn>
+          {numField('listFontSize', 'px', 1, 's')}
         </label>
         <label className="settings-row">
-          <span>File icons</span>
-          <input type="checkbox" className="checkbox" checked={draft.showIcons} onChange={(e) => update('showIcons', e.target.checked)} />
+          <Mn>File &icons</Mn>
+          <input type="checkbox" className="checkbox" data-accel="i" checked={draft.showIcons} onChange={(e) => update('showIcons', e.target.checked)} />
         </label>
         <label className="settings-row">
-          <span>Hidden files and folders</span>
-          <input type="checkbox" className="checkbox" checked={draft.showHidden} onChange={(e) => update('showHidden', e.target.checked)} />
+          <Mn>&Hidden files and folders</Mn>
+          <input type="checkbox" className="checkbox" data-accel="h" checked={draft.showHidden} onChange={(e) => update('showHidden', e.target.checked)} />
         </label>
       </fieldset>
 
@@ -164,19 +169,21 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
           <input
             type="checkbox"
             className="checkbox"
+            data-accel="d"
             checked={draft.deleteToRecycleBin}
             onChange={(e) => update('deleteToRecycleBin', e.target.checked)}
           />
-          <span>F8/Del deletes to Recycle Bin (Shift=directly)</span>
+          <Mn>F8/Del &deletes to Recycle Bin (Shift=directly)</Mn>
         </label>
       </fieldset>
 
       <fieldset className="settings-group">
         <legend>Terminal</legend>
         <label className="settings-row">
-          <span>Font</span>
+          <Mn>Fo&nt</Mn>
           <input
             className="input"
+            data-accel="n"
             list="font-families"
             placeholder="Cascadia Mono (default)"
             value={draft.terminalFontFamily}
@@ -185,12 +192,12 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
           />
         </label>
         <label className="settings-row">
-          <span>Size</span>
-          {numField('terminalFontSize', 'px')}
+          <Mn>Si&ze</Mn>
+          {numField('terminalFontSize', 'px', 1, 'z')}
         </label>
         <label className="settings-row">
-          <span>Line height</span>
-          {numField('terminalLineHeight', '× font size', 0.05)}
+          <Mn>&Line height</Mn>
+          {numField('terminalLineHeight', '× font size', 0.05, 'l')}
         </label>
       </fieldset>
 
@@ -200,22 +207,24 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
         <button
           type="button"
           className="btn btn-ghost"
+          data-accel="c"
           onClick={() => {
             cancel()
             void window.pc.openConfig()
           }}
         >
-          Open config.json
+          <Mn>Open &config.json</Mn>
         </button>
         <button
           type="button"
           className="btn btn-ghost"
+          data-accel="a"
           onClick={() => {
             cancel()
             store.dispatch('about')
           }}
         >
-          About
+          <Mn>&About</Mn>
         </button>
         <span className="spacer" />
         <button type="button" className="btn" onClick={cancel}>

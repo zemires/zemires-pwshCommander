@@ -23,6 +23,7 @@ import {
 import { cmdLineToken, copyCmd, deleteCmd, editCmd, moveCmd, openCmd, pathsArg, q } from './ps'
 import { altSearchChar, chord, defaultKeymap, keyHints, keymapFromDef, normalizeChord, printable } from './keys'
 import { iconKey } from './icons'
+import { accelKey, mnemonic } from './accel'
 import { fontStack, formatColumns, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
@@ -762,5 +763,31 @@ describe('drive menu', () => {
     expect(driveCandidates(c, 'D:\\x', new Map([['c', 'C:\\Temp']]))).toEqual(['C:\\Temp', 'C:\\'])
     expect(driveCandidates(c, 'D:\\x', new Map())).toEqual(['C:\\'])
     expect(driveCandidates(c, 'C:\\', new Map())).toEqual(['C:\\'])
+  })
+})
+
+describe('dialog accelerators', () => {
+  const k = (key: string, mods: Partial<{ altKey: boolean; ctrlKey: boolean; code: string }> = {}) => ({
+    key,
+    code: mods.code ?? `Key${key.toUpperCase()}`,
+    altKey: mods.altKey ?? true,
+    ctrlKey: mods.ctrlKey ?? false,
+    shiftKey: false,
+  })
+  it('splits a label at & or at the given key', () => {
+    expect(mnemonic('Find &text')).toEqual({ before: 'Find ', ch: 't', after: 'ext', key: 't' })
+    expect(mnemonic('Find files &NOT containing')).toMatchObject({ before: 'Find files ', ch: 'N', key: 'n' })
+    expect(mnemonic('A && &B')).toEqual({ before: 'A & ', ch: 'B', after: '', key: 'b' })
+    expect(mnemonic('Overwrite existing', 'o')).toEqual({ before: '', ch: 'O', after: 'verwrite existing', key: 'o' })
+    expect(mnemonic('Replace existing entries without asking', 'o')).toMatchObject({ before: 'Replace existing entries with', ch: 'o' })
+    expect(mnemonic('Plain')).toEqual({ before: 'Plain', ch: '', after: '', key: '' })
+  })
+  it('reads Alt+<letter>, not Ctrl+Alt (AltGr) or plain keys', () => {
+    expect(accelKey(k('t'))).toBe('t')
+    expect(accelKey(k('T'))).toBe('t')
+    expect(accelKey(k('t', { altKey: false }))).toBeNull()
+    expect(accelKey(k('t', { ctrlKey: true }))).toBeNull()
+    expect(accelKey(k('†', { code: 'KeyT' }))).toBe('t')
+    expect(accelKey(k('Enter', { code: 'Enter' }))).toBeNull()
   })
 })

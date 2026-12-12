@@ -8,6 +8,7 @@ import { FIND_LIMIT, findAll, matchFrom, stepMatch } from './lib/textFind'
 import { Settings } from './Settings'
 import { About } from './About'
 import { FindDialog } from './FindDialog'
+import { Mn, handleAccel } from './Accel'
 
 export function DialogHost(): React.JSX.Element | null {
   const d = useStore((s) => s.dialog)
@@ -121,14 +122,12 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
         submit()
       }}
       onKeyDown={(e) => {
+        // Alt+O: the checkbox, without leaving the input.
+        if (handleAccel(e)) return
         if (e.key === 'Escape') close()
         else if (e.key === 'Enter' && e.shiftKey && canJob) {
           e.preventDefault()
           asJob()
-        } else if (d.option && e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'o') {
-          // Alt+O: the checkbox, without leaving the input.
-          e.preventDefault()
-          setOption((o) => !o)
         }
       }}
     >
@@ -138,8 +137,9 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
       </label>
       {d.option && (
         <label className="dialog-check" title="Alt+O">
-          <input type="checkbox" className="checkbox" checked={option} onChange={(e) => setOption(e.target.checked)} />
-          {d.option.label} <kbd>Alt+O</kbd>
+          <input type="checkbox" className="checkbox" checked={option} data-accel="o" onChange={(e) => setOption(e.target.checked)} />
+          <Mn k="o">{d.option.label}</Mn>
+          <kbd>Alt+O</kbd>
         </label>
       )}
       <div className="dialog-actions">
