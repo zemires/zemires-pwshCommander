@@ -88,7 +88,7 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
         </dd>
       </dl>
 
-      <p className="about-copyright">© 2026 zemires GmbH. Released under the MIT License.</p>
+      <p className="about-copyright">© 2026 zemires GmbH. Free for personal use under the PolyForm Noncommercial License 1.0.0; use at work needs a business licence.</p>
       <details className="about-notices">
         <summary>Third-party notices</summary>
         <ul>

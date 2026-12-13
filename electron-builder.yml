@@ -3,7 +3,7 @@
 # Needs PowerShell 7 (pwsh.exe on PATH) on the target machine: the app hosts it.
 appId: ch.zemires.pwshcommander # same as app.setAppUserModelId in src/main/index.ts
 productName: pwshCommander
-copyright: Copyright © 2026 zemires
+copyright: Copyright © 2026 zemires GmbH
 artifactName: ${productName}-Setup-${version}.${ext}
 
 directories:
