@@ -128,6 +128,10 @@ function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.E
         } else if (e.key === 'Enter' && e.ctrlKey && card.status === 'editing') {
           e.preventDefault()
           run()
+        } else if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && e.target instanceof HTMLButtonElement) {
+          // Pressed here rather than left to the browser, so Enter on Run always runs it.
+          e.preventDefault()
+          e.target.click()
         }
       }}
     >
@@ -136,7 +140,7 @@ function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.E
         {CARD_STATUS[card.status] && <span className={`agent-card-status is-${card.status}`}>{CARD_STATUS[card.status]}</span>}
       </div>
       {card.rows.length > 0 && (
-        <div className="agent-card-rows">
+        <div className={`agent-card-rows${card.rows.length > 12 ? ' is-long' : ''}`}>
           {card.rows.slice(0, ROWS_SHOWN).map(([from, to], i) => (
             <div key={i} className="agent-card-row">
               <span>{from}</span>
@@ -211,7 +215,11 @@ function Entry({ e }: { e: AgentEntry }): React.JSX.Element {
   if (e.card && e.callId) {
     return (
       <div className="agent-entry is-tool has-card">
-        <div>· {e.text}</div>
+        {/* The card shows the details: the tool's name and its outcome are enough here. */}
+        <div>
+          · {e.text.split(' ')[0]}
+          {e.text.includes(' → ') ? ` → ${e.text.split(' → ').at(-1)}` : ''}
+        </div>
         <CardView callId={e.callId} card={e.card} />
       </div>
     )

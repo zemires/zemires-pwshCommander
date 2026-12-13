@@ -583,7 +583,8 @@ html, body, #root {
 .agent-card-status.is-ran { color: var(--status-ok); }
 .agent-card-status.is-failed { color: var(--agent-red); }
 .agent-card .agent-code { margin: 0.3em 0; }
-.agent-card-rows { display: grid; gap: 0 1ch; margin: 0.3em 0; max-height: 14em; overflow-y: auto; }
+.agent-card-rows { display: grid; gap: 0 1ch; margin: 0.3em 0; }
+.agent-card-rows.is-long { max-height: 14em; overflow-y: auto; }
 .agent-card-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1ch; overflow-wrap: anywhere; }
 .agent-card-arrow, .agent-card-more { color: var(--agent-dim); }
 .agent-card-edit {
