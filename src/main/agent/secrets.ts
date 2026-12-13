@@ -55,6 +55,11 @@ export class SecretStore {
     return this.get(id) !== undefined
   }
 
+  /** The ids of every stored value. */
+  ids(): string[] {
+    return Object.keys(this.read())
+  }
+
   status(ids: string[]): Record<string, boolean> {
     return Object.fromEntries(ids.map((id) => [id, this.has(id)]))
   }

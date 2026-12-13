@@ -8,8 +8,6 @@ export function createProvider(p: AgentProvider, key: string | undefined, fetchI
   switch (p.kind) {
     case 'anthropic':
       return anthropicProvider(p, key, fetchImpl)
-    case 'copilot':
-      throw new Error('GitHub Copilot sign-in comes in a later version')
     default:
       return openAiProvider(p, key, fetchImpl)
   }

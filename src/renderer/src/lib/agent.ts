@@ -215,3 +215,7 @@ export function explainPrompt(e: LastError, tail: string): string {
     '```',
   ].join('\n')
 }
+/** The message of an error from an IPC call, without Electron's "Error invoking remote method …" prefix. */
+export function ipcError(e: unknown): string {
+  return (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '')
+}

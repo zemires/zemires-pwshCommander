@@ -23,6 +23,14 @@ describe('SecretStore', () => {
     expect(s.status(['openai', 'other'])).toEqual({ openai: true, other: false })
   })
 
+  it('lists the ids it holds', () => {
+    const s = new SecretStore(file(), reverse)
+    expect(s.ids()).toEqual([])
+    s.set('a', '1')
+    s.set('b#github-login', 'octo')
+    expect(s.ids()).toEqual(['a', 'b#github-login'])
+  })
+
   it('deletes with an empty value', () => {
     const s = new SecretStore(file(), reverse)
     s.set('a', 'x')
