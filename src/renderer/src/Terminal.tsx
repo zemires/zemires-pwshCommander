@@ -10,7 +10,7 @@ import { fontStack } from './lib/layout'
 import { sessionLabel } from './lib/sessions'
 
 // zemires palette for ANSI: warm near-black canvas, cyan stays the brightest accent.
-const THEME: ITheme = {
+export const THEME: ITheme = {
   background: '#141210',
   foreground: '#c9c7c4',
   cursor: '#00b6f1',
@@ -35,7 +35,7 @@ const THEME: ITheme = {
 }
 
 // Installed Nerd Font variants supply prompt glyphs (oh-my-posh, starship) after the chosen font.
-const FALLBACK =
+export const FALLBACK =
   '"CaskaydiaCove Nerd Font", "CaskaydiaCove NF", "CaskaydiaMono Nerd Font", "Cascadia Code NF", "Cascadia Mono", "Cascadia Code", Consolas, monospace'
 
 /** The default terminal font: ships with Windows 11 (and Windows Terminal). */
@@ -63,7 +63,7 @@ async function loadFont(o: FontOptions): Promise<void> {
 }
 
 /** Actions whose keys.ps1 keys are taken from the terminal as well as from the panels. */
-const IN_TERMINAL = new Set(['toggleTerminal', 'newSession', 'closeSession', 'nextSession', 'prevSession'])
+const IN_TERMINAL = new Set(['toggleTerminal', 'toggleAgent', 'newSession', 'closeSession', 'nextSession', 'prevSession'])
 
 const noFocus =(e: React.MouseEvent): void => e.preventDefault()
 
