@@ -49,6 +49,18 @@ export function toClipboard(this: Store, cut: boolean): void {
   })
 }
 
+/** Ctrl+Shift+C: the full paths of the selection (or the cursor item) as text, one per line. */
+export function copyPaths(this: Store): void {
+  const names = this.targets()
+  if (names.length === 0) return
+  const dir = this.panel().path
+  const paths = names.map((n) => joinPath(dir, n))
+  navigator.clipboard.writeText(paths.join('\r\n')).then(
+    () => this.flash(names.length === 1 ? `Copied ${paths[0]}` : `Copied ${names.length} paths`),
+    (e: Error) => this.flash(e.message),
+  )
+}
+
 /**
  * Ctrl+V: files and folders on the clipboard are copied (moved after Ctrl+X/Cut) into the active panel's
  * folder. Anything else on the clipboard is pasted as text on the command line, as before.

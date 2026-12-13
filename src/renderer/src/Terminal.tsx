@@ -289,6 +289,21 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
       })
       term.textarea?.addEventListener('focus', () => store.setFocus('terminal'))
 
+      // Windows console behaviour: a right click copies the selection (and clears it), else pastes.
+      const el = host.current
+      const onContextMenu = (ev: MouseEvent): void => {
+        ev.preventDefault()
+        if (term.hasSelection()) {
+          void navigator.clipboard.writeText(term.getSelection())
+          term.clearSelection()
+        } else {
+          void navigator.clipboard.readText().then((t) => t && term.paste(t))
+        }
+        term.focus()
+      }
+      el.addEventListener('contextmenu', onContextMenu)
+      cleanups.push(() => el.removeEventListener('contextmenu', onContextMenu))
+
       let raf = 0
       const ro = new ResizeObserver(() => {
         cancelAnimationFrame(raf)

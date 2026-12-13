@@ -38,7 +38,7 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 - **Total Commander keys** out of the box: F3–F8, Shift+F6, Ins/Space, Num+/Num-/Num*, Alt+F1/F2, Ctrl+R, Ctrl+U, Ctrl+Left/Right, Ctrl+Enter, Ctrl+P, Ctrl+F3…F6, Ctrl+D, Alt+F7 and more.
 - **Folder history** per panel, like a browser: Alt+Left/Right go back and forward, Alt+Down lists recent folders. It survives a restart.
 - **Quick filter and search**: Ctrl+S hides items that don't match a text or mask (`*.log;*.txt`). Alt+<letter> jumps to the first name starting with that text.
-- **Drag and drop** with Explorer in both directions, and **Ctrl+C / Ctrl+X / Ctrl+V** exchange files with Explorer's clipboard.
+- **Drag and drop** with Explorer in both directions, and **Ctrl+C / Ctrl+X / Ctrl+V** exchange files with Explorer's clipboard. Ctrl+Shift+C copies the full paths as text.
 - **Overwrite questions** done right: Overwrite, Skip, Overwrite all, Skip all, with sizes and dates side by side; also for background jobs and archives.
 - **Folder sizes** on Space, file icons, a command palette (Ctrl+Shift+P), a directory hotlist (Ctrl+D) and font settings (Ctrl+,).
 
