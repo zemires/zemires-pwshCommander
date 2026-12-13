@@ -11,6 +11,7 @@ import { ACTION_TITLES, store } from './store'
 import { useStore } from './useStore'
 import { altSearchChar, chord, keyHints, printable } from './lib/keys'
 import { fontStack, listMetrics } from './lib/layout'
+import { sessionLabel } from './lib/sessions'
 import icon from './design-system/assets/zemires_icon.svg'
 
 /** Short F-key bar labels of UI actions; others use Set-PcKey -Title, the command title or ACTION_TITLES. */
@@ -112,9 +113,10 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
-  // The window title is the active panel's location (Electron follows document.title).
+  // The window title is the active panel's location, home as "~" like the terminal tabs (Electron
+  // follows document.title).
   useEffect(() => {
-    document.title = location || 'pwshCommander'
+    document.title = location ? sessionLabel(location, store.home) : 'pwshCommander'
   }, [location])
 
   // Panels own keyboard focus whenever the terminal does not (and the jobs dropdown, the item menu and
