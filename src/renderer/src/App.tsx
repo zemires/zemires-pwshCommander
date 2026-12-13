@@ -11,7 +11,7 @@ import { ACTION_TITLES, store } from './store'
 import { useStore } from './useStore'
 import { altSearchChar, chord, keyHints, printable } from './lib/keys'
 import { fontStack, listMetrics } from './lib/layout'
-import { sessionLabel } from './lib/sessions'
+import { windowTitle } from './lib/sessions'
 import icon from './design-system/assets/zemires_icon.svg'
 
 /** Short F-key bar labels of UI actions; others use Set-PcKey -Title, the command title or ACTION_TITLES. */
@@ -64,7 +64,15 @@ export function App(): React.JSX.Element {
   const listFontFamily = useStore((s) => s.config.listFontFamily)
   const listFontSize = useStore((s) => s.config.listFontSize)
   const showIcons = useStore((s) => s.config.showIcons)
-  const location = useStore((s) => s[s.active].path)
+  const title = useStore((s) =>
+    windowTitle({
+      focus: s.focus,
+      panelPath: s[s.active].path,
+      sessionLocation: s.sessions.find((x) => x.id === s.activeSession)?.location ?? '',
+      listTitle: s.list?.title || null,
+      home: store.home,
+    }),
+  )
   const panelsRef = useRef<HTMLDivElement>(null)
   const m =listMetrics(listFontSize, showIcons)
   const listVars = {
@@ -113,11 +121,11 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
-  // The window title is the active panel's location, home as "~" like the terminal tabs (Electron
-  // follows document.title).
+  // The window title follows the focused list, session or panel (`windowTitle`); Electron follows
+  // document.title.
   useEffect(() => {
-    document.title = location ? sessionLabel(location, store.home) : 'pwshCommander'
-  }, [location])
+    document.title = title
+  }, [title])
 
   // Panels own keyboard focus whenever the terminal does not (and the jobs dropdown, the item menu and
   // the list popup are closed).

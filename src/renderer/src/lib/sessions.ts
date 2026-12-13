@@ -15,3 +15,14 @@ export function sessionLabel(location: string, home: string): string {
   }
   return loc
 }
+
+/**
+ * The window title follows what has focus: the list popup's title while it is open, the active
+ * session's location while the terminal has focus, else the active panel's folder. Locations are
+ * shortened like a tab's; "pwshCommander" while there is none yet.
+ */
+export function windowTitle(t: { focus: string; panelPath: string; sessionLocation: string; listTitle: string | null; home: string }): string {
+  if (t.listTitle) return t.listTitle
+  const loc = (t.focus === 'terminal' && t.sessionLocation) || t.panelPath || t.sessionLocation
+  return loc ? sessionLabel(loc, t.home) : 'pwshCommander'
+}
