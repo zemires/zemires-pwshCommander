@@ -239,6 +239,8 @@ export interface FindArgs {
   files?: boolean
   dirs?: boolean
   max?: number
+  /** Stops the search after this long (default 100 000 ms, under the op's 120 s timeout). */
+  timeoutMs?: number
 }
 
 /** One find result: path (a zip entry's virtual path inside archives), container, size (-1 for folders), last write (unix ms). */

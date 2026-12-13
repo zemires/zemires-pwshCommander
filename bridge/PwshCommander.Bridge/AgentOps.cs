@@ -20,7 +20,7 @@ internal static class AgentOps
 
     private const string HelpScript = """
         param($n)
-        $c = Get-Command -Name $n -ErrorAction SilentlyContinue | Select-Object -First 1
+        $c = Get-Command -Name $n -CommandType Cmdlet, Function, Alias -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $c) { throw "Command not found: $n" }
         if ($c.CommandType -eq 'Alias' -and $c.ResolvedCommand) { $c = $c.ResolvedCommand }
         $syntax = (Get-Command -Name $c.Name -Syntax -ErrorAction SilentlyContinue | Out-String -Width 120).Trim()
@@ -45,6 +45,24 @@ internal static class AgentOps
         }
         """;
 
+    /// <summary>
+    /// Runs in a runspace of its own, disposed afterwards: modules Get-Command/Get-Help load, and the functions
+    /// CapsScript defines, never reach the pool that lists the panels. The user's execution policy applies.
+    /// </summary>
+    private static System.Collections.ObjectModel.Collection<PSObject> Isolated(Action<PowerShell> build)
+    {
+        var iss = System.Management.Automation.Runspaces.InitialSessionState.CreateDefault2();
+        foreach (var (n, t) in Cmdlets()) iss.Commands.Add(new System.Management.Automation.Runspaces.SessionStateCmdletEntry(n, t, null));
+        using var rs = System.Management.Automation.Runspaces.RunspaceFactory.CreateRunspace(iss);
+        rs.Open();
+        using var ps = PowerShell.Create();
+        ps.Runspace = rs;
+        build(ps);
+        var result = ps.Invoke();
+        if (ps.HadErrors && result.Count == 0 && ps.Streams.Error.Count > 0) throw ps.Streams.Error[0].Exception;
+        return result;
+    }
+
     private static string? _caps;
     private static readonly object CapsLock = new();
 
@@ -63,6 +81,7 @@ internal static class AgentOps
         var paths = Strings(pathsEl);
         if (paths.Length == 0) throw new ArgumentException("paths is empty");
         var max = Math.Clamp(Int(m, "max") ?? DefaultMaxHits, 1, MaxHits);
+        var timeout = TimeSpan.FromMilliseconds(Math.Clamp(Int(m, "timeoutMs") ?? 100_000, 100, 110_000));
         var result = lister.Invoke(ps =>
         {
             ps.AddCommand("Find-PcItem").AddParameter("Path", paths);
@@ -82,7 +101,7 @@ internal static class AgentOps
                 if (m.TryGetProperty(field, out var b) && b.ValueKind == JsonValueKind.True) ps.AddParameter(param, true);
             }
             ps.AddCommand("Select-Object").AddParameter("First", max + 1);
-        });
+        }, timeout);
         var items = new List<object>(Math.Min(result.Count, max));
         foreach (var o in result.Take(max)) if (Hit(o) is { } h) items.Add(h);
         return new { items, more = result.Count > max };
@@ -103,17 +122,21 @@ internal static class AgentOps
         return new { p = full, d = dir, s = dir ? -1L : len, m = time };
     }
 
-    public static object Help(Lister lister, string name)
+    /// <summary>A command name: no path, drive, wildcard or script file (those could run or load other code).</summary>
+    private static readonly System.Text.RegularExpressions.Regex CommandName = new(@"^[\w-]+$");
+
+    public static object Help(string name)
     {
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("missing field 'name'");
-        var r = lister.Invoke(ps => ps.AddScript(HelpScript).AddArgument(name.Trim()));
+        name = name.Trim();
+        if (!CommandName.IsMatch(name)) throw new ArgumentException($"'{name}' is not a command name");
+        var r = Isolated(ps => ps.AddScript(HelpScript).AddArgument(name));
         if (r.Count == 0) throw new InvalidOperationException("Command not found: " + name);
         var text = r[0].Properties["Text"].Value as string ?? "";
         if (text.Length > MaxHelpChars) text = text[..MaxHelpChars] + $"\n… [truncated {text.Length - MaxHelpChars} chars]";
         return new { name = r[0].Properties["Name"].Value as string ?? name, kind = r[0].Properties["Kind"].Value as string ?? "", text };
     }
 
-    public static object Caps(Lister lister)
+    public static object Caps()
     {
         lock (CapsLock)
         {
@@ -121,7 +144,7 @@ internal static class AgentOps
             {
                 var dir = Path.GetDirectoryName(typeof(AgentOps).Assembly.Location)!;
                 var names = Cmdlets().Select(c => c.Name).ToArray();
-                var r = lister.Invoke(ps => ps.AddScript(CapsScript).AddArgument(dir).AddArgument(names).AddArgument(ScriptFunctions));
+                var r = Isolated(ps => ps.AddScript(CapsScript).AddArgument(dir).AddArgument(names).AddArgument(ScriptFunctions));
                 _caps = string.Join("\n", r.Select(o => o.BaseObject as string).Where(s => !string.IsNullOrEmpty(s)));
             }
             return new { cmdlets = _caps };

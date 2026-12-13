@@ -1099,6 +1099,31 @@ describe('PwshSession + bridge', () => {
       expect(text.items.map((i) => i.p).sort()).toEqual([join(root, 'one.log'), join(root, 'three.txt')])
     })
 
+    it('stops a find that runs past its time limit, and listings still answer', async () => {
+      const t0 = Date.now()
+      await expect(
+        s.request('find', { paths: [process.env.SystemRoot ?? 'C:\\Windows'], text: 'zz-never-there-zz', timeoutMs: 400 }),
+      ).rejects.toThrow(/stopped after/)
+      expect(Date.now() - t0).toBeLessThan(10_000)
+      expect((await s.request('list', { path: dir })).items.length).toBeGreaterThan(0)
+    })
+
+    it('help op takes only command names', async () => {
+      await expect(s.request('help', { name: 'C:\\temp\\evil.ps1' })).rejects.toThrow(/not a command name/)
+      await expect(s.request('help', { name: 'Get-*' })).rejects.toThrow(/not a command name/)
+    })
+
+    it('a non-numeric $LASTEXITCODE does not break the prompt', async () => {
+      let prompt = waitFor(s, 'prompt')
+      const r = await s.request('run', { kind: 'typed', script: "$global:LASTEXITCODE = 'abc'" })
+      expect(r?.success).toBe(true)
+      await prompt
+      prompt = waitFor(s, 'prompt')
+      expect((await s.request('run', { kind: 'typed', script: 'Get-Item -LiteralPath C:\\nope-abc' }))?.success).toBe(false)
+      expect((await prompt).lastError?.message).toMatch(/nope-abc/)
+      await s.request('run', { kind: 'typed', script: '$global:LASTEXITCODE = 0' })
+    }, 30000)
+
     it('help op returns syntax and help for Get-ChildItem and Find-PcItem', async () => {
       const gci = await s.request('help', { name: 'Get-ChildItem' })
       expect(gci).toMatchObject({ name: 'Get-ChildItem', kind: 'Cmdlet' })

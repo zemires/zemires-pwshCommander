@@ -47,7 +47,7 @@ function global:PSConsoleHostReadLine {
     try { [PwshCommander.Bridge.Jobs]::Sync(@(Microsoft.PowerShell.Core\Get-Job)) } catch { }
     # The last history entry tells whether a command ran; with $global:Error it gives the agent the last error.
     $lastHistory = Microsoft.PowerShell.Core\Get-History -Count 1
-    [PwshCommander.Bridge.Engine]::EnterReadLine($lastRunStatus, $ExecutionContext.SessionState.Path.CurrentLocation.Path, $global:Error, $lastHistory, [int]$global:LASTEXITCODE)
+    [PwshCommander.Bridge.Engine]::EnterReadLine($lastRunStatus, $ExecutionContext.SessionState.Path.CurrentLocation.Path, $global:Error, $lastHistory, $global:LASTEXITCODE)
     try {
         [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($host.Runspace, $ExecutionContext, $lastRunStatus)
     }

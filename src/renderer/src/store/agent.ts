@@ -172,24 +172,38 @@ export function agentSend(this: Store, text: string, shown?: string): void {
   if (this.state.agent.state === 'thinking' || this.state.agent.state === 'tool' || this.state.agent.state === 'approval') {
     return note.call(this, 'Still working on the last message: Stop it first (Ctrl+C).')
   }
-  this.agentGen++
+  const gen = ++this.agentGen
   this.set({ agent: { ...addEntry(this.state.agent, 'user', shown ?? t), state: 'thinking', step: 0, detail: '' } })
   const context = this.agentContextText()
-  // The first message of a run waits for the list of commands (the system prompt includes it).
+  // The first message of a run waits for the list of commands (the system prompt includes it). /clear or
+  // Stop meanwhile (agentGen changed) drops it.
+  this.agentWaiting = true
   const ready = (this.agentCapsReady ?? this.sendAgentCaps()).catch(() => undefined)
   ready
-    .then(() => window.pc.agentSend(t, context))
+    .then(() => {
+      if (gen !== this.agentGen) return
+      this.agentWaiting = false
+      return window.pc.agentSend(t, context)
+    })
     .catch((e: Error) => {
       this.set({ agent: { ...addEntry(this.state.agent, 'error', e.message), state: 'error' } })
     })
 }
 
 export function agentCancel(this: Store): void {
+  // Still waiting to be sent: main has no run to stop, so the message is dropped here.
+  if (this.agentWaiting) {
+    this.agentWaiting = false
+    this.agentGen++
+    this.set({ agent: { ...this.state.agent, state: 'idle', step: 0, detail: '', streaming: false } })
+    return
+  }
   window.pc.agentCancel()
 }
 
 export function agentReset(this: Store): void {
   this.agentGen++
+  this.agentWaiting = false
   window.pc.agentReset()
   this.set({ agent: emptyAgentView() })
 }

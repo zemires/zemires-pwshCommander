@@ -88,6 +88,8 @@ export class StoreCore {
   agentCmdlets: Promise<string> | null = null
   /** The capability list was sent to main (or is being sent). */
   agentCapsReady: Promise<void> | null = null
+  /** A message waits for agentCapsReady and has not gone to main yet. */
+  agentWaiting = false
 
   subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn)

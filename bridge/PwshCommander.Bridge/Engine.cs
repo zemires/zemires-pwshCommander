@@ -132,9 +132,9 @@ public static class Engine
         ["help"] = m =>
         {
             var name = Str(m, "name");
-            return Background(() => AgentOps.Help(_lister!, name));
+            return Background(() => AgentOps.Help(name));
         },
-        ["agentCaps"] = _ => Background(() => AgentOps.Caps(_lister!)),
+        ["agentCaps"] = _ => Background(() => AgentOps.Caps()),
     };
 
     /// <summary>Requests for the main runspace: queued for the pipeline thread, which replies (init.ps1, EnterReadLine).</summary>
@@ -260,13 +260,15 @@ public static class Engine
     /// <param name="history">Get-History -Count 1: a new id means a command ran (an empty line adds none).</param>
     /// <param name="exitCode">$LASTEXITCODE, for a failed native program.</param>
     public static void EnterReadLine(bool lastRunStatus, string location, System.Collections.IList? errors = null,
-        object? history = null, int exitCode = 0)
+        object? history = null, object? lastExitCode = null)
     {
         var h = (history is PSObject hp ? hp.BaseObject : history) as Microsoft.PowerShell.Commands.HistoryInfo;
         var historyId = h?.Id ?? 0;
         // The first prompt (after the profile) reports nothing.
         var ran = _historyId is { } previous && historyId != previous;
         _historyId = historyId;
+        // $LASTEXITCODE is whatever the user put there: only an integer counts.
+        var exitCode = LanguagePrimitives.TryConvertTo<int>(lastExitCode is PSObject ep ? ep.BaseObject : lastExitCode, out var code) ? code : 0;
         var lastError = AgentOps.LastError(lastRunStatus, ran, errors, _runMarker, h?.CommandLine, exitCode);
         _runMarker = null;
         if (_pendingTypedId is { } id)
