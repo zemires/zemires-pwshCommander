@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { LIMITS, type Config } from '@shared/config'
+import type { AgentProvider } from '@shared/agent'
 import { store } from './store'
 import { Mn, handleAccel } from './Accel'
+import { AgentSettings } from './SettingsAgent'
+import { removedProviders } from './lib/agent'
 
 type FontKeys =
   | 'listFontFamily'
@@ -12,6 +15,7 @@ type FontKeys =
   | 'terminalFontFamily'
   | 'terminalFontSize'
   | 'terminalLineHeight'
+  | 'agent'
 type Draft = Pick<Config, FontKeys>
 type NumKey = 'listFontSize' | 'terminalFontSize' | 'terminalLineHeight'
 
@@ -61,6 +65,7 @@ const pick = (c: Config): Draft => ({
   terminalFontFamily: c.terminalFontFamily,
   terminalFontSize: c.terminalFontSize,
   terminalLineHeight: c.terminalLineHeight,
+  agent: c.agent,
 })
 
 const SUGGESTED = ['Stack Sans Text', 'Caskaydia Cove', 'CaskaydiaCove Nerd Font', 'Cascadia Code', 'Cascadia Mono', 'Consolas', 'Segoe UI', 'Segoe UI Variable', 'Arial']
@@ -86,10 +91,20 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
   const [original] = useState<Draft>(() => pick(store.get().config))
   const [draft, setDraft] = useState<Draft>(original)
   const [fonts, setFonts] = useState<string[]>(SUGGESTED)
-  const first = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<'general' | 'agent'>(() => (store.settingsTab === 'agent' ? 'agent' : 'general'))
+  // The agent settings saved for a connection test, and keys stored while the dialog is open: Cancel undoes both.
+  const savedForTest = useRef(false)
+  const keysStored = useRef(new Set<string>())
+
+  // The first control of the shown tab has the keyboard, on opening and after every tab switch (the
+  // focused control of the other tab is gone; without this the form would get no keys).
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    const target = form.current?.querySelector<HTMLElement>('.settings-body input, .settings-body select, .settings-body button') ?? form.current
+    target?.focus()
+  }, [tab])
 
   useEffect(() => {
-    first.current?.focus()
     void installedFonts().then((list) => list.length && setFonts([...new Set([...SUGGESTED, ...list])]))
   }, [])
 
@@ -103,24 +118,42 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
     <NumberField value={draft[key]} limits={LIMITS[key]} step={step} unit={unit} accel={accel} onValue={(v) => update(key, v)} />
   )
 
+  /** Removes the stored keys of providers that are not in `kept`: removed ones, and new ones not kept. */
+  const dropKeys = (kept: AgentProvider[], before: AgentProvider[]): void => {
+    const added = [...keysStored.current].filter((id) => !kept.some((p) => p.id === id))
+    for (const id of new Set([...removedProviders(before, kept), ...added])) void window.pc.agentSetSecret(id, '').catch(() => undefined)
+  }
+
   const cancel = (): void => {
     store.previewConfig(original)
+    if (savedForTest.current) void window.pc.saveConfig({ agent: original.agent }).catch(() => undefined)
+    dropKeys(original.agent.providers, [])
+    store.settingsTab = tab
     close()
   }
 
   const save = (): void => {
+    dropKeys(draft.agent.providers, original.agent.providers)
+    store.settingsTab = tab
     close()
     void store.saveConfig(draft)
   }
 
   return (
     <form
+      ref={form}
+      tabIndex={-1}
       className="settings"
       onSubmit={(e) => {
         e.preventDefault()
         save()
       }}
       onKeyDown={(e) => {
+        if (e.ctrlKey && e.key === 'Tab') {
+          e.preventDefault()
+          setTab((t) => (t === 'general' ? 'agent' : 'general'))
+          return
+        }
         if (handleAccel(e)) return
         if (e.key === 'Escape') {
           e.preventDefault()
@@ -134,74 +167,110 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
         ))}
       </datalist>
 
-      <fieldset className="settings-group">
-        <legend>File list</legend>
-        <label className="settings-row">
-          <Mn>&Font</Mn>
-          <input
-            ref={first}
-            data-accel="f"
-            className="input"
-            list="font-families"
-            placeholder="Stack Sans Text (default)"
-            value={draft.listFontFamily}
-            spellCheck={false}
-            onChange={(e) => update('listFontFamily', e.target.value)}
-          />
-        </label>
-        <label className="settings-row">
-          <Mn>&Size</Mn>
-          {numField('listFontSize', 'px', 1, 's')}
-        </label>
-        <label className="settings-row">
-          <Mn>File &icons</Mn>
-          <input type="checkbox" className="checkbox" data-accel="i" checked={draft.showIcons} onChange={(e) => update('showIcons', e.target.checked)} />
-        </label>
-        <label className="settings-row">
-          <Mn>&Hidden files and folders</Mn>
-          <input type="checkbox" className="checkbox" data-accel="h" checked={draft.showHidden} onChange={(e) => update('showHidden', e.target.checked)} />
-        </label>
-      </fieldset>
+      <div className="settings-tabs" role="tablist">
+        {(['general', 'agent'] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            className={`settings-tab${tab === t ? ' is-active' : ''}`}
+            title="Ctrl+Tab switches"
+            onClick={() => setTab(t)}
+          >
+            {t === 'general' ? 'General' : 'Agent'}
+          </button>
+        ))}
+      </div>
 
-      <fieldset className="settings-group">
-        <legend>Operations</legend>
-        <label className="settings-check" title="Shift+F8 / Shift+Del always does the opposite.">
-          <input
-            type="checkbox"
-            className="checkbox"
-            data-accel="d"
-            checked={draft.deleteToRecycleBin}
-            onChange={(e) => update('deleteToRecycleBin', e.target.checked)}
+      <div className="settings-body">
+        {tab === 'agent' && (
+          <AgentSettings
+            value={draft.agent}
+            onChange={(agent) => update('agent', agent)}
+            saveForTest={async (agent) => {
+              savedForTest.current = true
+              await window.pc.saveConfig({ agent })
+            }}
+            onKeyStored={(id) => keysStored.current.add(id)}
+            onViewDefault={() => {
+              cancel()
+              store.dispatch('viewAgentInstructions')
+            }}
           />
-          <Mn>F8/Del &deletes to Recycle Bin (Shift=directly)</Mn>
-        </label>
-      </fieldset>
+        )}
+        {tab === 'general' && (
+          <>
+            <fieldset className="settings-group">
+              <legend>File list</legend>
+              <label className="settings-row">
+                <Mn>&Font</Mn>
+                <input
+                  data-accel="f"
+                  className="input"
+                  list="font-families"
+                  placeholder="Stack Sans Text (default)"
+                  value={draft.listFontFamily}
+                  spellCheck={false}
+                  onChange={(e) => update('listFontFamily', e.target.value)}
+                />
+              </label>
+              <label className="settings-row">
+                <Mn>&Size</Mn>
+                {numField('listFontSize', 'px', 1, 's')}
+              </label>
+              <label className="settings-row">
+                <Mn>File &icons</Mn>
+                <input type="checkbox" className="checkbox" data-accel="i" checked={draft.showIcons} onChange={(e) => update('showIcons', e.target.checked)} />
+              </label>
+              <label className="settings-row">
+                <Mn>&Hidden files and folders</Mn>
+                <input type="checkbox" className="checkbox" data-accel="h" checked={draft.showHidden} onChange={(e) => update('showHidden', e.target.checked)} />
+              </label>
+            </fieldset>
 
-      <fieldset className="settings-group">
-        <legend>Terminal</legend>
-        <label className="settings-row">
-          <Mn>Fo&nt</Mn>
-          <input
-            className="input"
-            data-accel="n"
-            list="font-families"
-            placeholder="Cascadia Mono (default)"
-            value={draft.terminalFontFamily}
-            spellCheck={false}
-            onChange={(e) => update('terminalFontFamily', e.target.value)}
-          />
-        </label>
-        <label className="settings-row">
-          <Mn>Si&ze</Mn>
-          {numField('terminalFontSize', 'px', 1, 'z')}
-        </label>
-        <label className="settings-row">
-          <Mn>&Line height</Mn>
-          {numField('terminalLineHeight', '× font size', 0.05, 'l')}
-        </label>
-      </fieldset>
+            <fieldset className="settings-group">
+              <legend>Operations</legend>
+              <label className="settings-check" title="Shift+F8 / Shift+Del always does the opposite.">
+                <input
+                  type="checkbox"
+                  className="checkbox"
+                  data-accel="d"
+                  checked={draft.deleteToRecycleBin}
+                  onChange={(e) => update('deleteToRecycleBin', e.target.checked)}
+                />
+                <Mn>F8/Del &deletes to Recycle Bin (Shift=directly)</Mn>
+              </label>
+            </fieldset>
 
-      <p className="settings-hint">Changes preview live. Keys, custom commands and the hotlist live in config.json.</p>
+            <fieldset className="settings-group">
+              <legend>Terminal</legend>
+              <label className="settings-row">
+                <Mn>Fo&nt</Mn>
+                <input
+                  className="input"
+                  data-accel="n"
+                  list="font-families"
+                  placeholder="Cascadia Mono (default)"
+                  value={draft.terminalFontFamily}
+                  spellCheck={false}
+                  onChange={(e) => update('terminalFontFamily', e.target.value)}
+                />
+              </label>
+              <label className="settings-row">
+                <Mn>Si&ze</Mn>
+                {numField('terminalFontSize', 'px', 1, 'z')}
+              </label>
+              <label className="settings-row">
+                <Mn>&Line height</Mn>
+                {numField('terminalLineHeight', '× font size', 0.05, 'l')}
+              </label>
+            </fieldset>
+
+            <p className="settings-hint">Changes preview live. The hotlist and start folders live in config.json, keys in keys.ps1.</p>
+          </>
+        )}
+      </div>
 
       <div className="dialog-actions">
         <button

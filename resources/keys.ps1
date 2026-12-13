@@ -29,6 +29,7 @@
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys editKeys viewDefaultKeys
+#   toggleAgent agentDockRight agentDockBottom agentNewChat agentSettings editAgentInstructions viewAgentInstructions
 
 # ---------------------------------------------------------------- cursor and navigation
 Set-PcKey Up cursorUp
@@ -113,6 +114,7 @@ Set-PcKey Ctrl+Shift+P commandPalette
 Set-PcKey 'Ctrl+,' settings
 Set-PcKey Ctrl+J jobs
 Set-PcKey Ctrl+N newSession                  # new PowerShell session (terminal tab); works in the terminal too
+Set-PcKey Ctrl+Shift+A toggleAgent          # agent pane: open / focus / close; works in the terminal too
 Set-PcKey Shift+F10 contextMenu
 Set-PcKey ContextMenu contextMenu
 Set-PcKey Ctrl+Shift+F10 shellMenu          # the Windows (Explorer) menu; also Shift+right click

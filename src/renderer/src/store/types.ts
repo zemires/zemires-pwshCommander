@@ -5,6 +5,7 @@ import type { UpdateState } from '@shared/update'
 import type { PanelHistory } from '@shared/ipc'
 import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
+import type { AgentView, Focus } from '../lib/agent'
 
 export type Side = 'left' | 'right'
 export const other = (s: Side): Side => (s === 'left' ? 'right' : 'left')
@@ -109,7 +110,9 @@ export interface State {
   active: Side
   left: Panel
   right: Panel
-  focus: 'panel' | 'terminal'
+  focus: Focus
+  /** The agent pane's transcript and state (the conversation itself lives in main). */
+  agent: AgentView
   busy: boolean
   dialog: Dialog | null
   config: Config

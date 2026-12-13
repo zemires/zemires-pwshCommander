@@ -2,6 +2,7 @@ import type { PanelSnapshot, PcBinding } from '@shared/protocol'
 import { DEFAULT_CONFIG } from '@shared/config'
 import type { LastPaths } from '@shared/ipc'
 import { joinPath, samePath, UP } from '../lib/entries'
+import { emptyAgentView, type Focus } from '../lib/agent'
 import { defaultKeymap } from '../lib/keys'
 import type { FindOptions } from '../lib/ps'
 import * as ps from '../lib/ps'
@@ -19,6 +20,7 @@ export class StoreCore {
     left: emptyPanel(),
     right: emptyPanel(),
     focus: 'panel',
+    agent: emptyAgentView(),
     busy: false,
     dialog: null,
     config: DEFAULT_CONFIG,
@@ -72,6 +74,10 @@ export class StoreCore {
   /** Text was put on the command line from a panel (Ctrl+Enter...): Enter in the panel runs it. */
   cmdDirty = false
   selectionScheduled = false
+  /** Where the agent pane comes back when Ctrl+Shift+A opens it again. */
+  lastDock: 'right' | 'bottom' = 'right'
+  /** The Settings tab shown last (Settings opens there again). */
+  settingsTab: 'general' | 'agent' = 'general'
   /** The user's home folder (from main, once the first session started). */
   home = ''
 
@@ -167,7 +173,7 @@ export class StoreCore {
     }, 5000)
   }
 
-  setFocus(focus: 'panel' | 'terminal'): void {
+  setFocus(focus: Focus): void {
     if (this.state.focus !== focus) this.set({ focus })
   }
 

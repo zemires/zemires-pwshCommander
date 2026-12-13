@@ -20,6 +20,8 @@ export async function init(this: Store): Promise<void> {
   if (last.rightView) this.setPanel('right', { view: last.rightView })
   if (last.leftHistory) this.setPanel('left', { history: last.leftHistory })
   if (last.rightHistory) this.setPanel('right', { history: last.rightHistory })
+  if (config.agentDock !== 'hidden') this.lastDock = config.agentDock
+  this.initAgent()
   window.pc.onEvent((id, e) => this.onEvent(id, e))
   window.pc.onPtyData((id, data) => {
     const write = this.terminals.get(id)
@@ -110,7 +112,8 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       this.cmdDirty = false
       if (this.returnFocusOnPrompt) {
         this.returnFocusOnPrompt = false
-        this.setFocus('panel')
+        // Only from the terminal: the user may have moved on to the agent meanwhile.
+        if (this.state.focus === 'terminal') this.setFocus('panel')
       }
       break
     case 'busy':

@@ -1,0 +1,393 @@
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { store } from './store'
+import { useStore } from './useStore'
+import { chord } from './lib/keys'
+import { fontStack } from './lib/layout'
+import { agentKeyAction, recallHistory, type AgentEntry, type HistoryPos } from './lib/agent'
+import { parseMarkdown, type Inline } from './lib/markdown'
+import { DEFAULT_TERMINAL_FONT, FALLBACK, THEME } from './Terminal'
+
+const noFocus = (e: React.MouseEvent): void => e.preventDefault()
+
+/** Input history of this app run, newest last (kept while the pane is closed). */
+const history: string[] = []
+const HISTORY_MAX = 50
+
+function Inlines({ items }: { items: Inline[] }): React.JSX.Element {
+  return (
+    <>
+      {items.map((x, i) =>
+        x.t === 'code' ? <code key={i}>{x.text}</code> : x.t === 'bold' ? <strong key={i}>{x.text}</strong> : <span key={i}>{x.text}</span>,
+      )}
+    </>
+  )
+}
+
+/** A fenced block, highlighted lazily (highlight.js escapes the text, as in the F3 viewer). */
+function CodeBlock({ lang, text }: { lang: string; text: string }): React.JSX.Element {
+  const [html, setHtml] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    const ext = !lang || /^(powershell|pwsh|ps1?)$/i.test(lang) ? 'ps1' : lang
+    void import('./lib/highlight').then((m) => live && setHtml(m.highlight(text, `x.${ext}`)?.html ?? null))
+    return () => {
+      live = false
+    }
+  }, [lang, text])
+  return (
+    <div className="agent-code">
+      <button
+        className="agent-code-copy"
+        title="Copy"
+        tabIndex={-1}
+        onMouseDown={noFocus}
+        onClick={() => void navigator.clipboard.writeText(text)}
+      >
+        copy
+      </button>
+      {html !== null ? <pre dangerouslySetInnerHTML={{ __html: html }} /> : <pre>{text}</pre>}
+    </div>
+  )
+}
+
+const Markdown = memo(function Markdown({ text }: { text: string }): React.JSX.Element {
+  return (
+    <>
+      {parseMarkdown(text).map((b, i) => {
+        switch (b.t) {
+          case 'p':
+            return (
+              <p key={i}>
+                <Inlines items={b.inlines} />
+              </p>
+            )
+          case 'h':
+            return (
+              <p key={i} className="agent-h">
+                <Inlines items={b.inlines} />
+              </p>
+            )
+          case 'code':
+            return <CodeBlock key={i} lang={b.lang} text={b.text} />
+          case 'list': {
+            const List = b.ordered ? 'ol' : 'ul'
+            return (
+              <List key={i}>
+                {b.items.map((it, j) => (
+                  <li key={j}>
+                    <Inlines items={it} />
+                  </li>
+                ))}
+              </List>
+            )
+          }
+        }
+      })}
+    </>
+  )
+})
+
+function Entry({ e }: { e: AgentEntry }): React.JSX.Element {
+  switch (e.kind) {
+    case 'user':
+      return (
+        <div className="agent-entry is-user">
+          <span className="agent-prompt">❯</span>
+          <span className="agent-user-text">{e.text}</span>
+        </div>
+      )
+    case 'assistant':
+      return (
+        <div className="agent-entry is-assistant">
+          <Markdown text={e.text} />
+        </div>
+      )
+    default:
+      return <div className={`agent-entry is-${e.kind}`}>{e.kind === 'tool' ? `· ${e.text}` : e.text}</div>
+  }
+}
+
+function Icon({ d }: { d: string }): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  )
+}
+
+function ToolButton(props: { title: string; d: string; onClick: () => void; active?: boolean }): React.JSX.Element {
+  return (
+    <button
+      className={`agent-tool${props.active ? ' is-active' : ''}`}
+      title={props.title}
+      aria-label={props.title}
+      tabIndex={-1}
+      onMouseDown={noFocus}
+      onClick={props.onClick}
+    >
+      <Icon d={props.d} />
+    </button>
+  )
+}
+
+/** The model button and its menu: the provider's models, fetched when opened. */
+/** onDone: the menu closed by a key or a pick; the input takes the keyboard back. */
+function ModelPicker({ model, onDone }: { model: string; onDone: () => void }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [models, setModels] = useState<string[] | null>(null)
+  const [index, setIndex] = useState(0)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  const openMenu = (): void => {
+    setOpen(true)
+    setModels(null)
+    void store.agentModels().then((list) => {
+      const all = model && !list.includes(model) ? [model, ...list] : list
+      setModels(all)
+      setIndex(Math.max(0, all.indexOf(model)))
+    })
+  }
+  const pick = (m: string): void => {
+    setOpen(false)
+    onDone()
+    if (m !== model) void store.setAgentModel(m)
+  }
+
+  useEffect(() => {
+    if (open && models) listRef.current?.focus()
+  }, [open, models])
+  useEffect(() => {
+    listRef.current?.querySelector('.is-current')?.scrollIntoView({ block: 'nearest' })
+  }, [index])
+
+  return (
+    <span className="agent-model">
+      <button className="agent-model-button" title="Choose the model" tabIndex={-1} onMouseDown={noFocus} onClick={() => (open ? setOpen(false) : openMenu())}>
+        {model || 'choose model'} ▾
+      </button>
+      {open && (
+        <div
+          ref={listRef}
+          className="agent-model-menu"
+          tabIndex={-1}
+          onBlur={() => setOpen(false)}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            const n = models?.length ?? 0
+            if (e.key === 'Escape') {
+              setOpen(false)
+              onDone()
+            } else if (e.key === 'ArrowDown') setIndex((i) => Math.min(n - 1, i + 1))
+            else if (e.key === 'ArrowUp') setIndex((i) => Math.max(0, i - 1))
+            else if (e.key === 'Enter' && models?.[index]) pick(models[index])
+            else return
+            e.preventDefault()
+          }}
+        >
+          {models === null && <div className="agent-model-note">loading…</div>}
+          {models?.length === 0 && <div className="agent-model-note">no models (check Settings → Agent)</div>}
+          {models?.map((m, i) => (
+            <div
+              key={m}
+              className={`agent-model-item${i === index ? ' is-current' : ''}${m === model ? ' is-chosen' : ''}`}
+              onMouseDown={noFocus}
+              onMouseEnter={() => setIndex(i)}
+              onClick={() => pick(m)}
+            >
+              {m}
+            </div>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
+function stateText(state: string, step: number, detail: string): string {
+  switch (state) {
+    case 'thinking':
+      return step > 1 ? `thinking · step ${step}` : 'thinking'
+    case 'tool':
+      return detail ? `tool · ${detail}` : 'tool'
+    case 'approval':
+      return 'waiting for you'
+    case 'error':
+      return 'error'
+    default:
+      return 'idle'
+  }
+}
+
+/** The agent: status line, transcript and input, in the terminal's look. */
+export function AgentPane(): React.JSX.Element {
+  const agent = useStore((s) => s.agent)
+  const focus = useStore((s) => s.focus)
+  const dock = useStore((s) => s.config.agentDock)
+  const cfg = useStore((s) => s.config.agent)
+  const fontFamily = useStore((s) => s.config.terminalFontFamily)
+  const fontSize = useStore((s) => s.config.terminalFontSize)
+  const lineHeight = useStore((s) => s.config.terminalLineHeight)
+  const [text, setText] = useState('')
+  const input = useRef<HTMLTextAreaElement>(null)
+  const log = useRef<HTMLDivElement>(null)
+  const atBottom = useRef(true)
+  const histPos = useRef<HistoryPos>({ pos: -1, draft: '' })
+  const dialogOpen = useStore((s) => s.dialog !== null)
+
+  const provider = cfg.providers.find((p) => p.id === cfg.provider)
+  const running = agent.state === 'thinking' || agent.state === 'tool' || agent.state === 'approval'
+  const configured = !!provider && !!cfg.model
+
+  // Also when a dialog (Settings, the palette…) closes: the keyboard comes back to the input.
+  useEffect(() => {
+    if (focus === 'agent' && !dialogOpen) input.current?.focus()
+  }, [focus, dialogOpen])
+
+  // Follows the output while scrolled to the bottom.
+  useLayoutEffect(() => {
+    const el = log.current
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight
+  }, [agent.entries])
+
+  const send = (): void => {
+    const t = text.trim()
+    if (!t) return
+    if (history.at(-1) !== t) history.push(t)
+    if (history.length > HISTORY_MAX) history.shift()
+    histPos.current = { pos: -1, draft: '' }
+    setText('')
+    atBottom.current = true
+    store.agentSend(t)
+  }
+
+  const recall = (dir: -1 | 1): boolean => {
+    const r = recallHistory(history, histPos.current, dir, text)
+    if (!r) return false
+    histPos.current = { pos: r.pos, draft: r.draft }
+    setText(r.text)
+    return true
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    e.stopPropagation()
+    const c = chord(e.nativeEvent)
+    const action = agentKeyAction(c, store.keymap)
+    if (action) {
+      e.preventDefault()
+      store.dispatch(action)
+      return
+    }
+    const ta = e.currentTarget
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault()
+      send()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      if (text) setText('')
+      else store.setFocus('panel')
+    } else if (c === 'Ctrl+C' && running && ta.selectionStart === ta.selectionEnd) {
+      e.preventDefault()
+      store.agentCancel()
+    } else if (e.key === 'ArrowUp' && !ta.value.slice(0, ta.selectionStart).includes('\n')) {
+      if (recall(-1)) e.preventDefault()
+    } else if (e.key === 'ArrowDown' && !ta.value.slice(ta.selectionEnd).includes('\n')) {
+      if (recall(1)) e.preventDefault()
+    }
+  }
+
+  const family = fontStack(fontFamily.trim() || DEFAULT_TERMINAL_FONT, FALLBACK)
+  const style = {
+    '--agent-font': family,
+    '--agent-size': `${fontSize}px`,
+    '--agent-line': String(lineHeight + 0.2),
+    '--agent-bg': THEME.background,
+    '--agent-fg': THEME.foreground,
+    '--agent-dim': THEME.brightBlack,
+    '--agent-red': THEME.red,
+    '--agent-yellow': THEME.yellow,
+  } as React.CSSProperties
+
+  return (
+    <section
+      className={`agent-pane${focus === 'agent' ? ' is-focused' : ''}`}
+      style={style}
+      aria-label="Agent"
+      onMouseDown={(e) => {
+        // Clicks keep the focus in the input, except where text can be selected.
+        if (!(e.target instanceof Element && e.target.closest('.agent-log, .agent-input'))) e.preventDefault()
+        store.setFocus('agent')
+      }}
+    >
+      <header className="agent-status">
+        <span className={`agent-dot is-${agent.state}`} />
+        <span className="agent-provider" title={provider ? `${provider.name} · ${provider.baseUrl}` : undefined}>
+          {provider?.name ?? 'no provider'}
+        </span>
+        <ModelPicker model={cfg.model} onDone={() => input.current?.focus()} />
+        <span className={`agent-state is-${agent.state}`} title={agent.state === 'error' ? agent.detail : undefined}>
+          {stateText(agent.state, agent.step, agent.detail)}
+        </span>
+        {agent.usage && (
+          <span className="agent-usage" title="Tokens of the last reply: sent ↑, received ↓">
+            ↑{agent.usage.input} ↓{agent.usage.output}
+          </span>
+        )}
+        <span className="agent-spacer" />
+        {running && <ToolButton title="Stop (Ctrl+C)" d="M6 6h12v12H6z" onClick={() => store.agentCancel()} />}
+        <ToolButton title="New conversation (/clear)" d="M12 5v14M5 12h14" onClick={() => store.agentReset()} />
+        <ToolButton title="Dock right of the terminal" d="M3 4h18v16H3zM15 4v16" active={dock === 'right'} onClick={() => store.setAgentDock('right')} />
+        <ToolButton title="Dock below the terminal" d="M3 4h18v16H3zM3 14h18" active={dock === 'bottom'} onClick={() => store.setAgentDock('bottom')} />
+        <ToolButton title="Close (Ctrl+Shift+A opens it again)" d="M7 7l10 10M17 7L7 17" onClick={() => store.setAgentDock('hidden')} />
+      </header>
+
+      <div
+        ref={log}
+        className="agent-log"
+        // A click that selects nothing gives the keyboard back to the input.
+        onMouseUp={() => {
+          if (window.getSelection()?.isCollapsed !== false) input.current?.focus()
+        }}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+        }}
+      >
+        {!configured && (
+          <div className="agent-entry is-note">
+            Choose a provider and model in{' '}
+            <button className="agent-link" tabIndex={-1} onMouseDown={noFocus} onClick={() => store.dispatch('agentSettings')}>
+              Settings → Agent
+            </button>
+            .
+          </div>
+        )}
+        {configured && agent.entries.length === 0 && (
+          <div className="agent-entry is-note">Ask about the panels, files or the last error. /help lists the commands.</div>
+        )}
+        {agent.entries.map((e) => (
+          <Entry key={e.id} e={e} />
+        ))}
+        {running && agent.state === 'thinking' && !agent.streaming && <div className="agent-entry is-pending">…</div>}
+      </div>
+
+      <div className="agent-input" onMouseDown={() => input.current?.focus()}>
+        <span className="agent-prompt">❯</span>
+        <textarea
+          ref={input}
+          rows={Math.min(8, text.split('\n').length)}
+          // Grows with its lines; scrolls (and shows a scroll bar) only past 8.
+          style={{ overflowY: text.split('\n').length > 8 ? 'auto' : 'hidden' }}
+          value={text}
+          spellCheck={false}
+          placeholder={running ? 'working… (Ctrl+C stops)' : 'Ask the agent'}
+          onFocus={() => store.setFocus('agent')}
+          onChange={(e) => {
+            setText(e.target.value)
+            histPos.current = { pos: -1, draft: '' }
+          }}
+          onKeyDown={onKeyDown}
+        />
+      </div>
+    </section>
+  )
+}

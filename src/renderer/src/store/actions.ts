@@ -1,4 +1,5 @@
 import { joinPath, samePath, UP } from '../lib/entries'
+import { nextFocus } from '../lib/agent'
 import { keyHints } from '../lib/keys'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
@@ -66,6 +67,13 @@ export const ACTION_TITLES: Record<string, string> = {
   closeSession: 'Close PowerShell session',
   nextSession: 'Next PowerShell session',
   prevSession: 'Previous PowerShell session',
+  toggleAgent: 'Agent: open / focus / close',
+  agentDockRight: 'Agent: dock right of the terminal',
+  agentDockBottom: 'Agent: dock below the terminal',
+  agentNewChat: 'Agent: new conversation',
+  agentSettings: 'Agent: settings (providers, keys, model)',
+  editAgentInstructions: 'Agent: edit my instructions (agent.md)',
+  viewAgentInstructions: 'Agent: view default instructions',
 }
 
 /** The UI actions by id: what keys, menus and the palette run. */
@@ -234,7 +242,7 @@ export function createActions(s: Store): Record<string, () => void> {
       items.push({ label: 'Edit hotlist in config.json…', run: () => void window.pc.openConfig() })
       s.openDialog({ kind: 'menu', title: 'Directory hotlist', items, filter: items.length > 8 })
     },
-    toggleTerminal: () => s.setFocus(s.state.focus === 'terminal' ? 'panel' : 'terminal'),
+    toggleTerminal: () => s.setFocus(nextFocus(s.state.focus, s.state.config.agentDock !== 'hidden')),
     openConfig: () => void window.pc.openConfig(),
     settings: () => s.openDialog({ kind: 'settings', title: 'Settings' }),
     about: () => s.openDialog({ kind: 'about', title: 'About pwshCommander' }),
@@ -269,6 +277,16 @@ export function createActions(s: Store): Record<string, () => void> {
     closeSession: () => s.closeSession(),
     nextSession: () => s.cycleSession(1),
     prevSession: () => s.cycleSession(-1),
+    toggleAgent: () => s.toggleAgent(),
+    agentDockRight: () => s.setAgentDock('right'),
+    agentDockBottom: () => s.setAgentDock('bottom'),
+    agentNewChat: () => s.agentReset(),
+    agentSettings: () => {
+      s.settingsTab = 'agent'
+      s.openDialog({ kind: 'settings', title: 'Settings' })
+    },
+    editAgentInstructions: () => void window.pc.openAgentInstructions(),
+    viewAgentInstructions: () => void window.pc.agentInstructionsPath().then((p) => s.viewPath(p, 'FileSystem', -1)),
     commandPalette: () => {
       const keyFor = keyHints(s.keymap)
       const scripted = [...s.keymap].filter(([, a]) => a.startsWith('ps:'))

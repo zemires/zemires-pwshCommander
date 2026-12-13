@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Panel } from './Panel'
 import { Terminal } from './Terminal'
+import { AgentPane } from './AgentPane'
 import { DialogHost } from './Dialogs'
 import { JobsButton } from './Jobs'
 import { ProgressStack } from './ProgressStack'
@@ -45,6 +46,9 @@ function fkeys(titles: ReadonlyMap<string, string>, commands: { name: string; ti
 export function App(): React.JSX.Element {
   const focus = useStore((s) => s.focus)
   const terminalHeight = useStore((s) => s.terminalHeight)
+  const agentDock = useStore((s) => s.config.agentDock)
+  const agentSize = useStore((s) => s.config.agentSize)
+  const termRowRef = useRef<HTMLDivElement>(null)
   const ready = useStore((s) => s.ready)
   const busy = useStore((s) => s.busy)
   const admin = useStore((s) => s.admin)
@@ -117,6 +121,25 @@ export function App(): React.JSX.Element {
     e.preventDefault()
     const move = (ev: MouseEvent): void => store.setTerminalHeight(1 - ev.clientY / window.innerHeight)
     const up = (): void => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+
+  // The agent pane's size: a share of the terminal row (width when docked right, height when below).
+  const startAgentDrag = (e: React.MouseEvent): void => {
+    e.preventDefault()
+    const row = termRowRef.current
+    if (!row) return
+    const fraction = (ev: MouseEvent): number => {
+      const r = row.getBoundingClientRect()
+      return agentDock === 'bottom' ? (r.bottom - ev.clientY) / r.height : (r.right - ev.clientX) / r.width
+    }
+    const move = (ev: MouseEvent): void => store.setAgentSize(fraction(ev))
+    const up = (ev: MouseEvent): void => {
+      store.setAgentSize(fraction(ev), true)
       window.removeEventListener('mousemove', move)
       window.removeEventListener('mouseup', up)
     }
@@ -200,7 +223,20 @@ export function App(): React.JSX.Element {
 
       <div className="splitter" onMouseDown={startDrag} role="separator" aria-orientation="horizontal" />
 
-      <Terminal />
+      <div ref={termRowRef} className={`term-row dock-${agentDock}`} style={{ '--agent-share': `${agentSize * 100}%` } as React.CSSProperties}>
+        <Terminal />
+        {agentDock !== 'hidden' && (
+          <>
+            <div
+              className="agent-splitter"
+              onMouseDown={startAgentDrag}
+              role="separator"
+              aria-orientation={agentDock === 'bottom' ? 'horizontal' : 'vertical'}
+            />
+            <AgentPane />
+          </>
+        )}
+      </div>
 
       <nav className="fkeys">
         {fkeys(keyTitles, keysDef?.commands ?? []).map(([key, label, action]) => (
