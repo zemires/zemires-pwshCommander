@@ -1,12 +1,14 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
-import { statSync } from 'node:fs'
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
+import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { PwshSession } from './session'
 import { handleMediaScheme, registerMediaScheme } from './media'
 import { Updater } from './updater'
-import { ConfigFiles } from './configFiles'
+import { ConfigFiles, writeFileAtomic } from './configFiles'
+import { AgentService } from './agent/service'
+import { SecretStore } from './agent/secrets'
 import * as v from './ipcGuard'
 import { IPC, type AppInfo } from '../shared/ipc'
 
@@ -301,6 +303,69 @@ handle(IPC.openConfig, noArgs, async () => {
 
 handle(IPC.openKeys, noArgs, async () => {
   await shell.openPath(files.ensureKeysFile())
+})
+
+// ---- Agent (src/main/agent): network and keys stay in main; tools run in the renderer. ----
+
+/** Shipped resources: next to app.asar when packaged, else <repo>/resources. */
+function resourcesDir(): string {
+  return app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
+}
+
+const agentUserInstructions = join(files.dir, 'agent.md')
+const AGENT_MD_TEMPLATE = `<!--
+  Your own instructions for the pwshCommander agent, appended to the shipped ones
+  ("View default instructions" in Settings → Agent). Write them as plain sentences, for example:
+
+  - Answer in German.
+  - My projects live in D:\\src; prefer robocopy for copies over the network.
+-->
+`
+
+const secrets = new SecretStore(join(files.dir, 'secrets.json'), {
+  available: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (t) => safeStorage.encryptString(t),
+  decrypt: (b) => safeStorage.decryptString(b),
+})
+
+const agent = new AgentService({
+  secrets,
+  config: () => files.loadConfig().agent,
+  instructionsPaths: () => ({ def: join(resourcesDir(), 'agent', 'instructions.md'), user: agentUserInstructions }),
+  emit: (e) => win?.webContents.send(IPC.agentEvent, e),
+})
+
+handle(
+  IPC.agentSend,
+  ([text, context]) => tuple(v.agentText(text), v.agentContext(context)),
+  (text, context) => agent.send(text, context),
+)
+on(IPC.agentCancel, noArgs, () => agent.cancel())
+on(IPC.agentReset, noArgs, () => agent.reset())
+on(
+  IPC.agentToolResult,
+  ([id, result]) => tuple(v.callId(id), v.agentText(result)),
+  (id, result) => agent.toolResult(id, result),
+)
+handle(
+  IPC.agentModels,
+  ([id]) => tuple(v.str(id)),
+  (id) => agent.models(id),
+)
+handle(
+  IPC.agentTest,
+  ([id]) => tuple(v.str(id)),
+  (id) => agent.test(id),
+)
+handle(
+  IPC.agentSetSecret,
+  ([id, key]) => tuple(v.str(id), v.secretValue(key)),
+  (id, key) => secrets.set(id, key),
+)
+handle(IPC.agentSecretStatus, noArgs, () => secrets.status(files.loadConfig().agent.providers.map((p) => p.id)))
+handle(IPC.openAgentInstructions, noArgs, async () => {
+  if (!existsSync(agentUserInstructions)) writeFileAtomic(agentUserInstructions, AGENT_MD_TEMPLATE)
+  await shell.openPath(agentUserInstructions)
 })
 
 // The Windows context menu is shown by the bridge (IContextMenu inside pwsh, on its own STA thread).

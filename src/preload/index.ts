@@ -38,6 +38,16 @@ const api: PcApi = {
   checkUpdate: () => ipcRenderer.invoke(IPC.updateCheck),
   installUpdate: () => ipcRenderer.invoke(IPC.updateInstall),
   onUpdate: (cb) => subscribe(IPC.updateChanged, cb),
+  agentSend: (text, context) => ipcRenderer.invoke(IPC.agentSend, text, context),
+  agentCancel: () => ipcRenderer.send(IPC.agentCancel),
+  agentReset: () => ipcRenderer.send(IPC.agentReset),
+  agentToolResult: (callId, result) => ipcRenderer.send(IPC.agentToolResult, callId, result),
+  onAgent: (cb) => subscribe(IPC.agentEvent, cb),
+  agentModels: (providerId) => ipcRenderer.invoke(IPC.agentModels, providerId),
+  agentTest: (providerId) => ipcRenderer.invoke(IPC.agentTest, providerId),
+  agentSetSecret: (providerId, key) => ipcRenderer.invoke(IPC.agentSetSecret, providerId, key),
+  agentSecretStatus: () => ipcRenderer.invoke(IPC.agentSecretStatus),
+  openAgentInstructions: () => ipcRenderer.invoke(IPC.openAgentInstructions),
 }
 
 contextBridge.exposeInMainWorld('pc', api)

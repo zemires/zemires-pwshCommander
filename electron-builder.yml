@@ -30,6 +30,9 @@ extraResources:
   # Default key mappings and menu; copied to %APPDATA%\pwshCommander\keys.ps1 on first start.
   - from: resources/keys.ps1
     to: keys.ps1
+  # The agent's shipped instructions (the user's own go in %APPDATA%\pwshCommander\agent.md).
+  - from: resources/agent
+    to: agent
 
 # Native code cannot load from inside the asar archive.
 asarUnpack:

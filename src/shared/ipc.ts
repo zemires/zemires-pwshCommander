@@ -1,6 +1,7 @@
 import type { BridgeEvent, BridgeOp, BridgeOps, IconRequest, OverwriteAnswer, PanelSnapshot } from './protocol'
 import type { Config } from './config'
 import type { UpdateState } from './update'
+import type { AgentEvent } from './agent'
 
 export const IPC = {
   start: 'session:start',
@@ -29,6 +30,16 @@ export const IPC = {
   updateCheck: 'update:check',
   updateInstall: 'update:install',
   updateChanged: 'update:changed',
+  agentSend: 'agent:send',
+  agentCancel: 'agent:cancel',
+  agentReset: 'agent:reset',
+  agentToolResult: 'agent:toolResult',
+  agentEvent: 'agent:event',
+  agentModels: 'agent:models',
+  agentTest: 'agent:test',
+  agentSetSecret: 'agent:setSecret',
+  agentSecretStatus: 'agent:secretStatus',
+  openAgentInstructions: 'agent:openInstructions',
 } as const
 
 /** Versions shown in the About dialog. */
@@ -176,4 +187,21 @@ export interface PcApi {
   /** Ends pwsh, quits, installs the downloaded update and starts the new version. */
   installUpdate(): Promise<void>
   onUpdate(cb: (state: UpdateState) => void): () => void
+  /** Agent (src/main/agent): sends a message with the current state; resolves when the reply is complete. */
+  agentSend(text: string, context: string): Promise<void>
+  agentCancel(): void
+  /** Starts a new conversation. */
+  agentReset(): void
+  /** The result of a tool call the agent asked for ({t:'tool'} event). */
+  agentToolResult(callId: string, result: string): void
+  onAgent(cb: (e: AgentEvent) => void): () => void
+  agentModels(providerId: string): Promise<string[]>
+  /** Lists the provider's models as a connection test. */
+  agentTest(providerId: string): Promise<{ ok: boolean; models: string[]; error?: string }>
+  /** Stores a provider's API key encrypted in main ('' deletes it); the renderer never reads it back. */
+  agentSetSecret(providerId: string, key: string): Promise<void>
+  /** Which providers have a stored key. */
+  agentSecretStatus(): Promise<Record<string, boolean>>
+  /** Opens the user's agent.md (created with a short template when missing). */
+  openAgentInstructions(): Promise<void>
 }

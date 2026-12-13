@@ -1,6 +1,7 @@
 // Defense in depth for IPC from the renderer: who may call, and what the arguments must look like.
 // Pure (no Electron imports), so it is unit-tested in ipcGuard.test.ts.
 
+import { parseAgentConfig, parseDock } from '../shared/agent'
 import { DEFAULT_CONFIG, type Config } from '../shared/config'
 import { OVERWRITE_ANSWERS, type BridgeOp, type IconRequest, type OverwriteAnswer, type PanelSnapshot } from '../shared/protocol'
 
@@ -82,6 +83,29 @@ export function obj(v: unknown): Record<string, unknown> {
   return v as Record<string, unknown>
 }
 
+/** A string of at most max characters. */
+function boundedStr(v: unknown, max: number, what: string): string {
+  const s = str(v)
+  if (s.length > max) throw new IpcArgError(`${what} is too long`)
+  return s
+}
+
+/** The id of a tool call the agent waits on (the model's own id, 1–200 characters). */
+export function callId(v: unknown): string {
+  const s = boundedStr(v, 200, 'Call id')
+  if (s === '') throw new IpcArgError('Empty call id')
+  return s
+}
+
+/** An API key or token to store ('' deletes it). */
+export const secretValue = (v: unknown): string => boundedStr(v, 10_000, 'Secret')
+
+/** The panel and session state sent with a chat message. */
+export const agentContext = (v: unknown): string => boundedStr(v, 50_000, 'Context')
+
+/** A tool result or chat message from the renderer. */
+export const agentText = (v: unknown): string => boundedStr(v, 1_000_000, 'Text')
+
 /** Terminal size in character cells. */
 export const cells = (v: unknown): number => int(v, 1, 10_000)
 
@@ -117,6 +141,12 @@ export function configPatch(v: unknown): Partial<Config> {
   for (const [k, def] of Object.entries(DEFAULT_CONFIG)) {
     if (!(k in o)) continue
     const x = o[k]
+    if (k === 'agent') {
+      obj(x)
+      out[k] = parseAgentConfig(x)
+      continue
+    }
+    if (k === 'agentDock' && parseDock(x) !== x) throw new IpcArgError(`Invalid value for ${k}`)
     const ok = Array.isArray(def) ? Array.isArray(x) && x.every((s) => typeof s === 'string') : typeof x === typeof def
     if (!ok) throw new IpcArgError(`Invalid value for ${k}`)
     out[k] = x
