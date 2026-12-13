@@ -35,6 +35,8 @@ describe('parseAgentConfig', () => {
     const c = parseAgentConfig({ provider: 'a', model: 'gpt-5', errorHint: false })
     expect([c.provider, c.model, c.errorHint]).toEqual(['a', 'gpt-5', false])
     expect(parseAgentConfig({ provider: 1, errorHint: 'no' })).toMatchObject({ provider: '', errorHint: true })
+    expect(parseAgentConfig({ scriptsPath: 'D:\\scripts' }).scriptsPath).toBe('D:\\scripts')
+    expect(parseAgentConfig({ scriptsPath: 3 }).scriptsPath).toBe('')
   })
 })
 

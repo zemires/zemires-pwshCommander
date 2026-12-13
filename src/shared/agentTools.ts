@@ -22,6 +22,9 @@ const object = (properties: Record<string, unknown>, required: string[] = []): R
   additionalProperties: false,
 })
 
+const SCRIPT_NAME = 'The file name without .ps1, Verb-Noun with an approved verb, e.g. Rename-PhotoByDate (letters, digits, - and _).'
+const SCRIPT_DESCRIPTION = 'One or two sentences for scripts.md: what it does and its parameters.'
+
 const PATH = 'A folder or file: absolute, or relative to the active panel. Any PowerShell provider path (C:\\x, HKCU:\\Software, Network:\\server), or a path inside a zip archive (C:\\a\\b.zip\\sub).'
 
 export const READ_TOOLS: ToolSpec[] = [
@@ -130,6 +133,14 @@ export const CHANGE_TOOLS: ToolSpec[] = [
       {
         script: str('The PowerShell to run (at most 20000 characters). Multi-line is fine.'),
         explanation: str('One line for the card: what it does, e.g. "Number the 12 selected photos by date".'),
+        saveAs: object(
+          {
+            name: str(SCRIPT_NAME),
+            description: str(SCRIPT_DESCRIPTION),
+          },
+          ['name', 'description'],
+        ),
+        arguments: str('Only with saveAs: the arguments for this run of the saved script, as PowerShell (e.g. "-Digits 3"). Empty for none.'),
       },
       ['script', 'explanation'],
     ),
@@ -174,6 +185,23 @@ export const CHANGE_TOOLS: ToolSpec[] = [
     name: 'new_folder',
     description: 'Creates a folder (also inside a zip archive).',
     parameters: object({ path: str(PATH) }, ['path']),
+    changes: true,
+  },
+  {
+    name: 'save_script',
+    description:
+      'Saves a reusable script into the script library (shown under Saved scripts) without running it, after the user approves it on a card. A script of the same name is replaced: read it first (read_file on its path). To save and run at once, use run_command with saveAs.',
+    parameters: object({ name: str(SCRIPT_NAME), description: str(SCRIPT_DESCRIPTION), script: str('The script (at most 20000 characters): comment-based help and a param() block.') }, [
+      'name',
+      'description',
+      'script',
+    ]),
+    changes: true,
+  },
+  {
+    name: 'run_script',
+    description: 'Runs a script from the library (Saved scripts) by its full path in the active terminal session, after the user approves it on a card.',
+    parameters: object({ name: str("The saved script's name, as listed under Saved scripts."), arguments: str('Its arguments as PowerShell, e.g. "-Path $selPaths -Digits 3". Empty for none.') }, ['name']),
     changes: true,
   },
 ]

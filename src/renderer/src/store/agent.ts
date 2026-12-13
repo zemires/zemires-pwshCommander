@@ -1,5 +1,5 @@
 import { AGENT_LIMITS, type AgentDock, type AgentEvent, type ToolCall } from '@shared/agent'
-import { AGENT_HELP, addEntry, agentContext, emptyAgentView, explainPrompt, parseSlash, reduceAgent, terminalTail, toolSummary } from '../lib/agent'
+import { AGENT_HELP, addEntry, agentContext, emptyAgentView, explainPrompt, ipcError, parseSlash, reduceAgent, terminalTail, toolSummary } from '../lib/agent'
 import {
   capsFrom,
   formatDirSize,
@@ -166,11 +166,21 @@ export async function runChange(this: Store, call: ToolCall): Promise<void> {
     this.set({ agent: toolSummary(this.state.agent, call.id, summary) })
   }
   let change: Change
+  // A library script (save_script, run_script, run_command with saveAs): its path, and whether it exists.
+  let info: { path: string; exists: boolean; text: string | null } | null = null
   try {
     const base = this.state[this.state.active].path
-    change = buildChange(parseChangeArgs(call.name, argsObject(call.args)), (p) => resolveToolPath(p, base))
+    const args = parseChangeArgs(call.name, argsObject(call.args))
+    const name = args.name === 'run_script' ? args.script : args.name === 'save_script' ? args.saveAs.name : args.name === 'run_command' ? args.saveAs?.name : undefined
+    if (name) {
+      info = await window.pc.agentScriptInfo(name)
+      if (gen !== this.agentGen) return
+      if (args.name === 'run_script' && !info.exists) throw new Error(`No saved script is named ${name}: see Saved scripts.`)
+    }
+    const path = info?.path ?? ''
+    change = buildChange(args, (p) => resolveToolPath(p, base), () => path)
   } catch (e) {
-    return reply(`Error: ${(e as Error).message}`, 'failed')
+    return reply(`Error: ${ipcError(e)}`, 'failed')
   }
   let warnings: string[] = []
   let astTags: string[] = []
@@ -183,12 +193,20 @@ export async function runChange(this: Store, call: ToolCall): Promise<void> {
     }
     warnings = r?.warnings.map(issueText) ?? []
     astTags = r?.tags ?? []
+    if (change.runLine) {
+      const l = await window.pc.request('checkScript', { script: change.runLine }).catch(() => null)
+      if (gen !== this.agentGen) return
+      if (l?.errors.length) return reply(`Error: nothing was saved or run: the arguments do not parse:\n${l.errors.map(issueText).join('\n')}`, 'not run: problems')
+    }
   }
+  const body = call.name === 'run_script' ? (info?.text ?? '') : ''
+  const tags = mergeTags(riskTags(`\n${body}`, [this.state.left.path, this.state.right.path]), astTags)
+  if (change.save && info?.exists) tags.push('replaces a saved script')
   const card: Card = {
     title: change.title,
     script: change.script,
     rows: change.rows,
-    tags: mergeTags(riskTags(change.script, [this.state.left.path, this.state.right.path]), astTags),
+    tags,
     warnings,
     errors: [],
     job: change.job,
@@ -196,6 +214,10 @@ export async function runChange(this: Store, call: ToolCall): Promise<void> {
     status: 'pending',
     session: this.state.activeSession,
     where: shellDir.call(this),
+    save: change.save ? { name: change.save.name, path: change.save.path, replaces: !!info?.exists } : undefined,
+    runLine: change.runLine ?? undefined,
+    saveOnly: !change.runs || undefined,
+    body: body || undefined,
   }
   let d: CardDecision
   if (this.state.agentAllowChanges) {
@@ -215,7 +237,23 @@ export async function runChange(this: Store, call: ToolCall): Promise<void> {
     )
   }
   const asJob = d.job && change.job !== null
-  const script = asJob ? (change.job as string) : d.script
+  const edited = d.script !== change.script
+  let saved = ''
+  if (change.save) {
+    try {
+      saved = await window.pc.agentScriptSave(change.save.name, change.save.description, d.script)
+    } catch (e) {
+      settle.call(this, call.id, { status: 'failed', note: ipcError(e) })
+      return reply(`Error: the script was not saved (nothing ran): ${ipcError(e)}`, 'failed')
+    }
+    if (gen !== this.agentGen) return
+    const what = `Saved as ${saved} and listed in scripts.md.`
+    if (!change.runs) {
+      settle.call(this, call.id, { status: 'ran', script: d.script, note: 'saved' })
+      return reply(edited ? `The user edited the script before saving it:\n${d.script}\n${what}` : what, 'saved')
+    }
+  }
+  const script = asJob ? (change.job as string) : (change.runLine ?? d.script)
   this.set({ agent: { ...settleCard(this.state.agent, call.id, { status: 'running', script: asJob ? change.script : d.script, errors: [] }), state: 'tool', detail: call.name } })
   const read = this.terminalReaders.get(this.state.activeSession)?.mark()
   let r: { success?: boolean; denied?: boolean } | null
@@ -231,7 +269,8 @@ export async function runChange(this: Store, call: ToolCall): Promise<void> {
   const success = r?.success !== false
   const denied = !!r?.denied
   settle.call(this, call.id, { status: success ? 'ran' : 'failed', note: denied ? 'access denied' : asJob ? 'started as a job' : undefined })
-  let result = formatRunResult({ script, success, denied, output: lines ? lines.join('\n') : null, edited: !asJob && d.script !== change.script })
+  let result = formatRunResult({ script: d.script, success, denied, output: lines ? lines.join('\n') : null, edited: !asJob && edited })
+  if (saved) result = `Saved as ${saved} and listed in scripts.md, then ran: ${script}\n${result}`
   if (asJob) result = `Started as a background job (Start-PcJob): the jobs list shows its progress; this only says whether it started.\n${result}`
   reply(result, success ? (asJob ? 'started as job' : 'ran') : denied ? 'access denied' : 'failed')
 }
@@ -245,7 +284,7 @@ export async function cardRun(this: Store, callId: string, edited?: string, job 
   const card = cardOf.call(this, callId)
   if (!waiter || !card || card.status === 'checking') return
   // A command from the model may use relative paths and $sel: it runs only where it was prepared.
-  if (card.check && (this.state.activeSession !== card.session || !samePath(shellDir.call(this), card.where))) {
+  if (card.check && !card.saveOnly && (this.state.activeSession !== card.session || !samePath(shellDir.call(this), card.where))) {
     const tab = this.state.sessions.length > 1 ? ' in its terminal tab' : ''
     return settle.call(this, callId, { blocked: `Prepared for ${card.where}${tab}: go back there to run it, or Dismiss it.` })
   }

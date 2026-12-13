@@ -39,9 +39,11 @@ export interface AgentConfig {
   temperature: number | null
   /** Show the "Ask agent" chip after a failed command. */
   errorHint: boolean
+  /** Folder of the agent's saved scripts; '' = %APPDATA%\pwshCommander\scripts. */
+  scriptsPath: string
 }
 
-export const DEFAULT_AGENT: AgentConfig = { providers: [], provider: '', model: '', maxSteps: 20, temperature: null, errorHint: true }
+export const DEFAULT_AGENT: AgentConfig = { providers: [], provider: '', model: '', maxSteps: 20, temperature: null, errorHint: true, scriptsPath: '' }
 
 export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7] } as const
 
@@ -79,6 +81,7 @@ export function parseAgentConfig(v: unknown): AgentConfig {
     maxSteps: num(v.maxSteps) ? Math.round(clamp(v.maxSteps, AGENT_LIMITS.maxSteps)) : DEFAULT_AGENT.maxSteps,
     temperature: num(v.temperature) ? clamp(v.temperature, AGENT_LIMITS.temperature) : null,
     errorHint: typeof v.errorHint === 'boolean' ? v.errorHint : DEFAULT_AGENT.errorHint,
+    scriptsPath: typeof v.scriptsPath === 'string' ? v.scriptsPath.trim() : DEFAULT_AGENT.scriptsPath,
   }
 }
 
@@ -148,3 +151,10 @@ export type AgentEvent =
   | { t: 'text'; delta: string }
   | { t: 'tool'; call: ToolCall }
   | { t: 'done'; usage?: Usage }
+
+const RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i
+
+/** A saved script's name (its file is <name>.ps1): a letter, then letters, digits, `_` or `-`, at most 64. */
+export function validScriptName(name: string): boolean {
+  return /^[A-Za-z][\w-]{0,63}$/.test(name) && !RESERVED_NAME.test(name)
+}

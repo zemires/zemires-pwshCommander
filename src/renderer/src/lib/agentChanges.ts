@@ -4,11 +4,21 @@
 
 import * as ps from './ps'
 import type { AgentView } from './agent'
+import { validScriptName } from '@shared/agent'
 
-export const CHANGE_LIMITS = { scriptChars: 20_000, paths: 1000, renames: 200, outputChars: 8000 } as const
+export const CHANGE_LIMITS = { scriptChars: 20_000, paths: 1000, renames: 200, outputChars: 8000, arguments: 2000, description: 1000 } as const
+
+/** A script to save in the library: its file name (without .ps1) and the line scripts.md lists. */
+export interface SaveAs {
+  name: string
+  description: string
+}
 
 export type ChangeArgs =
-  | { name: 'run_command'; script: string; explanation: string }
+  | { name: 'run_command'; script: string; explanation: string; saveAs?: SaveAs; arguments?: string }
+  | { name: 'save_script'; script: string; saveAs: SaveAs }
+  /** script: the saved script's name. */
+  | { name: 'run_script'; script: string; arguments: string }
   | { name: 'copy_items' | 'move_items'; paths: string[]; destination: string; force: boolean }
   | { name: 'rename_items'; items: { path: string; newName: string }[] }
   | { name: 'delete_items'; paths: string[]; permanent: boolean }
@@ -18,7 +28,7 @@ export type PanelArgs =
   | { name: 'select_items'; paths: string[]; side: 'active' | 'other'; add: boolean }
   | { name: 'navigate'; path: string; side: 'active' | 'other' }
 
-const CHANGE_NAMES = new Set(['run_command', 'copy_items', 'move_items', 'rename_items', 'delete_items', 'new_folder'])
+const CHANGE_NAMES = new Set(['run_command', 'copy_items', 'move_items', 'rename_items', 'delete_items', 'new_folder', 'save_script', 'run_script'])
 const PANEL_NAMES = new Set(['select_items', 'navigate'])
 
 export const isChangeTool = (name: string): boolean => CHANGE_NAMES.has(name)
@@ -69,16 +79,46 @@ function pathList(o: Record<string, unknown>, key = 'paths'): string[] {
 const side = (v: unknown): 'active' | 'other' => (v === 'other' ? 'other' : 'active')
 const INVALID_NAME = /[\\/:*?"<>|]/
 
+function scriptArg(o: Record<string, unknown>): string {
+  const script = normalizeScript(typeof o.script === 'string' ? o.script : '')
+  if (!script.trim()) throw new Error('script is required')
+  visible(script, 'script', true)
+  if (script.length > CHANGE_LIMITS.scriptChars) throw new Error(`script is longer than ${CHANGE_LIMITS.scriptChars} characters`)
+  return script
+}
+
+function scriptName(v: unknown, key: string): string {
+  if (typeof v !== 'string' || !validScriptName(v.trim())) throw new Error(`${key} must be a script name: a letter, then letters, digits, - or _ (Verb-Noun)`)
+  return v.trim()
+}
+
+function saveAsArg(v: unknown): SaveAs {
+  if (typeof v !== 'object' || v === null) throw new Error('saveAs must be an object with name and description')
+  const r = v as Record<string, unknown>
+  const description = typeof r.description === 'string' ? visible(r.description, 'description', true).replace(/\s+/g, ' ').trim() : ''
+  if (description.length > CHANGE_LIMITS.description) throw new Error(`description is longer than ${CHANGE_LIMITS.description} characters`)
+  return { name: scriptName(r.name, 'name'), description }
+}
+
+function argumentsArg(v: unknown): string {
+  if (v === undefined || v === null) return ''
+  if (typeof v !== 'string') throw new Error('arguments must be a string')
+  if (v.length > CHANGE_LIMITS.arguments) throw new Error(`arguments is longer than ${CHANGE_LIMITS.arguments} characters`)
+  return visible(v, 'arguments').trim()
+}
+
 export function parseChangeArgs(name: string, o: Record<string, unknown>): ChangeArgs {
   switch (name) {
     case 'run_command': {
-      const script = normalizeScript(typeof o.script === 'string' ? o.script : '')
-      if (!script.trim()) throw new Error('script is required')
-      visible(script, 'script', true)
-      if (script.length > CHANGE_LIMITS.scriptChars) throw new Error(`script is longer than ${CHANGE_LIMITS.scriptChars} characters`)
+      const script = scriptArg(o)
       const explanation = typeof o.explanation === 'string' ? o.explanation.replace(HIDDEN_ALL, '').replace(/\s+/g, ' ').trim() : ''
-      return { name, script, explanation }
+      if (o.saveAs === undefined || o.saveAs === null) return { name, script, explanation }
+      return { name, script, explanation, saveAs: saveAsArg(o.saveAs), arguments: argumentsArg(o.arguments) }
     }
+    case 'save_script':
+      return { name, script: scriptArg(o), saveAs: saveAsArg({ name: o.name, description: o.description }) }
+    case 'run_script':
+      return { name, script: scriptName(o.name, 'name'), arguments: argumentsArg(o.arguments) }
     case 'copy_items':
     case 'move_items': {
       const paths = pathList(o)
@@ -138,18 +178,37 @@ export interface Change {
   rows: [string, string][]
   /** A script from the model: parse it (and analyze it) before showing the card. */
   check: boolean
+  /** Save the approved script into the library first (save_script, run_command with saveAs). */
+  save: (SaveAs & { path: string }) | null
+  /** What is typed after saving (the saved file by its full path); null: the script itself, or nothing. */
+  runLine: string | null
+  /** False for save_script: it only saves. */
+  runs: boolean
 }
+
+/** The line that runs a saved script: by its full path, with the arguments as written. */
+export const scriptInvoke = (path: string, args = ''): string => `& ${ps.q(path)}${args ? ` ${args}` : ''}`
 
 const leaf = (p: string): string => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
 /** A file-system path: a drive letter or UNC. Other providers (HKCU:\, Network:\) use the generic cmdlets. */
 const isFsPath = (p: string): boolean => /^([A-Za-z]:([\\/]|$)|\\\\)/.test(p)
 const itemsText = (paths: string[]): string => (paths.length === 1 ? leaf(paths[0]) : `${paths.length} items`)
 
-export function buildChange(a: ChangeArgs, resolve: (p: string) => string): Change {
-  const none = { job: null, rows: [] as [string, string][], check: false }
+export function buildChange(a: ChangeArgs, resolve: (p: string) => string, scriptPath: (name: string) => string = (n) => n): Change {
+  const none = { job: null, rows: [] as [string, string][], check: false, save: null, runLine: null, runs: true }
   switch (a.name) {
-    case 'run_command':
-      return { ...none, title: a.explanation || 'Run a command', script: a.script, check: true }
+    case 'run_command': {
+      if (!a.saveAs) return { ...none, title: a.explanation || 'Run a command', script: a.script, check: true }
+      const path = scriptPath(a.saveAs.name)
+      const save = { ...a.saveAs, path }
+      return { ...none, title: `Save as ${a.saveAs.name}.ps1 and run`, script: a.script, check: true, save, runLine: scriptInvoke(path, a.arguments) }
+    }
+    case 'save_script': {
+      const save = { ...a.saveAs, path: scriptPath(a.saveAs.name) }
+      return { ...none, title: `Save as ${a.saveAs.name}.ps1`, script: a.script, check: true, save, runs: false }
+    }
+    case 'run_script':
+      return { ...none, title: `Run ${a.script}.ps1`, script: scriptInvoke(scriptPath(a.script), a.arguments), check: true }
     case 'copy_items':
     case 'move_items': {
       const full = a.paths.map(resolve)
@@ -259,6 +318,14 @@ export interface Card {
   where: string
   /** Why Run did not run it now (another folder or session); checked again at each Run. */
   blocked?: string
+  /** The approved script is saved into the library first: where, and whether it replaces a saved one. */
+  save?: { name: string; path: string; replaces: boolean }
+  /** Typed after saving: the saved file by its full path. */
+  runLine?: string
+  /** save_script: it only saves, nothing runs. */
+  saveOnly?: boolean
+  /** run_script: the saved script's text, so the user sees what runs. */
+  body?: string
 }
 
 function withCard(v: AgentView, callId: string, f: (c: Card | undefined) => Card | undefined): AgentView {
