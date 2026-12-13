@@ -1,6 +1,7 @@
 // Defense in depth for IPC from the renderer: who may call, and what the arguments must look like.
 // Pure (no Electron imports), so it is unit-tested in ipcGuard.test.ts.
 
+import { parseAgentConfig, parseDock } from '../shared/agent'
 import { DEFAULT_CONFIG, type Config } from '../shared/config'
 import { OVERWRITE_ANSWERS, type BridgeOp, type IconRequest, type OverwriteAnswer, type PanelSnapshot } from '../shared/protocol'
 
@@ -117,6 +118,12 @@ export function configPatch(v: unknown): Partial<Config> {
   for (const [k, def] of Object.entries(DEFAULT_CONFIG)) {
     if (!(k in o)) continue
     const x = o[k]
+    if (k === 'agent') {
+      obj(x)
+      out[k] = parseAgentConfig(x)
+      continue
+    }
+    if (k === 'agentDock' && parseDock(x) !== x) throw new IpcArgError(`Invalid value for ${k}`)
     const ok = Array.isArray(def) ? Array.isArray(x) && x.every((s) => typeof s === 'string') : typeof x === typeof def
     if (!ok) throw new IpcArgError(`Invalid value for ${k}`)
     out[k] = x

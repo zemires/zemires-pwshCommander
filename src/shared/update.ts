@@ -20,7 +20,7 @@ function parseUrl(raw: string): URL | undefined {
   }
 }
 
-const isLoopback = (url: URL): boolean => url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
+export const isLoopback = (url: URL): boolean => url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
 
 /**
  * The update feed: `PWSHCMD_UPDATE_URL` (tests, a mirror) or the `url` electron-builder wrote into

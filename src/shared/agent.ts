@@ -1,0 +1,141 @@
+// The agent: provider settings, chat messages and events shared by main (src/main/agent) and the renderer.
+// Pure, free of Electron. API keys are never part of these types: main keeps them in secrets.json.
+
+import { isLoopback } from './update'
+
+export type ProviderKind = 'copilot' | 'githubModels' | 'anthropic' | 'openai' | 'azure' | 'ollama' | 'openaiCompatible'
+
+export const PROVIDER_DEFAULTS: Record<ProviderKind, { name: string; baseUrl: string; needsKey: boolean }> = {
+  copilot: { name: 'GitHub Copilot', baseUrl: 'https://api.githubcopilot.com', needsKey: true },
+  githubModels: { name: 'GitHub Models', baseUrl: 'https://models.github.ai/inference', needsKey: true },
+  anthropic: { name: 'Claude', baseUrl: 'https://api.anthropic.com', needsKey: true },
+  openai: { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', needsKey: true },
+  azure: { name: 'Azure AI Foundry', baseUrl: '', needsKey: true },
+  ollama: { name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', needsKey: false },
+  openaiCompatible: { name: 'OpenAI-compatible', baseUrl: '', needsKey: false },
+}
+
+const KINDS = Object.keys(PROVIDER_DEFAULTS) as ProviderKind[]
+
+export interface AgentProvider {
+  /** Stable id; secrets.json keys the API key by it. */
+  id: string
+  kind: ProviderKind
+  name: string
+  baseUrl: string
+  /** Azure OpenAI: deployment name (then the URL is …/openai/deployments/<deployment>/…). */
+  deployment?: string
+  /** Azure OpenAI: api-version query parameter. */
+  apiVersion?: string
+}
+
+export interface AgentConfig {
+  providers: AgentProvider[]
+  /** Id of the provider in use. */
+  provider: string
+  model: string
+  /** Most model calls for one user message. */
+  maxSteps: number
+  /** null = the provider's default. */
+  temperature: number | null
+  /** Show the "Ask agent" chip after a failed command. */
+  errorHint: boolean
+}
+
+export const DEFAULT_AGENT: AgentConfig = { providers: [], provider: '', model: '', maxSteps: 20, temperature: null, errorHint: true }
+
+export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7] } as const
+
+export type AgentDock = 'right' | 'bottom' | 'hidden'
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const clamp = (v: number, [lo, hi]: readonly [number, number]): number => Math.min(hi, Math.max(lo, v))
+
+function parseProvider(v: unknown): AgentProvider | undefined {
+  if (!isObj(v)) return undefined
+  const { id, kind, name, baseUrl, deployment, apiVersion } = v
+  if (typeof id !== 'string' || id === '' || typeof name !== 'string' || typeof baseUrl !== 'string') return undefined
+  if (typeof kind !== 'string' || !(KINDS as string[]).includes(kind)) return undefined
+  const p: AgentProvider = { id, kind: kind as ProviderKind, name, baseUrl }
+  if (typeof deployment === 'string') p.deployment = deployment
+  if (typeof apiVersion === 'string') p.apiVersion = apiVersion
+  return p
+}
+
+/** The `agent` object of config.json, with invalid parts replaced by defaults. */
+export function parseAgentConfig(v: unknown): AgentConfig {
+  if (!isObj(v)) return { ...DEFAULT_AGENT, providers: [] }
+  const providers: AgentProvider[] = []
+  if (Array.isArray(v.providers)) {
+    for (const x of v.providers) {
+      const p = parseProvider(x)
+      if (p && !providers.some((q) => q.id === p.id)) providers.push(p)
+    }
+  }
+  const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+  return {
+    providers,
+    provider: typeof v.provider === 'string' ? v.provider : DEFAULT_AGENT.provider,
+    model: typeof v.model === 'string' ? v.model : DEFAULT_AGENT.model,
+    maxSteps: num(v.maxSteps) ? Math.round(clamp(v.maxSteps, AGENT_LIMITS.maxSteps)) : DEFAULT_AGENT.maxSteps,
+    temperature: num(v.temperature) ? clamp(v.temperature, AGENT_LIMITS.temperature) : null,
+    errorHint: typeof v.errorHint === 'boolean' ? v.errorHint : DEFAULT_AGENT.errorHint,
+  }
+}
+
+export function parseDock(v: unknown): AgentDock {
+  return v === 'bottom' || v === 'hidden' ? v : 'right'
+}
+
+/** A provider's base URL: https, or http on this computer only (Ollama, LM Studio). */
+export function checkEndpoint(url: string): URL {
+  let u: URL | undefined
+  try {
+    u = new URL(url)
+  } catch {
+    u = undefined
+  }
+  if (!u || !(u.protocol === 'https:' || (u.protocol === 'http:' && isLoopback(u)))) {
+    throw new Error('Endpoint must be https (http only on this computer)')
+  }
+  return u
+}
+
+// ---- Chat ----
+
+export interface ToolCall {
+  id: string
+  name: string
+  /** The arguments as JSON text, as the model wrote them. */
+  args: string
+}
+
+export interface ToolSpec {
+  name: string
+  description: string
+  /** JSON Schema of the arguments (an object schema). */
+  parameters: Record<string, unknown>
+  /** True when the tool changes something: the renderer asks first. */
+  changes: boolean
+}
+
+export type ChatMessage =
+  | { role: 'user'; content: string }
+  | { role: 'assistant'; content: string; toolCalls?: ToolCall[] }
+  | { role: 'tool'; callId: string; name: string; content: string }
+
+export interface Usage {
+  input: number
+  output: number
+}
+
+export type StreamPart = { t: 'text'; text: string } | { t: 'toolCall'; call: ToolCall } | { t: 'done'; usage?: Usage }
+
+export type AgentState = 'idle' | 'thinking' | 'tool' | 'approval' | 'error'
+
+/** Main → renderer (IPC.agentEvent). */
+export type AgentEvent =
+  | { t: 'state'; state: AgentState; step: number; detail?: string }
+  | { t: 'text'; delta: string }
+  | { t: 'tool'; call: ToolCall }
+  | { t: 'done'; usage?: Usage }

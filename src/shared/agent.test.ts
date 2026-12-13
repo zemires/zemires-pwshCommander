@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_AGENT, checkEndpoint, parseAgentConfig, parseDock } from './agent'
+import { mergeConfig } from './config'
+
+describe('parseAgentConfig', () => {
+  it('gives the defaults for nothing', () => {
+    expect(parseAgentConfig(undefined)).toEqual(DEFAULT_AGENT)
+    expect(parseAgentConfig('x')).toEqual(DEFAULT_AGENT)
+  })
+
+  it('drops invalid providers', () => {
+    const c = parseAgentConfig({
+      providers: [
+        { id: 'a', kind: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
+        { id: 'b', kind: 'nope', name: 'X', baseUrl: 'https://x' },
+        { kind: 'openai', name: 'no id', baseUrl: 'https://x' },
+        { id: 'a', kind: 'ollama', name: 'dup', baseUrl: 'http://127.0.0.1:11434/v1' },
+        { id: 'c', kind: 'anthropic', name: 'C', baseUrl: 5 },
+        { id: 'd', kind: 'azure', name: 'Az', baseUrl: 'https://r.openai.azure.com', deployment: 'gpt', apiVersion: 7 },
+      ],
+    })
+    expect(c.providers.map((p) => p.id)).toEqual(['a', 'd'])
+    expect(c.providers[1]).toEqual({ id: 'd', kind: 'azure', name: 'Az', baseUrl: 'https://r.openai.azure.com', deployment: 'gpt' })
+  })
+
+  it('clamps numbers', () => {
+    expect(parseAgentConfig({ maxSteps: 999 }).maxSteps).toBe(50)
+    expect(parseAgentConfig({ temperature: 'x' }).temperature).toBeNull()
+    expect(parseAgentConfig({ temperature: 3 }).temperature).toBe(2)
+    expect(parseAgentConfig({ temperature: 0.2 }).temperature).toBe(0.2)
+  })
+
+  it('keeps strings and booleans of the right type', () => {
+    const c = parseAgentConfig({ provider: 'a', model: 'gpt-5', errorHint: false })
+    expect([c.provider, c.model, c.errorHint]).toEqual(['a', 'gpt-5', false])
+    expect(parseAgentConfig({ provider: 1, errorHint: 'no' })).toMatchObject({ provider: '', errorHint: true })
+  })
+})
+
+describe('parseDock', () => {
+  it('accepts the three docks, else right', () => {
+    expect(parseDock('left')).toBe('right')
+    expect(parseDock('bottom')).toBe('bottom')
+    expect(parseDock('hidden')).toBe('hidden')
+  })
+})
+
+describe('checkEndpoint', () => {
+  it('allows https and loopback http', () => {
+    expect(checkEndpoint('https://api.openai.com/v1').host).toBe('api.openai.com')
+    expect(checkEndpoint('http://127.0.0.1:11434/v1').port).toBe('11434')
+    expect(checkEndpoint('http://localhost:1234').hostname).toBe('localhost')
+  })
+
+  it('refuses everything else', () => {
+    expect(() => checkEndpoint('http://example.com')).toThrow(/https/)
+    expect(() => checkEndpoint('ftp://x')).toThrow(/https/)
+    expect(() => checkEndpoint('not a url')).toThrow(/https/)
+  })
+})
+
+describe('mergeConfig agent fields', () => {
+  it('parses agent settings', () => {
+    expect(mergeConfig({ agent: { maxSteps: 5 } } as never).agent.maxSteps).toBe(5)
+    expect(mergeConfig({}).agentDock).toBe('right')
+    expect(mergeConfig({ agentDock: 'bottom', agentSize: 2 }).agentSize).toBe(0.7)
+  })
+})

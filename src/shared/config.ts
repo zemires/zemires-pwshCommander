@@ -1,6 +1,8 @@
 // User configuration: %APPDATA%\pwshCommander\config.json, merged over these defaults.
 // Key mappings, commands and the item menu live in keys.ps1 (resources/keys.ps1 is the default).
 
+import { AGENT_LIMITS, DEFAULT_AGENT, parseAgentConfig, parseDock, type AgentConfig, type AgentDock } from './agent'
+
 export interface Config {
   /** Starting folders when the last run's folder (session.json) is gone. Empty = user profile. */
   leftPath: string
@@ -27,6 +29,12 @@ export interface Config {
   terminalLineHeight: number
   /** Ctrl+D directory hotlist */
   hotlist: string[]
+  /** Agent providers and model (API keys are in secrets.json, encrypted). */
+  agent: AgentConfig
+  /** Where the agent pane sits next to the terminal. */
+  agentDock: AgentDock
+  /** Agent pane share of the terminal area, 0.15–0.7 */
+  agentSize: number
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -44,9 +52,13 @@ export const DEFAULT_CONFIG: Config = {
   terminalFontSize: 13,
   terminalLineHeight: 1,
   hotlist: [],
+  agent: DEFAULT_AGENT,
+  agentDock: 'right',
+  agentSize: 0.35,
 }
 
 export const LIMITS = {
+  agentSize: AGENT_LIMITS.agentSize,
   listFontSize: [9, 24],
   terminalFontSize: [8, 32],
   terminalLineHeight: [0.8, 2],
@@ -68,5 +80,8 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     terminalLineHeight: clamp(user.terminalLineHeight, LIMITS.terminalLineHeight, DEFAULT_CONFIG.terminalLineHeight),
     hotlist: Array.isArray(user.hotlist) ? user.hotlist : DEFAULT_CONFIG.hotlist,
     deleteToRecycleBin: typeof user.deleteToRecycleBin === 'boolean' ? user.deleteToRecycleBin : DEFAULT_CONFIG.deleteToRecycleBin,
+    agent: parseAgentConfig(user.agent),
+    agentDock: parseDock(user.agentDock),
+    agentSize: clamp(user.agentSize, LIMITS.agentSize, DEFAULT_CONFIG.agentSize),
   }
 }

@@ -90,4 +90,11 @@ describe('IPC argument shapes', () => {
     expect(() => v.configPatch({ showHidden: 'yes' })).toThrow()
     expect(() => v.configPatch({ hotlist: [1] })).toThrow()
   })
+
+  it('parses the agent settings instead of storing them raw', () => {
+    expect(v.configPatch({ agent: { providers: 'x', maxSteps: 900 } }).agent).toMatchObject({ providers: [], maxSteps: 50 })
+    expect(v.configPatch({ agentDock: 'bottom', agentSize: 0.5 })).toEqual({ agentDock: 'bottom', agentSize: 0.5 })
+    expect(() => v.configPatch({ agentDock: 'left' })).toThrow()
+    expect(() => v.configPatch({ agent: [] })).toThrow()
+  })
 })
