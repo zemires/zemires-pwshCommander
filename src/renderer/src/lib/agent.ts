@@ -1,7 +1,7 @@
 // The agent pane's pure logic: the transcript built from AgentEvents, the state text sent with each
 // message, slash commands, keys and provider helpers. Unit-tested in agent.test.ts.
 
-import type { AgentEvent, AgentProvider, AgentState, ProviderKind, Usage } from '@shared/agent'
+import type { AgentDock, AgentEvent, AgentProvider, AgentState, ProviderKind, Usage } from '@shared/agent'
 import type { LastError } from '@shared/protocol'
 import { formatLastError } from './agentTools'
 import type { Card } from './agentChanges'
@@ -129,6 +129,15 @@ export const AGENT_HELP = [
   '/help             this list',
   'Enter sends, Shift+Enter starts a new line, Up/Down recall earlier input, Esc goes back to the panels.',
 ].join('\n')
+
+/**
+ * The pane at start: closed, or with Show agent on startup at the saved dock. last: where opening it puts
+ * it (the saved dock; right when the saved value is "hidden", from versions that saved closing).
+ */
+export function startDock(saved: AgentDock, show: boolean): { dock: AgentDock; last: 'right' | 'bottom' } {
+  const last = saved === 'hidden' ? 'right' : saved
+  return { dock: show ? last : 'hidden', last }
+}
 
 /** Actions whose keys.ps1 keys work while the agent's input has focus. */
 const AGENT_PANE_KEYS = new Set(['toggleTerminal', 'toggleAgent', 'agentExplainError', 'newSession', 'settings', 'commandPalette'])

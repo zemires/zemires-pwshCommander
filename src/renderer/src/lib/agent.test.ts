@@ -12,6 +12,7 @@ import {
   recallHistory,
   reduceAgent,
   removedProviders,
+  startDock,
   explainPrompt,
   terminalTail,
   toolSummary,
@@ -112,6 +113,17 @@ describe('parseSlash', () => {
     expect(parseSlash('/clear')).toEqual({ cmd: 'clear', arg: '' })
     expect(parseSlash('/x y')).toEqual({ cmd: 'unknown', arg: 'x' })
     expect(parseSlash('hi /model')).toBeNull()
+  })
+})
+
+describe('startDock', () => {
+  it('starts closed unless Show agent on startup is on, and keeps the last dock either way', () => {
+    expect(startDock('bottom', false)).toEqual({ dock: 'hidden', last: 'bottom' })
+    expect(startDock('bottom', true)).toEqual({ dock: 'bottom', last: 'bottom' })
+    expect(startDock('right', true)).toEqual({ dock: 'right', last: 'right' })
+    // A config from before the setting, saved while the pane was closed.
+    expect(startDock('hidden', true)).toEqual({ dock: 'right', last: 'right' })
+    expect(startDock('hidden', false)).toEqual({ dock: 'hidden', last: 'right' })
   })
 })
 

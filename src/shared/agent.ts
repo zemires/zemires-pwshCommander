@@ -41,9 +41,11 @@ export interface AgentConfig {
   errorHint: boolean
   /** Folder of the agent's saved scripts; '' = %APPDATA%\pwshCommander\scripts. */
   scriptsPath: string
+  /** Open the agent pane at start (at its last dock); off: it starts closed. */
+  showOnStartup: boolean
 }
 
-export const DEFAULT_AGENT: AgentConfig = { providers: [], provider: '', model: '', maxSteps: 20, temperature: null, errorHint: true, scriptsPath: '' }
+export const DEFAULT_AGENT: AgentConfig = { providers: [], provider: '', model: '', maxSteps: 20, temperature: null, errorHint: true, scriptsPath: '', showOnStartup: false }
 
 export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7] } as const
 
@@ -81,6 +83,7 @@ export function parseAgentConfig(v: unknown): AgentConfig {
     maxSteps: num(v.maxSteps) ? Math.round(clamp(v.maxSteps, AGENT_LIMITS.maxSteps)) : DEFAULT_AGENT.maxSteps,
     temperature: num(v.temperature) ? clamp(v.temperature, AGENT_LIMITS.temperature) : null,
     errorHint: typeof v.errorHint === 'boolean' ? v.errorHint : DEFAULT_AGENT.errorHint,
+    showOnStartup: typeof v.showOnStartup === 'boolean' ? v.showOnStartup : DEFAULT_AGENT.showOnStartup,
     scriptsPath: typeof v.scriptsPath === 'string' ? v.scriptsPath.trim() : DEFAULT_AGENT.scriptsPath,
   }
 }

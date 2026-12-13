@@ -391,6 +391,9 @@ html, body, #root {
   cursor: pointer;
 }
 .term-error-chip.beside-new { right: 44px; }
+.term-error-chip.beside-agent { right: 70px; }
+/* The agent button, left of the "+" (only while the pane is closed). */
+.terminal-host > .term-agent { right: 42px; }
 .term-error-chip:hover { background: var(--status-crit); color: var(--surface-page); }
 
 .term-tabs {

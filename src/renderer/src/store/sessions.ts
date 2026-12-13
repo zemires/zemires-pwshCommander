@@ -1,5 +1,6 @@
 import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
 import { updateText } from '@shared/update'
+import { startDock } from '../lib/agent'
 import { samePath } from '../lib/entries'
 import { isJobActive } from '../lib/jobs'
 import { defaultKeymap, keymapFromDef } from '../lib/keys'
@@ -11,8 +12,11 @@ import type { Store } from './index'
 /** Startup, bridge events, PowerShell sessions (terminal tabs), jobs and updates. */
 
 export async function init(this: Store): Promise<void> {
-  const [config, last] = await Promise.all([window.pc.getConfig(), window.pc.lastPaths()])
+  let [config, last] = await Promise.all([window.pc.getConfig(), window.pc.lastPaths()])
   this.lastPaths = last
+  const start = startDock(config.agentDock, config.agent.showOnStartup)
+  this.lastDock = start.last
+  config = { ...config, agentDock: start.dock }
   this.set({ config, terminalHeight: config.terminalHeight, showHidden: config.showHidden })
   // The last run's sort orders and views apply before the first listing arrives.
   if (last.leftSort) this.setPanel('left', { sort: last.leftSort })
@@ -21,7 +25,6 @@ export async function init(this: Store): Promise<void> {
   if (last.rightView) this.setPanel('right', { view: last.rightView })
   if (last.leftHistory) this.setPanel('left', { history: last.leftHistory })
   if (last.rightHistory) this.setPanel('right', { history: last.rightHistory })
-  if (config.agentDock !== 'hidden') this.lastDock = config.agentDock
   this.initAgent()
   window.pc.onEvent((id, e) => this.onEvent(id, e))
   window.pc.onPtyData((id, data) => {

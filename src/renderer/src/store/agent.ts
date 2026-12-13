@@ -473,7 +473,8 @@ export function setAgentDock(this: Store, dock: AgentDock): void {
   if (dock !== 'hidden') this.lastDock = dock
   this.set({ config: { ...this.state.config, agentDock: dock } })
   this.setFocus(dock === 'hidden' ? 'panel' : 'agent')
-  void window.pc.saveConfig({ agentDock: dock }).catch(() => undefined)
+  // Only a dock is saved: whether the pane is open at start is Settings → Agent "Show agent on startup".
+  if (dock !== 'hidden') void window.pc.saveConfig({ agentDock: dock }).catch(() => undefined)
 }
 
 /** Drag preview of the pane's size; saved with commit. */

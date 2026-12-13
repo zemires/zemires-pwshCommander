@@ -5,7 +5,7 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { store } from './store'
 import { useStore } from './useStore'
-import { chord, TERMINAL_KEYS } from './lib/keys'
+import { chord, keyHints, TERMINAL_KEYS } from './lib/keys'
 import { fontStack } from './lib/layout'
 import { sessionLabel } from './lib/sessions'
 
@@ -75,6 +75,15 @@ function PlusIcon(): React.JSX.Element {
   )
 }
 
+function AgentIcon(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+      <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
+    </svg>
+  )
+}
+
 function CloseIcon(): React.JSX.Element {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
@@ -93,6 +102,11 @@ export function Terminal(): React.JSX.Element {
   const activeSession = useStore((s) => s.activeSession)
   const focus = useStore((s) => s.focus)
   const errorHint = useStore((s) => s.config.agent.errorHint)
+  // The agent button shows while the pane is closed; its tooltip names the key keys.ps1 binds to it.
+  const agentClosed = useStore((s) => s.config.agentDock === 'hidden')
+  useStore((s) => s.keysDef)
+  const agentKey = keyHints(store.keymap).get('toggleAgent')
+  const agentTitle = `Open the agent${agentKey ? ` (${agentKey})` : ''}`
   const tabs = sessions.length > 1
   // "Ask agent" after a failed command (Settings → Agent: "Offer help…"); it goes once used or at the next prompt.
   const failed = sessions.find((s) => s.id === activeSession)
@@ -107,6 +121,19 @@ export function Terminal(): React.JSX.Element {
       onClick={() => void store.newSession()}
     >
       <PlusIcon />
+    </button>
+  )
+
+  const agentButton = agentClosed && (
+    <button
+      className="term-new term-agent"
+      title={agentTitle}
+      aria-label={agentTitle}
+      tabIndex={-1}
+      onMouseDown={noFocus}
+      onClick={() => store.toggleAgent()}
+    >
+      <AgentIcon />
     </button>
   )
 
@@ -148,14 +175,16 @@ export function Terminal(): React.JSX.Element {
               </div>
             )
           })}
+          {agentButton}
           {newButton}
         </div>
       )}
       <div className="terminal-host" onMouseDown={() => store.setFocus('terminal')}>
+        {!tabs && agentButton}
         {!tabs && newButton}
         {askError && (
           <button
-            className={`term-error-chip${tabs ? '' : ' beside-new'}`}
+            className={`term-error-chip${tabs ? '' : agentClosed ? ' beside-agent' : ' beside-new'}`}
             title={`Ask the agent about: ${askError.message.split('\n')[0]} (Ctrl+Shift+E)`}
             tabIndex={-1}
             onMouseDown={(e) => {
