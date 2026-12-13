@@ -128,7 +128,7 @@ Changing (confirmation card → typed via the `run` op in the active session):
 2. Agent pane + docking + Settings Agent section + status/model picker; plain chat with shipped instructions + `agent.md` overlay.
 3. Read-only tools incl. `find`/`help`/`agentCaps` ops, turn context, `read_terminal`, `lastError` in the prompt event, `/explain`, error chip.
 4. Changing tools, `checkScript` (parse + PSScriptAnalyzer), confirmation cards with risk tags, output capture, "allow for this chat".
-5. GitHub Copilot device flow (+ GitHub Models).
+5. GitHub sign-in for GitHub Models (revised, see "Phase 5: GitHub sign-in" below).
 
 ## Verification
 
@@ -137,3 +137,13 @@ Changing (confirmation card → typed via the `run` op in the active session):
 - Prompt quality: a unit test snapshots the assembled system prompt (instructions + caps + context) and checks the overlay is appended; a small manual eval list in the design doc (copy-by-text, sequence rename, explain error, move to other panel) checked against each provider: commands use `$sel`/`$target`, full cmdlet names, `-LiteralPath`, no `-Force` unless asked.
 - Manual (`pnpm dev`) with Ollama locally and one cloud key: dock right/bottom/closed and restart keeps it; key saved → config.json has no key, secrets.json is encrypted; model list and status line; "copy only files containing xyz to the other panel" → find, card, Copy-PcItem typed and visible in terminal; "rename selected with sequence number" → rename card with preview; run a failing command → chip → explanation + fix card; Dismiss returns "declined"; Stop cancels a stream; panels stay responsive while the agent runs.
 - CI green on each PR, squash merge.
+
+## Phase 5: GitHub sign-in (revised 2026-12-13)
+
+GitHub offers no public Copilot chat API for third-party apps: its endpoint takes tokens of recognized apps only, through an undocumented token exchange. The owner chose to **not** build on it. Phase 5 makes GitHub Models (official, OpenAI-compatible, already a provider kind since phase 1) usable without pasting a token.
+
+- **Approaches considered:** sign-in for GitHub Models (chosen: official API, small); the Copilot SDK (official, but it drives the separately installed Copilot CLI with its own agent loop, so cards and tools would have to be fitted into it); the unofficial Copilot endpoint (Copilot's models, but can break or be refused at any time).
+- **Flow:** OAuth device flow against github.com with the public client ID of a GitHub App owned by zemires (Device Flow enabled, account permission "Models: read", user token expiration off; no client secret in the app). Settings → Agent shows "Sign in with GitHub" on a GitHub Models provider: main requests a device code, copies the user code to the clipboard and returns it; the dialog shows the code and an "Open GitHub" button (`verification_uri`, only on github.com). Main polls (`interval`, `slow_down` adds 5 s, `expired_token`, `access_denied`), fetches the login from `/user`, and stores the token as the provider's key (`secrets.json`, DPAPI) plus the login. The renderer never sees the token.
+- **Status:** "Signed in as <login>" with Sign out (deletes token and login). Storing a key by hand replaces the sign-in. A 401 from GitHub Models means sign in again.
+- **Kind `copilot` is removed** (it could never be added).
+- **Tests:** loopback-only `PWSHCMD_GITHUB_URL` points github.com and api.github.com at a mock server; `PWSHCMD_GITHUB_CLIENT_ID` overrides the built-in ID. A build without a client ID says to store a token instead.
