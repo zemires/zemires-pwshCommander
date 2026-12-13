@@ -110,6 +110,7 @@ export class Store extends StoreCore {
   transferDialog = operations.transferDialog
   dropFiles = operations.dropFiles
   toClipboard = operations.toClipboard
+  copyPaths = operations.copyPaths
   pasteFiles = operations.pasteFiles
   askOverwrite = operations.askOverwrite
   dropOverwriteAsks = operations.dropOverwriteAsks

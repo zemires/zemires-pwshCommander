@@ -16,6 +16,7 @@ export const ACTION_TITLES: Record<string, string> = {
   move: 'Move / rename',
   clipboardCopy: 'Copy to clipboard',
   clipboardCut: 'Cut to clipboard (move when pasted)',
+  copyPaths: 'Copy full paths as text',
   paste: 'Paste files (or text to the command line)',
   pack: 'Pack into zip archive',
   unpack: 'Unpack zip archives',
@@ -231,6 +232,7 @@ export function createActions(s: Store): Record<string, () => void> {
     paste: () => void s.pasteFiles(),
     clipboardCopy: () => s.toClipboard(false),
     clipboardCut: () => s.toClipboard(true),
+    copyPaths: () => s.copyPaths(),
 
     sortName: () => s.sortBy('name'),
     sortExt: () => s.sortBy('ext'),
