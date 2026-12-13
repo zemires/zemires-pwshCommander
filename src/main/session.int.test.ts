@@ -1108,6 +1108,22 @@ describe('PwshSession + bridge', () => {
       expect((await s.request('list', { path: dir })).items.length).toBeGreaterThan(0)
     })
 
+    it('checkScript reports parse errors with their position', async () => {
+      const bad = await s.request('checkScript', { script: "Get-ChildItem -LiteralPath 'C:\\x' |\n  Where-Object { $_.Length -gt (" })
+      expect(bad.errors.length).toBeGreaterThan(0)
+      expect(bad.errors[0]).toMatchObject({ line: 2 })
+      expect(bad.errors[0].message).toBeTruthy()
+      const good = await s.request('checkScript', { script: "Get-ChildItem -LiteralPath 'C:\\x' -File" })
+      expect(good.errors).toEqual([])
+    })
+
+    it('checkScript runs PSScriptAnalyzer when it is installed', async () => {
+      const r = await s.request('checkScript', { script: 'gci | % { $_.Name }' })
+      expect(r.errors).toEqual([])
+      if (r.analyzer) expect(r.warnings.map((w) => w.rule)).toContain('PSAvoidUsingCmdletAliases')
+      else expect(r.warnings).toEqual([])
+    }, 60000)
+
     it('help op takes only command names', async () => {
       await expect(s.request('help', { name: 'C:\\temp\\evil.ps1' })).rejects.toThrow(/not a command name/)
       await expect(s.request('help', { name: 'Get-*' })).rejects.toThrow(/not a command name/)

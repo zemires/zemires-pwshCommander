@@ -13,7 +13,7 @@ export class IpcArgError extends TypeError {}
  * among them: main sends those itself (shellMenu needs the HWND and screen pixels only main knows; overwrite
  * goes to the session that asked, through IPC.overwriteAnswer).
  */
-export const RENDERER_OPS = ['list', 'drives', 'read', 'dirSize', 'run', 'cd', 'media', 'jobStop', 'clipboard', 'find', 'help', 'agentCaps'] as const satisfies readonly BridgeOp[]
+export const RENDERER_OPS = ['list', 'drives', 'read', 'dirSize', 'run', 'cd', 'media', 'jobStop', 'clipboard', 'find', 'help', 'agentCaps', 'checkScript'] as const satisfies readonly BridgeOp[]
 export type RendererOp = (typeof RENDERER_OPS)[number]
 
 export function rendererOp(v: unknown): RendererOp {

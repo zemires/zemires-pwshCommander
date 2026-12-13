@@ -63,6 +63,86 @@ internal static class AgentOps
         return result;
     }
 
+    public const int MaxScriptChars = 20_000;
+
+    /// <summary>Parse errors, and the analyzer's findings when PSScriptAnalyzer is installed.</summary>
+    public static object CheckScript(string script)
+    {
+        if (script.Length > MaxScriptChars) throw new ArgumentException($"the script is longer than {MaxScriptChars} characters");
+        System.Management.Automation.Language.Parser.ParseInput(script, out _, out var parseErrors);
+        var errors = parseErrors.Select(e => Issue(e.Extent.StartLineNumber, e.Extent.StartColumnNumber, e.Message, null)).ToList();
+        var warnings = new List<object>();
+        var analyzer = false;
+        // A script that does not parse gets no analysis: the parse errors say what to fix.
+        if (errors.Count == 0 && Analyzer.Run(script) is { } records)
+        {
+            analyzer = true;
+            foreach (var r in records)
+            {
+                var severity = r.Properties["Severity"]?.Value?.ToString() ?? "";
+                var issue = Issue(
+                    r.Properties["Line"]?.Value is int l ? l : 0,
+                    r.Properties["Column"]?.Value is int c ? c : 0,
+                    r.Properties["Message"]?.Value as string ?? "",
+                    r.Properties["RuleName"]?.Value as string);
+                if (severity is "Error" or "ParseError") errors.Add(issue);
+                else if (severity == "Warning") warnings.Add(issue);
+            }
+        }
+        return new { errors, warnings, analyzer };
+    }
+
+    private static object Issue(int line, int column, string message, string? rule) =>
+        rule is null ? new { line, column, message } : new { line, column, message, rule };
+
+    /// <summary>
+    /// PSScriptAnalyzer in a runspace of its own (never the listing pool), opened on first use and kept, one
+    /// check at a time. Without the module, Run returns null (the check is parse-only).
+    /// </summary>
+    private static class Analyzer
+    {
+        private static readonly object Lock = new();
+        private static System.Management.Automation.Runspaces.Runspace? _rs;
+        private static bool? _available;
+
+        private const string Script = """
+            param($s)
+            $settings = @{ IncludeRules = @(
+                'PSAvoidUsingCmdletAliases', 'PSAvoidUsingPositionalParameters', 'PSAvoidUsingInvokeExpression',
+                'PSAvoidUsingPlainTextForPassword', 'PSAvoidUsingConvertToSecureStringWithPlainText', 'PSAvoidGlobalVars',
+                'PSAvoidUsingEmptyCatchBlock', 'PSUseApprovedVerbs', 'PSAvoidUsingWMICmdlet', 'PSUseDeclaredVarsMoreThanAssignments') }
+            Invoke-ScriptAnalyzer -ScriptDefinition $s -Settings $settings
+            """;
+
+        public static System.Collections.ObjectModel.Collection<PSObject>? Run(string script)
+        {
+            lock (Lock)
+            {
+                if (_available == false) return null;
+                if (_rs is null)
+                {
+                    var rs = System.Management.Automation.Runspaces.RunspaceFactory.CreateRunspace(
+                        System.Management.Automation.Runspaces.InitialSessionState.CreateDefault2());
+                    rs.Open();
+                    using (var probe = PowerShell.Create())
+                    {
+                        probe.Runspace = rs;
+                        probe.AddScript("if (Get-Module -ListAvailable PSScriptAnalyzer) { Import-Module PSScriptAnalyzer -ErrorAction Stop; $true } else { $false }");
+                        var ok = false;
+                        try { ok = probe.Invoke().FirstOrDefault()?.BaseObject is true; } catch { ok = false; }
+                        _available = ok;
+                    }
+                    if (_available != true) { rs.Dispose(); return null; }
+                    _rs = rs;
+                }
+                using var ps = PowerShell.Create();
+                ps.Runspace = _rs;
+                ps.AddScript(Script).AddArgument(script);
+                return ps.Invoke();
+            }
+        }
+    }
+
     private static string? _caps;
     private static readonly object CapsLock = new();
 

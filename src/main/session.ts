@@ -43,6 +43,8 @@ export const REQUEST_TIMEOUTS: Partial<Record<BridgeOp, number | null>> = {
   // The agent's find over large trees (text search reads every file); the capability list starts a runspace.
   find: 120_000,
   agentCaps: 60_000,
+  // The first analyzer run imports PSScriptAnalyzer.
+  checkScript: 60_000,
   // Extracting a big zip entry or decoding a large image.
   media: 300_000,
   // A whole drive.

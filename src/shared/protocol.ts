@@ -221,6 +221,20 @@ export interface BridgeOps {
   help: { args: { name: string }; reply: { name: string; kind: string; text: string } }
   /** The syntax of every pwshCommander cmdlet and helper function, for the agent's system prompt. */
   agentCaps: { args: Record<string, never>; reply: { cmdlets: string } }
+  /**
+   * A script the agent wants to run: parse errors, and with PSScriptAnalyzer installed (analyzer true) its
+   * findings: errors block the script, warnings show on its card.
+   */
+  checkScript: { args: { script: string }; reply: { errors: ScriptIssue[]; warnings: ScriptIssue[]; analyzer: boolean } }
+}
+
+/** A parse error or analyzer finding; line and column count from 1. */
+export interface ScriptIssue {
+  line: number
+  column: number
+  message: string
+  /** The analyzer's rule (none for parse errors). */
+  rule?: string
 }
 
 /** Find-PcItem's parameters, as the find op takes them. */
