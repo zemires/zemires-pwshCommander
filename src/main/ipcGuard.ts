@@ -83,6 +83,29 @@ export function obj(v: unknown): Record<string, unknown> {
   return v as Record<string, unknown>
 }
 
+/** A string of at most max characters. */
+function boundedStr(v: unknown, max: number, what: string): string {
+  const s = str(v)
+  if (s.length > max) throw new IpcArgError(`${what} is too long`)
+  return s
+}
+
+/** The id of a tool call the agent waits on (the model's own id, 1–200 characters). */
+export function callId(v: unknown): string {
+  const s = boundedStr(v, 200, 'Call id')
+  if (s === '') throw new IpcArgError('Empty call id')
+  return s
+}
+
+/** An API key or token to store ('' deletes it). */
+export const secretValue = (v: unknown): string => boundedStr(v, 10_000, 'Secret')
+
+/** The panel and session state sent with a chat message. */
+export const agentContext = (v: unknown): string => boundedStr(v, 50_000, 'Context')
+
+/** A tool result or chat message from the renderer. */
+export const agentText = (v: unknown): string => boundedStr(v, 1_000_000, 'Text')
+
 /** Terminal size in character cells. */
 export const cells = (v: unknown): number => int(v, 1, 10_000)
 
