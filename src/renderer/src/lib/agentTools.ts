@@ -160,7 +160,7 @@ export function capsFrom(cmdlets: string, commands: readonly PcCommand[], action
   const line = (name: string, title?: string | null): string => (title ? `${name} — ${title}` : name)
   return {
     cmdlets,
-    commands: commands.map((c) => line(c.name, c.title)).join('\n') || '(none)',
+    commands: commands.filter((c) => !c.prompt).map((c) => line(c.name, c.title)).join('\n') || '(none)',
     actions: Object.entries(actions).map(([id, title]) => line(id, title)).join('\n') || '(none)',
   }
 }

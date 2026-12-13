@@ -185,4 +185,8 @@ describe('capsFrom', () => {
     })
     expect(capsFrom('', [], {}).commands).toBe('(none)')
   })
+
+  it('leaves out Add-PcPrompt prompts: they are for the user, not commands the agent can name', () => {
+    expect(capsFrom('', [{ name: 'Explain-Folder', prompt: 'What is here?' }, { name: 'zip', script: 'x' }], {}).commands).toBe('zip')
+  })
 })

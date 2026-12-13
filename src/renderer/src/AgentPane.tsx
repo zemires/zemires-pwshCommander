@@ -395,6 +395,28 @@ export function AgentPane(): React.JSX.Element {
   const running = agent.state === 'thinking' || agent.state === 'tool' || agent.state === 'approval'
   const configured = !!provider && !!cfg.model
 
+  // A keys.ps1 prompt with -Edit: its text waits in the input, the cursor at its end.
+  const draft = useStore((s) => s.agentDraft)
+  // null at first, so a draft set while the pane was hidden (it mounts afterwards) applies too.
+  const [seenDraft, setSeenDraft] = useState<typeof draft>(null)
+  if (draft !== seenDraft) {
+    setSeenDraft(draft)
+    if (draft) setText(draft.text)
+  }
+  useEffect(() => {
+    if (!draft) return
+    // Taken: a later remount of the pane must not put it back.
+    store.set({ agentDraft: null })
+    histPos.current = { pos: -1, draft: '' }
+    requestAnimationFrame(() => {
+      const el = input.current
+      if (el) {
+        el.focus()
+        el.setSelectionRange(el.value.length, el.value.length)
+      }
+    })
+  }, [draft])
+
   // Also when a dialog (Settings, the palette…) closes: the keyboard comes back to the input.
   useEffect(() => {
     if (focus === 'agent' && !dialogOpen) input.current?.focus()
@@ -428,7 +450,7 @@ export function AgentPane(): React.JSX.Element {
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     e.stopPropagation()
     const c = chord(e.nativeEvent)
-    const action = agentKeyAction(c, store.keymap)
+    const action = agentKeyAction(c, store.keymap, (a) => store.isPromptAction(a))
     if (action) {
       e.preventDefault()
       store.dispatch(action)

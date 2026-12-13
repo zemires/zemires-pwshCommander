@@ -201,28 +201,44 @@ function global:Reset-PcKeys {
     }
 }
 
-function global:ConvertTo-PcBinding($Do, [string]$What) {
-    if ($Do -is [scriptblock]) { return @{ script = $Do.ToString().Trim() } }
-    if ($Do -is [string] -and $Do) { return @{ action = $Do } }
-    throw "${What}: expected an action name or a { scriptblock }, got '$Do'."
+# What a key or menu entry does: an action or command name, a { scriptblock }, or an agent prompt
+# (-Prompt; -Edit puts it in the agent's input instead of sending it). A mistake is added to the errors and
+# gives $null: no throw, since the loader also reports every new $Error entry, caught or not.
+function global:ConvertTo-PcBinding($Do, [string]$What, [string]$Prompt, [switch]$Edit, [switch]$HasPrompt) {
+    $e = if ($HasPrompt) {
+        if ($null -ne $Do) { 'give an action, a { scriptblock } or -Prompt, not both.' }
+        elseif (-not $Prompt.Trim()) { 'the prompt is empty.' }
+        else { return @{ prompt = $Prompt; edit = [bool]$Edit } }
+    }
+    elseif ($Do -is [scriptblock]) { return @{ script = $Do.ToString().Trim() } }
+    elseif ($Do -is [string] -and $Do) { return @{ action = $Do } }
+    elseif ($null -eq $Do) { 'expected an action name, a { scriptblock } or -Prompt.' }
+    else { "expected an action name, a { scriptblock } or -Prompt, got '$Do'." }
+    $__pcKeys.errors.Add("${What}: $e")
+    $null
 }
 
 <#
 .SYNOPSIS
 Binds a key chord (F5, Shift+F12, Ctrl+Q, Alt+X, Ctrl+Shift+Enter…) to a UI action, a command
-defined with Add-PcCommand, or a PowerShell scriptblock. The selection variables ($sel, $selPaths, $cur,
-$other, $otherPaths, $target, $source) are available to the scriptblock.
+defined with Add-PcCommand or Add-PcPrompt, or a PowerShell scriptblock. The selection variables ($sel,
+$selPaths, $cur, $other, $otherPaths, $target, $source) are available to the scriptblock.
+-Prompt 'text' sends the text to the agent instead (it sees the selection and the panels); with -Edit it
+is put in the agent's input to finish first.
 #>
 function global:Set-PcKey {
     param(
         [Parameter(Mandatory, Position = 0)][string]$Chord,
-        [Parameter(Mandatory, Position = 1)]$Do,
+        [Parameter(Position = 1)]$Do,
+        [string]$Prompt,
+        [switch]$Edit,
         [string]$Title,
         [switch]$Silent,
         [switch]$Terminal
     )
     if (-not (Test-PcChord $Chord 'Set-PcKey')) { return }
-    try { $b = ConvertTo-PcBinding $Do "Set-PcKey $Chord" } catch { $__pcKeys.errors.Add($_.Exception.Message); return }
+    $b = ConvertTo-PcBinding $Do "Set-PcKey $Chord" $Prompt -Edit:$Edit -HasPrompt:$PSBoundParameters.ContainsKey('Prompt')
+    if (-not $b) { return }
     $b.chord = $Chord; $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
     $__pcKeys.keys.Add($b)
 }
@@ -274,6 +290,26 @@ function global:Remove-PcCommand {
     }
 }
 
+<#
+.SYNOPSIS
+Defines a named agent prompt: listed in the command palette, usable as Set-PcKey / Add-PcMenuItem target.
+The agent gets the text with the selection and the panels; -Edit puts it in the agent's input to finish
+first. It shares names with Add-PcCommand (one replaces the other; Remove-PcCommand removes it).
+#>
+function global:Add-PcPrompt {
+    param(
+        [Parameter(Mandatory, Position = 0)][string]$Name,
+        [Parameter(Mandatory, Position = 1)][AllowEmptyString()][string]$Prompt,
+        [string]$Title,
+        [switch]$Edit
+    )
+    $c = ConvertTo-PcBinding $null "Add-PcPrompt $Name" $Prompt -Edit:$Edit -HasPrompt
+    if (-not $c) { return }
+    $c.name = $Name; $c.title = $Title
+    $i = Find-PcIndex $__pcKeys.commands 'name' $Name
+    if ($i -ge 0) { $__pcKeys.commands[$i] = $c } else { $__pcKeys.commands.Add($c) }
+}
+
 # Index of the first entry whose $Field equals $Value (case-insensitive), else -1.
 function global:Find-PcIndex($List, [string]$Field, [string]$Value) {
     for ($i = 0; $i -lt $List.Count; $i++) {
@@ -289,6 +325,7 @@ matching items; with several selected items it shows only if every one matches.
 An entry with the title of an existing one replaces it in place; -Before / -After 'Title' place the entry
 (or a separator) next to an existing entry instead, moving it if it existed. Otherwise it goes at the end.
 A -Before / -After entry that does not exist is reported, and the entry is added as without it.
+-Prompt 'text' (and -Edit) asks the agent about the targeted items instead, as with Set-PcKey.
 #>
 function global:Add-PcMenuItem {
     param(
@@ -298,6 +335,8 @@ function global:Add-PcMenuItem {
         [switch]$File,
         [switch]$Directory,
         [switch]$Separator,
+        [string]$Prompt,
+        [switch]$Edit,
         [switch]$Silent,
         [switch]$Terminal,
         [string]$Before,
@@ -308,7 +347,8 @@ function global:Add-PcMenuItem {
     if ($Separator) { $b = @{ separator = $true } }
     else {
         if (-not $Title) { $__pcKeys.errors.Add('Add-PcMenuItem: a title is needed.'); return }
-        try { $b = ConvertTo-PcBinding $Do $what } catch { $__pcKeys.errors.Add($_.Exception.Message); return }
+        $b = ConvertTo-PcBinding $Do $what $Prompt -Edit:$Edit -HasPrompt:$PSBoundParameters.ContainsKey('Prompt')
+        if (-not $b) { return }
         $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
         $b.ext = @(foreach ($x in @($Extension)) { if ($x) { $x.TrimStart('.').ToLowerInvariant() } })
         $b.target = if ($Directory) { 'dir' } elseif ($File -or $b.ext.Count) { 'file' } else { 'all' }

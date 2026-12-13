@@ -115,6 +115,8 @@ export interface State {
   agent: AgentView
   /** "Allow changes for this chat": changing tools run without a card until /clear or a new conversation. */
   agentAllowChanges: boolean
+  /** Text a keys.ps1 prompt with -Edit puts in the agent's input (n changes each time, so the same text applies again). */
+  agentDraft: { text: string; n: number } | null
   busy: boolean
   dialog: Dialog | null
   config: Config

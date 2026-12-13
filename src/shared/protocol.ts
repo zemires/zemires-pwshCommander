@@ -132,10 +132,14 @@ export interface ProgressBar {
   seconds: number
 }
 
-/** What a key, command or menu item does: a UI action id / command name, or PowerShell text. */
+/** What a key, command or menu item does: a UI action id / command name, PowerShell text, or an agent prompt. */
 export interface PcBinding {
   action?: string
   script?: string
+  /** -Prompt: sent to the agent (with the selection and panels as context). */
+  prompt?: string
+  /** -Edit: the prompt goes into the agent's input to finish, not sent. */
+  edit?: boolean
   title?: string | null
   /** Run quietly instead of typing it in the terminal. */
   silent?: boolean
@@ -149,10 +153,13 @@ export interface PcKey extends PcBinding {
   remove?: boolean
 }
 
+/** Add-PcCommand (script) or Add-PcPrompt (prompt). */
 export interface PcCommand {
   name: string
   title?: string | null
-  script: string
+  script?: string
+  prompt?: string
+  edit?: boolean
   silent?: boolean
   terminal?: boolean
 }

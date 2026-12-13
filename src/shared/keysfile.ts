@@ -21,10 +21,13 @@ export const USER_KEYS_TEMPLATE = `# pwshCommander: your key mappings and item c
 #
 #   Set-PcKey <chord> <action | command | { PowerShell }>   binds a key; replaces a default binding
 #        -Title 'Shown in the F-key bar'  -Silent (not typed)  -Terminal (focus the terminal while it runs)
+#   Set-PcKey <chord> -Prompt 'text' [-Edit]                  asks the agent: it sees the selection and panels;
+#        -Edit puts the text in the agent's input to finish instead of sending it
 #   Remove-PcKey <chord>[, <chord>...]                        unbinds a key
 #   Add-PcCommand <name> { PowerShell }                       named command; replaces one of the same name
-#   Remove-PcCommand <name>
-#   Add-PcMenuItem 'Title' <action | { PowerShell }> [-Extension zip,7z] [-File] [-Directory]
+#   Add-PcPrompt <name> 'text' [-Edit] [-Title 'In the palette']   named agent prompt
+#   Remove-PcCommand <name>                                   removes a command or a prompt
+#   Add-PcMenuItem 'Title' <action | { PowerShell } | -Prompt 'text' [-Edit]> [-Extension zip,7z] [-File] [-Directory]
 #        replaces the menu entry with that title in place, else adds it at the end;
 #        -Before 'Title' / -After 'Title' place it (or moves it) next to another entry
 #   Add-PcMenuItem -Separator [-Before 'Title' | -After 'Title']
@@ -40,6 +43,9 @@ export const USER_KEYS_TEMPLATE = `# pwshCommander: your key mappings and item c
 #   Remove-PcKey Ctrl+U
 #   Add-PcMenuItem 'Open in VS Code' -After 'Edit' { code $selPaths }
 #   Remove-PcMenuItem 'Pack…'
+#   Set-PcKey Ctrl+Alt+S -Prompt 'Summarize what the selected files contain.' -Title 'Summarize'
+#   Add-PcMenuItem 'Rename with the agent…' -Prompt 'Rename the selected files: ' -Edit -File
+#   Add-PcPrompt Explain-Folder 'What is in this folder, and what is it for?' -Title 'Explain this folder'
 `
 
 /** Whether a keys.ps1 is a full copy of the default, as versions before the overlay created it (by its header). */
