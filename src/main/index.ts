@@ -328,10 +328,12 @@ const secrets = new SecretStore(join(files.dir, 'secrets.json'), {
   decrypt: (b) => safeStorage.decryptString(b),
 })
 
+const agentDefaultInstructions = (): string => join(resourcesDir(), 'agent', 'instructions.md')
+
 const agent = new AgentService({
   secrets,
   config: () => files.loadConfig().agent,
-  instructionsPaths: () => ({ def: join(resourcesDir(), 'agent', 'instructions.md'), user: agentUserInstructions }),
+  instructionsPaths: () => ({ def: agentDefaultInstructions(), user: agentUserInstructions }),
   emit: (e) => win?.webContents.send(IPC.agentEvent, e),
 })
 
@@ -363,6 +365,7 @@ handle(
   (id, key) => secrets.set(id, key),
 )
 handle(IPC.agentSecretStatus, noArgs, () => secrets.status(files.loadConfig().agent.providers.map((p) => p.id)))
+handle(IPC.agentInstructionsPath, noArgs, agentDefaultInstructions)
 handle(IPC.openAgentInstructions, noArgs, async () => {
   if (!existsSync(agentUserInstructions)) writeFileAtomic(agentUserInstructions, AGENT_MD_TEMPLATE)
   await shell.openPath(agentUserInstructions)

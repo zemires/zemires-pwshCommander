@@ -40,6 +40,7 @@ export const IPC = {
   agentSetSecret: 'agent:setSecret',
   agentSecretStatus: 'agent:secretStatus',
   openAgentInstructions: 'agent:openInstructions',
+  agentInstructionsPath: 'agent:instructionsPath',
 } as const
 
 /** Versions shown in the About dialog. */
@@ -204,4 +205,6 @@ export interface PcApi {
   agentSecretStatus(): Promise<Record<string, boolean>>
   /** Opens the user's agent.md (created with a short template when missing). */
   openAgentInstructions(): Promise<void>
+  /** The shipped instructions.md, for the viewer. */
+  agentInstructionsPath(): Promise<string>
 }

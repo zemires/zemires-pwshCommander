@@ -1,5 +1,6 @@
 import { StoreCore } from './core'
 import * as actions from './actions'
+import * as agent from './agent'
 import * as listPopup from './listPopup'
 import * as operations from './operations'
 import * as panels from './panels'
@@ -124,6 +125,18 @@ export class Store extends StoreCore {
   viewItem = viewer.viewItem
   viewPath = viewer.viewPath
   viewStep = viewer.viewStep
+  initAgent = agent.initAgent
+  onAgentEvent = agent.onAgentEvent
+  agentContextText = agent.agentContextText
+  agentSend = agent.agentSend
+  agentCancel = agent.agentCancel
+  agentReset = agent.agentReset
+  setAgentDock = agent.setAgentDock
+  setAgentSize = agent.setAgentSize
+  setAgentModel = agent.setAgentModel
+  setAgentProvider = agent.setAgentProvider
+  agentModels = agent.agentModels
+  toggleAgent = agent.toggleAgent
   dispatch = actions.dispatch
   runBinding = actions.runBinding
 }

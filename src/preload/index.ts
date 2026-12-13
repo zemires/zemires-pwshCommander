@@ -48,6 +48,7 @@ const api: PcApi = {
   agentSetSecret: (providerId, key) => ipcRenderer.invoke(IPC.agentSetSecret, providerId, key),
   agentSecretStatus: () => ipcRenderer.invoke(IPC.agentSecretStatus),
   openAgentInstructions: () => ipcRenderer.invoke(IPC.openAgentInstructions),
+  agentInstructionsPath: () => ipcRenderer.invoke(IPC.agentInstructionsPath),
 }
 
 contextBridge.exposeInMainWorld('pc', api)

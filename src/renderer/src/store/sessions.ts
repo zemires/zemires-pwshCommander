@@ -20,6 +20,8 @@ export async function init(this: Store): Promise<void> {
   if (last.rightView) this.setPanel('right', { view: last.rightView })
   if (last.leftHistory) this.setPanel('left', { history: last.leftHistory })
   if (last.rightHistory) this.setPanel('right', { history: last.rightHistory })
+  if (config.agentDock !== 'hidden') this.lastDock = config.agentDock
+  this.initAgent()
   window.pc.onEvent((id, e) => this.onEvent(id, e))
   window.pc.onPtyData((id, data) => {
     const write = this.terminals.get(id)
