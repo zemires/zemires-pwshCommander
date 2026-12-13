@@ -1,0 +1,172 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import type { AgentEvent, ChatMessage, StreamPart, ToolCall } from '../../shared/agent'
+import { AgentChat, type ToolRunner } from './loop'
+import { createProvider } from './providers'
+import type { ChatProvider, ChatRequest } from './providers/types'
+import { sendSse, startMock, type Mock } from './testServer'
+
+/** A provider that answers each call with the next scripted reply (or throws it). */
+function scripted(replies: (StreamPart[] | Error)[]): ChatProvider & { requests: ChatRequest[] } {
+  const requests: ChatRequest[] = []
+  return {
+    requests,
+    async *stream(req) {
+      requests.push(structuredClone(req))
+      const r = replies[Math.min(requests.length - 1, replies.length - 1)]
+      if (r instanceof Error) throw r
+      for (const p of r) yield p
+    },
+    models: async () => [],
+  }
+}
+
+const text = (t: string): StreamPart[] => [{ t: 'text', text: t }, { t: 'done' }]
+const call = (c: Partial<ToolCall> = {}): StreamPart[] => [{ t: 'toolCall', call: { id: 'c1', name: 'list_dir', args: '{}', ...c } }, { t: 'done' }]
+
+function setup(o: { maxContextChars?: number; maxToolResultChars?: number } = {}): { chat: AgentChat; events: AgentEvent[] } {
+  const events: AgentEvent[] = []
+  return { chat: new AgentChat({ emit: (e) => events.push(e), ...o }), events }
+}
+
+const opts = (provider: ChatProvider, runTool: ToolRunner = async () => 'ok', maxSteps = 20) => ({
+  provider,
+  model: 'm',
+  system: 'sys',
+  tools: [],
+  temperature: null,
+  maxSteps,
+  runTool,
+})
+
+const states = (events: AgentEvent[]): string[] => events.filter((e) => e.t === 'state').map((e) => (e as { state: string }).state)
+
+describe('AgentChat', () => {
+  it('answers plainly', async () => {
+    const { chat, events } = setup()
+    await chat.send('hi', opts(scripted([text('hello')])))
+    expect(events).toEqual([
+      { t: 'state', state: 'thinking', step: 1 },
+      { t: 'text', delta: 'hello' },
+      { t: 'done' },
+      { t: 'state', state: 'idle', step: 1 },
+    ])
+    expect(chat.messages).toEqual([
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: 'hello' },
+    ])
+    expect(chat.running).toBe(false)
+  })
+
+  it('runs a tool and sends its result back', async () => {
+    const { chat, events } = setup()
+    const p = scripted([call({ id: 'x1' }), text('done')])
+    const seen: ToolCall[] = []
+    await chat.send('list', opts(p, async (c) => (seen.push(c), 'a.txt')))
+    expect(seen.map((c) => c.id)).toEqual(['x1'])
+    expect(p.requests).toHaveLength(2)
+    expect(p.requests[1].messages.at(-1)).toEqual({ role: 'tool', callId: 'x1', name: 'list_dir', content: 'a.txt' })
+    expect(events).toContainEqual({ t: 'tool', call: { id: 'x1', name: 'list_dir', args: '{}' } })
+    expect(states(events)).toEqual(['thinking', 'tool', 'thinking', 'idle'])
+  })
+
+  it('stops after maxSteps', async () => {
+    const { chat } = setup()
+    const p = scripted([call()])
+    await chat.send('loop', opts(p, async () => 'ok', 2))
+    expect(p.requests).toHaveLength(2)
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'Stopped after 2 steps.' })
+  })
+
+  it('cancels while waiting for a tool', async () => {
+    const { chat, events } = setup()
+    const runTool: ToolRunner = (_c, signal) => new Promise((_r, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))
+    const done = chat.send('x', opts(scripted([call({ id: 'w' })]), runTool))
+    await new Promise((r) => setTimeout(r, 10))
+    chat.cancel()
+    await done
+    expect(states(events).at(-1)).toBe('idle')
+    expect(chat.messages.at(-1)).toEqual({ role: 'tool', callId: 'w', name: 'list_dir', content: 'cancelled by user' })
+    expect(chat.running).toBe(false)
+  })
+
+  it('keeps partial text when cancelled mid-stream', async () => {
+    const { chat } = setup()
+    const p: ChatProvider = {
+      async *stream(_req, signal) {
+        yield { t: 'text', text: 'part' }
+        await new Promise((_r, reject) => signal.addEventListener('abort', () => reject(new DOMException('x', 'AbortError'))))
+      },
+      models: async () => [],
+    }
+    const done = chat.send('x', opts(p))
+    await new Promise((r) => setTimeout(r, 10))
+    chat.cancel()
+    await done
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'part [cancelled]' })
+  })
+
+  it('reports a provider error and works again afterwards', async () => {
+    const { chat, events } = setup()
+    await chat.send('x', opts(scripted([new Error('401 Unauthorized')])))
+    expect(events.at(-1)).toEqual({ t: 'state', state: 'error', step: 1, detail: '401 Unauthorized' })
+    expect(chat.running).toBe(false)
+    await chat.send('y', opts(scripted([text('ok')])))
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'ok' })
+  })
+
+  it('trims old turns but keeps the latest', async () => {
+    // 'first question' (14) + reply (30) + 'second' (6) = 50 > 40
+    const { chat } = setup({ maxContextChars: 40 })
+    const p = scripted([text('a'.repeat(30))])
+    await chat.send('first question', opts(p))
+    await chat.send('second', opts(p))
+    const sent: ChatMessage[] = p.requests[1].messages
+    expect(sent[0]).toEqual({ role: 'user', content: 'second' })
+    // a single turn over the budget is still sent
+    const big = setup({ maxContextChars: 5 })
+    const q = scripted([text('x')])
+    await big.chat.send('a long question', opts(q))
+    expect(q.requests[0].messages).toEqual([{ role: 'user', content: 'a long question' }])
+  })
+
+  it('truncates long tool results', async () => {
+    const { chat } = setup({ maxToolResultChars: 10 })
+    await chat.send('x', opts(scripted([call(), text('k')]), async () => '0123456789abcdef'))
+    const tool = chat.messages.find((m) => m.role === 'tool')
+    expect(tool).toMatchObject({ content: '0123456789… [truncated 6 chars]' })
+  })
+
+  it('refuses a second send while running', async () => {
+    const { chat } = setup()
+    const runTool: ToolRunner = (_c, signal) => new Promise((resolve) => signal.addEventListener('abort', () => resolve('x')))
+    const first = chat.send('a', opts(scripted([call()]), runTool))
+    await expect(chat.send('b', opts(scripted([text('x')])))).rejects.toThrow('Agent is busy')
+    chat.cancel()
+    await first
+  })
+
+  it('reset empties the conversation', async () => {
+    const { chat } = setup()
+    await chat.send('a', opts(scripted([text('b')])))
+    chat.reset()
+    expect(chat.messages).toEqual([])
+  })
+})
+
+describe('createProvider', () => {
+  let mock: Mock | undefined
+  afterEach(async () => {
+    await mock?.close()
+    mock = undefined
+  })
+
+  it('picks the wire format by kind', async () => {
+    mock = await startMock((_r, res) => sendSse(res, [], false))
+    const s = new AbortController().signal
+    const req: ChatRequest = { model: 'm', system: 's', messages: [{ role: 'user', content: 'x' }], tools: [], temperature: null }
+    for await (const _ of createProvider({ id: 'a', kind: 'anthropic', name: 'A', baseUrl: mock.url }, 'k').stream(req, s)) void _
+    for await (const _ of createProvider({ id: 'o', kind: 'ollama', name: 'O', baseUrl: mock.url + '/v1' }, undefined).stream(req, s)) void _
+    expect(mock.requests.map((r) => r.path)).toEqual(['/v1/messages', '/v1/chat/completions'])
+    expect(() => createProvider({ id: 'g', kind: 'copilot', name: 'G', baseUrl: 'https://api.githubcopilot.com' }, 't')).toThrow(/later version/)
+  })
+})
