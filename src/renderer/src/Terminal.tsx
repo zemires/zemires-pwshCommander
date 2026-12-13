@@ -273,11 +273,11 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
       idRef.current = sid
       // The session may have been started at another size (a new tab is created before its terminal).
       window.pc.ptyResize(sid, term.cols, term.rows)
-      // The agent's read_terminal: the buffer as text lines, wrapped rows joined into one line.
-      const read = (): string[] => {
+      // The agent's read_terminal and a card's output: the buffer as text lines, wrapped rows joined into one line.
+      const linesFrom = (start: number): string[] => {
         const b = term.buffer.active
         const lines: string[] = []
-        for (let i = 0; i < b.length; i++) {
+        for (let i = Math.max(0, start); i < b.length; i++) {
           const row = b.getLine(i)
           if (!row) continue
           const text = row.translateToString(true)
@@ -285,6 +285,17 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
           else lines.push(text)
         }
         return lines
+      }
+      const read = {
+        lines: () => linesFrom(0),
+        mark: () => {
+          const m = term.registerMarker(0)
+          return (): string[] | null => {
+            const at = m && !m.isDisposed ? m.line : -1
+            m?.dispose()
+            return at < 0 ? null : linesFrom(at)
+          }
+        },
       }
       cleanups.push(store.attachTerminal(sid, (d) => term.write(d), { cols: term.cols, rows: term.rows }, read))
       if (store.get().activeSession === sid && store.get().focus === 'terminal') term.focus()

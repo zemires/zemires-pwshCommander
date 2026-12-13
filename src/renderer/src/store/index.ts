@@ -138,6 +138,11 @@ export class Store extends StoreCore {
   agentModels = agent.agentModels
   toggleAgent = agent.toggleAgent
   runAgentTool = agent.runAgentTool
+  runChange = agent.runChange
+  cardRun = agent.cardRun
+  cardEdit = agent.cardEdit
+  cardDecline = agent.cardDecline
+  setAgentAllowChanges = agent.setAgentAllowChanges
   terminalText = agent.terminalText
   sendAgentCaps = agent.sendAgentCaps
   agentExplainError = agent.agentExplainError

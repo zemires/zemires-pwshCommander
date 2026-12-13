@@ -135,6 +135,11 @@ public static class Engine
             return Background(() => AgentOps.Help(name));
         },
         ["agentCaps"] = _ => Background(() => AgentOps.Caps()),
+        ["checkScript"] = m =>
+        {
+            var script = Str(m, "script");
+            return Background(() => AgentOps.CheckScript(script));
+        },
     };
 
     /// <summary>Requests for the main runspace: queued for the pipeline thread, which replies (init.ps1, EnterReadLine).</summary>

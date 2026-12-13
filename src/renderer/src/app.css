@@ -566,6 +566,62 @@ html, body, #root {
 .agent-entry.is-assistant code { color: var(--agent-yellow); }
 .agent-entry.is-assistant strong { color: var(--text-strong); font-weight: 600; }
 .agent-prompt { color: var(--accent); font-weight: 600; flex: none; }
+
+/* A changing tool's confirmation card. */
+.agent-entry.has-card { white-space: normal; }
+.agent-card {
+  margin: 0.3em 0 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--agent-fg);
+}
+.agent-card.is-pending, .agent-card.is-editing { border-color: var(--accent); }
+.agent-card.is-declined, .agent-card.is-cancelled { opacity: 0.6; }
+.agent-card-title { display: flex; gap: 1ch; color: var(--text-strong); font-weight: 600; margin-bottom: 0.3em; }
+.agent-card-status { margin-left: auto; font-weight: 400; color: var(--agent-dim); }
+.agent-card-status.is-ran { color: var(--status-ok); }
+.agent-card-status.is-failed { color: var(--agent-red); }
+.agent-card .agent-code { margin: 0.3em 0; }
+.agent-card-rows { display: grid; gap: 0 1ch; margin: 0.3em 0; }
+.agent-card-rows.is-long { max-height: 14em; overflow-y: auto; }
+.agent-card-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1ch; overflow-wrap: anywhere; }
+.agent-card-arrow, .agent-card-more { color: var(--agent-dim); }
+.agent-card-edit {
+  display: block;
+  width: 100%;
+  margin: 0.3em 0;
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--agent-fg);
+  background: var(--surface-page);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  resize: vertical;
+  outline: none;
+}
+.agent-card-where { color: var(--agent-dim); overflow-wrap: anywhere; }
+.agent-card-tags { display: flex; flex-wrap: wrap; gap: 0.6ch; margin: 0.3em 0; }
+.agent-card-tag { padding: 0 0.6ch; border: 1px solid var(--status-warn); border-radius: 3px; color: var(--status-warn); }
+.agent-card-issue { white-space: pre-wrap; }
+.agent-card-issue.is-warning { color: var(--status-warn); }
+.agent-card-issue.is-error { color: var(--agent-red); }
+.agent-card-note { color: var(--agent-dim); white-space: pre-wrap; }
+.agent-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8ch; margin-top: 0.4em; }
+.agent-card-button {
+  padding: 1px 1.2ch;
+  font: inherit;
+  color: var(--agent-fg);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.agent-card-button:hover { border-color: var(--text-strong); }
+.agent-card-button:focus-visible, .agent-card-button:focus { outline: 1px solid var(--accent); outline-offset: 1px; }
+.agent-card-button.is-primary { border-color: var(--accent); color: var(--text-strong); }
+.agent-card-button:disabled { opacity: 0.5; cursor: default; }
+.agent-card-allow { display: flex; align-items: center; gap: 0.6ch; margin-left: auto; color: var(--agent-dim); cursor: pointer; }
 .agent-code {
   position: relative;
   margin: 0 0 0.6em;

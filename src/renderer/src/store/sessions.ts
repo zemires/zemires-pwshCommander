@@ -5,6 +5,7 @@ import { isJobActive } from '../lib/jobs'
 import { defaultKeymap, keymapFromDef } from '../lib/keys'
 import * as ps from '../lib/ps'
 import { mirrored, newSessionInfo, other, type SessionInfo } from './types'
+import type { TerminalReader } from './core'
 import type { Store } from './index'
 
 /** Startup, bridge events, PowerShell sessions (terminal tabs), jobs and updates. */
@@ -52,7 +53,7 @@ export function attachTerminal(
   id: number,
   write: (data: string) => void,
   size: { cols: number; rows: number },
-  read?: () => string[],
+  read?: TerminalReader,
 ): () => void {
   this.termSize = size
   this.terminals.set(id, write)

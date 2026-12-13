@@ -113,6 +113,8 @@ export interface State {
   focus: Focus
   /** The agent pane's transcript and state (the conversation itself lives in main). */
   agent: AgentView
+  /** "Allow changes for this chat": changing tools run without a card until /clear or a new conversation. */
+  agentAllowChanges: boolean
   busy: boolean
   dialog: Dialog | null
   config: Config

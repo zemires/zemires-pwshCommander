@@ -1108,6 +1108,38 @@ describe('PwshSession + bridge', () => {
       expect((await s.request('list', { path: dir })).items.length).toBeGreaterThan(0)
     })
 
+    it('checkScript reports parse errors with their position', async () => {
+      const bad = await s.request('checkScript', { script: "Get-ChildItem -LiteralPath 'C:\\x' |\n  Where-Object { $_.Length -gt (" })
+      expect(bad.errors.length).toBeGreaterThan(0)
+      expect(bad.errors[0]).toMatchObject({ line: 2 })
+      expect(bad.errors[0].message).toBeTruthy()
+      const good = await s.request('checkScript', { script: "Get-ChildItem -LiteralPath 'C:\\x' -File" })
+      expect(good.errors).toEqual([])
+    })
+
+    it('checkScript runs PSScriptAnalyzer when it is installed', async () => {
+      const r = await s.request('checkScript', { script: 'gci | % { $_.Name }' })
+      expect(r.errors).toEqual([])
+      if (r.analyzer) expect(r.warnings.map((w) => w.rule)).toContain('PSAvoidUsingCmdletAliases')
+      else expect(r.warnings).toEqual([])
+    }, 60000)
+
+    it('checkScript tags deleting, forcing, recursion, admin, overwrites and system changes from the syntax tree', async () => {
+      const tags = async (script: string): Promise<string[]> => (await s.request('checkScript', { script })).tags
+      expect(await tags("Get-ChildItem -LiteralPath 'C:\\x' -Recurse")).toEqual([])
+      expect(await tags("rm -r -fo 'C:\\x'")).toEqual(['deletes', 'force', 'recursive'])
+      expect(await tags("[IO.File]::Delete('C:\\x')")).toEqual(['deletes'])
+      expect(await tags("[System.IO.Directory]::Delete('C:\\x', $true)")).toEqual(['deletes'])
+      expect(await tags('cmd /c del C:\\x')).toEqual(['deletes'])
+      expect(await tags('Clear-RecycleBin -Force')).toEqual(['deletes', 'force'])
+      expect(await tags('Invoke-PcAdmin { Get-Date }')).toEqual(['admin'])
+      expect(await tags("Start-Process pwsh -Verb RunAs")).toEqual(['admin'])
+      expect(await tags("'x' | Set-Content -LiteralPath 'C:\\x'")).toEqual(['overwrites'])
+      expect(await tags("Get-Date > 'C:\\x.txt'")).toEqual(['overwrites'])
+      expect(await tags("Get-Date >> 'C:\\x.txt'")).toEqual([])
+      expect(await tags('Stop-Process -Name notepad')).toEqual(['system'])
+    })
+
     it('help op takes only command names', async () => {
       await expect(s.request('help', { name: 'C:\\temp\\evil.ps1' })).rejects.toThrow(/not a command name/)
       await expect(s.request('help', { name: 'Get-*' })).rejects.toThrow(/not a command name/)

@@ -63,6 +63,195 @@ internal static class AgentOps
         return result;
     }
 
+    public const int MaxScriptChars = 20_000;
+
+    /// <summary>Parse errors, and the analyzer's findings when PSScriptAnalyzer is installed.</summary>
+    public static object CheckScript(string script)
+    {
+        if (script.Length > MaxScriptChars) throw new ArgumentException($"the script is longer than {MaxScriptChars} characters");
+        var ast = System.Management.Automation.Language.Parser.ParseInput(script, out _, out var parseErrors);
+        var tags = Tags(ast);
+        var errors = parseErrors.Select(e => Issue(e.Extent.StartLineNumber, e.Extent.StartColumnNumber, e.Message, null)).ToList();
+        var warnings = new List<object>();
+        var analyzer = false;
+        // A script that does not parse gets no analysis: the parse errors say what to fix.
+        // The records' Line/Column are script properties ($this.Extent…), which cannot run on this thread: the
+        // .NET object's own properties are read instead. A failure leaves the check parse-only.
+        if (errors.Count == 0 && Analyzer.Run(script) is { } records)
+        {
+            try
+            {
+                var found = new List<(string severity, object issue)>();
+                foreach (var r in records)
+                {
+                    var o = r.BaseObject;
+                    var t = o.GetType();
+                    var extent = t.GetProperty("Extent")?.GetValue(o) as System.Management.Automation.Language.IScriptExtent;
+                    found.Add((t.GetProperty("Severity")?.GetValue(o)?.ToString() ?? "", Issue(
+                        extent?.StartLineNumber ?? 0,
+                        extent?.StartColumnNumber ?? 0,
+                        t.GetProperty("Message")?.GetValue(o) as string ?? "",
+                        t.GetProperty("RuleName")?.GetValue(o) as string)));
+                }
+                foreach (var (severity, issue) in found)
+                {
+                    if (severity is "Error" or "ParseError") errors.Add(issue);
+                    else if (severity == "Warning") warnings.Add(issue);
+                }
+                analyzer = true;
+            }
+            catch (Exception)
+            {
+                analyzer = false;
+            }
+        }
+        return new { errors, warnings, analyzer, tags };
+    }
+
+    private static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["rm"] = "Remove-Item", ["del"] = "Remove-Item", ["erase"] = "Remove-Item", ["ri"] = "Remove-Item",
+        ["rd"] = "Remove-Item", ["rmdir"] = "Remove-Item", ["clc"] = "Clear-Content", ["cli"] = "Clear-Item",
+        ["sc"] = "Set-Content", ["kill"] = "Stop-Process", ["spps"] = "Stop-Process", ["spsv"] = "Stop-Service",
+        ["saps"] = "Start-Process", ["start"] = "Start-Process",
+    };
+    private static readonly HashSet<string> DeleteCommands = new(StringComparer.OrdinalIgnoreCase)
+        { "Clear-Content", "Clear-Item", "Clear-RecycleBin", "Format-Volume", "Clear-Disk" };
+    private static readonly HashSet<string> SystemCommands = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Stop-Process", "Stop-Service", "Restart-Service", "Set-Service", "Restart-Computer", "Stop-Computer",
+        "Set-ExecutionPolicy", "Format-Volume", "Clear-Disk", "Initialize-Disk", "Set-Disk",
+    };
+    private static readonly HashSet<string> NativeDeletes = new(StringComparer.OrdinalIgnoreCase) { "del", "erase", "rd", "rmdir", "format" };
+
+    private static bool IsParam(System.Management.Automation.Language.CommandParameterAst p, string full, int minLength) =>
+        p.ParameterName.Length >= minLength && full.StartsWith(p.ParameterName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Hints for the card, read from the syntax tree (aliases resolved; .NET Delete calls; cmd's del/rd): deletes,
+    /// force, recursive (on a delete), admin, overwrites (Set-Content, Out-File, &gt; redirection), system.
+    /// </summary>
+    private static List<string> Tags(System.Management.Automation.Language.ScriptBlockAst ast)
+    {
+        bool deletes = false, force = false, recursive = false, admin = false, overwrites = false, system = false;
+        foreach (var node in ast.FindAll(_ => true, true))
+        {
+            switch (node)
+            {
+                case System.Management.Automation.Language.CommandAst c:
+                {
+                    var raw = c.GetCommandName() ?? "";
+                    var name = Aliases.TryGetValue(raw, out var real) ? real : raw;
+                    var args = c.CommandElements.Skip(1).ToList();
+                    var parameters = args.OfType<System.Management.Automation.Language.CommandParameterAst>().ToList();
+                    var words = args.OfType<System.Management.Automation.Language.StringConstantExpressionAst>().Select(s => s.Value).ToList();
+                    var del = name.StartsWith("Remove-", StringComparison.OrdinalIgnoreCase) || DeleteCommands.Contains(name)
+                        || (name.Equals("cmd", StringComparison.OrdinalIgnoreCase) || name.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase))
+                            && words.Any(NativeDeletes.Contains);
+                    deletes |= del;
+                    if (parameters.Any(p => IsParam(p, "Force", 2))) force = true;
+                    if (del && parameters.Any(p => IsParam(p, "Recurse", 1))) recursive = true;
+                    if (name.Equals("Invoke-PcAdmin", StringComparison.OrdinalIgnoreCase)
+                        || name.Equals("Start-Process", StringComparison.OrdinalIgnoreCase) && words.Any(w => w.Equals("RunAs", StringComparison.OrdinalIgnoreCase)))
+                        admin = true;
+                    if (name.Equals("Set-Content", StringComparison.OrdinalIgnoreCase)
+                        || name.Equals("Out-File", StringComparison.OrdinalIgnoreCase) && !parameters.Any(p => IsParam(p, "Append", 1)))
+                        overwrites = true;
+                    if (SystemCommands.Contains(name)) system = true;
+                    break;
+                }
+                case System.Management.Automation.Language.InvokeMemberExpressionAst m
+                    when m.Member is System.Management.Automation.Language.StringConstantExpressionAst { Value: var member }
+                        && member.Equals("Delete", StringComparison.OrdinalIgnoreCase):
+                    deletes = true;
+                    break;
+                case System.Management.Automation.Language.FileRedirectionAst r when !r.Append:
+                    overwrites = true;
+                    break;
+            }
+        }
+        var tags = new List<string>();
+        if (deletes) tags.Add("deletes");
+        if (force) tags.Add("force");
+        if (recursive) tags.Add("recursive");
+        if (admin) tags.Add("admin");
+        if (overwrites) tags.Add("overwrites");
+        if (system) tags.Add("system");
+        return tags;
+    }
+
+    private static object Issue(int line, int column, string message, string? rule) =>
+        rule is null ? new { line, column, message } : new { line, column, message, rule };
+
+    /// <summary>
+    /// PSScriptAnalyzer in a runspace of its own (never the listing pool), opened on first use and kept, one
+    /// check at a time. Without the module, Run returns null (the check is parse-only).
+    /// </summary>
+    private static class Analyzer
+    {
+        private static readonly object Lock = new();
+        private static System.Management.Automation.Runspaces.Runspace? _rs;
+        private static bool? _available;
+
+        private const string Script = """
+            param($s)
+            $settings = @{ IncludeRules = @(
+                'PSAvoidUsingCmdletAliases', 'PSAvoidUsingPositionalParameters', 'PSAvoidUsingInvokeExpression',
+                'PSAvoidUsingPlainTextForPassword', 'PSAvoidUsingConvertToSecureStringWithPlainText', 'PSAvoidGlobalVars',
+                'PSAvoidUsingEmptyCatchBlock', 'PSUseApprovedVerbs', 'PSAvoidUsingWMICmdlet', 'PSUseDeclaredVarsMoreThanAssignments') }
+            Invoke-ScriptAnalyzer -ScriptDefinition $s -Settings $settings
+            """;
+
+        /// <summary>An analysis that runs longer is stopped (its runspace dropped): the check is then parse-only.</summary>
+        private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
+
+        public static System.Collections.ObjectModel.Collection<PSObject>? Run(string script)
+        {
+            // Busy with another check: this one is parse-only rather than queued behind it.
+            if (!System.Threading.Monitor.TryEnter(Lock)) return null;
+            try
+            {
+                if (_available == false) return null;
+                if (_rs is null)
+                {
+                    var rs = System.Management.Automation.Runspaces.RunspaceFactory.CreateRunspace(
+                        System.Management.Automation.Runspaces.InitialSessionState.CreateDefault2());
+                    rs.Open();
+                    using (var probe = PowerShell.Create())
+                    {
+                        probe.Runspace = rs;
+                        probe.AddScript("if (Get-Module -ListAvailable PSScriptAnalyzer) { Import-Module PSScriptAnalyzer -ErrorAction Stop; $true } else { $false }");
+                        bool? found;
+                        // A failed import is tried again next time; only a missing module is final.
+                        try { found = probe.Invoke().FirstOrDefault()?.BaseObject is true; } catch { found = null; }
+                        if (found == false) _available = false;
+                        if (found != true) { rs.Dispose(); return null; }
+                        _available = true;
+                    }
+                    _rs = rs;
+                }
+                using var ps = PowerShell.Create();
+                ps.Runspace = _rs;
+                ps.AddScript(Script).AddArgument(script);
+                var output = new PSDataCollection<PSObject>();
+                var run = ps.BeginInvoke<PSObject, PSObject>(null, output);
+                if (!run.AsyncWaitHandle.WaitOne(Timeout))
+                {
+                    ps.Stop();
+                    _rs.Dispose();
+                    _rs = null;
+                    return null;
+                }
+                ps.EndInvoke(run);
+                return new System.Collections.ObjectModel.Collection<PSObject>(output.ToList());
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(Lock);
+            }
+        }
+    }
+
     private static string? _caps;
     private static readonly object CapsLock = new();
 

@@ -9,7 +9,7 @@ import { Updater } from './updater'
 import { ConfigFiles, writeFileAtomic } from './configFiles'
 import { AgentService } from './agent/service'
 import type { Capabilities } from '../shared/agent'
-import { READ_TOOLS } from '../shared/agentTools'
+import { AGENT_TOOLS } from '../shared/agentTools'
 import { SecretStore } from './agent/secrets'
 import * as v from './ipcGuard'
 import { IPC, type AppInfo } from '../shared/ipc'
@@ -342,7 +342,7 @@ const agent = new AgentService({
   config: () => files.loadConfig().agent,
   instructionsPaths: () => ({ def: agentDefaultInstructions(), user: agentUserInstructions }),
   emit: (e) => win?.webContents.send(IPC.agentEvent, e),
-  tools: () => READ_TOOLS,
+  tools: () => AGENT_TOOLS,
   capabilities: () => agentCaps,
 })
 

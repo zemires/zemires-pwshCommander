@@ -12,6 +12,16 @@ import { type Dialog, emptyPanel, newSessionInfo, other, type OverwriteAsk, type
  * The core every store module shares: the state and its listeners, set/setPanel, run, flash, dialogs,
  * focus, and pwsh's location and selection. Module functions take `this: Store` (store/index.ts).
  */
+/** A session's terminal buffer as text lines (wrapped rows joined). */
+export interface TerminalReader {
+  lines(): string[]
+  /** Marks the cursor's line; the function reads the lines from there on (null once the mark scrolled out). */
+  mark(): () => string[] | null
+}
+
+/** What the user did with a card. */
+export type CardDecision = { kind: 'run'; script: string; job: boolean } | { kind: 'decline'; reason: string } | { kind: 'cancel' }
+
 export class StoreCore {
   state: State = {
     ready: false,
@@ -21,6 +31,7 @@ export class StoreCore {
     right: emptyPanel(),
     focus: 'panel',
     agent: emptyAgentView(),
+    agentAllowChanges: false,
     busy: false,
     dialog: null,
     config: DEFAULT_CONFIG,
@@ -80,8 +91,12 @@ export class StoreCore {
   settingsTab: 'general' | 'agent' = 'general'
   /** The user's home folder (from main, once the first session started). */
   home = ''
-  /** Each session's terminal lines (its xterm's buffer, wrapped lines joined), for the agent's read_terminal. */
-  terminalReaders = new Map<number, () => string[]>()
+  /** Each session's terminal as text, for the agent's read_terminal and a card's output. */
+  terminalReaders = new Map<number, TerminalReader>()
+  /** Cards waiting for the user, by tool call id. */
+  cardWaiters = new Map<string, (d: CardDecision) => void>()
+  /** Counts each card's edit checks: Undo edit, Dismiss or a newer check makes an older one's result void. */
+  cardChecks = new Map<string, number>()
   /** Counts agent conversations and messages: a tool result from an earlier one is dropped. */
   agentGen = 0
   /** The bridge's cmdlet syntax for the agent (agentCaps op), fetched once per run. */
