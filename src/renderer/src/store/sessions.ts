@@ -112,7 +112,8 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       this.cmdDirty = false
       if (this.returnFocusOnPrompt) {
         this.returnFocusOnPrompt = false
-        this.setFocus('panel')
+        // Only from the terminal: the user may have moved on to the agent meanwhile.
+        if (this.state.focus === 'terminal') this.setFocus('panel')
       }
       break
     case 'busy':

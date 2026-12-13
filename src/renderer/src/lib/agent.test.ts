@@ -8,6 +8,7 @@ import {
   newProviderId,
   nextFocus,
   parseSlash,
+  recallHistory,
   reduceAgent,
   removedProviders,
   type ContextInfo,
@@ -122,6 +123,26 @@ describe('agentKeyAction', () => {
     expect(agentKeyAction('Ctrl+N', keymap)).toBe('newSession')
     expect(agentKeyAction('F5', keymap)).toBeUndefined()
     expect(agentKeyAction('A', keymap)).toBeUndefined()
+  })
+})
+
+describe('recallHistory', () => {
+  const h = ['a', 'b']
+  it('walks back to the oldest entry and stops there', () => {
+    let r = recallHistory(h, { pos: -1, draft: '' }, -1, 'typing')!
+    expect(r).toEqual({ pos: 1, draft: 'typing', text: 'b' })
+    r = recallHistory(h, r, -1, r.text)!
+    expect(r.text).toBe('a')
+    expect(recallHistory(h, r, -1, r.text)).toBeNull()
+  })
+  it('comes back down to the unsent draft', () => {
+    const up = recallHistory(h, { pos: -1, draft: '' }, -1, 'typing')!
+    const down = recallHistory(h, up, 1, up.text)!
+    expect(down).toEqual({ pos: -1, draft: '', text: 'typing' })
+    expect(recallHistory(h, down, 1, down.text)).toBeNull()
+  })
+  it('does nothing without history', () => {
+    expect(recallHistory([], { pos: -1, draft: '' }, -1, 'x')).toBeNull()
   })
 })
 

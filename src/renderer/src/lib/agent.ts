@@ -128,6 +128,29 @@ export function agentKeyAction(chord: string, keymap: ReadonlyMap<string, string
   return bound && AGENT_PANE_KEYS.has(bound) ? bound : undefined
 }
 
+/** Where the input is in its history: -1 = the unsent draft (kept while browsing). */
+export interface HistoryPos {
+  pos: number
+  draft: string
+}
+
+/**
+ * Up (-1) / Down (1) in the input history. Up stops at the oldest entry; Down past the newest gives the
+ * draft back. null: nothing to do (the key keeps its normal meaning).
+ */
+export function recallHistory(history: readonly string[], at: HistoryPos, dir: -1 | 1, current: string): (HistoryPos & { text: string }) | null {
+  if (!history.length) return null
+  if (dir < 0) {
+    if (at.pos === 0) return null
+    const pos = at.pos === -1 ? history.length - 1 : at.pos - 1
+    const draft = at.pos === -1 ? current : at.draft
+    return { pos, draft, text: history[pos] }
+  }
+  if (at.pos === -1) return null
+  if (at.pos + 1 < history.length) return { pos: at.pos + 1, draft: at.draft, text: history[at.pos + 1] }
+  return { pos: -1, draft: '', text: at.draft }
+}
+
 export type Focus = 'panel' | 'terminal' | 'agent'
 
 /** Ctrl+O: panels → terminal → agent (when shown) → panels. */

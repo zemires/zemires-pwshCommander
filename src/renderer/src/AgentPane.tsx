@@ -3,7 +3,7 @@ import { store } from './store'
 import { useStore } from './useStore'
 import { chord } from './lib/keys'
 import { fontStack } from './lib/layout'
-import { agentKeyAction, type AgentEntry } from './lib/agent'
+import { agentKeyAction, recallHistory, type AgentEntry, type HistoryPos } from './lib/agent'
 import { parseMarkdown, type Inline } from './lib/markdown'
 import { DEFAULT_TERMINAL_FONT, FALLBACK, THEME } from './Terminal'
 
@@ -131,7 +131,8 @@ function ToolButton(props: { title: string; d: string; onClick: () => void; acti
 }
 
 /** The model button and its menu: the provider's models, fetched when opened. */
-function ModelPicker({ model }: { model: string }): React.JSX.Element {
+/** onDone: the menu closed by a key or a pick; the input takes the keyboard back. */
+function ModelPicker({ model, onDone }: { model: string; onDone: () => void }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [models, setModels] = useState<string[] | null>(null)
   const [index, setIndex] = useState(0)
@@ -148,7 +149,7 @@ function ModelPicker({ model }: { model: string }): React.JSX.Element {
   }
   const pick = (m: string): void => {
     setOpen(false)
-    store.setFocus('agent')
+    onDone()
     if (m !== model) void store.setAgentModel(m)
   }
 
@@ -175,7 +176,7 @@ function ModelPicker({ model }: { model: string }): React.JSX.Element {
             const n = models?.length ?? 0
             if (e.key === 'Escape') {
               setOpen(false)
-              store.setFocus('agent')
+              onDone()
             } else if (e.key === 'ArrowDown') setIndex((i) => Math.min(n - 1, i + 1))
             else if (e.key === 'ArrowUp') setIndex((i) => Math.max(0, i - 1))
             else if (e.key === 'Enter' && models?.[index]) pick(models[index])
@@ -230,15 +231,17 @@ export function AgentPane(): React.JSX.Element {
   const input = useRef<HTMLTextAreaElement>(null)
   const log = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
-  const histPos = useRef(-1)
+  const histPos = useRef<HistoryPos>({ pos: -1, draft: '' })
+  const dialogOpen = useStore((s) => s.dialog !== null)
 
   const provider = cfg.providers.find((p) => p.id === cfg.provider)
   const running = agent.state === 'thinking' || agent.state === 'tool' || agent.state === 'approval'
   const configured = !!provider && !!cfg.model
 
+  // Also when a dialog (Settings, the palette…) closes: the keyboard comes back to the input.
   useEffect(() => {
-    if (focus === 'agent') input.current?.focus()
-  }, [focus])
+    if (focus === 'agent' && !dialogOpen) input.current?.focus()
+  }, [focus, dialogOpen])
 
   // Follows the output while scrolled to the bottom.
   useLayoutEffect(() => {
@@ -251,19 +254,17 @@ export function AgentPane(): React.JSX.Element {
     if (!t) return
     if (history.at(-1) !== t) history.push(t)
     if (history.length > HISTORY_MAX) history.shift()
-    histPos.current = -1
+    histPos.current = { pos: -1, draft: '' }
     setText('')
     atBottom.current = true
     store.agentSend(t)
   }
 
   const recall = (dir: -1 | 1): boolean => {
-    if (!history.length) return false
-    let p = histPos.current === -1 ? (dir < 0 ? history.length - 1 : -1) : histPos.current + dir
-    if (p >= history.length) p = -1
-    if (p < -1 || (p === -1 && histPos.current === -1)) return false
-    histPos.current = Math.max(-1, p)
-    setText(histPos.current === -1 ? '' : history[histPos.current])
+    const r = recallHistory(history, histPos.current, dir, text)
+    if (!r) return false
+    histPos.current = { pos: r.pos, draft: r.draft }
+    setText(r.text)
     return true
   }
 
@@ -322,7 +323,7 @@ export function AgentPane(): React.JSX.Element {
         <span className="agent-provider" title={provider ? `${provider.name} · ${provider.baseUrl}` : undefined}>
           {provider?.name ?? 'no provider'}
         </span>
-        <ModelPicker model={cfg.model} />
+        <ModelPicker model={cfg.model} onDone={() => input.current?.focus()} />
         <span className={`agent-state is-${agent.state}`} title={agent.state === 'error' ? agent.detail : undefined}>
           {stateText(agent.state, agent.step, agent.detail)}
         </span>
@@ -342,6 +343,10 @@ export function AgentPane(): React.JSX.Element {
       <div
         ref={log}
         className="agent-log"
+        // A click that selects nothing gives the keyboard back to the input.
+        onMouseUp={() => {
+          if (window.getSelection()?.isCollapsed !== false) input.current?.focus()
+        }}
         onScroll={(e) => {
           const el = e.currentTarget
           atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
@@ -378,7 +383,7 @@ export function AgentPane(): React.JSX.Element {
           onFocus={() => store.setFocus('agent')}
           onChange={(e) => {
             setText(e.target.value)
-            histPos.current = -1
+            histPos.current = { pos: -1, draft: '' }
           }}
           onKeyDown={onKeyDown}
         />

@@ -91,14 +91,20 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
   const [original] = useState<Draft>(() => pick(store.get().config))
   const [draft, setDraft] = useState<Draft>(original)
   const [fonts, setFonts] = useState<string[]>(SUGGESTED)
-  const first = useRef<HTMLInputElement>(null)
   const [tab, setTab] = useState<'general' | 'agent'>(() => (store.settingsTab === 'agent' ? 'agent' : 'general'))
   // The agent settings saved for a connection test, and keys stored while the dialog is open: Cancel undoes both.
   const savedForTest = useRef(false)
   const keysStored = useRef(new Set<string>())
 
+  // The first control of the shown tab has the keyboard, on opening and after every tab switch (the
+  // focused control of the other tab is gone; without this the form would get no keys).
+  const form = useRef<HTMLFormElement>(null)
   useEffect(() => {
-    first.current?.focus()
+    const target = form.current?.querySelector<HTMLElement>('.settings-body input, .settings-body select, .settings-body button') ?? form.current
+    target?.focus()
+  }, [tab])
+
+  useEffect(() => {
     void installedFonts().then((list) => list.length && setFonts([...new Set([...SUGGESTED, ...list])]))
   }, [])
 
@@ -135,6 +141,8 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
 
   return (
     <form
+      ref={form}
+      tabIndex={-1}
       className="settings"
       onSubmit={(e) => {
         e.preventDefault()
@@ -198,7 +206,6 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
               <label className="settings-row">
                 <Mn>&Font</Mn>
                 <input
-                  ref={first}
                   data-accel="f"
                   className="input"
                   list="font-families"
