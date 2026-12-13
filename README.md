@@ -1,15 +1,49 @@
 <p align="center"><img src="resources/icon.png" width="96" alt=""></p>
 
-# pwshCommander
+<h1 align="center">pwshCommander</h1>
 
-A keyboard-first, two-panel file manager for Windows in the style of Total Commander, built around a real **PowerShell 7** session.
+<p align="center">
+  <a href="https://github.com/zemires/zemires-pwshCommander/actions/workflows/ci.yml"><img src="https://github.com/zemires/zemires-pwshCommander/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/zemires/zemires-pwshCommander/actions/workflows/release.yml"><img src="https://github.com/zemires/zemires-pwshCommander/actions/workflows/release.yml/badge.svg" alt="Release"></a>
+  <a href="https://github.com/zemires/zemires-pwshCommander/releases/latest"><img src="https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fpublic.zemires.io%2FpwshCommander-releases%2Fwin-x64%2Flatest.yml&query=%24.version&prefix=v&label=version&color=00b6f1" alt="Version"></a>
+</p>
 
-Two file panels sit on top and a live `pwsh` terminal sits below; the terminal takes the place of Total Commander's command line. Every action in the UI runs in that session as an ordinary command: copy, move, rename, delete, new folder, open, edit. Each one is echoed and kept in your history, so you can see, repeat and change it. Folder listings come from PowerShell too, so the panels browse any provider: the file system, but also `HKCU:`, `Cert:`, `Env:` and other PowerShell drives.
+<p align="center"><b>A new generation of file manager for Norton and Total Commander lovers.</b><br>
+PowerShell first. Keyboard first. With an intelligent agent at your side.</p>
+
+---
+
+Remember the speed of two blue panels and a function-key bar? pwshCommander brings that muscle memory into the modern Windows world, and puts a **real PowerShell 7 session** right at its heart.
+
+Two panels on top, a live `pwsh` terminal below. Every click and every key in the UI becomes an ordinary PowerShell command: copy, move, rename, delete, pack, open. You see it echoed, it lands in your history, and you can repeat it, tweak it or script it. No hidden magic, no second-class command line: **the file manager *is* your shell.**
+
+And because the panels are driven by PowerShell, they browse anything PowerShell can: your disks, zip archives, network shares, but also the registry (`HKCU:`), certificates (`Cert:`), environment variables (`Env:`) and every other PowerShell drive.
+
+Need a hand? Open the **built-in AI agent**. It sees your panels, your selection and your terminal, explains the error you just hit, finds files, and writes PowerShell for you, which runs only after you have read and approved it. Bring your own model: OpenAI, Azure OpenAI, GitHub Models, Anthropic, Ollama or any OpenAI-compatible endpoint.
+
+### Why pwshCommander?
+
+- ⌨️ **Your fingers already know it.** Total Commander's default keys work from the first second: F3–F8, Ins, Num+, Alt+F7, Ctrl+U and the rest.
+- 🐚 **PowerShell first, not bolted on.** Every action is a command you can see, learn from and reuse. Your selection is live in the session as `$sel`, `$selPaths`, `$target`…
+- 🤖 **An agent that works *with* you.** It reads, explains and proposes; you stay in control of every change.
+- ⚡ **Fast.** Listings run on a background runspace pool, so the prompt never blocks, and the panels are a virtualized list that stays smooth with huge folders.
+- 🛠️ **Yours to shape.** Keys, menus, toolbar and commands are a single PowerShell script you edit.
 
 ## Features
 
+### Classic two-panel power
+
 - **Total Commander keys** out of the box: F3–F8, Shift+F6, Ins/Space, Num+/Num-/Num*, Alt+F1/F2, Ctrl+R, Ctrl+U, Ctrl+Left/Right, Ctrl+Enter, Ctrl+P, Ctrl+F3…F6, Ctrl+D, Alt+F7 and more.
+- **Folder history** per panel, like a browser: Alt+Left/Right go back and forward, Alt+Down lists recent folders. It survives a restart.
+- **Quick filter and search**: Ctrl+S hides items that don't match a text or mask (`*.log;*.txt`). Alt+<letter> jumps to the first name starting with that text.
+- **Drag and drop** with Explorer in both directions, and **Ctrl+C / Ctrl+X / Ctrl+V** exchange files with Explorer's clipboard.
+- **Overwrite questions** done right: Overwrite, Skip, Overwrite all, Skip all, with sizes and dates side by side; also for background jobs and archives.
+- **Folder sizes** on Space, file icons, a command palette (Ctrl+Shift+P), a directory hotlist (Ctrl+D) and font settings (Ctrl+,).
+
+### PowerShell at the core
+
 - **A real terminal**: full pwsh with PSReadLine, your `$PROFILE`, colours and progress. Printable keys typed in a panel go straight to the command line.
+- **Several sessions** as terminal tabs (Ctrl+N), each with its own location and history.
 - **Your selection lives in the session** as variables you can use in any command:
 
   | Variable | Contains |
@@ -23,20 +57,37 @@ Two file panels sit on top and a live `pwsh` terminal sits below; the terminal t
   Get-FileHash -LiteralPath $selPaths
   Copy-Item $selPaths -Destination $target
   ```
-- **Keys, commands and menu in PowerShell**: every key binding, named command and right-click menu entry is defined in one editable script, `keys.ps1` (see below).
-- **Toolbar** in the title bar for functions the F-key bar doesn't show: back/forward, find files, pack/unpack, swap panels, hotlist and more. It shows icons, icons and text, or text only (Settings, or right click the toolbar), and its buttons come from `keys.ps1` like everything else.
-- **Item context menu** on right click or Shift+F10, with entries per file type. Shift+right-click, or Ctrl+Shift+F10, opens the Windows Explorer menu, and Alt+Enter shows Windows Properties.
-- **Zip archives as folders**: Enter on a `.zip` opens it like a folder, sub folders included. Copy, move, delete, rename and new folder work into, out of and inside archives. **Alt+F5** packs the selection into a zip (it proposes a name in the other panel's folder), and **Alt+F6** unpacks the selected archives. Shift+Enter in either dialog runs it as a background job.
-- **Media viewer**: F3 shows images (PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, and HEIC/HEIF and TIFF through the Windows codecs), plays video (MP4, MOV, WebM, MKV) and audio (MP3, WAV, FLAC, OGG, M4A…), also from inside zip archives. PgUp/PgDn step to the previous/next file.
-- **Syntax highlighting in the viewer**: F3 colors PowerShell, C#, TypeScript/JavaScript, JSON, XML/HTML, YAML, Markdown, Python and about twenty more languages, chosen by the file's extension.
-- **Find files** (Alt+F7): a Total Commander-style dialog searches by name masks or regex, by text (whole word, case, regex, NOT containing), with a subfolder depth, and inside zip archives. It runs `Find-PcItem` in the terminal and shows the results in a result list; they are also kept in `$found`, ready for `$found | Copy-Item …`.
+- **`Select-PcItem`** sets a panel's selection from the pipeline: `Get-ChildItem | ? Length -gt 100MB | Select-PcItem`.
 - **`Show-PcList`** shows any collection as an item list in a popup, with columns from its type's format data: `Show-PcList $found`, `Get-ChildItem -Recurse *.log | Show-PcList -Title Logs`, `Get-Process | Show-PcList`. Items with a path work as in a panel: Enter opens, F3 views, F4 edits, F5/F6 copy or move to the active panel's folder, F8 deletes, Ins/Space select, right click opens the Windows menu, and Ctrl+Enter goes to the item in the active panel. While it is open, `$sel`, `$selPaths` and `$cur` are its items.
 - **PowerShell format view**: the table button in a panel's header shows its items as PowerShell formats them: the columns of their type's table view (`Get-FormatData`), such as Mode, LastWriteTime, Length and Name for files, Name and Property (the values) for registry keys, or Thumbprint and Subject for certificates. Click it again for the normal columns. Each panel keeps its view after a restart.
-- **Quick filter and search**: Ctrl+S hides items that don't match a text or mask (`*.log;*.txt`). Alt+<letter> jumps to the first name starting with that text.
+- **Every provider**: the registry, certificates, environment, and a **Network** drive that lists computers and shares like Explorer's Network folder (WSL distributions included).
 - **Run as administrator**: when an operation fails with "access denied" (for example in `C:\Program Files`), a dialog offers to retry it as administrator. The first retry shows one UAC prompt and starts a hidden elevated PowerShell for the session; the command is typed as `Invoke-PcAdmin { … }`, and its output, errors and progress appear in the terminal as usual. An "Admin" chip in the title bar shows while the helper runs; click it (or run `Stop-PcAdmin`) to end it.
-- **Background jobs**: copy, move and delete can run as PowerShell jobs, with progress and cancel (Ctrl+J). Shift+Enter in the copy, move or delete dialog runs it as a job.
+- **Background jobs**: copy, move, delete, pack and unpack can run as PowerShell jobs, with progress and cancel (Ctrl+J). Shift+Enter in their dialogs runs them as a job.
 - **Progress bars** from `Write-Progress`, `Copy-Item`, `Invoke-WebRequest` and so on are drawn by the app.
-- **Folder sizes** on Space, file icons, a command palette (Ctrl+Shift+P), a directory hotlist (Ctrl+D) and font settings (Ctrl+,).
+
+### Intelligent agent
+
+- **A chat pane** next to or below the terminal (Ctrl+Shift+A) that knows where you are: the active folder, your selection, the terminal's recent output and the last error.
+- **"Explain the last error"** (Ctrl+Shift+E, or the ✗ Ask agent chip after a failed command) tells you what went wrong and how to fix it.
+- **Looks before it acts**: it lists folders, reads files, measures sizes, searches with `Find-PcItem`, reads `Get-Help` and navigates the panels on its own.
+- **You approve every change**: copy, move, rename, delete and scripts are shown as a card with the exact PowerShell command, checked by the parser (and PSScriptAnalyzer when installed) and tagged with risk hints. Run it, edit it, run it as a job, or dismiss it.
+- **A growing script library**: useful scripts are saved as `.ps1` files with a description, and the agent reuses them later.
+- **Prompts on keys, menus and toolbar**: `Set-PcKey F12 -Prompt 'Summarize the selected files'` puts your favourite questions one key away.
+- **Bring your own model**: OpenAI, Azure OpenAI, GitHub Models (sign in with GitHub), Anthropic, Ollama, or any OpenAI-compatible endpoint. Keys are encrypted with Windows DPAPI and never reach the UI.
+
+### View, find and archive
+
+- **Zip archives as folders**: Enter on a `.zip` opens it like a folder, sub folders included. Copy, move, delete, rename and new folder work into, out of and inside archives. **Alt+F5** packs the selection into a zip (it proposes a name in the other panel's folder), and **Alt+F6** unpacks the selected archives. Shift+Enter in either dialog runs it as a background job.
+- **Media viewer**: F3 shows images (PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, and HEIC/HEIF and TIFF through the Windows codecs), plays video (MP4, MOV, WebM, MKV) and audio (MP3, WAV, FLAC, OGG, M4A…), also from inside zip archives. PgUp/PgDn step to the previous/next file.
+- **Syntax highlighting in the viewer**: F3 colors PowerShell, C#, TypeScript/JavaScript, JSON, XML/HTML, YAML, Markdown, Python and about twenty more languages, chosen by the file's extension. Ctrl+F searches inside the text.
+- **Find files** (Alt+F7): a Total Commander-style dialog searches by name masks or regex, by text (whole word, case, regex, NOT containing), with a subfolder depth, and inside zip archives. It runs `Find-PcItem` in the terminal and shows the results in a result list; they are also kept in `$found`, ready for `$found | Copy-Item …`.
+
+### Make it yours
+
+- **Keys, commands and menu in PowerShell**: every key binding, named command, right-click menu entry and toolbar button is defined in one editable script, `keys.ps1` (see [Customise](#customise)).
+- **Toolbar** in the title bar for functions the F-key bar doesn't show: back/forward, find files, pack/unpack, swap panels, hotlist and more. It shows icons, icons and text, or text only (Settings, or right click the toolbar).
+- **Item context menu** on right click or Shift+F10, with entries per file type. Shift+right-click, or Ctrl+Shift+F10, opens the Windows Explorer menu, and Alt+Enter shows Windows Properties.
+- **Automatic updates** in the background, installed on restart.
 
 ## Requirements
 
@@ -55,7 +106,8 @@ The app keeps its settings in `%APPDATA%\pwshCommander\`:
 
 | File | Purpose |
 | --- | --- |
-| `keys.ps1` | key bindings, named commands and the item menu. Created from the default on first start, after that it is yours. |
+| `keys.ps1` | your key bindings, named commands, item menu and toolbar. It holds only your changes; the shipped defaults load first and stay up to date. |
+| `agent.md` | optional, your own instructions for the agent (Settings → Agent). |
 | `config.json` | hotlist, editor, start folders, hidden files, fonts, delete behaviour. The Settings dialog (Ctrl+,) edits the fonts, hidden files and "F8/Del deletes to Recycle Bin (Shift=directly)" (on by default; Shift+F8/Shift+Del always does the opposite). |
 | `startup.ps1` | optional, dot-sourced into the session after the app has loaded. |
 
