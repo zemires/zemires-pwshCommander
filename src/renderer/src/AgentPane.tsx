@@ -4,6 +4,7 @@ import { useStore } from './useStore'
 import { chord } from './lib/keys'
 import { fontStack } from './lib/layout'
 import { agentKeyAction, recallHistory, type AgentEntry, type HistoryPos } from './lib/agent'
+import type { Card, CardStatus } from './lib/agentChanges'
 import { parseMarkdown, type Inline } from './lib/markdown'
 import { DEFAULT_TERMINAL_FONT, FALLBACK, THEME } from './Terminal'
 
@@ -87,7 +88,134 @@ const Markdown = memo(function Markdown({ text }: { text: string }): React.JSX.E
   )
 })
 
+const CARD_STATUS: Partial<Record<CardStatus, string>> = {
+  running: 'running…',
+  ran: '✓ ran',
+  failed: '✗ failed',
+  declined: 'declined',
+  cancelled: 'cancelled',
+}
+const ROWS_SHOWN = 50
+
+/**
+ * A changing tool's card: what it does, the exact PowerShell, risk tags and analyzer warnings, then Run (Enter),
+ * Edit, Run as job, Dismiss (Esc) and "Allow changes for this chat".
+ */
+function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.Element {
+  const allow = useStore((s) => s.agentAllowChanges)
+  const runRef = useRef<HTMLButtonElement>(null)
+  const editRef = useRef<HTMLTextAreaElement>(null)
+  const waiting = card.status === 'pending' || card.status === 'editing'
+
+  useEffect(() => {
+    if (card.status === 'pending' && store.get().focus === 'agent') runRef.current?.focus()
+    if (card.status === 'editing') editRef.current?.focus()
+  }, [card.status])
+
+  const run = (job = false): void => void store.cardRun(callId, card.status === 'editing' ? editRef.current?.value : undefined, job)
+
+  return (
+    <div
+      className={`agent-card is-${card.status}`}
+      onKeyDown={(e) => {
+        // The card's keys stay here (the app's keymap must not see them).
+        e.stopPropagation()
+        if (!waiting) return
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          if (card.status === 'editing') store.cardEdit(callId, false)
+          else store.cardDecline(callId)
+        } else if (e.key === 'Enter' && e.ctrlKey && card.status === 'editing') {
+          e.preventDefault()
+          run()
+        }
+      }}
+    >
+      <div className="agent-card-title">
+        <span>{card.title}</span>
+        {CARD_STATUS[card.status] && <span className={`agent-card-status is-${card.status}`}>{CARD_STATUS[card.status]}</span>}
+      </div>
+      {card.rows.length > 0 && (
+        <div className="agent-card-rows">
+          {card.rows.slice(0, ROWS_SHOWN).map(([from, to], i) => (
+            <div key={i} className="agent-card-row">
+              <span>{from}</span>
+              <span className="agent-card-arrow">→</span>
+              <span>{to}</span>
+            </div>
+          ))}
+          {card.rows.length > ROWS_SHOWN && <div className="agent-card-more">… and {card.rows.length - ROWS_SHOWN} more</div>}
+        </div>
+      )}
+      {card.status === 'editing' ? (
+        <textarea
+          ref={editRef}
+          className="agent-card-edit"
+          defaultValue={card.script}
+          spellCheck={false}
+          rows={Math.min(14, card.script.split('\n').length + 1)}
+          aria-label="Edit the command (Ctrl+Enter runs it)"
+        />
+      ) : (
+        <CodeBlock lang="ps1" text={card.script} />
+      )}
+      {card.tags.length > 0 && (
+        <div className="agent-card-tags">
+          {card.tags.map((t) => (
+            <span key={t} className="agent-card-tag">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
+      {[...card.errors.map((t) => ['is-error', t]), ...card.warnings.map((t) => ['is-warning', t])].map(([c, t], i) => (
+        <div key={i} className={`agent-card-issue ${c}`}>
+          {c === 'is-error' ? '✗ ' : '⚠ '}
+          {t}
+        </div>
+      ))}
+      {card.note && !waiting && <div className="agent-card-note">{card.note}</div>}
+      {waiting && (
+        <div className="agent-card-actions">
+          <button ref={runRef} className="agent-card-button is-primary" disabled={card.errors.length > 0 && card.status !== 'editing'} onClick={() => run()}>
+            Run{card.status === 'editing' ? ' (Ctrl+Enter)' : ''}
+          </button>
+          {card.status === 'pending' ? (
+            <button className="agent-card-button" onClick={() => store.cardEdit(callId)}>
+              Edit
+            </button>
+          ) : (
+            <button className="agent-card-button" onClick={() => store.cardEdit(callId, false)}>
+              Undo edit
+            </button>
+          )}
+          {card.job && card.status === 'pending' && (
+            <button className="agent-card-button" title="Start-PcJob: runs in the background, with progress in the jobs list" onClick={() => run(true)}>
+              Run as job
+            </button>
+          )}
+          <button className="agent-card-button" title="Esc. Or type why in the input below." onClick={() => store.cardDecline(callId)}>
+            Dismiss
+          </button>
+          <label className="agent-card-allow" title="Changing tools run without asking until /clear or a new conversation">
+            <input type="checkbox" checked={allow} onChange={(e) => store.setAgentAllowChanges(e.target.checked)} />
+            Allow changes for this chat
+          </label>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Entry({ e }: { e: AgentEntry }): React.JSX.Element {
+  if (e.card && e.callId) {
+    return (
+      <div className="agent-entry is-tool has-card">
+        <div>· {e.text}</div>
+        <CardView callId={e.callId} card={e.card} />
+      </div>
+    )
+  }
   switch (e.kind) {
     case 'user':
       return (
@@ -344,7 +472,9 @@ export function AgentPane(): React.JSX.Element {
         ref={log}
         className="agent-log"
         // A click that selects nothing gives the keyboard back to the input.
-        onMouseUp={() => {
+        onMouseUp={(e) => {
+          // Not from a card's buttons or edit box: they keep the keyboard.
+          if (e.target instanceof Element && e.target.closest('.agent-card-actions, .agent-card-edit')) return
           if (window.getSelection()?.isCollapsed !== false) input.current?.focus()
         }}
         onScroll={(e) => {
@@ -379,7 +509,7 @@ export function AgentPane(): React.JSX.Element {
           style={{ overflowY: text.split('\n').length > 8 ? 'auto' : 'hidden' }}
           value={text}
           spellCheck={false}
-          placeholder={running ? 'working… (Ctrl+C stops)' : 'Ask the agent'}
+          placeholder={agent.state === 'approval' ? 'a change waits: Run or Dismiss it, or type why not' : running ? 'working… (Ctrl+C stops)' : 'Ask the agent'}
           onFocus={() => store.setFocus('agent')}
           onChange={(e) => {
             setText(e.target.value)
