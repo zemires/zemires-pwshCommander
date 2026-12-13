@@ -63,8 +63,9 @@ export function App(): React.JSX.Element {
   const listFontFamily = useStore((s) => s.config.listFontFamily)
   const listFontSize = useStore((s) => s.config.listFontSize)
   const showIcons = useStore((s) => s.config.showIcons)
+  const location = useStore((s) => s[s.active].path)
   const panelsRef = useRef<HTMLDivElement>(null)
-  const m = listMetrics(listFontSize, showIcons)
+  const m =listMetrics(listFontSize, showIcons)
   const listVars = {
     '--cols': m.columns,
     '--row-h': `${m.row}px`,
@@ -110,6 +111,11 @@ export function App(): React.JSX.Element {
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
+
+  // The window title is the active panel's location (Electron follows document.title).
+  useEffect(() => {
+    document.title = location || 'pwshCommander'
+  }, [location])
 
   // Panels own keyboard focus whenever the terminal does not (and the jobs dropdown, the item menu and
   // the list popup are closed).
