@@ -147,6 +147,21 @@ describe('PwshSession + bridge', () => {
     expect((await loc).path).toBe(sub)
   }, 20000)
 
+  it('redraws the prompt after a silent request when PSReadLine’s prompt row lies below the buffer', async () => {
+    // As after the terminal got shorter before PSReadLine noticed: InvokePrompt() would throw.
+    await s.request('run', {
+      kind: 'silent',
+      script:
+        "$t = [Microsoft.PowerShell.PSConsoleReadLine]; $f = [Reflection.BindingFlags]'NonPublic,Static,Instance'; " +
+        '$rl = $t.GetField(\'_singleton\', $f).GetValue($null); $t.GetField(\'_initialY\', $f).SetValue($rl, [Console]::BufferHeight + 3)',
+    })
+    const r = await s.request('run', {
+      kind: 'typed',
+      script: "if ($Error | Where-Object { \"$_\" -match 'InvokePrompt' }) { throw 'InvokePrompt failed' }",
+    })
+    expect(r?.success).toBe(true)
+  }, 20000)
+
   it('runs a typed command as if the user typed it, with selection variables', async () => {
     const target = join(dir, 'out.txt')
     s.setSelection(

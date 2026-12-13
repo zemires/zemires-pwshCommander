@@ -86,7 +86,35 @@ function global:__PwshCmd_OnWake {
         [Microsoft.PowerShell.PSConsoleReadLine]::Insert([PwshCommander.Bridge.Engine]::TakeSavedBuffer())
         [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor)
     }
-    if ($redraw) { [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt() }
+    if ($redraw) { __PwshCmd_Redraw }
+}
+
+# Redraws the prompt after a silent request (cd). PSReadLine redraws at the row where it last drew the prompt; when
+# the terminal got shorter and PSReadLine has not noticed yet, that row lies below the buffer and InvokePrompt
+# throws ("…less than the console's buffer size… 'top'"). Then the prompt is drawn again on the cursor's row,
+# which the console kept on the same text.
+function global:__PwshCmd_Redraw {
+    try {
+        [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt()
+        return
+    }
+    catch {
+        if ($_.Exception -isnot [System.ArgumentOutOfRangeException] -and
+            $_.Exception.InnerException -isnot [System.ArgumentOutOfRangeException]) { throw }
+        # Handled here: keep it out of $Error, which the agent reads for the last error.
+        if ($global:Error.Count -and [object]::ReferenceEquals($global:Error[0].Exception, $_.Exception)) { $global:Error.RemoveAt(0) }
+    }
+    $line = $null; $cursor = 0
+    [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+    $width = [Math]::Max(1, [Console]::BufferWidth)
+    # Rows the input before the cursor takes (prompt width unknown: lines and their wraps only).
+    $rows = 0
+    foreach ($l in $line.Substring(0, [Math]::Min($cursor, $line.Length)).Split("`n")) { $rows += [Math]::Floor($l.Length / $width) + 1 }
+    $extra = (Get-PSReadLineOption).ExtraPromptLineCount
+    $y = [Math]::Min([Math]::Max(0, [Console]::CursorTop - ($rows - 1) - $extra), [Console]::BufferHeight - 1)
+    [Console]::SetCursorPosition(0, $y)
+    [Console]::Write("`e[J")
+    [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null, $y)
 }
 
 Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F24' -BriefDescription 'pwshCommander' -Description 'pwshCommander bridge wake-up (internal)' -ScriptBlock {
