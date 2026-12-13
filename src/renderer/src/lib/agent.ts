@@ -2,6 +2,8 @@
 // message, slash commands, keys and provider helpers. Unit-tested in agent.test.ts.
 
 import type { AgentEvent, AgentProvider, AgentState, ProviderKind, Usage } from '@shared/agent'
+import type { LastError } from '@shared/protocol'
+import { formatLastError } from './agentTools'
 import { TERMINAL_KEYS } from './keys'
 
 export type AgentEntryKind = 'user' | 'assistant' | 'tool' | 'error' | 'note'
@@ -10,6 +12,8 @@ export interface AgentEntry {
   id: number
   kind: AgentEntryKind
   text: string
+  /** A tool entry's call, so its result summary lands on it (toolSummary). */
+  callId?: string
 }
 
 export interface AgentView {
@@ -54,7 +58,11 @@ export function reduceAgent(v: AgentView, e: AgentEvent): AgentView {
       return { ...addEntry(v, 'assistant', e.delta), streaming: true }
     }
     case 'tool':
-      return addEntry(v, 'tool', `${e.call.name} ${shortArgs(e.call.args)}`.trim())
+      return {
+        ...v,
+        entries: [...v.entries, { id: nextId++, kind: 'tool', text: `${e.call.name} ${shortArgs(e.call.args)}`.trim(), callId: e.call.id }],
+        streaming: false,
+      }
     case 'done':
       return { ...v, usage: e.usage ?? v.usage, streaming: false }
     case 'state': {
@@ -171,4 +179,35 @@ export function newProviderId(kind: ProviderKind, existing: AgentProvider[]): st
   let n = 2
   while (ids.has(`${kind}-${n}`)) n++
   return `${kind}-${n}`
+}
+
+/** Adds a tool's result summary to its entry ("list_dir C:\x → 12 items"). */
+export function toolSummary(v: AgentView, callId: string, summary: string): AgentView {
+  const i = v.entries.findIndex((e) => e.callId === callId)
+  if (i < 0) return v
+  const entries = [...v.entries]
+  entries[i] = { ...entries[i], text: `${entries[i].text} → ${summary}` }
+  return { ...v, entries }
+}
+
+/** The last n lines of a terminal, with trailing spaces and the empty lines at the end dropped. */
+export function terminalTail(lines: readonly string[], n: number): string {
+  const trimmed = lines.map((l) => l.trimEnd())
+  let end = trimmed.length
+  while (end > 0 && !trimmed[end - 1]) end--
+  return n > 0 ? trimmed.slice(Math.max(0, end - n), end).join('\n') : ''
+}
+
+/** The message /explain, the error chip and Ctrl+Shift+E send. */
+export function explainPrompt(e: LastError, tail: string): string {
+  return [
+    'Explain why my last command failed and propose a fix.',
+    '',
+    formatLastError(e),
+    '',
+    'Terminal (last lines):',
+    '```',
+    tail,
+    '```',
+  ].join('\n')
 }
