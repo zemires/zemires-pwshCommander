@@ -225,6 +225,34 @@ Each terminal starts with one line from `init.ps1` (source: `bridge/PwshCommande
 
 `%APPDATA%\pwshCommander\startup.ps1` is dot-sourced into the session after the bridge loads. Your normal `$PROFILE` loads too.
 
+## Agent
+
+Design: `docs/superpowers/specs/2026-12-13-agent-design.md` (phases 1–5; tools, cards and Copilot sign-in come in later phases).
+
+- **Main** (`src/main/agent/`) owns the network and the keys.
+  - `service.ts` (`AgentService`) runs one conversation, `loop.ts` (`AgentChat`): steps, cancel, reset (a generation counter, so an unwinding run never writes into a new conversation), trimming.
+  - Providers: `providers/openai.ts` (OpenAI, Azure, GitHub Models, Ollama, OpenAI-compatible) and `providers/anthropic.ts`, over SSE (`sse.ts`), with `redirect: 'error'`. Endpoints must be https, or http on loopback (`checkEndpoint`).
+  - Keys: `secrets.ts` → `%APPDATA%\pwshCommander\secrets.json`, encrypted with `safeStorage` (DPAPI). The renderer can only set (`agentSetSecret`, '' deletes) and ask which exist (`agentSecretStatus`).
+  - System prompt (`prompt.ts`): the shipped `resources/agent/instructions.md` (extra resource `agent`), then the user's `%APPDATA%\pwshCommander\agent.md`, then the turn's state text from the renderer (`lib/agent.ts` `agentContext`).
+  - A renderer reload (`IPC.start`) resets the agent.
+- **Config** (`src/shared/agent.ts`): `agent` (providers, provider, model, maxSteps, temperature, errorHint; `parseAgentConfig`), `agentDock` (`right` | `bottom` | `hidden`), `agentSize` (share of the terminal row).
+- **IPC**: `agentSend(text, context)`, `agentCancel`, `agentReset`, `agentToolResult`, the `agentEvent` stream (`state`, `text`, `tool`, `done`), `agentModels`, `agentTest`, `agentSetSecret`, `agentSecretStatus`, `openAgentInstructions`, `agentInstructionsPath`. Until tools exist, the store answers every tool call with "Tool not available yet."
+- **Renderer**: `store/agent.ts` (send with slash commands `/clear` `/model` `/provider` `/help`, events → `state.agent` through `lib/agent.ts` `reduceAgent`, dock, size, model and provider choice) and `AgentPane.tsx`.
+  - The pane has the terminal's font and palette (`THEME`/`FALLBACK` exported from `Terminal.tsx`) and a status line: dot, provider, model menu, state, tokens, Stop, New, dock buttons, Close.
+  - The transcript renders Markdown from `lib/markdown.ts` as React elements. Code blocks are highlighted lazily, like the viewer.
+  - Input: Enter sends, Up/Down recall, Esc → panels, Ctrl+C stops. Keys from `agentKeyAction` (`TERMINAL_KEYS`, and `toggleTerminal`/`toggleAgent`/`newSession`/`settings`/`commandPalette` bindings) still dispatch.
+- **Layout** (`App.tsx`): the terminal grid row is `.term-row.dock-<dock>`: Terminal, `.agent-splitter`, AgentPane. The splitter drags `agentSize`, which is saved on mouse up.
+- **Focus** gains `'agent'`; Ctrl+O cycles panels → terminal → agent (`nextFocus`). Actions:
+  - `toggleAgent` (Ctrl+Shift+A, in `IN_TERMINAL` too): open at the last dock, focus, or close.
+  - `agentDockRight`, `agentDockBottom`, `agentNewChat`, `agentSettings`, `editAgentInstructions`, `viewAgentInstructions`.
+- **Settings** has General and Agent tabs (Ctrl+Tab; `store.settingsTab`). The Agent tab is `SettingsAgent.tsx`:
+  - providers: add (no Copilot yet), remove, name, base URL, Azure deployment/api-version
+  - write-only key field
+  - Test: saves the providers first, because main tests the saved config. Cancel restores them.
+  - provider in use, model (datalist from the test), max steps, temperature, the error hint, and the instructions buttons
+  - Removing a provider (on Save), or cancelling after storing a key for a new one, deletes that key.
+- Driving the built app for a check writes the real `%APPDATA%\pwshCommander` (Electron ignores an `APPDATA` override): back up config.json first.
+
 ## Design system
 
 Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are copied from `D:\zemires\zemires-design-authority`, so copy updates over rather than referencing that repo.

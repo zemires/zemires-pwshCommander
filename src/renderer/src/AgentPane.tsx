@@ -370,6 +370,8 @@ export function AgentPane(): React.JSX.Element {
         <textarea
           ref={input}
           rows={Math.min(8, text.split('\n').length)}
+          // Grows with its lines; scrolls (and shows a scroll bar) only past 8.
+          style={{ overflowY: text.split('\n').length > 8 ? 'auto' : 'hidden' }}
           value={text}
           spellCheck={false}
           placeholder={running ? 'working… (Ctrl+C stops)' : 'Ask the agent'}
