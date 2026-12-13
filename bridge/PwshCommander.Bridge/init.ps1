@@ -45,12 +45,14 @@ function global:PSConsoleHostReadLine {
     Microsoft.PowerShell.Core\Set-StrictMode -Off
     # Jobs started by the last command (Start-PcJob, Start-ThreadJob, &) show up in the jobs dropdown.
     try { [PwshCommander.Bridge.Jobs]::Sync(@(Microsoft.PowerShell.Core\Get-Job)) } catch { }
-    [PwshCommander.Bridge.Engine]::EnterReadLine($lastRunStatus, $ExecutionContext.SessionState.Path.CurrentLocation.Path, $global:Error)
+    # The last history entry tells whether a command ran; with $global:Error it gives the agent the last error.
+    $lastHistory = Microsoft.PowerShell.Core\Get-History -Count 1
+    [PwshCommander.Bridge.Engine]::EnterReadLine($lastRunStatus, $ExecutionContext.SessionState.Path.CurrentLocation.Path, $global:Error, $lastHistory, [int]$global:LASTEXITCODE)
     try {
         [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($host.Runspace, $ExecutionContext, $lastRunStatus)
     }
     finally {
-        [PwshCommander.Bridge.Engine]::ExitReadLine()
+        [PwshCommander.Bridge.Engine]::ExitReadLine($(if ($global:Error.Count) { $global:Error[0] }))
     }
 }
 

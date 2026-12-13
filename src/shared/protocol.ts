@@ -215,6 +215,52 @@ export interface BridgeOps {
   }
   /** The answer to an `overwrite` question; sent by main to the session that asked (IPC.overwriteAnswer). */
   overwrite: { args: { ask: string; answer: OverwriteAnswer }; reply: Record<string, never> }
+  /** Find-PcItem in the background lane (the agent's find_items): at most max results (default 200), more = there were more. */
+  find: { args: FindArgs; reply: { items: FindHit[]; more: boolean } }
+  /** A command's syntax and Get-Help -Full text (at most 20 000 chars); fails when there is no such command. */
+  help: { args: { name: string }; reply: { name: string; kind: string; text: string } }
+  /** The syntax of every pwshCommander cmdlet and helper function, for the agent's system prompt. */
+  agentCaps: { args: Record<string, never>; reply: { cmdlets: string } }
+}
+
+/** Find-PcItem's parameters, as the find op takes them. */
+export interface FindArgs {
+  paths: string[]
+  names?: string[]
+  exclude?: string[]
+  regex?: boolean
+  depth?: number
+  text?: string
+  textRegex?: boolean
+  caseSensitive?: boolean
+  wholeWord?: boolean
+  notContaining?: boolean
+  archives?: boolean
+  files?: boolean
+  dirs?: boolean
+  max?: number
+}
+
+/** One find result: path (a zip entry's virtual path inside archives), container, size (-1 for folders), last write (unix ms). */
+export interface FindHit {
+  p: string
+  d: boolean
+  s: number
+  m: number
+}
+
+/** The newest error of the last command, sent with the prompt that follows it (each field at most 4000 chars). */
+export interface LastError {
+  message: string
+  /** The exception's type name. */
+  type: string
+  category: string
+  /** FullyQualifiedErrorId. */
+  id: string
+  /** The command line it came from (InvocationInfo.Line). */
+  line: string
+  position: string
+  stack: string
 }
 export type BridgeOp = keyof BridgeOps
 
@@ -244,7 +290,8 @@ export interface OverwriteEvent {
 /** Unsolicited events from the bridge. */
 export type BridgeEvent =
   | { t: 'hello'; pid: number; psVersion: string; location: string }
-  | { t: 'prompt'; location: string; success: boolean }
+  /** lastError: the last command's newest error (none when it had none). */
+  | { t: 'prompt'; location: string; success: boolean; lastError?: LastError | null }
   | { t: 'busy' }
   /** The 10 most recent jobs, sent whenever their state or progress changes. */
   | { t: 'jobs'; jobs: JobInfo[] }
