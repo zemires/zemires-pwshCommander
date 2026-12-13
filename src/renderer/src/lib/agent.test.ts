@@ -11,6 +11,9 @@ import {
   recallHistory,
   reduceAgent,
   removedProviders,
+  explainPrompt,
+  terminalTail,
+  toolSummary,
   type ContextInfo,
 } from './agent'
 import { parseInline, parseMarkdown } from './markdown'
@@ -205,5 +208,36 @@ describe('parseMarkdown', () => {
       { t: 'code', text: '-Force' },
     ])
     expect(parseInline('a `open')).toEqual([{ t: 'text', text: 'a `open' }])
+  })
+})
+
+describe('tool entries', () => {
+  it('keep the call id, and a summary is added to that entry', () => {
+    let v = reduceAgent(emptyAgentView(), { t: 'tool', call: { id: 'c1', name: 'list_dir', args: '{"path":"C:\\\\x"}' } })
+    v = reduceAgent(v, { t: 'tool', call: { id: 'c2', name: 'read_file', args: '{"path":"a"}' } })
+    expect(v.entries.map((e) => e.callId)).toEqual(['c1', 'c2'])
+    v = toolSummary(v, 'c1', '3 items')
+    expect(v.entries.map((e) => e.text)).toEqual(['list_dir C:\\x → 3 items', 'read_file a'])
+    expect(toolSummary(v, 'nope', 'x')).toBe(v)
+  })
+})
+
+describe('terminalTail', () => {
+  it('drops trailing blank lines and keeps the last n', () => {
+    expect(terminalTail(['a', 'b  ', 'c', '', '   ', ''], 2)).toBe('b\nc')
+    expect(terminalTail(['', ''], 5)).toBe('')
+    expect(terminalTail(['x'], 0)).toBe('')
+  })
+})
+
+describe('explainPrompt', () => {
+  it('asks about the error with the terminal tail', () => {
+    const text = explainPrompt(
+      { message: 'boom', type: '', category: '', id: '', line: 'Do-It', position: '', stack: '' },
+      'PS C:\\> Do-It\nboom',
+    )
+    expect(text).toContain('Explain why my last command failed')
+    expect(text).toContain('Command: Do-It\nError: boom')
+    expect(text).toContain('```\nPS C:\\> Do-It\nboom\n```')
   })
 })

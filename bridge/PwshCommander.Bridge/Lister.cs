@@ -31,7 +31,7 @@ internal sealed class Lister : IDisposable
         $parent = if ($path -match '^\\\\([^\\]+)\\[^\\]+\\?$') { 'Network:\' + $Matches[1] }
             elseif ($r.Provider.Name -eq 'Network' -and $path -match '^Network:\\[^\\]+\\?$') { 'Network:\' }
             else { Split-Path -Path $path -Parent }
-        $items = @(Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue -ErrorVariable gciErr)
+        $items = @(Microsoft.PowerShell.Management\Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue -ErrorVariable gciErr)
         [pscustomobject]@{
             Path     = $path
             Provider = $r.Provider.Name
@@ -61,6 +61,8 @@ internal sealed class Lister : IDisposable
         iss.ThreadOptions = PSThreadOptions.ReuseThread;
         // The main session gets it by importing the bridge module (init.ps1); the pool lists it too.
         iss.Providers.Add(new SessionStateProviderEntry(NetworkProvider.ProviderName, typeof(NetworkProvider), null));
+        // The module's cmdlets (Find-PcItem for the agent's find, and their syntax and help).
+        foreach (var (name, type) in AgentOps.Cmdlets()) iss.Commands.Add(new SessionStateCmdletEntry(name, type, null));
         _pool = RunspaceFactory.CreateRunspacePool(iss);
         _pool.SetMinRunspaces(1);
         _pool.SetMaxRunspaces(4);
@@ -70,6 +72,29 @@ internal sealed class Lister : IDisposable
     public void WarmUp()
     {
         try { List(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)); } catch { /* best effort */ }
+    }
+
+    /// <summary>
+    /// Runs whatever <paramref name="build"/> adds, in the pool; throws the first error when there is no output.
+    /// Past <paramref name="timeout"/> the pipeline is stopped, so it gives its runspace back to the listings.
+    /// </summary>
+    internal Collection<PSObject> Invoke(Action<PowerShell> build, TimeSpan timeout)
+    {
+        using var ps = PowerShell.Create();
+        ps.RunspacePool = _pool;
+        build(ps);
+        var output = new PSDataCollection<PSObject>();
+        var run = ps.BeginInvoke<PSObject, PSObject>(null, output);
+        if (!run.AsyncWaitHandle.WaitOne(timeout))
+        {
+            ps.Stop();
+            throw new TimeoutException($"The search was stopped after {timeout.TotalSeconds:0.#} s: narrow it (folders, names, depth).");
+        }
+        ps.EndInvoke(run);
+        var result = new Collection<PSObject>(output.ToList());
+        if (ps.HadErrors && result.Count == 0 && ps.Streams.Error.Count > 0)
+            throw ps.Streams.Error[0].Exception;
+        return result;
     }
 
     private Collection<PSObject> Run(string script, params object[] args)

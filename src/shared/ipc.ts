@@ -1,7 +1,7 @@
 import type { BridgeEvent, BridgeOp, BridgeOps, IconRequest, OverwriteAnswer, PanelSnapshot } from './protocol'
 import type { Config } from './config'
 import type { UpdateState } from './update'
-import type { AgentEvent } from './agent'
+import type { AgentEvent, Capabilities } from './agent'
 
 export const IPC = {
   start: 'session:start',
@@ -41,6 +41,7 @@ export const IPC = {
   agentSecretStatus: 'agent:secretStatus',
   openAgentInstructions: 'agent:openInstructions',
   agentInstructionsPath: 'agent:instructionsPath',
+  agentSetCaps: 'agent:setCaps',
 } as const
 
 /** Versions shown in the About dialog. */
@@ -207,4 +208,6 @@ export interface PcApi {
   openAgentInstructions(): Promise<void>
   /** The shipped instructions.md, for the viewer. */
   agentInstructionsPath(): Promise<string>
+  /** What pwshCommander offers (its cmdlets, keys.ps1 commands, UI actions), for the agent's system prompt. */
+  agentSetCaps(caps: Capabilities): void
 }

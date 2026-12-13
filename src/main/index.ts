@@ -8,6 +8,8 @@ import { handleMediaScheme, registerMediaScheme } from './media'
 import { Updater } from './updater'
 import { ConfigFiles, writeFileAtomic } from './configFiles'
 import { AgentService } from './agent/service'
+import type { Capabilities } from '../shared/agent'
+import { READ_TOOLS } from '../shared/agentTools'
 import { SecretStore } from './agent/secrets'
 import * as v from './ipcGuard'
 import { IPC, type AppInfo } from '../shared/ipc'
@@ -332,12 +334,19 @@ const secrets = new SecretStore(join(files.dir, 'secrets.json'), {
 
 const agentDefaultInstructions = (): string => join(resourcesDir(), 'agent', 'instructions.md')
 
+// The renderer composes the list of commands (bridge cmdlets, keys.ps1 commands, UI actions) and sends it.
+let agentCaps: Capabilities | undefined
+
 const agent = new AgentService({
   secrets,
   config: () => files.loadConfig().agent,
   instructionsPaths: () => ({ def: agentDefaultInstructions(), user: agentUserInstructions }),
   emit: (e) => win?.webContents.send(IPC.agentEvent, e),
+  tools: () => READ_TOOLS,
+  capabilities: () => agentCaps,
 })
+
+on(IPC.agentSetCaps, ([caps]) => tuple(v.agentCaps(caps)), (caps) => (agentCaps = caps))
 
 handle(
   IPC.agentSend,

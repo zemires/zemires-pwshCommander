@@ -123,6 +123,18 @@ public static class Engine
         },
         // The answer to an overwrite question (Overwrite.Ask), from the dialog; the asking thread is waiting.
         ["overwrite"] = m => Task.FromResult<object?>(Overwrite.Answer(Str(m, "ask"), Str(m, "answer"))),
+        // The agent's lookups (AgentOps), in the background lane.
+        ["find"] = m =>
+        {
+            var args = m.Clone();
+            return Background(() => AgentOps.Find(_lister!, args));
+        },
+        ["help"] = m =>
+        {
+            var name = Str(m, "name");
+            return Background(() => AgentOps.Help(name));
+        },
+        ["agentCaps"] = _ => Background(() => AgentOps.Caps()),
     };
 
     /// <summary>Requests for the main runspace: queued for the pipeline thread, which replies (init.ps1, EnterReadLine).</summary>
@@ -245,8 +257,20 @@ public static class Engine
 
     /// <param name="errors">$global:Error: errors newer than the marker taken when the command was typed tell
     /// whether it failed with "access denied", so the app can offer to retry it as administrator.</param>
-    public static void EnterReadLine(bool lastRunStatus, string location, System.Collections.IList? errors = null)
+    /// <param name="history">Get-History -Count 1: a new id means a command ran (an empty line adds none).</param>
+    /// <param name="exitCode">$LASTEXITCODE, for a failed native program.</param>
+    public static void EnterReadLine(bool lastRunStatus, string location, System.Collections.IList? errors = null,
+        object? history = null, object? lastExitCode = null)
     {
+        var h = (history is PSObject hp ? hp.BaseObject : history) as Microsoft.PowerShell.Commands.HistoryInfo;
+        var historyId = h?.Id ?? 0;
+        // The first prompt (after the profile) reports nothing.
+        var ran = _historyId is { } previous && historyId != previous;
+        _historyId = historyId;
+        // $LASTEXITCODE is whatever the user put there: only an integer counts.
+        var exitCode = LanguagePrimitives.TryConvertTo<int>(lastExitCode is PSObject ep ? ep.BaseObject : lastExitCode, out var code) ? code : 0;
+        var lastError = AgentOps.LastError(lastRunStatus, ran, errors, _runMarker, h?.CommandLine, exitCode);
+        _runMarker = null;
         if (_pendingTypedId is { } id)
         {
             _pendingTypedId = null;
@@ -257,13 +281,15 @@ public static class Engine
         _inReadLine = true;
         Progress.Clear();
         location = Paths.Plain(location);
-        _pipe?.TrySend(new { t = "prompt", location, success = lastRunStatus });
+        _pipe?.TrySend(new { t = "prompt", location, success = lastRunStatus, lastError });
         if (!Queue.IsEmpty || _savedBuffer is not null) { _wakePending = false; Wake(); }
     }
 
-    public static void ExitReadLine()
+    /// <param name="newestError">$global:Error[0] as the accepted line starts (errors after it are its own).</param>
+    public static void ExitReadLine(object? newestError = null)
     {
         _inReadLine = false;
+        _runMarker = newestError is PSObject p ? p.BaseObject : newestError;
         _pipe?.TrySend(new { t = "busy" });
     }
 
@@ -280,6 +306,8 @@ public static class Engine
     }
 
     private static object? _errorMarker;
+    private static object? _runMarker;
+    private static long? _historyId;
 
     /// <summary>Whether any error newer than <paramref name="marker"/> ($Error is newest first) is "access denied".</summary>
     internal static bool Denied(System.Collections.IList? errors, object? marker)

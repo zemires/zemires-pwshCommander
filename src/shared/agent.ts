@@ -110,6 +110,16 @@ export interface ToolCall {
   args: string
 }
 
+/**
+ * What pwshCommander offers, for the system prompt: the syntax of its cmdlets (bridge op agentCaps), the
+ * commands of keys.ps1 and the UI actions. Composed by the renderer once per run, sent with agentSetCaps.
+ */
+export interface Capabilities {
+  cmdlets: string
+  commands: string
+  actions: string
+}
+
 export interface ToolSpec {
   name: string
   description: string

@@ -40,6 +40,9 @@ export const REQUEST_TIMEOUTS: Partial<Record<BridgeOp, number | null>> = {
   // A Network: listing waits for the first scan (up to 60 s); shares and zips on slow links.
   list: 120_000,
   read: 60_000,
+  // The agent's find over large trees (text search reads every file); the capability list starts a runspace.
+  find: 120_000,
+  agentCaps: 60_000,
   // Extracting a big zip entry or decoding a large image.
   media: 300_000,
   // A whole drive.

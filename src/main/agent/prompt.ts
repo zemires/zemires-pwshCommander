@@ -3,12 +3,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 
-/** Preformatted blocks generated from the running session (bridge op agentCaps, Phase 3). */
-export interface Capabilities {
-  cmdlets: string
-  commands: string
-  actions: string
-}
+import type { Capabilities } from '../../shared/agent'
 
 export function buildSystemPrompt(o: { instructions: string; overlay: string; caps?: Capabilities; context: string }): string {
   const parts = [o.instructions.trim()]

@@ -227,24 +227,34 @@ Each terminal starts with one line from `init.ps1` (source: `bridge/PwshCommande
 
 ## Agent
 
-Design: `docs/superpowers/specs/2026-12-13-agent-design.md` (phases 1–5; tools, cards and Copilot sign-in come in later phases).
+Design: `docs/superpowers/specs/2026-12-13-agent-design.md` (phases 1–5; changing tools with confirmation cards, and Copilot sign-in, come in later phases).
 
 - **Main** (`src/main/agent/`) owns the network and the keys.
   - `service.ts` (`AgentService`) runs one conversation, `loop.ts` (`AgentChat`): steps, cancel, reset (a generation counter, so an unwinding run never writes into a new conversation), trimming.
   - Providers: `providers/openai.ts` (OpenAI, Azure, GitHub Models, Ollama, OpenAI-compatible) and `providers/anthropic.ts`, over SSE (`sse.ts`), with `redirect: 'error'`. Endpoints must be https, or http on loopback (`checkEndpoint`).
   - Keys: `secrets.ts` → `%APPDATA%\pwshCommander\secrets.json`, encrypted with `safeStorage` (DPAPI). The renderer can only set (`agentSetSecret`, '' deletes) and ask which exist (`agentSecretStatus`).
-  - System prompt (`prompt.ts`): the shipped `resources/agent/instructions.md` (extra resource `agent`), then the user's `%APPDATA%\pwshCommander\agent.md`, then the turn's state text from the renderer (`lib/agent.ts` `agentContext`).
+  - System prompt (`prompt.ts`): the shipped `resources/agent/instructions.md` (extra resource `agent`), then "Available commands" (the `Capabilities` the renderer sent with `agentSetCaps`), then the user's `%APPDATA%\pwshCommander\agent.md`, then the turn's state text from the renderer (`lib/agent.ts` `agentContext`).
+  - Tools: main offers `READ_TOOLS` (`src/shared/agentTools.ts`); each call goes out as `{t:'tool'}` and waits for `agentToolResult`.
   - A renderer reload (`IPC.start`) resets the agent.
 - **Config** (`src/shared/agent.ts`): `agent` (providers, provider, model, maxSteps, temperature, errorHint; `parseAgentConfig`), `agentDock` (`right` | `bottom` | `hidden`), `agentSize` (share of the terminal row).
-- **IPC**: `agentSend(text, context)`, `agentCancel`, `agentReset`, `agentToolResult`, the `agentEvent` stream (`state`, `text`, `tool`, `done`), `agentModels`, `agentTest`, `agentSetSecret`, `agentSecretStatus`, `openAgentInstructions`, `agentInstructionsPath`. Until tools exist, the store answers every tool call with "Tool not available yet."
-- **Renderer**: `store/agent.ts` (send with slash commands `/clear` `/model` `/provider` `/help`, events → `state.agent` through `lib/agent.ts` `reduceAgent`, dock, size, model and provider choice) and `AgentPane.tsx`.
+- **IPC**: `agentSend(text, context)`, `agentCancel`, `agentReset`, `agentToolResult`, the `agentEvent` stream (`state`, `text`, `tool`, `done`), `agentModels`, `agentTest`, `agentSetSecret`, `agentSecretStatus`, `openAgentInstructions`, `agentInstructionsPath`, `agentSetCaps` (`ipcGuard.agentCaps`: three strings of at most 100 000 chars).
+- **Read-only tools** run without asking (`store/agent.ts` `runAgentTool`; `lib/agentTools.ts` parses the arguments with defaults and limits, resolves relative paths against the active panel and formats results as plain text; errors go back as `Error: …`; a result from an earlier conversation or message, by `agentGen`, is dropped). The transcript's tool line gets a summary (`toolSummary`).
+  - `get_context` (the turn's state text), `list_dir` (`list`, ≤ 500), `read_file` (`read`, ≤ 100 000 bytes), `dir_size` (`dirSize`), `get_help`, `find_items`.
+  - `read_terminal`: the active session's xterm buffer, wrapped rows joined (`attachTerminal`'s reader, `store.terminalText`, `terminalTail`), ≤ 400 lines.
+  - `get_last_error`: the active session's `lastError`.
+  - Bridge ops (`AgentOps.cs`, background lane; renderer ops): `find` runs `Find-PcItem` in the pool, which has the module's cmdlets (`AgentOps.Cmdlets`), with `Select-Object -First max+1` for `more`; the pipeline is stopped after `timeoutMs` (default 100 s, under the op's 120 s), so it gives its runspace back to the listings. `help` (only names matching `^[\w-]+$`; cmdlets, functions, aliases) gives `Get-Command -Syntax` and `Get-Help -Full` text (≤ 20 000 chars; aliases resolved; functions of the user's session are not seen); `agentCaps` the syntax of the module's cmdlets plus `Start-PcJob` and `Remove-ItemToRecycleBin` (defined from init.ps1/helpers.ps1 only to format them), cached. Both run in a runspace of their own, disposed afterwards (`AgentOps.Isolated`), so modules they load never reach the listing pool; `ListScript` module-qualifies `Get-ChildItem`.
+  - Capabilities: on each active `keys` event the store sends `capsFrom(cmdlets, keys.ps1 commands, ACTION_TITLES)` (`sendAgentCaps`; the cmdlets are fetched once per run); the first message waits for it (`agentWaiting`): `/clear` or Stop meanwhile drops it.
+- **Last error**: `PSConsoleHostReadLine` passes `Get-History -Count 1` and `$LASTEXITCODE` (uncast: a non-integer counts as 0) to `Engine.EnterReadLine`, `ExitReadLine` takes `$Error[0]` as the line starts. When `$?` is false and a new history entry exists, the `prompt` event carries `lastError` (`AgentOps.LastError`: the newest error after the marker — message, type, category, FullyQualifiedErrorId, line, position, script stack, each ≤ 4000 chars — or "The command failed (exit code N)." for a native program); nothing at the first prompt or after an empty line. The store keeps it per session (`SessionInfo.lastError`, `errorAsked`).
+  - `agentExplainError` (Ctrl+Shift+E, in `IN_TERMINAL` and the agent input too; `/explain`): opens the pane and sends `explainPrompt` (error and the terminal's last 40 lines); the transcript shows "Explain the last error: <message>" (`agentSend(text, shown)`).
+  - With `agent.errorHint` on, the terminal shows a "✗ Ask agent" chip (`.term-error-chip`) for the active session's error, until it is used or the next prompt; nothing is sent unless it is clicked.
+- **Renderer**: `store/agent.ts` (send with slash commands `/clear` `/model` `/provider` `/explain` `/help`, events → `state.agent` through `lib/agent.ts` `reduceAgent`, dock, size, model and provider choice) and `AgentPane.tsx`.
   - The pane has the terminal's font and palette (`THEME`/`FALLBACK` exported from `Terminal.tsx`) and a status line: dot, provider, model menu, state, tokens, Stop, New, dock buttons, Close.
   - The transcript renders Markdown from `lib/markdown.ts` as React elements. Code blocks are highlighted lazily, like the viewer.
-  - Input: Enter sends, Up/Down recall, Esc → panels, Ctrl+C stops. Keys from `agentKeyAction` (`TERMINAL_KEYS`, and `toggleTerminal`/`toggleAgent`/`newSession`/`settings`/`commandPalette` bindings) still dispatch.
+  - Input: Enter sends, Up/Down recall, Esc → panels, Ctrl+C stops. Keys from `agentKeyAction` (`TERMINAL_KEYS`, and `toggleTerminal`/`toggleAgent`/`agentExplainError`/`newSession`/`settings`/`commandPalette` bindings) still dispatch.
 - **Layout** (`App.tsx`): the terminal grid row is `.term-row.dock-<dock>`: Terminal, `.agent-splitter`, AgentPane. The splitter drags `agentSize`, which is saved on mouse up.
 - **Focus** gains `'agent'`; Ctrl+O cycles panels → terminal → agent (`nextFocus`). Actions:
   - `toggleAgent` (Ctrl+Shift+A, in `IN_TERMINAL` too): open at the last dock, focus, or close.
-  - `agentDockRight`, `agentDockBottom`, `agentNewChat`, `agentSettings`, `editAgentInstructions`, `viewAgentInstructions`.
+  - `agentExplainError` (Ctrl+Shift+E), `agentDockRight`, `agentDockBottom`, `agentNewChat`, `agentSettings`, `editAgentInstructions`, `viewAgentInstructions`.
 - **Settings** has General and Agent tabs (Ctrl+Tab; `store.settingsTab`). The Agent tab is `SettingsAgent.tsx`:
   - providers: add (no Copilot yet), remove, name, base URL, Azure deployment/api-version
   - write-only key field

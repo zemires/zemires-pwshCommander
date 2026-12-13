@@ -1080,4 +1080,86 @@ describe('PwshSession + bridge', () => {
       s2.dispose()
     }
   }, 60000)
+
+  describe('agent ops', () => {
+    it('find op finds files by name and text, and reports more', async () => {
+      const root = join(dir, 'agentfind')
+      mkdirSync(root)
+      writeFileSync(join(root, 'one.log'), 'needle here')
+      writeFileSync(join(root, 'two.log'), 'nothing')
+      writeFileSync(join(root, 'three.txt'), 'needle too')
+      const all = await s.request('find', { paths: [root], names: ['*.log'] })
+      expect(all.items.map((i) => i.p).sort()).toEqual([join(root, 'one.log'), join(root, 'two.log')])
+      expect(all.more).toBe(false)
+      expect(all.items[0]).toMatchObject({ d: false })
+      const one = await s.request('find', { paths: [root], max: 1 })
+      expect(one.items).toHaveLength(1)
+      expect(one.more).toBe(true)
+      const text = await s.request('find', { paths: [root], text: 'needle' })
+      expect(text.items.map((i) => i.p).sort()).toEqual([join(root, 'one.log'), join(root, 'three.txt')])
+    })
+
+    it('stops a find that runs past its time limit, and listings still answer', async () => {
+      const t0 = Date.now()
+      await expect(
+        s.request('find', { paths: [process.env.SystemRoot ?? 'C:\\Windows'], text: 'zz-never-there-zz', timeoutMs: 400 }),
+      ).rejects.toThrow(/stopped after/)
+      expect(Date.now() - t0).toBeLessThan(10_000)
+      expect((await s.request('list', { path: dir })).items.length).toBeGreaterThan(0)
+    })
+
+    it('help op takes only command names', async () => {
+      await expect(s.request('help', { name: 'C:\\temp\\evil.ps1' })).rejects.toThrow(/not a command name/)
+      await expect(s.request('help', { name: 'Get-*' })).rejects.toThrow(/not a command name/)
+    })
+
+    it('a non-numeric $LASTEXITCODE does not break the prompt', async () => {
+      let prompt = waitFor(s, 'prompt')
+      const r = await s.request('run', { kind: 'typed', script: "$global:LASTEXITCODE = 'abc'" })
+      expect(r?.success).toBe(true)
+      await prompt
+      prompt = waitFor(s, 'prompt')
+      expect((await s.request('run', { kind: 'typed', script: 'Get-Item -LiteralPath C:\\nope-abc' }))?.success).toBe(false)
+      expect((await prompt).lastError?.message).toMatch(/nope-abc/)
+      await s.request('run', { kind: 'typed', script: '$global:LASTEXITCODE = 0' })
+    }, 30000)
+
+    it('help op returns syntax and help for Get-ChildItem and Find-PcItem', async () => {
+      const gci = await s.request('help', { name: 'Get-ChildItem' })
+      expect(gci).toMatchObject({ name: 'Get-ChildItem', kind: 'Cmdlet' })
+      expect(gci.text).toMatch(/-LiteralPath/)
+      const find = await s.request('help', { name: 'Find-PcItem' })
+      expect(find.text).toMatch(/-Text/)
+      await expect(s.request('help', { name: 'No-SuchCommandXyz' })).rejects.toThrow(/not found/i)
+    })
+
+    it('agentCaps lists the pwshCommander cmdlets with their syntax', async () => {
+      const caps = await s.request('agentCaps', {})
+      expect(caps.cmdlets).toMatch(/Copy-PcItem .*-Destination/)
+      expect(caps.cmdlets).toMatch(/Find-PcItem/)
+      expect(caps.cmdlets).toMatch(/Start-PcJob/)
+      expect(caps.cmdlets).toMatch(/Remove-ItemToRecycleBin/)
+    })
+
+    it('reports the last error with the prompt', async () => {
+      let prompt = waitFor(s, 'prompt')
+      const r = await s.request('run', { kind: 'typed', script: "Get-Item -LiteralPath 'C:\\nope-xyz'" })
+      expect(r?.success).toBe(false)
+      const failed = await prompt
+      expect(failed.lastError?.message).toMatch(/nope-xyz/)
+      expect(failed.lastError?.id).toMatch(/PathNotFound/)
+      expect(failed.lastError?.line).toMatch(/Get-Item/)
+      // An empty line runs nothing: $? is still false, but there is no new error to report.
+      prompt = waitFor(s, 'prompt')
+      await s.request('run', { kind: 'typed', script: '' })
+      expect((await prompt).lastError ?? null).toBeNull()
+      // A native program that fails leaves no error record: its exit code is reported.
+      prompt = waitFor(s, 'prompt')
+      await s.request('run', { kind: 'typed', script: 'cmd.exe /c exit 3' })
+      expect((await prompt).lastError).toMatchObject({ message: 'The command failed (exit code 3).', line: 'cmd.exe /c exit 3' })
+      prompt = waitFor(s, 'prompt')
+      await s.request('run', { kind: 'typed', script: "'ok' | Out-Null" })
+      expect((await prompt).lastError ?? null).toBeNull()
+    })
+  })
 })

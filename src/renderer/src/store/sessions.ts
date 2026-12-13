@@ -47,14 +47,22 @@ export async function startSession(this: Store, cols: number, rows: number): Pro
 }
 
 /** A terminal shows session id's output from now on (buffered output first). Returns the unregister. */
-export function attachTerminal(this: Store, id: number, write: (data: string) => void, size: { cols: number; rows: number }): () => void {
+export function attachTerminal(
+  this: Store,
+  id: number,
+  write: (data: string) => void,
+  size: { cols: number; rows: number },
+  read?: () => string[],
+): () => void {
   this.termSize = size
   this.terminals.set(id, write)
+  if (read) this.terminalReaders.set(id, read)
   const buf = this.termBuffers.get(id)
   this.termBuffers.delete(id)
   if (buf) write(buf.join(''))
   return () => {
     if (this.terminals.get(id) === write) this.terminals.delete(id)
+    if (read && this.terminalReaders.get(id) === read) this.terminalReaders.delete(id)
   }
 }
 
@@ -104,7 +112,8 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'prompt':
       this.shells.set(id, e.location)
       // The command ended: bars it never completed (Ctrl+C, errors) go too.
-      this.updateSession(id, { busy: false, progress: [], location: e.location })
+      // A new error (or none) replaces the last one, and the terminal's "Ask agent" chip shows again.
+      this.updateSession(id, { busy: false, progress: [], location: e.location, lastError: e.lastError ?? null, errorAsked: false })
       // Location changes arrive as 'loc' events; here we only refresh what the command may have changed.
       void this.reload('left')
       void this.reload('right')
@@ -149,7 +158,11 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       break
     case 'keys':
       // Every session loads keys.ps1; the active one's (the one just started or reloaded) counts.
-      if (isActive) this.onKeys(e.def)
+      if (isActive) {
+        this.onKeys(e.def)
+        // The agent's list of commands includes keys.ps1's.
+        void this.sendAgentCaps()
+      }
       break
     case 'admin':
       this.updateSession(id, { admin: e.running })
@@ -335,6 +348,7 @@ export function removeSession(this: Store, id: number): void {
   this.set({ sessions: this.state.sessions.filter((s) => s.id !== id) })
   this.shells.delete(id)
   this.terminals.delete(id)
+  this.terminalReaders.delete(id)
   this.termBuffers.delete(id)
   // Nobody waits for these answers any more.
   this.dropOverwriteAsks((a) => a.session === id)

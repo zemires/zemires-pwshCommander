@@ -137,6 +137,10 @@ export class Store extends StoreCore {
   setAgentProvider = agent.setAgentProvider
   agentModels = agent.agentModels
   toggleAgent = agent.toggleAgent
+  runAgentTool = agent.runAgentTool
+  terminalText = agent.terminalText
+  sendAgentCaps = agent.sendAgentCaps
+  agentExplainError = agent.agentExplainError
   dispatch = actions.dispatch
   runBinding = actions.runBinding
 }

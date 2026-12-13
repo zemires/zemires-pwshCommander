@@ -1,7 +1,7 @@
 // Defense in depth for IPC from the renderer: who may call, and what the arguments must look like.
 // Pure (no Electron imports), so it is unit-tested in ipcGuard.test.ts.
 
-import { parseAgentConfig, parseDock } from '../shared/agent'
+import { parseAgentConfig, parseDock, type Capabilities } from '../shared/agent'
 import { DEFAULT_CONFIG, type Config } from '../shared/config'
 import { OVERWRITE_ANSWERS, type BridgeOp, type IconRequest, type OverwriteAnswer, type PanelSnapshot } from '../shared/protocol'
 
@@ -13,7 +13,7 @@ export class IpcArgError extends TypeError {}
  * among them: main sends those itself (shellMenu needs the HWND and screen pixels only main knows; overwrite
  * goes to the session that asked, through IPC.overwriteAnswer).
  */
-export const RENDERER_OPS = ['list', 'drives', 'read', 'dirSize', 'run', 'cd', 'media', 'jobStop', 'clipboard'] as const satisfies readonly BridgeOp[]
+export const RENDERER_OPS = ['list', 'drives', 'read', 'dirSize', 'run', 'cd', 'media', 'jobStop', 'clipboard', 'find', 'help', 'agentCaps'] as const satisfies readonly BridgeOp[]
 export type RendererOp = (typeof RENDERER_OPS)[number]
 
 export function rendererOp(v: unknown): RendererOp {
@@ -102,6 +102,16 @@ export const secretValue = (v: unknown): string => boundedStr(v, 10_000, 'Secret
 
 /** The panel and session state sent with a chat message. */
 export const agentContext = (v: unknown): string => boundedStr(v, 50_000, 'Context')
+
+/** The capability blocks for the system prompt (agentSetCaps): three strings, extra fields dropped. */
+export function agentCaps(v: unknown): Capabilities {
+  const o = obj(v)
+  return {
+    cmdlets: boundedStr(o.cmdlets, 100_000, 'Cmdlets'),
+    commands: boundedStr(o.commands, 100_000, 'Commands'),
+    actions: boundedStr(o.actions, 100_000, 'Actions'),
+  }
+}
 
 /** A tool result or chat message from the renderer. */
 export const agentText = (v: unknown): string => boundedStr(v, 1_000_000, 'Text')
