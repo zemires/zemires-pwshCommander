@@ -101,6 +101,16 @@ describe('IPC argument shapes', () => {
     expect(v.agentContext('ok')).toBe('ok')
   })
 
+  it('checks the capability blocks the renderer hands to the agent', () => {
+    const caps = { cmdlets: 'Copy-PcItem …', commands: 'zip — Zip', actions: 'copy — Copy' }
+    expect(v.agentCaps(caps)).toEqual(caps)
+    expect(v.agentCaps({ ...caps, extra: 1 })).toEqual(caps)
+    expect(() => v.agentCaps(null)).toThrow()
+    expect(() => v.agentCaps({ ...caps, actions: 3 })).toThrow()
+    expect(() => v.agentCaps({ cmdlets: 'x', commands: 'y' })).toThrow()
+    expect(() => v.agentCaps({ ...caps, cmdlets: 'x'.repeat(100_001) })).toThrow()
+  })
+
   it('parses the agent settings instead of storing them raw', () => {
     expect(v.configPatch({ agent: { providers: 'x', maxSteps: 900 } }).agent).toMatchObject({ providers: [], maxSteps: 50 })
     expect(v.configPatch({ agentDock: 'bottom', agentSize: 0.5 })).toEqual({ agentDock: 'bottom', agentSize: 0.5 })

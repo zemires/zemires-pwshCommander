@@ -1,4 +1,4 @@
-import type { Entry, FileHead, JobInfo, ListFormat, ListItem, OverwriteEvent, PcKeysDef, ProgressBar } from '@shared/protocol'
+import type { Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcKeysDef, ProgressBar } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -159,6 +159,10 @@ export interface SessionInfo {
   admin: boolean
   jobs: JobInfo[]
   progress: ProgressBar[]
+  /** The last command's error (from its prompt); null when it did not fail. */
+  lastError: LastError | null
+  /** The agent was asked about lastError already (the terminal's chip hides until the next error). */
+  errorAsked: boolean
 }
 
 export type Mirrored = Pick<SessionInfo, 'ready' | 'busy' | 'psVersion' | 'admin' | 'jobs' | 'progress'>
@@ -182,6 +186,8 @@ export const newSessionInfo = (key: number, id: number, location = ''): SessionI
   admin: false,
   jobs: [],
   progress: [],
+  lastError: null,
+  errorAsked: false,
 })
 
 /** A Show-PcList popup: items from anywhere, with the panel's commands on their full paths. */

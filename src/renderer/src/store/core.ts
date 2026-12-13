@@ -80,6 +80,14 @@ export class StoreCore {
   settingsTab: 'general' | 'agent' = 'general'
   /** The user's home folder (from main, once the first session started). */
   home = ''
+  /** Each session's terminal lines (its xterm's buffer, wrapped lines joined), for the agent's read_terminal. */
+  terminalReaders = new Map<number, () => string[]>()
+  /** Counts agent conversations and messages: a tool result from an earlier one is dropped. */
+  agentGen = 0
+  /** The bridge's cmdlet syntax for the agent (agentCaps op), fetched once per run. */
+  agentCmdlets: Promise<string> | null = null
+  /** The capability list was sent to main (or is being sent). */
+  agentCapsReady: Promise<void> | null = null
 
   subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn)

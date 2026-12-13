@@ -255,7 +255,20 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
       idRef.current = sid
       // The session may have been started at another size (a new tab is created before its terminal).
       window.pc.ptyResize(sid, term.cols, term.rows)
-      cleanups.push(store.attachTerminal(sid, (d) => term.write(d), { cols: term.cols, rows: term.rows }))
+      // The agent's read_terminal: the buffer as text lines, wrapped rows joined into one line.
+      const read = (): string[] => {
+        const b = term.buffer.active
+        const lines: string[] = []
+        for (let i = 0; i < b.length; i++) {
+          const row = b.getLine(i)
+          if (!row) continue
+          const text = row.translateToString(true)
+          if (row.isWrapped && lines.length) lines[lines.length - 1] += text
+          else lines.push(text)
+        }
+        return lines
+      }
+      cleanups.push(store.attachTerminal(sid, (d) => term.write(d), { cols: term.cols, rows: term.rows }, read))
       if (store.get().activeSession === sid && store.get().focus === 'terminal') term.focus()
     })()
 

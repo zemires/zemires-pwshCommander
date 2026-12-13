@@ -1,7 +1,19 @@
-import { AGENT_LIMITS, type AgentDock, type AgentEvent } from '@shared/agent'
-import { AGENT_HELP, addEntry, agentContext, emptyAgentView, parseSlash, reduceAgent } from '../lib/agent'
+import { AGENT_LIMITS, type AgentDock, type AgentEvent, type ToolCall } from '@shared/agent'
+import { AGENT_HELP, addEntry, agentContext, emptyAgentView, parseSlash, reduceAgent, terminalTail, toolSummary } from '../lib/agent'
+import {
+  capsFrom,
+  formatDirSize,
+  formatFileHead,
+  formatFind,
+  formatLastError,
+  formatListing,
+  parseToolArgs,
+  resolveToolPath,
+  type ToolArgs,
+} from '../lib/agentTools'
 import { UP } from '../lib/entries'
-import { other } from './types'
+import { ACTION_TITLES } from './actions'
+import { other, type SessionInfo } from './types'
 import type { Store } from './index'
 
 /** The agent pane: chat with the configured model (main runs it), docking, model and provider choice. */
@@ -11,9 +23,97 @@ export function initAgent(this: Store): void {
 }
 
 export function onAgentEvent(this: Store, e: AgentEvent): void {
-  // No tools are offered yet: answer at once so the run never waits (Phase 3 runs them).
-  if (e.t === 'tool') window.pc.agentToolResult(e.call.id, 'Tool not available yet.')
   this.set({ agent: reduceAgent(this.state.agent, e) })
+  if (e.t === 'tool') void this.runAgentTool(e.call)
+}
+
+/**
+ * Runs a tool call and sends its result; read-only tools run at once. A failure goes back to the model as
+ * "Error: …". A result from an earlier conversation or message (agentGen changed) is dropped.
+ */
+export async function runAgentTool(this: Store, call: ToolCall): Promise<void> {
+  const gen = this.agentGen
+  let result: string
+  let summary: string
+  try {
+    ;[result, summary] = await toolResult.call(this, parseToolArgs(call.name, call.args))
+  } catch (e) {
+    result = `Error: ${(e as Error).message}`
+    summary = 'failed'
+  }
+  if (gen !== this.agentGen) return
+  window.pc.agentToolResult(call.id, result)
+  this.set({ agent: toolSummary(this.state.agent, call.id, summary) })
+}
+
+const count = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`
+
+/** The result text for the model and a short summary for the transcript. */
+async function toolResult(this: Store, a: ToolArgs): Promise<[string, string]> {
+  const base = this.state[this.state.active].path
+  const path = (p: string): string => resolveToolPath(p, base)
+  switch (a.name) {
+    case 'get_context':
+      return [this.agentContextText(), 'state']
+    case 'list_dir': {
+      const l = await window.pc.request('list', { path: path(a.path) })
+      return [formatListing(l, a.max), count(l.items.length, 'item')]
+    }
+    case 'read_file': {
+      const h = await window.pc.request('read', { path: path(a.path), max: a.maxBytes })
+      return [formatFileHead(h), h.binary ? 'binary' : `${h.size} bytes`]
+    }
+    case 'find_items': {
+      const paths = (a.args.paths.length ? a.args.paths : [base]).map(path)
+      const r = await window.pc.request('find', { ...a.args, paths })
+      return [formatFind(r), `${r.items.length}${r.more ? '+' : ''} found`]
+    }
+    case 'dir_size': {
+      const p = path(a.path)
+      const r = await window.pc.request('dirSize', { path: p })
+      return [formatDirSize(p, r), `${r.size} bytes`]
+    }
+    case 'read_terminal': {
+      const text = this.terminalText(this.state.activeSession, a.lines)
+      return [text || '(the terminal is empty)', count(text ? text.split('\n').length : 0, 'line')]
+    }
+    case 'get_last_error': {
+      const e = activeSession.call(this)?.lastError
+      return [formatLastError(e), e ? 'failed command' : 'none']
+    }
+    case 'get_help': {
+      const h = await window.pc.request('help', { name: a.command })
+      return [`${h.name} (${h.kind})\n\n${h.text}`, h.kind || 'help']
+    }
+  }
+}
+
+function activeSession(this: Store): SessionInfo | undefined {
+  return this.state.sessions.find((s) => s.id === this.state.activeSession)
+}
+
+/** A session's last terminal lines as text (empty when its terminal is not shown yet). */
+export function terminalText(this: Store, id: number, lines: number): string {
+  return terminalTail(this.terminalReaders.get(id)?.() ?? [], lines)
+}
+
+/**
+ * Sends the agent what pwshCommander offers: the bridge's cmdlet syntax (fetched once per run), the commands
+ * of keys.ps1 and the UI actions. Runs when keys.ps1 loads; the first message waits for it.
+ */
+export function sendAgentCaps(this: Store): Promise<void> {
+  this.agentCmdlets ??= window.pc.request('agentCaps', {}).then(
+    (r) => r.cmdlets,
+    () => {
+      this.agentCmdlets = null
+      return ''
+    },
+  )
+  const cmdlets = this.agentCmdlets
+  this.agentCapsReady = cmdlets.then((c) => {
+    window.pc.agentSetCaps(capsFrom(c || '(not available)', this.state.keysDef?.commands ?? [], ACTION_TITLES))
+  })
+  return this.agentCapsReady
 }
 
 /** The state of the panels and the session, sent along with each message. */
@@ -71,10 +171,16 @@ export function agentSend(this: Store, text: string): void {
   if (this.state.agent.state === 'thinking' || this.state.agent.state === 'tool' || this.state.agent.state === 'approval') {
     return note.call(this, 'Still working on the last message: Stop it first (Ctrl+C).')
   }
+  this.agentGen++
   this.set({ agent: { ...addEntry(this.state.agent, 'user', t), state: 'thinking', step: 0, detail: '' } })
-  window.pc.agentSend(t, this.agentContextText()).catch((e: Error) => {
-    this.set({ agent: { ...addEntry(this.state.agent, 'error', e.message), state: 'error' } })
-  })
+  const context = this.agentContextText()
+  // The first message of a run waits for the list of commands (the system prompt includes it).
+  const ready = (this.agentCapsReady ?? this.sendAgentCaps()).catch(() => undefined)
+  ready
+    .then(() => window.pc.agentSend(t, context))
+    .catch((e: Error) => {
+      this.set({ agent: { ...addEntry(this.state.agent, 'error', e.message), state: 'error' } })
+    })
 }
 
 export function agentCancel(this: Store): void {
@@ -82,6 +188,7 @@ export function agentCancel(this: Store): void {
 }
 
 export function agentReset(this: Store): void {
+  this.agentGen++
   window.pc.agentReset()
   this.set({ agent: emptyAgentView() })
 }

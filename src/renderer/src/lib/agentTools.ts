@@ -2,9 +2,10 @@
 // results → the plain text the model reads. store/agent.ts runs them. Errors thrown here carry a message
 // for the model; the store sends it back as "Error: …".
 
+import type { Capabilities } from '@shared/agent'
 import { READ_TOOLS, TOOL_LIMITS } from '@shared/agentTools'
-import type { FindArgs, FindHit, FileHead, LastError, Listing } from '@shared/protocol'
-import { formatTime } from './entries'
+import type { FindArgs, FindHit, FileHead, LastError, Listing, PcCommand } from '@shared/protocol'
+import { formatTime, joinPath } from './entries'
 
 export type ToolArgs =
   | { name: 'get_context' }
@@ -127,4 +128,39 @@ export function formatLastError(e: LastError | null | undefined): string {
   if (e.position) lines.push(`Position:\n${e.position.trim()}`)
   if (e.stack) lines.push(`Script stack:\n${e.stack.trim()}`)
   return lines.join('\n')
+}
+
+/**
+ * A path the model gave, as the bridge takes it: drive (C:\), UNC and provider-drive (HKCU:\, Network:\) paths
+ * as they are, anything else relative to the active panel's folder ("." is the folder itself).
+ */
+export function resolveToolPath(path: string, base: string): string {
+  const p = path.trim()
+  if (!base || /^[A-Za-z][\w.-]*:/.test(p) || /^[\\/]{2}/.test(p)) return p
+  return p === '.' ? base : joinPath(base, p)
+}
+
+function humanSize(bytes: number): string {
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
+  let v = bytes
+  let u = 0
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024
+    u++
+  }
+  return `${Number.isInteger(v) ? v : v.toFixed(1)} ${units[u]}`
+}
+
+export function formatDirSize(path: string, r: { size: number; files: number; dirs: number }): string {
+  return `${path}: ${r.size} bytes (${humanSize(r.size)}) in ${plural(r.files, 'file')} and ${plural(r.dirs, 'folder')}`
+}
+
+/** The capability blocks for the system prompt: the bridge's cmdlet syntax, keys.ps1 commands, UI actions. */
+export function capsFrom(cmdlets: string, commands: readonly PcCommand[], actions: Readonly<Record<string, string>>): Capabilities {
+  const line = (name: string, title?: string | null): string => (title ? `${name} — ${title}` : name)
+  return {
+    cmdlets,
+    commands: commands.map((c) => line(c.name, c.title)).join('\n') || '(none)',
+    actions: Object.entries(actions).map(([id, title]) => line(id, title)).join('\n') || '(none)',
+  }
 }

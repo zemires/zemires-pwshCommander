@@ -2,9 +2,17 @@
 // index.ts only wires IPC to it. Tools run in the renderer: a tool call goes out as an AgentEvent
 // ({t:'tool'}) and its result comes back through toolResult().
 
-import { PROVIDER_DEFAULTS, type AgentConfig, type AgentEvent, type AgentProvider, type ToolCall, type ToolSpec } from '../../shared/agent'
+import {
+  PROVIDER_DEFAULTS,
+  type AgentConfig,
+  type AgentEvent,
+  type AgentProvider,
+  type Capabilities,
+  type ToolCall,
+  type ToolSpec,
+} from '../../shared/agent'
 import { AgentChat } from './loop'
-import { buildSystemPrompt, readInstructions, type Capabilities } from './prompt'
+import { buildSystemPrompt, readInstructions } from './prompt'
 import { createProvider } from './providers'
 import type { Fetch } from './providers/types'
 import type { SecretStore } from './secrets'
@@ -16,9 +24,9 @@ export interface AgentServiceOptions {
   instructionsPaths(): { def: string; user: string }
   emit(e: AgentEvent): void
   fetchImpl?: Fetch
-  /** The tools the renderer offers (Phase 3 on). */
+  /** The tools the renderer runs. */
   tools?(): ToolSpec[]
-  /** Generated list of commands (Phase 3 on). */
+  /** The live list of commands the renderer composed (agentSetCaps). */
   capabilities?(): Capabilities | undefined
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { READ_TOOLS } from '@shared/agentTools'
 import type { FileHead, Listing } from '@shared/protocol'
-import { formatFileHead, formatFind, formatLastError, formatListing, parseToolArgs } from './agentTools'
+import { capsFrom, formatDirSize, formatFileHead, formatFind, formatLastError, formatListing, parseToolArgs, resolveToolPath } from './agentTools'
 
 const at = (h: number, min = 0): number => new Date(2026, 11, 13, h, min).getTime()
 
@@ -145,5 +145,44 @@ describe('formatLastError', () => {
   it('says when the last command did not fail', () => {
     expect(formatLastError(null)).toBe('The last command in the terminal did not fail.')
     expect(formatLastError(undefined)).toBe('The last command in the terminal did not fail.')
+  })
+})
+
+describe('resolveToolPath', () => {
+  it('keeps absolute and provider paths, and joins relative ones to the panel folder', () => {
+    expect(resolveToolPath('C:\\x\\a.txt', 'D:\\y')).toBe('C:\\x\\a.txt')
+    expect(resolveToolPath('c:/x', 'D:\\y')).toBe('c:/x')
+    expect(resolveToolPath('\\\\srv\\share\\a', 'D:\\y')).toBe('\\\\srv\\share\\a')
+    expect(resolveToolPath('HKCU:\\Software', 'D:\\y')).toBe('HKCU:\\Software')
+    expect(resolveToolPath('Network:\\', 'D:\\y')).toBe('Network:\\')
+    expect(resolveToolPath('sub\\a.txt', 'D:\\y')).toBe('D:\\y\\sub\\a.txt')
+    expect(resolveToolPath('.\\a.txt', 'D:\\')).toBe('D:\\.\\a.txt')
+    expect(resolveToolPath('.', 'D:\\y')).toBe('D:\\y')
+    expect(resolveToolPath('a.txt', '')).toBe('a.txt')
+  })
+})
+
+describe('formatDirSize', () => {
+  it('gives bytes, files and folders', () => {
+    expect(formatDirSize('C:\\x', { size: 2048, files: 3, dirs: 1 })).toBe('C:\\x: 2048 bytes (2 KB) in 3 files and 1 folder')
+  })
+})
+
+describe('capsFrom', () => {
+  it('lists keys.ps1 commands and the UI actions', () => {
+    const caps = capsFrom(
+      'Copy-PcItem [-Path] <string[]>',
+      [
+        { name: 'zip', title: 'Zip selection', script: 'x' },
+        { name: 'hash', script: 'y' },
+      ],
+      { copy: 'Copy', view: 'View' },
+    )
+    expect(caps).toEqual({
+      cmdlets: 'Copy-PcItem [-Path] <string[]>',
+      commands: 'zip — Zip selection\nhash',
+      actions: 'copy — Copy\nview — View',
+    })
+    expect(capsFrom('', [], {}).commands).toBe('(none)')
   })
 })
