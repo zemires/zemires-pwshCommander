@@ -672,6 +672,35 @@ describe('PwshSession + bridge', () => {
       expect(c.commands.map((x) => x.name)).toEqual(['zip'])
       await loadKeys('')
     }, 20000)
+
+    it('binds agent prompts to keys, menu entries and named prompts', async () => {
+      const file = join(dir, 'keys-prompts.ps1')
+      writeFileSync(
+        file,
+        [
+          "Set-PcKey Ctrl+Alt+Q -Prompt 'Summarize the selected files' -Title 'Summarize'",
+          "Add-PcMenuItem 'Rename with the agent…' -Prompt 'Rename these files: ' -Edit -File",
+          "Add-PcPrompt Explain-Folder 'What is in this folder?' -Title 'Explain this folder'",
+          'Set-PcKey Ctrl+Alt+W Explain-Folder',
+          "Set-PcKey Ctrl+Alt+X view -Prompt 'both'",
+          'Set-PcKey Ctrl+Alt+Y',
+          "Add-PcMenuItem 'Empty' -Prompt ' '",
+        ].join('\n'),
+      )
+      const def = await loadKeys(file)
+      expect(def.errors).toEqual([
+        'Set-PcKey Ctrl+Alt+X: give an action, a { scriptblock } or -Prompt, not both.',
+        'Set-PcKey Ctrl+Alt+Y: expected an action name, a { scriptblock } or -Prompt.',
+        "Add-PcMenuItem 'Empty': the prompt is empty.",
+      ])
+      const added = def.keys.slice(startupKeys!.keys.length)
+      expect(added[0]).toMatchObject({ chord: 'Ctrl+Alt+Q', prompt: 'Summarize the selected files', edit: false, title: 'Summarize' })
+      expect(added[0].script).toBeUndefined()
+      expect(added[1]).toMatchObject({ chord: 'Ctrl+Alt+W', action: 'Explain-Folder' })
+      expect(def.menu.at(-1)).toMatchObject({ title: 'Rename with the agent…', prompt: 'Rename these files: ', edit: true, target: 'file' })
+      expect(def.commands.at(-1)).toMatchObject({ name: 'Explain-Folder', title: 'Explain this folder', prompt: 'What is in this folder?', edit: false })
+      await loadKeys('')
+    }, 20000)
   })
 
   it('extracts shell icons as PNG data URLs', async () => {

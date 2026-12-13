@@ -183,7 +183,7 @@ export function defaultKeymap(): Map<string, string> {
 }
 
 export interface Keymap {
-  /** chord → UI action id, command name, or "ps:<index into scripts>" */
+  /** chord → UI action id, command name, or "ps:<index into scripts>" (PowerShell or an agent prompt) */
   map: Map<string, string>
   scripts: PcBinding[]
   /** chord → title given with Set-PcKey -Title */
@@ -205,8 +205,8 @@ export function keymapFromDef(keys: PcKey[]): Keymap {
       km.titles.delete(chord)
       continue
     }
-    if (k.script) {
-      km.scripts.push({ script: k.script, silent: k.silent, terminal: k.terminal, title: k.title })
+    if (k.script || k.prompt) {
+      km.scripts.push(k.prompt ? { prompt: k.prompt, edit: k.edit, title: k.title } : { script: k.script, silent: k.silent, terminal: k.terminal, title: k.title })
       km.map.set(chord, `ps:${km.scripts.length - 1}`)
     } else if (k.action) km.map.set(chord, k.action)
     else continue
@@ -214,6 +214,14 @@ export function keymapFromDef(keys: PcKey[]): Keymap {
     else km.titles.delete(chord)
   }
   return km
+}
+
+/** A key binding in the palette: its -Title, else the prompt's start or "PowerShell on <chord>". */
+export function bindingLabel(b: PcBinding | undefined, chord: string): string {
+  if (b?.title) return b.title
+  if (!b?.prompt) return `PowerShell on ${chord}`
+  const t = b.prompt.replace(/\s+/g, ' ').trim()
+  return `Agent: ${t.length > 60 ? `${t.slice(0, 59)}…` : t}`
 }
 
 /** Action → its first chord, for hints in menus. */

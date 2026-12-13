@@ -1,6 +1,7 @@
 import { joinPath, samePath, UP } from '../lib/entries'
 import { nextFocus } from '../lib/agent'
-import { keyHints } from '../lib/keys'
+import { bindingLabel, keyHints } from '../lib/keys'
+import type { PcBinding } from '@shared/protocol'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { type MenuItem, other } from './types'
@@ -295,11 +296,11 @@ export function createActions(s: Store): Record<string, () => void> {
       const items: MenuItem[] = [
         ...(s.state.keysDef?.commands ?? []).map((c) => ({
           label: c.title || c.name,
-          hint: keyFor.get(c.name) ?? 'command',
+          hint: keyFor.get(c.name) ?? (c.prompt ? 'agent prompt' : 'command'),
           run: () => s.runBinding(c),
         })),
         ...scripted.map(([chord, a]) => ({
-          label: s.keyScripts[Number(a.slice(3))]?.title || `PowerShell on ${chord}`,
+          label: bindingLabel(s.keyScripts[Number(a.slice(3))], chord),
           hint: chord,
           run: () => s.dispatch(a),
         })),
@@ -324,8 +325,15 @@ export function dispatch(this: Store, action: string): void {
   else this.flash(`Unknown action: ${action}`)
 }
 
-/** PowerShell from keys.ps1: typed in the terminal (history), or silent. */
-export function runBinding(this: Store, b: { script?: string; action?: string; silent?: boolean; terminal?: boolean }): void {
+/** Whether an action is a keys.ps1 agent prompt: a -Prompt key ("ps:<n>") or an Add-PcPrompt name. */
+export function isPromptAction(this: Store, action: string): boolean {
+  if (action.startsWith('ps:')) return !!this.keyScripts[Number(action.slice(3))]?.prompt
+  return !!this.state.keysDef?.commands.find((c) => c.name === action)?.prompt
+}
+
+/** A keys.ps1 binding: an action, PowerShell (typed in the terminal, or silent), or an agent prompt. */
+export function runBinding(this: Store, b: PcBinding): void {
   if (b.action) return this.dispatch(b.action)
+  if (b.prompt) return this.agentPrompt(b.prompt, b.edit)
   if (b.script) void this.run(b.script, { terminal: b.terminal, kind: b.silent ? 'silent' : 'typed' })
 }

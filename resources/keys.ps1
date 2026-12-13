@@ -12,8 +12,11 @@
 #   Set-PcKey <chord> <action>                 UI action (list below) or a command from Add-PcCommand
 #   Set-PcKey <chord> { PowerShell }           runs in the session, typed in the terminal and kept in history
 #        -Title 'Shown in the F-key bar'  -Silent (not typed)  -Terminal (focus the terminal while it runs)
+#   Set-PcKey <chord> -Prompt 'text' [-Edit]   asks the agent (it sees the selection and panels);
+#        -Edit puts the text in the agent's input to finish instead of sending it
 #   Add-PcCommand <name> { PowerShell }        named command: command palette, keys and menu can use it
-#   Add-PcMenuItem 'Title' <action|{ PowerShell }> [-Extension zip,7z] [-File] [-Directory]
+#   Add-PcPrompt <name> 'text' [-Edit]         named agent prompt: command palette, keys and menu can use it
+#   Add-PcMenuItem 'Title' <action|{ PowerShell }|-Prompt 'text'> [-Extension zip,7z] [-File] [-Directory]
 #   Add-PcMenuItem -Separator
 #
 # Chords: F1..F12, Shift+F12, Ctrl+Q, Alt+X, Ctrl+Alt+Shift+Del, Num+, Ctrl+\ ... Letters as upper case.
@@ -144,6 +147,7 @@ Add-PcMenuItem 'Extract here' -Extension zip {
 }
 Add-PcMenuItem 'Unpack…' -Extension zip unpack
 Add-PcMenuItem 'Pack…' pack
+Add-PcMenuItem 'Ask the agent…' -Prompt 'About the selected items: ' -Edit
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Path to command line' pathToCmd
 Add-PcMenuItem 'Windows menu…' shellMenu

@@ -133,11 +133,15 @@ export const AGENT_HELP = [
 /** Actions whose keys.ps1 keys work while the agent's input has focus. */
 const AGENT_PANE_KEYS = new Set(['toggleTerminal', 'toggleAgent', 'agentExplainError', 'newSession', 'settings', 'commandPalette'])
 
-export function agentKeyAction(chord: string, keymap: ReadonlyMap<string, string>): string | undefined {
+/** isPrompt: whether a bound action is a keys.ps1 agent prompt; those keys work too, unless they type a character. */
+export function agentKeyAction(chord: string, keymap: ReadonlyMap<string, string>, isPrompt?: (action: string) => boolean): string | undefined {
   const fixed = TERMINAL_KEYS[chord]
   if (fixed) return fixed
   const bound = keymap.get(chord)
-  return bound && AGENT_PANE_KEYS.has(bound) ? bound : undefined
+  if (!bound) return undefined
+  if (AGENT_PANE_KEYS.has(bound)) return bound
+  const typing = !/^(Ctrl|Alt)\+/.test(chord) && !/^(Shift\+)?F\d+$/.test(chord)
+  return !typing && isPrompt?.(bound) ? bound : undefined
 }
 
 /** Where the input is in its history: -1 = the unsent draft (kept while browsing). */

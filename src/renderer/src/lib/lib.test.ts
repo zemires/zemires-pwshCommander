@@ -21,7 +21,7 @@ import {
   splitPath,
 } from './entries'
 import { cmdLineToken, copyCmd, deleteCmd, editCmd, moveCmd, openCmd, pathsArg, q } from './ps'
-import { altSearchChar, chord, defaultKeymap, keyHints, keymapFromDef, normalizeChord, printable } from './keys'
+import { altSearchChar, bindingLabel, chord, defaultKeymap, keyHints, keymapFromDef, normalizeChord, printable } from './keys'
 import { iconKey } from './icons'
 import { accelKey, mnemonic } from './accel'
 import { fontStack, formatColumns, listMetrics } from './layout'
@@ -629,6 +629,25 @@ describe('keys', () => {
     expect(km.map.has('Shift+F12')).toBe(false)
     expect(km.titles.has('Shift+F12')).toBe(false)
     expect(km.map.get('F7')).toBe('find')
+  })
+
+  it('binds agent prompts (Set-PcKey -Prompt) like scriptblocks, keeping -Edit', () => {
+    const km = keymapFromDef([
+      { chord: 'Ctrl+Alt+Q', prompt: 'Summarize the selection', edit: false, title: 'Summarize' },
+      { chord: 'Ctrl+Alt+E', prompt: 'Rename these: ', edit: true },
+    ])
+    expect(km.map.get('Ctrl+Alt+Q')).toBe('ps:0')
+    expect(km.scripts[0]).toEqual({ prompt: 'Summarize the selection', edit: false, title: 'Summarize' })
+    expect(km.scripts[1]).toMatchObject({ prompt: 'Rename these: ', edit: true })
+    expect(km.titles.get('Ctrl+Alt+Q')).toBe('Summarize')
+  })
+
+  it('labels keys without a title in the palette', () => {
+    expect(bindingLabel({ script: 'x', title: 'Hash' }, 'F9')).toBe('Hash')
+    expect(bindingLabel({ script: 'x' }, 'F9')).toBe('PowerShell on F9')
+    expect(bindingLabel({ prompt: 'Summarize\nthe selection' }, 'F9')).toBe('Agent: Summarize the selection')
+    expect(bindingLabel({ prompt: 'a'.repeat(80) }, 'F9')).toBe(`Agent: ${'a'.repeat(59)}…`)
+    expect(bindingLabel(undefined, 'F9')).toBe('PowerShell on F9')
   })
 })
 

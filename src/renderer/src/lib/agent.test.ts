@@ -128,6 +128,21 @@ describe('agentKeyAction', () => {
     expect(agentKeyAction('F5', keymap)).toBeUndefined()
     expect(agentKeyAction('A', keymap)).toBeUndefined()
   })
+
+  it('keeps keys.ps1 prompt keys, except plain characters (they type)', () => {
+    const km = new Map([
+      ['Ctrl+Alt+Q', 'ps:0'],
+      ['F9', 'ps:1'],
+      ['Shift+Q', 'ps:2'],
+      ['Ctrl+Alt+H', 'ps:3'],
+    ])
+    const isPrompt = (a: string): boolean => a !== 'ps:3'
+    expect(agentKeyAction('Ctrl+Alt+Q', km, isPrompt)).toBe('ps:0')
+    expect(agentKeyAction('F9', km, isPrompt)).toBe('ps:1')
+    expect(agentKeyAction('Shift+Q', km, isPrompt)).toBeUndefined()
+    expect(agentKeyAction('Ctrl+Alt+H', km, isPrompt)).toBeUndefined() // PowerShell, not a prompt
+    expect(agentKeyAction('Ctrl+Alt+Q', km)).toBeUndefined()
+  })
 })
 
 describe('recallHistory', () => {

@@ -521,6 +521,17 @@ export function agentExplainError(this: Store): void {
   this.agentSend(explainPrompt(s.lastError, this.terminalText(s.id, 40)), `Explain the last error: ${first}`)
 }
 
+/**
+ * A prompt from keys.ps1 (Set-PcKey / Add-PcMenuItem -Prompt, Add-PcPrompt): opens the pane and sends it, as
+ * typed; the agent sees the selection and the panels in the turn's context. With edit, it waits in the input.
+ */
+export function agentPrompt(this: Store, text: string, edit = false): void {
+  if (this.state.config.agentDock === 'hidden') this.setAgentDock(this.lastDock)
+  else this.setFocus('agent')
+  if (edit) return this.set({ agentDraft: { text, n: (this.state.agentDraft?.n ?? 0) + 1 } })
+  this.agentSend(text)
+}
+
 /** Ctrl+Shift+A: open (at the last dock) and focus, focus, or close when it already has the focus. */
 export function toggleAgent(this: Store): void {
   const dock = this.state.config.agentDock

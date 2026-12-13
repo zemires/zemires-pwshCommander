@@ -32,6 +32,7 @@ export class StoreCore {
     focus: 'panel',
     agent: emptyAgentView(),
     agentAllowChanges: false,
+    agentDraft: null,
     busy: false,
     dialog: null,
     config: DEFAULT_CONFIG,

@@ -146,8 +146,10 @@ export class Store extends StoreCore {
   terminalText = agent.terminalText
   sendAgentCaps = agent.sendAgentCaps
   agentExplainError = agent.agentExplainError
+  agentPrompt = agent.agentPrompt
   dispatch = actions.dispatch
   runBinding = actions.runBinding
+  isPromptAction = actions.isPromptAction
 }
 
 export const store = new Store()
