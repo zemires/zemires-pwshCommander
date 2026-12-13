@@ -28,6 +28,8 @@ export interface AgentServiceOptions {
   tools?(): ToolSpec[]
   /** The live list of commands the renderer composed (agentSetCaps). */
   capabilities?(): Capabilities | undefined
+  /** The script library's folder and scripts.md, read at every message. */
+  scripts?(): { dir: string; index: string }
 }
 
 export class AgentService {
@@ -61,7 +63,7 @@ export class AgentService {
     }
     const paths = this.o.instructionsPaths()
     const { instructions, overlay } = readInstructions(paths.def, paths.user)
-    const system = buildSystemPrompt({ instructions, overlay, caps: this.o.capabilities?.(), context })
+    const system = buildSystemPrompt({ instructions, overlay, caps: this.o.capabilities?.(), scripts: this.o.scripts?.(), context })
     await this.chat.send(text, {
       provider,
       model: cfg.model,

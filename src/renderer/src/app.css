@@ -601,6 +601,7 @@ html, body, #root {
   outline: none;
 }
 .agent-card-where { color: var(--agent-dim); overflow-wrap: anywhere; }
+.agent-card-body > summary { color: var(--agent-dim); cursor: pointer; }
 .agent-card-tags { display: flex; flex-wrap: wrap; gap: 0.6ch; margin: 0.3em 0; }
 .agent-card-tag { padding: 0 0.6ch; border: 1px solid var(--status-warn); border-radius: 3px; color: var(--status-warn); }
 .agent-card-issue { white-space: pre-wrap; }

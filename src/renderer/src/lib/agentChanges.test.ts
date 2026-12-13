@@ -7,7 +7,7 @@ const id = (p: string): string => (/^[A-Za-z]:|^\\\\|^\w+:/.test(p) ? p : `D:\\w
 
 describe('tool lists', () => {
   it('mark the changing tools and offer all of them', () => {
-    expect(CHANGE_TOOLS.map((t) => t.name)).toEqual(['run_command', 'copy_items', 'move_items', 'rename_items', 'delete_items', 'new_folder'])
+    expect(CHANGE_TOOLS.map((t) => t.name)).toEqual(['run_command', 'copy_items', 'move_items', 'rename_items', 'delete_items', 'new_folder', 'save_script', 'run_script'])
     expect(CHANGE_TOOLS.every((t) => t.changes)).toBe(true)
     const names = AGENT_TOOLS.map((t) => t.name)
     expect(names).toContain('select_items')
@@ -169,5 +169,44 @@ describe('cards', () => {
     v = settleCard(v, 'c1', { status: 'ran', note: 'ok' })
     expect(v.entries[0].card).toMatchObject({ status: 'ran', note: 'ok', script: 's' })
     expect(settleCard(v, 'nope', { status: 'ran' })).toBe(v)
+  })
+})
+
+describe('saved scripts', () => {
+  const dir = "C:\\Users\\o'neil\\scripts"
+  const at = (name: string): string => `${dir}\\${name}.ps1`
+
+  it('parses saveAs, arguments and the script tools', () => {
+    expect(parseChangeArgs('run_command', { script: 'Get-Item .', explanation: 'x', saveAs: { name: 'Get-Thing', description: ' Gets it. ' }, arguments: '-Count 3' })).toEqual({
+      name: 'run_command',
+      script: 'Get-Item .',
+      explanation: 'x',
+      saveAs: { name: 'Get-Thing', description: 'Gets it.' },
+      arguments: '-Count 3',
+    })
+    expect(parseChangeArgs('save_script', { name: 'Get-Thing', description: 'd', script: 'a\r\nb' })).toEqual({ name: 'save_script', script: 'a\nb', saveAs: { name: 'Get-Thing', description: 'd' } })
+    expect(parseChangeArgs('run_script', { name: 'Get-Thing' })).toEqual({ name: 'run_script', script: 'Get-Thing', arguments: '' })
+    expect(() => parseChangeArgs('save_script', { name: '..\\evil', description: 'd', script: 'x' })).toThrow(/name/)
+    expect(() => parseChangeArgs('run_script', { name: 'Get-Thing', arguments: '-X \u202Eevil' })).toThrow(/invisible/)
+    expect(() => parseChangeArgs('run_script', { name: 'Get-Thing', arguments: 'a\nb' })).toThrow(/invisible|control/)
+  })
+
+  it('saves the card script, then runs it by its full path', () => {
+    const c = buildChange(parseChangeArgs('run_command', { script: 'Get-Item .', explanation: 'x', saveAs: { name: 'Get-Thing', description: 'd' }, arguments: '-Count 3' }), id, at)
+    expect(c).toMatchObject({
+      title: 'Save as Get-Thing.ps1 and run',
+      script: 'Get-Item .',
+      check: true,
+      runs: true,
+      job: null,
+      save: { name: 'Get-Thing', description: 'd', path: at('Get-Thing') },
+      runLine: "& 'C:\\Users\\o''neil\\scripts\\Get-Thing.ps1' -Count 3",
+    })
+    const s = buildChange(parseChangeArgs('save_script', { name: 'Get-Thing', description: 'd', script: 'x' }), id, at)
+    expect(s).toMatchObject({ title: 'Save as Get-Thing.ps1', runs: false, runLine: null, save: { path: at('Get-Thing') } })
+    const r = buildChange(parseChangeArgs('run_script', { name: 'Get-Thing' }), id, at)
+    expect(r).toMatchObject({ title: 'Run Get-Thing.ps1', script: "& 'C:\\Users\\o''neil\\scripts\\Get-Thing.ps1'", check: true, runs: true, save: null, runLine: null })
+    const plain = buildChange(parseChangeArgs('run_command', { script: 'x', explanation: 'e' }), id, at)
+    expect(plain).toMatchObject({ save: null, runLine: null, runs: true })
   })
 })

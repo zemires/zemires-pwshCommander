@@ -151,7 +151,18 @@ function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.E
           {card.rows.length > ROWS_SHOWN && <div className="agent-card-more">… and {card.rows.length - ROWS_SHOWN} more</div>}
         </div>
       )}
-      {card.check && <div className="agent-card-where">runs in {card.where}</div>}
+      {card.check && !card.saveOnly && <div className="agent-card-where">runs in {card.where}</div>}
+      {card.save && (
+        <div className="agent-card-where">
+          {card.save.replaces ? 'replaces ' : 'saves as '}
+          {card.save.path}
+          {card.runLine && (
+            <>
+              , then runs <code>{card.runLine}</code>
+            </>
+          )}
+        </div>
+      )}
       {card.status === 'editing' ? (
         <textarea
           ref={editRef}
@@ -163,6 +174,12 @@ function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.E
         />
       ) : (
         <CodeBlock lang="ps1" text={card.status === 'checking' ? (card.draft ?? card.script) : card.script} />
+      )}
+      {card.body && (
+        <details className="agent-card-body">
+          <summary>What the saved script does</summary>
+          <CodeBlock lang="ps1" text={card.body} />
+        </details>
       )}
       {card.tags.length > 0 && (
         <div className="agent-card-tags" title="Hints from a quick look at the command, not a full check: read the command">
@@ -184,7 +201,7 @@ function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.E
       {waiting && (
         <div className="agent-card-actions">
           <button className="agent-card-button is-primary" title="Ctrl+Enter" disabled={card.errors.length > 0 && card.status !== 'editing'} onClick={() => run()}>
-            Run
+            {card.saveOnly ? 'Save' : card.save ? 'Save and run' : 'Run'}
           </button>
           {card.status === 'pending' ? (
             <button className="agent-card-button" onClick={() => store.cardEdit(callId)}>

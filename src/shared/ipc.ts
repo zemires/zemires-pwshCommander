@@ -46,6 +46,10 @@ export const IPC = {
   agentGithubWait: 'agent:githubWait',
   agentGithubCancel: 'agent:githubCancel',
   agentGithubLogins: 'agent:githubLogins',
+  agentScriptSave: 'agent:scriptSave',
+  agentScriptInfo: 'agent:scriptInfo',
+  openAgentScripts: 'agent:openScripts',
+  openAgentScriptIndex: 'agent:openScriptIndex',
 } as const
 
 /** Versions shown in the About dialog. */
@@ -221,4 +225,11 @@ export interface PcApi {
   agentGithubCancel(): void
   /** The login of each provider signed in with GitHub. */
   agentGithubLogins(): Promise<Record<string, string>>
+  /** Saves a script into the agent's library (<name>.ps1 plus its scripts.md entry); resolves with its full path. */
+  agentScriptSave(name: string, description: string, script: string): Promise<string>
+  /** A library script: its full path, whether it exists and its text. */
+  agentScriptInfo(name: string): Promise<{ path: string; exists: boolean; text: string | null }>
+  /** Opens the script folder (created when missing) / scripts.md. */
+  openAgentScripts(): Promise<void>
+  openAgentScriptIndex(): Promise<void>
 }

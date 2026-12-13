@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -8,10 +8,11 @@ import { handleMediaScheme, registerMediaScheme } from './media'
 import { Updater } from './updater'
 import { ConfigFiles, writeFileAtomic } from './configFiles'
 import { AgentService } from './agent/service'
-import type { Capabilities } from '../shared/agent'
+import { validScriptName, type Capabilities } from '../shared/agent'
 import { AGENT_TOOLS } from '../shared/agentTools'
 import { SecretStore } from './agent/secrets'
 import { GithubSignIn, loginKey } from './agent/github'
+import { ScriptLibrary, scriptsDir } from './agent/scripts'
 import * as v from './ipcGuard'
 import { IPC, type AppInfo } from '../shared/ipc'
 
@@ -338,6 +339,9 @@ const agentDefaultInstructions = (): string => join(resourcesDir(), 'agent', 'in
 // The renderer composes the list of commands (bridge cmdlets, keys.ps1 commands, UI actions) and sends it.
 let agentCaps: Capabilities | undefined
 
+// The agent's script library (Settings → Agent: scripts folder; default next to config.json).
+const scriptLibrary = (): ScriptLibrary => new ScriptLibrary(scriptsDir(files.loadConfig().agent.scriptsPath, files.dir))
+
 const agent = new AgentService({
   secrets,
   config: () => files.loadConfig().agent,
@@ -345,6 +349,10 @@ const agent = new AgentService({
   emit: (e) => win?.webContents.send(IPC.agentEvent, e),
   tools: () => AGENT_TOOLS,
   capabilities: () => agentCaps,
+  scripts: () => {
+    const lib = scriptLibrary()
+    return { dir: lib.dir, index: lib.index() }
+  },
 })
 
 on(IPC.agentSetCaps, ([caps]) => tuple(v.agentCaps(caps)), (caps) => (agentCaps = caps))
@@ -399,6 +407,33 @@ handle(
   (id) => githubSignIn.wait(id),
 )
 on(IPC.agentGithubCancel, noArgs, () => githubSignIn.cancel())
+
+// Script library: the renderer saves a script the user approved on a card (it can type any command anyway).
+handle(
+  IPC.agentScriptSave,
+  ([name, description, script]) => tuple(v.str(name), v.agentText(description), v.agentText(script)),
+  (name, description, script) => scriptLibrary().save({ name, description, script }),
+)
+handle(
+  IPC.agentScriptInfo,
+  ([name]) => tuple(v.str(name)),
+  (name) => {
+    const lib = scriptLibrary()
+    if (!validScriptName(name)) throw new Error(`Not a valid script name: ${name}`)
+    const text = lib.read(name) ?? null
+    return { path: lib.pathOf(name), exists: text !== null, text }
+  },
+)
+handle(IPC.openAgentScripts, noArgs, async () => {
+  const lib = scriptLibrary()
+  mkdirSync(lib.dir, { recursive: true })
+  await shell.openPath(lib.dir)
+})
+handle(IPC.openAgentScriptIndex, noArgs, async () => {
+  const lib = scriptLibrary()
+  if (!existsSync(lib.indexPath)) throw new Error('No scripts saved yet')
+  await shell.openPath(lib.indexPath)
+})
 // Any provider id, also one added in Settings and not saved yet (it may have signed in already).
 handle(IPC.agentGithubLogins, noArgs, () => githubSignIn.logins(secrets.ids()))
 handle(IPC.agentInstructionsPath, noArgs, agentDefaultInstructions)

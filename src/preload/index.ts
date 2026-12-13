@@ -54,6 +54,10 @@ const api: PcApi = {
   agentGithubWait: (providerId) => ipcRenderer.invoke(IPC.agentGithubWait, providerId),
   agentGithubCancel: () => ipcRenderer.send(IPC.agentGithubCancel),
   agentGithubLogins: () => ipcRenderer.invoke(IPC.agentGithubLogins),
+  agentScriptSave: (name, description, script) => ipcRenderer.invoke(IPC.agentScriptSave, name, description, script),
+  agentScriptInfo: (name) => ipcRenderer.invoke(IPC.agentScriptInfo, name),
+  openAgentScripts: () => ipcRenderer.invoke(IPC.openAgentScripts),
+  openAgentScriptIndex: () => ipcRenderer.invoke(IPC.openAgentScriptIndex),
 }
 
 contextBridge.exposeInMainWorld('pc', api)

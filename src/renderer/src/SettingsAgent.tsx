@@ -367,6 +367,30 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
             <Mn>Vie&w default instructions</Mn>
           </button>
         </div>
+        <label className="settings-row" title="Scripts the agent saves for reuse, listed in scripts.md there. Empty: the default folder.">
+          <Mn>Scripts fo&lder</Mn>
+          <input
+            className="input"
+            data-accel="l"
+            value={value.scriptsPath}
+            placeholder="%APPDATA%\pwshCommander\scripts"
+            spellCheck={false}
+            onChange={(e) => set({ scriptsPath: e.target.value })}
+          />
+        </label>
+        <div className="agent-test">
+          <button type="button" className="btn" data-accel="e" onClick={() => void window.pc.openAgentScripts().catch(() => undefined)}>
+            <Mn>Op&en scripts folder</Mn>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => void window.pc.openAgentScriptIndex().catch((e: unknown) => setTest({ id: '', ok: false, text: ipcError(e) }))}
+          >
+            Edit scripts.md
+          </button>
+          {test?.id === '' && <span className="settings-hint is-error">{test.text}</span>}
+        </div>
       </fieldset>
     </>
   )
