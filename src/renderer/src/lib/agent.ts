@@ -1,0 +1,151 @@
+// The agent pane's pure logic: the transcript built from AgentEvents, the state text sent with each
+// message, slash commands, keys and provider helpers. Unit-tested in agent.test.ts.
+
+import type { AgentEvent, AgentProvider, AgentState, ProviderKind, Usage } from '@shared/agent'
+import { TERMINAL_KEYS } from './keys'
+
+export type AgentEntryKind = 'user' | 'assistant' | 'tool' | 'error' | 'note'
+
+export interface AgentEntry {
+  id: number
+  kind: AgentEntryKind
+  text: string
+}
+
+export interface AgentView {
+  entries: AgentEntry[]
+  state: AgentState
+  step: number
+  /** The running tool's name, or the error. */
+  detail: string
+  usage: Usage | null
+  /** The last assistant entry still receives text. */
+  streaming: boolean
+}
+
+let nextId = 1
+
+export const emptyAgentView = (): AgentView => ({ entries: [], state: 'idle', step: 0, detail: '', usage: null, streaming: false })
+
+export function addEntry(v: AgentView, kind: AgentEntryKind, text: string): AgentView {
+  return { ...v, entries: [...v.entries, { id: nextId++, kind, text }], streaming: false }
+}
+
+/** A tool call's arguments as a short line: the JSON values, space separated. */
+function shortArgs(args: string): string {
+  let text: string
+  try {
+    const v: unknown = JSON.parse(args || '{}')
+    const values = typeof v === 'object' && v !== null ? Object.values(v) : [v]
+    text = values.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')
+  } catch {
+    text = args
+  }
+  return text.length > 120 ? `${text.slice(0, 119)}…` : text
+}
+
+export function reduceAgent(v: AgentView, e: AgentEvent): AgentView {
+  switch (e.t) {
+    case 'text': {
+      const last = v.entries.at(-1)
+      if (v.streaming && last?.kind === 'assistant') {
+        return { ...v, entries: [...v.entries.slice(0, -1), { ...last, text: last.text + e.delta }] }
+      }
+      return { ...addEntry(v, 'assistant', e.delta), streaming: true }
+    }
+    case 'tool':
+      return addEntry(v, 'tool', `${e.call.name} ${shortArgs(e.call.args)}`.trim())
+    case 'done':
+      return { ...v, usage: e.usage ?? v.usage, streaming: false }
+    case 'state': {
+      const next: AgentView = { ...v, state: e.state, step: e.step, detail: e.detail ?? '' }
+      if (e.state === 'thinking') return next
+      if (e.state === 'error') return { ...addEntry(next, 'error', e.detail ?? 'Error'), state: 'error', detail: e.detail ?? '' }
+      return { ...next, streaming: false }
+    }
+  }
+}
+
+/** What the agent is told about the app with each message. */
+export interface ContextInfo {
+  activeSide: 'left' | 'right'
+  activePath: string
+  activeProvider: string
+  /** Names of the selected items in the active panel. */
+  selected: string[]
+  cursor: string | null
+  otherPath: string
+  otherProvider: string
+  /** pwsh's current location. */
+  location: string
+  psVersion: string
+  admin: boolean
+  now: Date
+}
+
+const MAX_NAMES = 20
+
+export function agentContext(c: ContextInfo): string {
+  const names = c.selected.slice(0, MAX_NAMES).join(', ')
+  const more = c.selected.length > MAX_NAMES ? ` … and ${c.selected.length - MAX_NAMES} more` : ''
+  return [
+    `Active panel (${c.activeSide}): ${c.activePath} [${c.activeProvider}]`,
+    c.selected.length ? `Selected (${c.selected.length}): ${names}${more}` : 'Selected: none ($sel is the cursor item)',
+    `Cursor: ${c.cursor ?? '(none)'}`,
+    `Other panel ($target): ${c.otherPath} [${c.otherProvider}]`,
+    `pwsh location: ${c.location || '(unknown)'}`,
+    `PowerShell ${c.psVersion || '(starting)'}, administrator helper ${c.admin ? 'running' : 'not running'}`,
+    `Time: ${c.now.toISOString()}`,
+  ].join('\n')
+}
+
+export type SlashCommand = { cmd: 'clear' | 'help' | 'model' | 'provider' | 'explain'; arg: string } | { cmd: 'unknown'; arg: string }
+
+const SLASH = ['clear', 'help', 'model', 'provider', 'explain'] as const
+
+export function parseSlash(text: string): SlashCommand | null {
+  const m = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim())
+  if (!m) return null
+  const cmd = m[1].toLowerCase()
+  return (SLASH as readonly string[]).includes(cmd) ? { cmd: cmd as (typeof SLASH)[number], arg: m[2].trim() } : { cmd: 'unknown', arg: m[1] }
+}
+
+export const AGENT_HELP = [
+  '/clear            start a new conversation',
+  '/model <id>       use another model of this provider',
+  '/provider <name>  use another configured provider',
+  '/help             this list',
+  'Enter sends, Shift+Enter starts a new line, Up/Down recall earlier input, Esc goes back to the panels.',
+].join('\n')
+
+/** Actions whose keys.ps1 keys work while the agent's input has focus. */
+const AGENT_PANE_KEYS = new Set(['toggleTerminal', 'toggleAgent', 'newSession', 'settings', 'commandPalette'])
+
+export function agentKeyAction(chord: string, keymap: ReadonlyMap<string, string>): string | undefined {
+  const fixed = TERMINAL_KEYS[chord]
+  if (fixed) return fixed
+  const bound = keymap.get(chord)
+  return bound && AGENT_PANE_KEYS.has(bound) ? bound : undefined
+}
+
+export type Focus = 'panel' | 'terminal' | 'agent'
+
+/** Ctrl+O: panels → terminal → agent (when shown) → panels. */
+export function nextFocus(focus: Focus, agentShown: boolean): Focus {
+  if (focus === 'panel') return 'terminal'
+  if (focus === 'terminal' && agentShown) return 'agent'
+  return 'panel'
+}
+
+export function removedProviders(before: AgentProvider[], after: AgentProvider[]): string[] {
+  const kept = new Set(after.map((p) => p.id))
+  return before.filter((p) => !kept.has(p.id)).map((p) => p.id)
+}
+
+export function newProviderId(kind: ProviderKind, existing: AgentProvider[]): string {
+  const ids = new Set(existing.map((p) => p.id))
+  if (!ids.has(kind)) return kind
+  let n = 2
+  while (ids.has(`${kind}-${n}`)) n++
+  return `${kind}-${n}`
+}

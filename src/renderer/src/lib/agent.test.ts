@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest'
+import type { AgentProvider } from '@shared/agent'
+import {
+  addEntry,
+  agentContext,
+  agentKeyAction,
+  emptyAgentView,
+  newProviderId,
+  nextFocus,
+  parseSlash,
+  reduceAgent,
+  removedProviders,
+  type ContextInfo,
+} from './agent'
+import { parseInline, parseMarkdown } from './markdown'
+
+describe('reduceAgent', () => {
+  it('streams into one entry', () => {
+    let v = addEntry(emptyAgentView(), 'user', 'hi')
+    v = reduceAgent(v, { t: 'state', state: 'thinking', step: 1 })
+    v = reduceAgent(v, { t: 'text', delta: 'Hel' })
+    v = reduceAgent(v, { t: 'text', delta: 'lo' })
+    expect(v.entries.map((e) => [e.kind, e.text])).toEqual([
+      ['user', 'hi'],
+      ['assistant', 'Hello'],
+    ])
+    expect(v.state).toBe('thinking')
+    expect(v.streaming).toBe(true)
+  })
+
+  it('shows a tool line and ends the text before it', () => {
+    let v = reduceAgent(emptyAgentView(), { t: 'text', delta: 'Looking.' })
+    v = reduceAgent(v, { t: 'tool', call: { id: 'c', name: 'list_dir', args: '{"path":"C:\\\\src","depth":1}' } })
+    v = reduceAgent(v, { t: 'state', state: 'thinking', step: 2 })
+    v = reduceAgent(v, { t: 'text', delta: 'Found.' })
+    expect(v.entries.map((e) => [e.kind, e.text])).toEqual([
+      ['assistant', 'Looking.'],
+      ['tool', 'list_dir C:\\src 1'],
+      ['assistant', 'Found.'],
+    ])
+  })
+
+  it('shows an error once and starts a new reply afterwards', () => {
+    let v = reduceAgent(emptyAgentView(), { t: 'text', delta: 'part' })
+    v = reduceAgent(v, { t: 'state', state: 'error', step: 1, detail: '401 Unauthorized' })
+    v = addEntry(v, 'user', 'again')
+    v = reduceAgent(v, { t: 'state', state: 'thinking', step: 1 })
+    v = reduceAgent(v, { t: 'text', delta: 'ok' })
+    expect(v.entries.map((e) => e.kind)).toEqual(['assistant', 'error', 'user', 'assistant'])
+    expect(v.entries[1].text).toBe('401 Unauthorized')
+    expect(v.detail).toBe('')
+  })
+
+  it('keeps usage and ends streaming on done', () => {
+    let v = reduceAgent(emptyAgentView(), { t: 'text', delta: 'x' })
+    v = reduceAgent(v, { t: 'done', usage: { input: 10, output: 3 } })
+    expect(v.usage).toEqual({ input: 10, output: 3 })
+    expect(v.streaming).toBe(false)
+    v = reduceAgent(v, { t: 'done' })
+    expect(v.usage).toEqual({ input: 10, output: 3 })
+  })
+
+  it('gives every entry its own id', () => {
+    const v = addEntry(addEntry(emptyAgentView(), 'user', 'a'), 'note', 'b')
+    expect(new Set(v.entries.map((e) => e.id)).size).toBe(2)
+  })
+})
+
+const info = (over: Partial<ContextInfo> = {}): ContextInfo => ({
+  activeSide: 'left',
+  activePath: 'C:\\work',
+  activeProvider: 'FileSystem',
+  selected: [],
+  cursor: 'readme.md',
+  otherPath: 'D:\\backup',
+  otherProvider: 'FileSystem',
+  location: 'C:\\work',
+  psVersion: '7.5.0',
+  admin: false,
+  now: new Date('2026-12-13T10:00:00Z'),
+  ...over,
+})
+
+describe('agentContext', () => {
+  it('describes both panels and the session', () => {
+    const t = agentContext(info())
+    expect(t).toContain('Active panel (left): C:\\work [FileSystem]')
+    expect(t).toContain('Selected: none')
+    expect(t).toContain('Cursor: readme.md')
+    expect(t).toContain('Other panel ($target): D:\\backup [FileSystem]')
+    expect(t).toContain('PowerShell 7.5.0')
+    expect(t).toContain('2026-12-13T10:00:00.000Z')
+  })
+
+  it('limits the names it lists', () => {
+    const names = Array.from({ length: 25 }, (_, i) => `f${i}.txt`)
+    const t = agentContext(info({ selected: names }))
+    expect(t).toContain('Selected (25): f0.txt, f1.txt')
+    expect(t).toContain('f19.txt … and 5 more')
+    expect(t).not.toContain('f20.txt')
+  })
+})
+
+describe('parseSlash', () => {
+  it('parses commands', () => {
+    expect(parseSlash('/model gpt-5')).toEqual({ cmd: 'model', arg: 'gpt-5' })
+    expect(parseSlash('/clear')).toEqual({ cmd: 'clear', arg: '' })
+    expect(parseSlash('/x y')).toEqual({ cmd: 'unknown', arg: 'x' })
+    expect(parseSlash('hi /model')).toBeNull()
+  })
+})
+
+describe('agentKeyAction', () => {
+  const keymap = new Map([
+    ['Ctrl+Shift+A', 'toggleAgent'],
+    ['F5', 'copy'],
+    ['Ctrl+N', 'newSession'],
+  ])
+  it('keeps the app keys in the pane', () => {
+    expect(agentKeyAction('Ctrl+O', keymap)).toBe('toggleTerminal')
+    expect(agentKeyAction('Ctrl+Shift+A', keymap)).toBe('toggleAgent')
+    expect(agentKeyAction('Ctrl+N', keymap)).toBe('newSession')
+    expect(agentKeyAction('F5', keymap)).toBeUndefined()
+    expect(agentKeyAction('A', keymap)).toBeUndefined()
+  })
+})
+
+describe('nextFocus', () => {
+  it('cycles panels, terminal and the agent when shown', () => {
+    expect(nextFocus('panel', true)).toBe('terminal')
+    expect(nextFocus('terminal', true)).toBe('agent')
+    expect(nextFocus('agent', true)).toBe('panel')
+    expect(nextFocus('terminal', false)).toBe('panel')
+    expect(nextFocus('agent', false)).toBe('panel')
+  })
+})
+
+describe('provider helpers', () => {
+  const p = (id: string): AgentProvider => ({ id, kind: 'openai', name: id, baseUrl: '' })
+  it('lists removed providers', () => {
+    expect(removedProviders([p('a'), p('b'), p('c')], [p('b')])).toEqual(['a', 'c'])
+  })
+  it('makes unique ids', () => {
+    expect(newProviderId('ollama', [])).toBe('ollama')
+    expect(newProviderId('openai', [p('openai'), p('openai-2')])).toBe('openai-3')
+  })
+})
+
+describe('parseMarkdown', () => {
+  it('splits paragraphs and keeps line breaks inside', () => {
+    expect(parseMarkdown('one\ntwo\n\nthree')).toEqual([
+      { t: 'p', inlines: [{ t: 'text', text: 'one\ntwo' }] },
+      { t: 'p', inlines: [{ t: 'text', text: 'three' }] },
+    ])
+  })
+
+  it('reads fenced code', () => {
+    expect(parseMarkdown('Run:\n```powershell\nGet-ChildItem\n```\ndone')).toEqual([
+      { t: 'p', inlines: [{ t: 'text', text: 'Run:' }] },
+      { t: 'code', lang: 'powershell', text: 'Get-ChildItem' },
+      { t: 'p', inlines: [{ t: 'text', text: 'done' }] },
+    ])
+  })
+
+  it('treats an unclosed fence as code to the end', () => {
+    expect(parseMarkdown('```\nGet-Item a\nGet-Item b')).toEqual([{ t: 'code', lang: '', text: 'Get-Item a\nGet-Item b' }])
+  })
+
+  it('reads lists and headings', () => {
+    expect(parseMarkdown('# Plan\n- a\n- b\n\n1. x\n2. y')).toEqual([
+      { t: 'h', inlines: [{ t: 'text', text: 'Plan' }] },
+      { t: 'list', ordered: false, items: [[{ t: 'text', text: 'a' }], [{ t: 'text', text: 'b' }]] },
+      { t: 'list', ordered: true, items: [[{ t: 'text', text: 'x' }], [{ t: 'text', text: 'y' }]] },
+    ])
+  })
+
+  it('reads inline code and bold', () => {
+    expect(parseInline('Use `$sel` and **never** `-Force`')).toEqual([
+      { t: 'text', text: 'Use ' },
+      { t: 'code', text: '$sel' },
+      { t: 'text', text: ' and ' },
+      { t: 'bold', text: 'never' },
+      { t: 'text', text: ' ' },
+      { t: 'code', text: '-Force' },
+    ])
+    expect(parseInline('a `open')).toEqual([{ t: 'text', text: 'a `open' }])
+  })
+})
