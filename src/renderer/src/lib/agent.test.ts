@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentProvider } from '@shared/agent'
 import {
+  ipcError,
   addEntry,
   agentContext,
   agentKeyAction,
@@ -239,5 +240,11 @@ describe('explainPrompt', () => {
     expect(text).toContain('Explain why my last command failed')
     expect(text).toContain('Command: Do-It\nError: boom')
     expect(text).toContain('```\nPS C:\\> Do-It\nboom\n```')
+  })
+})
+describe('ipcError', () => {
+  it("drops Electron's remote-method prefix", () => {
+    expect(ipcError(new Error("Error invoking remote method 'agent:githubWait': Error: Sign-in cancelled"))).toBe('Sign-in cancelled')
+    expect(ipcError(new Error('plain'))).toBe('plain')
   })
 })

@@ -203,6 +203,5 @@ describe('createProvider', () => {
     for await (const _ of createProvider({ id: 'a', kind: 'anthropic', name: 'A', baseUrl: mock.url }, 'k').stream(req, s)) void _
     for await (const _ of createProvider({ id: 'o', kind: 'ollama', name: 'O', baseUrl: mock.url + '/v1' }, undefined).stream(req, s)) void _
     expect(mock.requests.map((r) => r.path)).toEqual(['/v1/messages', '/v1/chat/completions'])
-    expect(() => createProvider({ id: 'g', kind: 'copilot', name: 'G', baseUrl: 'https://api.githubcopilot.com' }, 't')).toThrow(/later version/)
   })
 })

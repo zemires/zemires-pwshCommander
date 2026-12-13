@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +11,7 @@ import { AgentService } from './agent/service'
 import type { Capabilities } from '../shared/agent'
 import { AGENT_TOOLS } from '../shared/agentTools'
 import { SecretStore } from './agent/secrets'
+import { GithubSignIn, loginKey } from './agent/github'
 import * as v from './ipcGuard'
 import { IPC, type AppInfo } from '../shared/ipc'
 
@@ -373,9 +374,33 @@ handle(
 handle(
   IPC.agentSetSecret,
   ([id, key]) => tuple(v.str(id), v.secretValue(key)),
-  (id, key) => secrets.set(id, key),
+  (id, key) => {
+    // A key stored or removed by hand replaces a GitHub sign-in: its login no longer applies.
+    secrets.set(id, key)
+    secrets.set(loginKey(id), '')
+  },
 )
 handle(IPC.agentSecretStatus, noArgs, () => secrets.status(files.loadConfig().agent.providers.map((p) => p.id)))
+
+// GitHub sign-in for GitHub Models: the token goes straight into secrets.json, the renderer gets the code and login.
+const githubSignIn = new GithubSignIn({ secrets })
+handle(
+  IPC.agentGithubStart,
+  ([id]) => tuple(v.str(id)),
+  async (id) => {
+    const code = await githubSignIn.start(id)
+    clipboard.writeText(code.userCode)
+    return code
+  },
+)
+handle(
+  IPC.agentGithubWait,
+  ([id]) => tuple(v.str(id)),
+  (id) => githubSignIn.wait(id),
+)
+on(IPC.agentGithubCancel, noArgs, () => githubSignIn.cancel())
+// Any provider id, also one added in Settings and not saved yet (it may have signed in already).
+handle(IPC.agentGithubLogins, noArgs, () => githubSignIn.logins(secrets.ids()))
 handle(IPC.agentInstructionsPath, noArgs, agentDefaultInstructions)
 handle(IPC.openAgentInstructions, noArgs, async () => {
   if (!existsSync(agentUserInstructions)) writeFileAtomic(agentUserInstructions, AGENT_MD_TEMPLATE)

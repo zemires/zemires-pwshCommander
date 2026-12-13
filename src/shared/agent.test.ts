@@ -13,6 +13,7 @@ describe('parseAgentConfig', () => {
       providers: [
         { id: 'a', kind: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
         { id: 'b', kind: 'nope', name: 'X', baseUrl: 'https://x' },
+        { id: 'g', kind: 'copilot', name: 'Copilot', baseUrl: 'https://api.githubcopilot.com' },
         { kind: 'openai', name: 'no id', baseUrl: 'https://x' },
         { id: 'a', kind: 'ollama', name: 'dup', baseUrl: 'http://127.0.0.1:11434/v1' },
         { id: 'c', kind: 'anthropic', name: 'C', baseUrl: 5 },
