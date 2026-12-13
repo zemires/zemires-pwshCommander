@@ -37,6 +37,19 @@ describe('parseChangeArgs', () => {
     expect(parseChangeArgs('new_folder', { path: 'sub' })).toEqual({ name: 'new_folder', path: 'sub' })
   })
 
+  it('rejects invisible and control characters, and normalizes line ends', () => {
+    expect(() => parseChangeArgs('run_command', { script: 'Remove-Item x \u202E txt.exe' })).toThrow('invisible or control character U+202E')
+    expect(() => parseChangeArgs('run_command', { script: 'Get-Date\u200B' })).toThrow('U+200B')
+    expect(() => parseChangeArgs('run_command', { script: 'Get-Date\u001b[2J' })).toThrow('U+001B')
+    expect(() => parseChangeArgs('copy_items', { paths: ['a\u2066.txt'], destination: 'x' })).toThrow('U+2066')
+    expect(() => parseChangeArgs('rename_items', { items: [{ path: 'a', newName: 'b\u202Etxt' }] })).toThrow('U+202E')
+    expect(parseChangeArgs('run_command', { script: 'Get-Date\r\nGet-Date\rGet-Date\tx', explanation: 'Show\u202E it' })).toEqual({
+      name: 'run_command',
+      script: 'Get-Date\nGet-Date\nGet-Date\tx',
+      explanation: 'Show it',
+    })
+  })
+
   it('rejects bad arguments', () => {
     expect(() => parseChangeArgs('run_command', {})).toThrow('script is required')
     expect(() => parseChangeArgs('run_command', { script: 'x'.repeat(20_001) })).toThrow('longer than 20000')
@@ -121,6 +134,10 @@ describe('riskTags', () => {
     expect(riskTags('Get-ChildItem -Recurse', panels)).toEqual([])
     expect(riskTags('Invoke-PcAdmin { Get-Date }', panels)).toEqual(['admin'])
     expect(riskTags("Copy-Item -LiteralPath 'C:\\Windows\\x' -Destination \"D:\\workshop\"", panels)).toEqual(['outside panels'])
+    expect(riskTags("Copy-Item -LiteralPath 'C:/Windows/x' -Destination 'D:\\work'", panels)).toEqual(['outside panels'])
+    expect(riskTags('Get-ChildItem -LiteralPath $env:APPDATA', panels)).toEqual(['outside panels'])
+    expect(riskTags("Get-ChildItem -LiteralPath '~\\Documents'", panels)).toEqual(['outside panels'])
+    expect(riskTags('rm x -Fo', panels)).toEqual(['force'])
   })
 })
 
@@ -144,7 +161,7 @@ describe('formatRunResult', () => {
 })
 
 describe('cards', () => {
-  const card: Card = { title: 'Copy', script: 's', rows: [], tags: [], warnings: [], errors: [], job: null, check: false, status: 'pending' }
+  const card: Card = { title: 'Copy', script: 's', rows: [], tags: [], warnings: [], errors: [], job: null, check: false, status: 'pending', session: 1, where: 'C:\\' }
   it('adds a card to its tool entry and settles it', () => {
     let v = reduceAgent(emptyAgentView(), { t: 'tool', call: { id: 'c1', name: 'copy_items', args: '{}' } })
     v = addCard(v, 'c1', card)

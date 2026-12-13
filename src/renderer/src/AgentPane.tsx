@@ -89,6 +89,7 @@ const Markdown = memo(function Markdown({ text }: { text: string }): React.JSX.E
 })
 
 const CARD_STATUS: Partial<Record<CardStatus, string>> = {
+  checking: 'checking…',
   running: 'running…',
   ran: '✓ ran',
   failed: '✗ failed',
@@ -98,17 +99,16 @@ const CARD_STATUS: Partial<Record<CardStatus, string>> = {
 const ROWS_SHOWN = 50
 
 /**
- * A changing tool's card: what it does, the exact PowerShell, risk tags and analyzer warnings, then Run (Enter),
- * Edit, Run as job, Dismiss (Esc) and "Allow changes for this chat".
+ * A changing tool's card: what it does, the exact PowerShell, risk tags and analyzer warnings, then Run, Edit,
+ * Run as job, Dismiss and "Allow changes for this chat". It never takes the keyboard by itself (a key meant for
+ * the input must not approve a change): from the input, Ctrl+Enter runs it and Esc dismisses it.
  */
 function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.Element {
   const allow = useStore((s) => s.agentAllowChanges)
-  const runRef = useRef<HTMLButtonElement>(null)
   const editRef = useRef<HTMLTextAreaElement>(null)
   const waiting = card.status === 'pending' || card.status === 'editing'
 
   useEffect(() => {
-    if (card.status === 'pending' && store.get().focus === 'agent') runRef.current?.focus()
     if (card.status === 'editing') editRef.current?.focus()
   }, [card.status])
 
@@ -120,10 +120,10 @@ function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.E
       onKeyDown={(e) => {
         // The card's keys stay here (the app's keymap must not see them).
         e.stopPropagation()
-        if (!waiting) return
+        if (!waiting && card.status !== 'checking') return
         if (e.key === 'Escape') {
           e.preventDefault()
-          if (card.status === 'editing') store.cardEdit(callId, false)
+          if (card.status === 'editing' || card.status === 'checking') store.cardEdit(callId, false)
           else store.cardDecline(callId)
         } else if (e.key === 'Enter' && e.ctrlKey && card.status === 'editing') {
           e.preventDefault()
@@ -151,20 +151,21 @@ function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.E
           {card.rows.length > ROWS_SHOWN && <div className="agent-card-more">… and {card.rows.length - ROWS_SHOWN} more</div>}
         </div>
       )}
+      {card.check && <div className="agent-card-where">runs in {card.where}</div>}
       {card.status === 'editing' ? (
         <textarea
           ref={editRef}
           className="agent-card-edit"
-          defaultValue={card.script}
+          defaultValue={card.draft ?? card.script}
           spellCheck={false}
-          rows={Math.min(14, card.script.split('\n').length + 1)}
+          rows={Math.min(14, (card.draft ?? card.script).split('\n').length + 1)}
           aria-label="Edit the command (Ctrl+Enter runs it)"
         />
       ) : (
-        <CodeBlock lang="ps1" text={card.script} />
+        <CodeBlock lang="ps1" text={card.status === 'checking' ? (card.draft ?? card.script) : card.script} />
       )}
       {card.tags.length > 0 && (
-        <div className="agent-card-tags">
+        <div className="agent-card-tags" title="Hints from a quick look at the command, not a full check: read the command">
           {card.tags.map((t) => (
             <span key={t} className="agent-card-tag">
               {t}
@@ -178,11 +179,12 @@ function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.E
           {t}
         </div>
       ))}
+      {card.blocked && waiting && <div className="agent-card-issue is-error">✗ {card.blocked}</div>}
       {card.note && !waiting && <div className="agent-card-note">{card.note}</div>}
       {waiting && (
         <div className="agent-card-actions">
-          <button ref={runRef} className="agent-card-button is-primary" disabled={card.errors.length > 0 && card.status !== 'editing'} onClick={() => run()}>
-            Run{card.status === 'editing' ? ' (Ctrl+Enter)' : ''}
+          <button className="agent-card-button is-primary" title="Ctrl+Enter" disabled={card.errors.length > 0 && card.status !== 'editing'} onClick={() => run()}>
+            Run
           </button>
           {card.status === 'pending' ? (
             <button className="agent-card-button" onClick={() => store.cardEdit(callId)}>
@@ -371,6 +373,8 @@ export function AgentPane(): React.JSX.Element {
   const dialogOpen = useStore((s) => s.dialog !== null)
 
   const provider = cfg.providers.find((p) => p.id === cfg.provider)
+  // The card waiting for the user, not being edited (the input's Ctrl+Enter and Esc act on it).
+  const waitingCard = agent.entries.findLast((e) => e.card?.status === 'pending')?.callId
   const running = agent.state === 'thinking' || agent.state === 'tool' || agent.state === 'approval'
   const configured = !!provider && !!cfg.model
 
@@ -417,9 +421,14 @@ export function AgentPane(): React.JSX.Element {
     if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault()
       send()
+    } else if (e.key === 'Enter' && e.ctrlKey && !e.shiftKey && !e.altKey && !text.trim() && waitingCard) {
+      // A deliberate key for the waiting card (Enter alone sends text, which declines it).
+      e.preventDefault()
+      void store.cardRun(waitingCard)
     } else if (e.key === 'Escape') {
       e.preventDefault()
       if (text) setText('')
+      else if (waitingCard) store.cardDecline(waitingCard)
       else store.setFocus('panel')
     } else if (c === 'Ctrl+C' && running && ta.selectionStart === ta.selectionEnd) {
       e.preventDefault()
@@ -517,7 +526,9 @@ export function AgentPane(): React.JSX.Element {
           style={{ overflowY: text.split('\n').length > 8 ? 'auto' : 'hidden' }}
           value={text}
           spellCheck={false}
-          placeholder={agent.state === 'approval' ? 'a change waits: Run or Dismiss it, or type why not' : running ? 'working… (Ctrl+C stops)' : 'Ask the agent'}
+          placeholder={
+            waitingCard ? 'a change waits: Ctrl+Enter runs it, Esc dismisses it, or type why not' : running ? 'working… (Ctrl+C stops)' : 'Ask the agent'
+          }
           onFocus={() => store.setFocus('agent')}
           onChange={(e) => {
             setText(e.target.value)

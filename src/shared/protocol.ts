@@ -225,7 +225,7 @@ export interface BridgeOps {
    * A script the agent wants to run: parse errors, and with PSScriptAnalyzer installed (analyzer true) its
    * findings: errors block the script, warnings show on its card.
    */
-  checkScript: { args: { script: string }; reply: { errors: ScriptIssue[]; warnings: ScriptIssue[]; analyzer: boolean } }
+  checkScript: { args: { script: string }; reply: { errors: ScriptIssue[]; warnings: ScriptIssue[]; analyzer: boolean; tags: string[] } }
 }
 
 /** A parse error or analyzer finding; line and column count from 1. */

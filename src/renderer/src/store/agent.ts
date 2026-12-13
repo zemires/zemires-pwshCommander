@@ -16,6 +16,8 @@ import {
   argsObject,
   buildChange,
   cancelCards,
+  checkEdited,
+  mergeTags,
   formatRunResult,
   isChangeTool,
   isPanelTool,
@@ -171,6 +173,7 @@ export async function runChange(this: Store, call: ToolCall): Promise<void> {
     return reply(`Error: ${(e as Error).message}`, 'failed')
   }
   let warnings: string[] = []
+  let astTags: string[] = []
   if (change.check) {
     // Without the check (the op failed) the card still shows: the user reads the script anyway.
     const r = await window.pc.request('checkScript', { script: change.script }).catch(() => null)
@@ -179,21 +182,24 @@ export async function runChange(this: Store, call: ToolCall): Promise<void> {
       return reply(`Error: the script was not run. Fix these problems and call run_command again:\n${r.errors.map(issueText).join('\n')}`, 'not run: problems')
     }
     warnings = r?.warnings.map(issueText) ?? []
+    astTags = r?.tags ?? []
   }
   const card: Card = {
     title: change.title,
     script: change.script,
     rows: change.rows,
-    tags: riskTags(change.script, [this.state.left.path, this.state.right.path]),
+    tags: mergeTags(riskTags(change.script, [this.state.left.path, this.state.right.path]), astTags),
     warnings,
     errors: [],
     job: change.job,
     check: change.check,
     status: 'pending',
+    session: this.state.activeSession,
+    where: shellDir.call(this),
   }
   let d: CardDecision
   if (this.state.agentAllowChanges) {
-    this.set({ agent: addCard(this.state.agent, call.id, card) })
+    this.set({ agent: addCard(this.state.agent, call.id, { ...card, status: 'running' }) })
     d = { kind: 'run', script: change.script, job: false }
   } else {
     this.set({ agent: { ...addCard(this.state.agent, call.id, card), state: 'approval', detail: '' } })
@@ -237,27 +243,49 @@ export async function runChange(this: Store, call: ToolCall): Promise<void> {
 export async function cardRun(this: Store, callId: string, edited?: string, job = false): Promise<void> {
   const waiter = this.cardWaiters.get(callId)
   const card = cardOf.call(this, callId)
-  if (!waiter || !card) return
+  if (!waiter || !card || card.status === 'checking') return
+  // A command from the model may use relative paths and $sel: it runs only where it was prepared.
+  if (card.check && (this.state.activeSession !== card.session || !samePath(shellDir.call(this), card.where))) {
+    const tab = this.state.sessions.length > 1 ? ' in its terminal tab' : ''
+    return settle.call(this, callId, { blocked: `Prepared for ${card.where}${tab}: go back there to run it, or Dismiss it.` })
+  }
   let script = card.script
   if (edited !== undefined && edited.trim() !== card.script.trim()) {
-    if (!edited.trim()) return settle.call(this, callId, { errors: ['The command is empty.'] })
-    const r = await window.pc.request('checkScript', { script: edited }).catch(() => null)
-    if (this.cardWaiters.get(callId) !== waiter) return
+    const e = checkEdited(edited)
+    if (e.error) return settle.call(this, callId, { errors: [e.error], draft: edited, blocked: undefined })
+    const token = (this.cardChecks.get(callId) ?? 0) + 1
+    this.cardChecks.set(callId, token)
+    settle.call(this, callId, { status: 'checking', draft: edited, errors: [], blocked: undefined })
+    const r = await window.pc.request('checkScript', { script: e.script }).catch(() => null)
+    // Undo edit, Dismiss, Stop or another check meanwhile: this result is void.
+    if (this.cardWaiters.get(callId) !== waiter || this.cardChecks.get(callId) !== token) return
     const issues = [...(r?.errors ?? []), ...(r?.warnings ?? [])]
     const parse = issues.filter((i) => !i.rule)
-    if (parse.length) return settle.call(this, callId, { errors: parse.map(issueText), status: 'editing' })
-    settle.call(this, callId, { warnings: issues.filter((i) => i.rule).map(issueText), errors: [] })
-    script = edited
+    if (!r || parse.length) {
+      return settle.call(this, callId, { status: 'editing', errors: r ? parse.map(issueText) : ['The command could not be checked: run the original, or Dismiss.'] })
+    }
+    const tags = mergeTags(riskTags(e.script, [this.state.left.path, this.state.right.path]), r.tags)
+    settle.call(this, callId, { warnings: issues.filter((i) => i.rule).map(issueText), errors: [], tags })
+    script = e.script
   }
+  settle.call(this, callId, { blocked: undefined })
   waiter({ kind: 'run', script, job })
 }
 
-/** Edit opens the script in a box (true), Esc there goes back to the card (false). */
+/** The folder commands run in: the active session's location, else the active panel's. */
+function shellDir(this: Store): string {
+  return this.shellLocation || this.state[this.state.active].path
+}
+
+/** Edit opens the script in a box (true); Esc or Undo edit goes back to the card's script (false). */
 export function cardEdit(this: Store, callId: string, on = true): void {
-  if (this.cardWaiters.has(callId)) settle.call(this, callId, { status: on ? 'editing' : 'pending', errors: [] })
+  if (!this.cardWaiters.has(callId)) return
+  this.cardChecks.set(callId, (this.cardChecks.get(callId) ?? 0) + 1)
+  settle.call(this, callId, on ? { status: 'editing', errors: [] } : { status: 'pending', errors: [], draft: undefined })
 }
 
 export function cardDecline(this: Store, callId: string, reason = ''): void {
+  this.cardChecks.set(callId, (this.cardChecks.get(callId) ?? 0) + 1)
   this.cardWaiters.get(callId)?.({ kind: 'decline', reason })
 }
 
@@ -382,10 +410,11 @@ export function agentSend(this: Store, text: string, shown?: string): void {
 
 export function agentCancel(this: Store): void {
   cancelPendingCards.call(this)
+  // A change still being checked (no card yet) must not show up, or run, after Stop.
+  this.agentGen++
   // Still waiting to be sent: main has no run to stop, so the message is dropped here.
   if (this.agentWaiting) {
     this.agentWaiting = false
-    this.agentGen++
     this.set({ agent: { ...this.state.agent, state: 'idle', step: 0, detail: '', streaming: false } })
     return
   }

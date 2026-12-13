@@ -36,16 +36,31 @@ export function argsObject(json: string): Record<string, unknown> {
   return v as Record<string, unknown>
 }
 
+/**
+ * Characters that show differently from how PowerShell reads them: C0/C1 controls (a script keeps tab and line
+ * feed), zero-width characters, bidirectional overrides and isolates, the BOM.
+ */
+// oxlint-disable-next-line no-control-regex -- matching control characters is the point here
+const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/
+const HIDDEN_ALL = new RegExp(HIDDEN.source, 'g')
+const BREAKS = /[\t\n\r]/
+
+function visible(s: string, key: string, lines = false): string {
+  const m = HIDDEN.exec(s) ?? (lines ? null : BREAKS.exec(s))
+  if (m) throw new Error(`${key} contains an invisible or control character U+${m[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
+  return s
+}
+
 function required(o: Record<string, unknown>, key: string): string {
   const v = o[key]
   if (typeof v !== 'string' || !v.trim()) throw new Error(`${key} is required`)
-  return v
+  return visible(v, key)
 }
 
 function pathList(o: Record<string, unknown>, key = 'paths'): string[] {
   const v = o[key]
   if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) throw new Error(`${key} must be an array of strings`)
-  const list = (v as string[]).filter((x) => x.trim())
+  const list = (v as string[]).filter((x) => x.trim()).map((x) => visible(x, key))
   if (list.length === 0) throw new Error(`${key} must list at least one item`)
   if (list.length > CHANGE_LIMITS.paths) throw new Error(`${key} lists more than ${CHANGE_LIMITS.paths} items`)
   return list
@@ -57,9 +72,12 @@ const INVALID_NAME = /[\\/:*?"<>|]/
 export function parseChangeArgs(name: string, o: Record<string, unknown>): ChangeArgs {
   switch (name) {
     case 'run_command': {
-      const script = required(o, 'script')
+      const script = normalizeScript(typeof o.script === 'string' ? o.script : '')
+      if (!script.trim()) throw new Error('script is required')
+      visible(script, 'script', true)
       if (script.length > CHANGE_LIMITS.scriptChars) throw new Error(`script is longer than ${CHANGE_LIMITS.scriptChars} characters`)
-      return { name, script, explanation: typeof o.explanation === 'string' ? o.explanation.trim() : '' }
+      const explanation = typeof o.explanation === 'string' ? o.explanation.replace(HIDDEN_ALL, '').replace(/\s+/g, ' ').trim() : ''
+      return { name, script, explanation }
     }
     case 'copy_items':
     case 'move_items': {
@@ -86,6 +104,22 @@ export function parseChangeArgs(name: string, o: Record<string, unknown>): Chang
       return { name, path: required(o, 'path') }
   }
   throw new Error(`Unknown tool: ${name}`)
+}
+
+/** Line ends as PowerShell and the card both read them: CR LF and a lone CR become LF. */
+export const normalizeScript = (s: string): string => s.replace(/\r\n?/g, '\n')
+
+/** An edited script: line ends normalized; invisible characters, or a script over the limit, are an error. */
+export function checkEdited(s: string): { script: string; error: string | null } {
+  const script = normalizeScript(s)
+  if (!script.trim()) return { script, error: 'The command is empty.' }
+  if (script.length > CHANGE_LIMITS.scriptChars) return { script, error: `The command is longer than ${CHANGE_LIMITS.scriptChars} characters.` }
+  try {
+    visible(script, 'The command', true)
+  } catch (e) {
+    return { script, error: `${(e as Error).message}.` }
+  }
+  return { script, error: null }
 }
 
 export function parsePanelArgs(name: string, o: Record<string, unknown>): PanelArgs {
@@ -153,7 +187,7 @@ export function buildChange(a: ChangeArgs, resolve: (p: string) => string): Chan
   }
 }
 
-const norm = (p: string): string => p.replace(/[\\/]+$/, '').toLowerCase()
+const norm = (p: string): string => p.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
 
 function insideAny(path: string, dirs: string[]): boolean {
   const p = norm(path)
@@ -171,7 +205,7 @@ export function riskTags(script: string, panelDirs: string[]): string[] {
   const tags: string[] = []
   const deletes = /\bRemove-[A-Za-z]|\bStart-PcJob\s+(Delete|Recycle)\b/i.test(script)
   if (deletes) tags.push('deletes')
-  if (/(^|\s)-Force\b/i.test(script)) tags.push('force')
+  if (/(^|\s)-Fo(r|rc|rce)?(?![\w-])/i.test(script)) tags.push('force')
   if (deletes && /(^|\s)-Recurse\b/i.test(script)) tags.push('recursive')
   if (/\bInvoke-PcAdmin\b/i.test(script)) tags.push('admin')
   const paths: string[] = []
@@ -179,8 +213,10 @@ export function riskTags(script: string, panelDirs: string[]): string[] {
     paths.push(single !== undefined ? single.replace(/(['‘’‚‛])\1/g, '$1') : (double ?? ''))
     return ' '
   })
-  for (const m of rest.matchAll(/(?:^|[\s,(=])((?:[A-Za-z]:\\|\\\\)[^\s,;|)'"]*)/g)) paths.push(m[1])
-  if (paths.some((p) => isFsPath(p) && /^([A-Za-z]:\\|\\\\)/.test(p) && !insideAny(p, panelDirs))) tags.push('outside panels')
+  for (const m of rest.matchAll(/(?:^|[\s,(=])((?:[A-Za-z]:[\\/]|\\\\)[^\s,;|)'"]*)/g)) paths.push(m[1])
+  // The user's profile folders and environment paths are outside the panels too ($env:APPDATA, ~\Documents).
+  const elsewhere = /\$env:/i.test(rest) || paths.some((p) => /^~([\\/]|$)/.test(p)) || /(^|[\s,(=])~[\\/]/.test(rest)
+  if (elsewhere || paths.some((p) => /^([A-Za-z]:[\\/]|\\\\)/.test(p) && !insideAny(p, panelDirs))) tags.push('outside panels')
   return tags
 }
 
@@ -216,6 +252,13 @@ export interface Card {
   status: CardStatus
   /** Why it was declined, or how it ended. */
   note?: string
+  /** The user's edited text (kept while it is checked, and when the edit is reopened). */
+  draft?: string
+  /** The session and folder it was prepared for: a run_command runs only there (relative paths, $sel). */
+  session: number
+  where: string
+  /** Why Run did not run it now (another folder or session); checked again at each Run. */
+  blocked?: string
 }
 
 function withCard(v: AgentView, callId: string, f: (c: Card | undefined) => Card | undefined): AgentView {
@@ -238,6 +281,7 @@ export function cancelCards(v: AgentView): AgentView {
   let changed = false
   const entries = v.entries.map((e) => {
     if (e.card && (e.card.status === 'pending' || e.card.status === 'editing' || e.card.status === 'checking')) {
+      // A cancelled card keeps the text that was shown, not an unchecked edit.
       changed = true
       return { ...e, card: { ...e.card, status: 'cancelled' as const } }
     }
@@ -249,3 +293,6 @@ export function cancelCards(v: AgentView): AgentView {
 /** An issue from checkScript as a line for the card or the model. */
 export const issueText = (i: { line: number; column: number; message: string; rule?: string }): string =>
   `line ${i.line}: ${i.message}${i.rule ? ` (${i.rule})` : ''}`
+
+/** Two tag lists as one, in order, without repeats. */
+export const mergeTags = (a: string[], b: readonly string[] = []): string[] => [...new Set([...a, ...b])]

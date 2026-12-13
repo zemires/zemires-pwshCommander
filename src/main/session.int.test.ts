@@ -1124,6 +1124,22 @@ describe('PwshSession + bridge', () => {
       else expect(r.warnings).toEqual([])
     }, 60000)
 
+    it('checkScript tags deleting, forcing, recursion, admin, overwrites and system changes from the syntax tree', async () => {
+      const tags = async (script: string): Promise<string[]> => (await s.request('checkScript', { script })).tags
+      expect(await tags("Get-ChildItem -LiteralPath 'C:\\x' -Recurse")).toEqual([])
+      expect(await tags("rm -r -fo 'C:\\x'")).toEqual(['deletes', 'force', 'recursive'])
+      expect(await tags("[IO.File]::Delete('C:\\x')")).toEqual(['deletes'])
+      expect(await tags("[System.IO.Directory]::Delete('C:\\x', $true)")).toEqual(['deletes'])
+      expect(await tags('cmd /c del C:\\x')).toEqual(['deletes'])
+      expect(await tags('Clear-RecycleBin -Force')).toEqual(['deletes', 'force'])
+      expect(await tags('Invoke-PcAdmin { Get-Date }')).toEqual(['admin'])
+      expect(await tags("Start-Process pwsh -Verb RunAs")).toEqual(['admin'])
+      expect(await tags("'x' | Set-Content -LiteralPath 'C:\\x'")).toEqual(['overwrites'])
+      expect(await tags("Get-Date > 'C:\\x.txt'")).toEqual(['overwrites'])
+      expect(await tags("Get-Date >> 'C:\\x.txt'")).toEqual([])
+      expect(await tags('Stop-Process -Name notepad')).toEqual(['system'])
+    })
+
     it('help op takes only command names', async () => {
       await expect(s.request('help', { name: 'C:\\temp\\evil.ps1' })).rejects.toThrow(/not a command name/)
       await expect(s.request('help', { name: 'Get-*' })).rejects.toThrow(/not a command name/)

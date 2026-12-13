@@ -95,6 +95,8 @@ export class StoreCore {
   terminalReaders = new Map<number, TerminalReader>()
   /** Cards waiting for the user, by tool call id. */
   cardWaiters = new Map<string, (d: CardDecision) => void>()
+  /** Counts each card's edit checks: Undo edit, Dismiss or a newer check makes an older one's result void. */
+  cardChecks = new Map<string, number>()
   /** Counts agent conversations and messages: a tool result from an earlier one is dropped. */
   agentGen = 0
   /** The bridge's cmdlet syntax for the agent (agentCaps op), fetched once per run. */
