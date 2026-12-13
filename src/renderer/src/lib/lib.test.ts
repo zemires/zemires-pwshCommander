@@ -32,7 +32,7 @@ import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } fro
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { baseName, parentOf, planDrop } from './drop'
-import { sessionLabel } from './sessions'
+import { sessionLabel, windowTitle } from './sessions'
 import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
 
 describe('drag and drop', () => {
@@ -91,6 +91,24 @@ describe('sessionLabel', () => {
   })
   it('says pwsh before the session knows its location', () => {
     expect(sessionLabel('', home)).toBe('pwsh')
+  })
+})
+
+describe('windowTitle', () => {
+  const base = { focus: 'panel', panelPath: 'C:\\Users\\me\\src', sessionLocation: 'D:\\work', listTitle: null, home: 'C:\\Users\\me' }
+  it('shows the active panel while the panels have focus', () => {
+    expect(windowTitle(base)).toBe('~\\src')
+    expect(windowTitle({ ...base, focus: 'agent' })).toBe('~\\src')
+  })
+  it("shows the active session's location while the terminal has focus", () => {
+    expect(windowTitle({ ...base, focus: 'terminal' })).toBe('D:\\work')
+    expect(windowTitle({ ...base, focus: 'terminal', sessionLocation: '' })).toBe('~\\src')
+  })
+  it("shows an open list popup's title", () => {
+    expect(windowTitle({ ...base, focus: 'terminal', listTitle: 'Find *.txt' })).toBe('Find *.txt')
+  })
+  it('falls back to the app name before any location is known', () => {
+    expect(windowTitle({ ...base, panelPath: '', sessionLocation: '' })).toBe('pwshCommander')
   })
 })
 import { mediaType, mediaUrl, mimeFor } from '@shared/media'
