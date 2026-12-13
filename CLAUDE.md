@@ -302,6 +302,7 @@ Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are 
 
 ## Conventions
 
+- Licensing: source-available under PolyForm Noncommercial 1.0.0 (`LICENSE`, with the `Required Notice` line) plus a commercial licence (`COMMERCIAL.md`: prices, who needs one). Keep README's License section, `COMMERCIAL.md`, the About dialog's copyright line and `package.json` `license` in step. External contributions need the CLA (`CONTRIBUTING.md`).
 - Pin exact dependency versions (no `^` / `~`).
 - `node-pty` is external in the main build and ships N-API prebuilds, so no compiler is needed.
 - The bridge compiles against `System.Management.Automation` and `System.Drawing.Common` with `ExcludeAssets=runtime`, because the hosting pwsh provides both. It targets `net8.0-windows` with `UseWPF` for WIC decoding (pwsh on Windows ships WPF); WPF projects drop `System.IO` from the implicit usings, so the csproj adds it back.

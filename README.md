@@ -11,6 +11,8 @@
 <p align="center"><b>A new generation of file manager for Norton and Total Commander lovers.</b><br>
 PowerShell first. Keyboard first. With an intelligent agent at your side.</p>
 
+<p align="center">Free for personal use · <a href="COMMERCIAL.md">Business licence</a> for use at work</p>
+
 ---
 
 Remember the speed of two blue panels and a function-key bar? pwshCommander brings that muscle memory into the modern Windows world, and puts a **real PowerShell 7 session** right at its heart.
@@ -96,7 +98,9 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 
 ## Install
 
-Build the installer as described below. It is written to `dist/pwshCommander-Setup-<version>.exe`, and an unpacked app you can run without installing goes to `dist/win-unpacked/`. The builds are not code-signed, so Windows SmartScreen may warn on first start.
+Download the latest installer, `pwshCommander-Setup-<version>.exe`, from the [releases page](https://github.com/zemires/zemires-pwshCommander/releases/latest). A zip of the unpacked app is there too, to run it without installing. To build it yourself, see [Build from source](#build-from-source).
+
+The builds are not code-signed yet, so Windows SmartScreen may warn on first start.
 
 **Updates:** the app checks for a new version at start-up and every few hours, downloads it in the background, then shows **Update x · Restart** in the top bar. Restarting (or simply quitting) installs it. The About dialog shows the update status, and "Check for updates" in the command palette checks right away. Only the app's version is sent to the update server.
 
@@ -166,4 +170,11 @@ See [CLAUDE.md](CLAUDE.md) for the architecture in detail.
 
 ## License
 
-[MIT](LICENSE) © 2026 zemires GmbH
+pwshCommander is **source-available**, not open source.
+
+- **Free for personal use** under the [PolyForm Noncommercial License 1.0.0](LICENSE): at home, for hobby projects, study, education and non-profits.
+- **Use at work needs a business licence**: CHF 49 per user, one-time, or a site licence. Companies may evaluate it for 30 days. See [COMMERCIAL.md](COMMERCIAL.md).
+
+Contributions are welcome under a CLA, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+© 2026 zemires GmbH
