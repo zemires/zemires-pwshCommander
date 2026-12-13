@@ -52,6 +52,9 @@ export class Store extends StoreCore {
   selectNames = panels.selectNames
   load = panels.load
   toggleView = panels.toggleView
+  goHistory = panels.goHistory
+  historyStep = panels.historyStep
+  historyMenu = panels.historyMenu
   reload = panels.reload
   arrange = panels.arrange
   previewConfig = panels.previewConfig

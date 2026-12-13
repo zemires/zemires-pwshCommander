@@ -791,3 +791,71 @@ describe('dialog accelerators', () => {
     expect(accelKey(k('Enter', { code: 'Enter' }))).toBeNull()
   })
 })
+
+import { emptyHistory, focusAfter, HISTORY_LIMIT, historyEntries, moveTo, stepIndex, visit, without } from './history'
+import { parseHistory } from '@shared/ipc'
+
+describe('folder history (Alt+Left / Alt+Right)', () => {
+  const h3 = visit(visit(visit(emptyHistory(), 'C:\\'), 'C:\\a'), 'C:\\a\\b')
+
+  it('records visits, ignoring the current folder again', () => {
+    expect(h3).toEqual({ paths: ['C:\\', 'C:\\a', 'C:\\a\\b'], index: 2 })
+    expect(visit(h3, 'c:\\A\\B\\')).toEqual({ paths: ['C:\\', 'C:\\a', 'c:\\A\\B\\'], index: 2 })
+    expect(visit(h3, '')).toBe(h3)
+  })
+
+  it('steps back and forward, and a new visit drops the forward part', () => {
+    expect(stepIndex(h3, -1)).toBe(1)
+    expect(stepIndex(h3, 1)).toBeNull()
+    expect(stepIndex(emptyHistory(), -1)).toBeNull()
+    const back = moveTo(h3, 0, 'C:\\')
+    expect(back.index).toBe(0)
+    expect(stepIndex(back, -1)).toBeNull()
+    expect(stepIndex(back, 1)).toBe(1)
+    expect(visit(back, 'D:\\')).toEqual({ paths: ['C:\\', 'D:\\'], index: 1 })
+  })
+
+  it('keeps at most HISTORY_LIMIT entries', () => {
+    let h = emptyHistory()
+    for (let i = 0; i < HISTORY_LIMIT + 5; i++) h = visit(h, `C:\\${i}`)
+    expect(h.paths.length).toBe(HISTORY_LIMIT)
+    expect(h.paths[0]).toBe('C:\\5')
+    expect(h.index).toBe(HISTORY_LIMIT - 1)
+  })
+
+  it('drops entries that no longer list, never the current one', () => {
+    expect(without(h3, 0)).toEqual({ paths: ['C:\\a', 'C:\\a\\b'], index: 1 })
+    expect(without(h3, 2)).toBe(h3)
+    expect(without(moveTo(h3, 0, 'C:\\'), 2)).toEqual({ paths: ['C:\\', 'C:\\a'], index: 0 })
+  })
+
+  it('focuses the child folder when going up', () => {
+    expect(focusAfter('C:\\a\\b\\c', 'C:\\a')).toBe('b')
+    expect(focusAfter('C:\\a\\b', 'c:\\')).toBe('a')
+    expect(focusAfter('C:\\ab', 'C:\\a')).toBeUndefined()
+    expect(focusAfter('C:\\a', 'C:\\a\\b')).toBeUndefined()
+    expect(focusAfter('HKCU:\\Software\\x', 'HKCU:\\')).toBe('Software')
+  })
+
+  it('lists newest first, marking the current entry', () => {
+    expect(historyEntries(moveTo(h3, 1, 'C:\\a'))).toEqual([
+      { path: 'C:\\a\\b', index: 2, current: false },
+      { path: 'C:\\a', index: 1, current: true },
+      { path: 'C:\\', index: 0, current: false },
+    ])
+  })
+
+  it('reads the saved history from session.json', () => {
+    expect(parseHistory({ paths: ['C:\\', 7, '', 'D:\\'], index: 0 })).toEqual({ paths: ['C:\\', 'D:\\'], index: 0 })
+    expect(parseHistory({ paths: ['C:\\', 'D:\\'] })).toEqual({ paths: ['C:\\', 'D:\\'], index: 1 })
+    expect(parseHistory({ paths: ['C:\\'], index: 9 })).toEqual({ paths: ['C:\\'], index: 0 })
+    expect(parseHistory({ paths: [] })).toBeUndefined()
+    expect(parseHistory('x')).toBeUndefined()
+    const many = Array.from({ length: 60 }, (_, i) => `C:\\${i}`)
+    expect(parseHistory({ paths: many, index: 59 })).toEqual({ paths: many.slice(10), index: 49 })
+    expect(parseLastPaths({ left: 'C:\\', right: 'D:\\', leftHistory: { paths: ['C:\\'], index: 0 } }).leftHistory).toEqual({
+      paths: ['C:\\'],
+      index: 0,
+    })
+  })
+})

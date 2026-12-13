@@ -183,7 +183,15 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     )
   }
 
-  const driveKey = keyHints(store.keymap).get(side === 'left' ? 'drivesLeft' : 'drivesRight')
+  const hints = keyHints(store.keymap)
+  const driveKey = hints.get(side === 'left' ? 'drivesLeft' : 'drivesRight')
+  const historyTitle = [
+    `Folder history${hints.get('folderHistory') ? ` (${hints.get('folderHistory')})` : ''}`,
+    hints.get('back') && `Back: ${hints.get('back')}`,
+    hints.get('forward') && `Forward: ${hints.get('forward')}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const formatOn = p.view === 'format'
   const viewTitle = formatOn
     ? fmt
@@ -236,6 +244,25 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         )}
         {p.loading && <span className="panel-loading" aria-label="loading" />}
         <div className="panel-tools">
+          <button
+            type="button"
+            tabIndex={-1}
+            className="panel-tool"
+            aria-label="Folder history"
+            title={historyTitle}
+            disabled={p.history.paths.length === 0}
+            onMouseDown={(ev) => ev.preventDefault()}
+            onClick={() => {
+              store.activate(side)
+              store.historyMenu(side)
+            }}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2.8 8a5.2 5.2 0 1 0 1.5-3.7" />
+              <path d="M2.5 2.5v2.5H5" />
+              <path d="M8 5v3.2l2.2 1.4" />
+            </svg>
+          </button>
           <button
             type="button"
             tabIndex={-1}

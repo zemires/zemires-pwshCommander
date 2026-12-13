@@ -54,6 +54,31 @@ export interface LastPaths {
   /** 'format': the panel showed the PowerShell format view. */
   leftView?: SavedView
   rightView?: SavedView
+  /** The panels' folder history (Alt+Left / Alt+Right, the history menu). */
+  leftHistory?: PanelHistory
+  rightHistory?: PanelHistory
+}
+
+/** A panel's visited folders, oldest first; index is the current one (-1 when empty). */
+export interface PanelHistory {
+  paths: string[]
+  index: number
+}
+
+/** The most entries session.json keeps per panel. */
+const SAVED_HISTORY = 50
+
+/** A history read from session.json, or undefined when it is missing or malformed. */
+export function parseHistory(v: unknown): PanelHistory | undefined {
+  if (typeof v !== 'object' || v === null) return undefined
+  const { paths, index } = v as Record<string, unknown>
+  if (!Array.isArray(paths)) return undefined
+  const all = paths.filter((p): p is string => typeof p === 'string' && p !== '')
+  if (all.length === 0) return undefined
+  const drop = Math.max(0, all.length - SAVED_HISTORY)
+  const kept = all.slice(drop)
+  const i = typeof index === 'number' && Number.isInteger(index) ? index - drop : kept.length - 1
+  return { paths: kept, index: Math.min(kept.length - 1, Math.max(0, i)) }
 }
 
 export type SavedView = 'normal' | 'format'
@@ -83,6 +108,8 @@ export function parseLastPaths(v: unknown): LastPaths {
     rightSort: parseSort(s.rightSort),
     leftView: parseView(s.leftView),
     rightView: parseView(s.rightView),
+    leftHistory: parseHistory(s.leftHistory),
+    rightHistory: parseHistory(s.rightHistory),
   }
 }
 

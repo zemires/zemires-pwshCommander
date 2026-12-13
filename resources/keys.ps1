@@ -26,7 +26,7 @@
 # UI actions: cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
 #   deselectAll reread view edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
-#   openInOther swapPanels nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
+#   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys editKeys viewDefaultKeys
 
@@ -47,6 +47,9 @@ Set-PcKey Shift+Tab switchPanel
 Set-PcKey Ctrl+Left openInOther
 Set-PcKey Ctrl+Right openInOther
 Set-PcKey Ctrl+U swapPanels
+Set-PcKey Alt+Left back                     # folder history, per panel
+Set-PcKey Alt+Right forward
+Set-PcKey Alt+Down folderHistory
 Set-PcKey Alt+F1 drivesLeft
 Set-PcKey Alt+F2 drivesRight
 Set-PcKey Ctrl+D hotlist

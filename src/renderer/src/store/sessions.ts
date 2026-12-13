@@ -18,6 +18,8 @@ export async function init(this: Store): Promise<void> {
   if (last.rightSort) this.setPanel('right', { sort: last.rightSort })
   if (last.leftView) this.setPanel('left', { view: last.leftView })
   if (last.rightView) this.setPanel('right', { view: last.rightView })
+  if (last.leftHistory) this.setPanel('left', { history: last.leftHistory })
+  if (last.rightHistory) this.setPanel('right', { history: last.rightHistory })
   window.pc.onEvent((id, e) => this.onEvent(id, e))
   window.pc.onPtyData((id, data) => {
     const write = this.terminals.get(id)
