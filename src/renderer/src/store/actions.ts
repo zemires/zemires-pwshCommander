@@ -37,6 +37,9 @@ export const ACTION_TITLES: Record<string, string> = {
   sortTime: 'Sort by time',
   sortSize: 'Sort by size',
   hotlist: 'Directory hotlist',
+  back: 'Back (previous folder)',
+  forward: 'Forward (next folder)',
+  folderHistory: 'Folder history',
   toggleHidden: 'Show / hide hidden files',
   toggleView: 'Switch view: normal / PowerShell format',
   toggleTerminal: 'Focus terminal / panels',
@@ -197,7 +200,11 @@ export function createActions(s: Store): Record<string, () => void> {
       s.set({ left: right, right: left })
       s.scheduleSelection()
       s.syncShell()
+      s.rememberPaths()
     },
+    back: () => s.historyStep(-1),
+    forward: () => s.historyStep(1),
+    folderHistory: () => s.historyMenu(),
 
     nameToCmd: () => {
       const e = s.cursorEntry()

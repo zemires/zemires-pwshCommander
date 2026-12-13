@@ -89,7 +89,7 @@ export class StoreCore {
   setPanel(side: Side, patch: Partial<Panel>): void {
     this.set({ [side]: { ...this.state[side], ...patch } } as Partial<State>)
     this.scheduleSelection()
-    if (patch.path !== undefined || patch.sort !== undefined || patch.view !== undefined) this.rememberPaths()
+    if (patch.path !== undefined || patch.sort !== undefined || patch.view !== undefined || patch.history !== undefined) this.rememberPaths()
   }
 
   /** The panels' folders from the last run; null once the start folders are open. */
@@ -107,6 +107,8 @@ export class StoreCore {
       rightSort: right.sort,
       leftView: left.view,
       rightView: right.view,
+      leftHistory: left.history,
+      rightHistory: right.history,
     }
     const key = JSON.stringify(paths)
     if (key === this.savedPaths) return

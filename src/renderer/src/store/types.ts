@@ -2,6 +2,7 @@ import type { Entry, FileHead, JobInfo, ListFormat, ListItem, OverwriteEvent, Pc
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
+import type { PanelHistory } from '@shared/ipc'
 import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
 
@@ -33,6 +34,8 @@ export interface Panel {
   view: PanelView
   /** The format view's columns from the last listing; null in the normal view, inside archives or on failure. */
   format: ListFormat | null
+  /** Folders visited (Alt+Left / Alt+Right, the history menu), saved in session.json. */
+  history: PanelHistory
 }
 
 export type PanelView = 'normal' | 'format'
@@ -223,4 +226,5 @@ export const emptyPanel = (): Panel => ({
   quick: null,
   view: 'normal',
   format: null,
+  history: { paths: [], index: -1 },
 })

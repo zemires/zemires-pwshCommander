@@ -2,12 +2,13 @@ import type { Entry } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import { findMatch, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
 import { driveKey } from '../lib/drives'
+import { focusAfter, historyEntries, moveTo, stepIndex, visit, without } from '../lib/history'
 import { keyHints } from '../lib/keys'
 import { menuFor } from '../lib/menu'
 import type { CursorModel, CursorMove } from '../lib/cursor'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
-import type { PanelView, Side } from './types'
+import type { MenuItem, PanelView, Side } from './types'
 import type { Store } from './index'
 
 /** The panels: listing, cursor and selection, quick filter and search, sorting, renaming, item menus. */
@@ -57,7 +58,13 @@ export function selectNames(this: Store, side: Side, names: string[], add: boole
 }
 
 /** Lists a folder into a panel. Resolves false when it could not be listed (quiet: without a message). */
-export async function load(this: Store, side: Side, path: string, opts: { focusName?: string; cd?: boolean; quiet?: boolean } = {}): Promise<boolean> {
+export async function load(
+  this: Store,
+  side: Side,
+  path: string,
+  /** historyIndex: opened from the folder history (back/forward/menu), so it moves there instead of adding. */
+  opts: { focusName?: string; cd?: boolean; quiet?: boolean; historyIndex?: number } = {},
+): Promise<boolean> {
   const token = ++this.loadToken[side]
   this.setPanel(side, { loading: true })
   try {
@@ -87,6 +94,7 @@ export async function load(this: Store, side: Side, path: string, opts: { focusN
       filter,
       quick: samePath(p.path, l.path) ? p.quick : null,
       format: l.format ?? null,
+      history: opts.historyIndex === undefined ? visit(p.history, l.path) : moveTo(p.history, opts.historyIndex, l.path),
     })
     const drive = driveKey(l.path)
     if (drive) this.lastDirs.set(drive, l.path)
@@ -101,6 +109,40 @@ export async function load(this: Store, side: Side, path: string, opts: { focusN
     if (!opts.quiet) this.flash((err as Error).message)
     return false
   }
+}
+
+/** Opens entry index of the panel's folder history; an entry that no longer lists is dropped. */
+export async function goHistory(this: Store, side: Side, index: number): Promise<void> {
+  const p = this.state[side]
+  const path = p.history.paths[index]
+  if (path === undefined || index === p.history.index) return
+  const ok = await this.load(side, path, { historyIndex: index, quiet: true, focusName: focusAfter(p.path, path) })
+  if (ok) return
+  const h = this.state[side].history
+  if (h.paths[index] !== path) return // the history changed meanwhile
+  this.setPanel(side, { history: without(h, index) })
+  this.flash(`${path} cannot be opened: removed from the history`)
+}
+
+/** Alt+Left (delta -1) / Alt+Right (+1): the previous / next folder of the panel's history. */
+export function historyStep(this: Store, delta: number, side: Side = this.state.active): void {
+  const i = stepIndex(this.state[side].history, delta)
+  if (i !== null) void this.goHistory(side, i)
+}
+
+/** The panel's folder history as a menu, newest first (header button, Alt+Down). */
+export function historyMenu(this: Store, side: Side = this.state.active): void {
+  const entries = historyEntries(this.state[side].history)
+  if (entries.length === 0) return this.flash('No folder history yet')
+  const items: MenuItem[] = entries.map((e) => ({
+    label: e.path,
+    hint: e.current ? 'current' : undefined,
+    run: () => {
+      this.activate(side)
+      void this.goHistory(side, e.index)
+    },
+  }))
+  this.openDialog({ kind: 'menu', title: `Folder history: ${side} panel`, items, filter: items.length > 8 })
 }
 
 /**
