@@ -75,19 +75,34 @@ internal static class AgentOps
         var warnings = new List<object>();
         var analyzer = false;
         // A script that does not parse gets no analysis: the parse errors say what to fix.
+        // The records' Line/Column are script properties ($this.Extent…), which cannot run on this thread: the
+        // .NET object's own properties are read instead. A failure leaves the check parse-only.
         if (errors.Count == 0 && Analyzer.Run(script) is { } records)
         {
-            analyzer = true;
-            foreach (var r in records)
+            try
             {
-                var severity = r.Properties["Severity"]?.Value?.ToString() ?? "";
-                var issue = Issue(
-                    r.Properties["Line"]?.Value is int l ? l : 0,
-                    r.Properties["Column"]?.Value is int c ? c : 0,
-                    r.Properties["Message"]?.Value as string ?? "",
-                    r.Properties["RuleName"]?.Value as string);
-                if (severity is "Error" or "ParseError") errors.Add(issue);
-                else if (severity == "Warning") warnings.Add(issue);
+                var found = new List<(string severity, object issue)>();
+                foreach (var r in records)
+                {
+                    var o = r.BaseObject;
+                    var t = o.GetType();
+                    var extent = t.GetProperty("Extent")?.GetValue(o) as System.Management.Automation.Language.IScriptExtent;
+                    found.Add((t.GetProperty("Severity")?.GetValue(o)?.ToString() ?? "", Issue(
+                        extent?.StartLineNumber ?? 0,
+                        extent?.StartColumnNumber ?? 0,
+                        t.GetProperty("Message")?.GetValue(o) as string ?? "",
+                        t.GetProperty("RuleName")?.GetValue(o) as string)));
+                }
+                foreach (var (severity, issue) in found)
+                {
+                    if (severity is "Error" or "ParseError") errors.Add(issue);
+                    else if (severity == "Warning") warnings.Add(issue);
+                }
+                analyzer = true;
+            }
+            catch (Exception)
+            {
+                analyzer = false;
             }
         }
         return new { errors, warnings, analyzer, tags };
