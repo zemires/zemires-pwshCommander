@@ -29,7 +29,7 @@
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys editKeys viewDefaultKeys
-#   toggleAgent agentDockRight agentDockBottom agentNewChat editAgentInstructions viewAgentInstructions
+#   toggleAgent agentDockRight agentDockBottom agentNewChat agentSettings editAgentInstructions viewAgentInstructions
 
 # ---------------------------------------------------------------- cursor and navigation
 Set-PcKey Up cursorUp

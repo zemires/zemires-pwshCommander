@@ -347,7 +347,15 @@ export function AgentPane(): React.JSX.Element {
           atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
         }}
       >
-        {!configured && <div className="agent-entry is-note">Choose a provider and model in Settings → Agent (Ctrl+,).</div>}
+        {!configured && (
+          <div className="agent-entry is-note">
+            Choose a provider and model in{' '}
+            <button className="agent-link" tabIndex={-1} onMouseDown={noFocus} onClick={() => store.dispatch('agentSettings')}>
+              Settings → Agent
+            </button>
+            .
+          </div>
+        )}
         {configured && agent.entries.length === 0 && (
           <div className="agent-entry is-note">Ask about the panels, files or the last error. /help lists the commands.</div>
         )}

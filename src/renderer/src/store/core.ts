@@ -76,6 +76,8 @@ export class StoreCore {
   selectionScheduled = false
   /** Where the agent pane comes back when Ctrl+Shift+A opens it again. */
   lastDock: 'right' | 'bottom' = 'right'
+  /** The Settings tab shown last (Settings opens there again). */
+  settingsTab: 'general' | 'agent' = 'general'
   /** The user's home folder (from main, once the first session started). */
   home = ''
 
