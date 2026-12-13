@@ -171,9 +171,18 @@ export interface PcMenuItem extends PcBinding {
   target?: 'all' | 'file' | 'dir'
 }
 
+/** Add-PcToolbarItem: a button in the title bar's toolbar. */
+export interface PcToolbarItem extends PcBinding {
+  separator?: boolean
+  /** An icon name (`TOOLBAR_ICONS`), a character / emoji, or empty (the action's own icon). */
+  icon?: string | null
+  /** Extra hover text. */
+  tooltip?: string | null
+}
+
 /**
- * Everything the default keys.ps1 and then the user's defined (Set-PcKey, Add-PcCommand, Add-PcMenuItem and
- * their Remove-), plus their errors.
+ * Everything the default keys.ps1 and then the user's defined (Set-PcKey, Add-PcCommand, Add-PcMenuItem,
+ * Add-PcToolbarItem and their Remove-), plus their errors.
  */
 export interface PcKeysDef {
   /** The app's default keys.ps1. */
@@ -183,6 +192,8 @@ export interface PcKeysDef {
   keys: PcKey[]
   commands: PcCommand[]
   menu: PcMenuItem[]
+  /** Missing from a bridge older than the toolbar. */
+  toolbar?: PcToolbarItem[]
   errors: string[]
 }
 

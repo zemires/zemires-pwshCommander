@@ -5,6 +5,7 @@ import { samePath } from '../lib/entries'
 import { isJobActive } from '../lib/jobs'
 import { defaultKeymap, keymapFromDef } from '../lib/keys'
 import * as ps from '../lib/ps'
+import { toolbarIconError } from '../lib/toolbar'
 import { mirrored, newSessionInfo, other, type SessionInfo } from './types'
 import type { TerminalReader } from './core'
 import type { Store } from './index'
@@ -203,6 +204,11 @@ export function onKeys(this: Store, def: PcKeysDef): void {
   }
   for (const [chord, action] of km.map) if (!action.startsWith('ps:')) check(action, chord)
   for (const m of def.menu) check(m.action, `menu '${m.title}'`)
+  for (const t of def.toolbar ?? []) {
+    check(t.action, `toolbar '${t.title}'`)
+    const iconError = t.separator ? null : toolbarIconError(t)
+    if (iconError) errors.push(iconError)
+  }
 
   if (km.map.size > 0) {
     this.keymap = km.map

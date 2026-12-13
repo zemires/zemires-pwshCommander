@@ -7,6 +7,7 @@ import { JobsButton } from './Jobs'
 import { ProgressStack } from './ProgressStack'
 import { ContextMenu } from './ContextMenu'
 import { ListPopup } from './ListPopup'
+import { Toolbar } from './Toolbar'
 import { ACTION_TITLES, store } from './store'
 import { useStore } from './useStore'
 import { altSearchChar, chord, keyHints, printable } from './lib/keys'
@@ -171,6 +172,7 @@ export function App(): React.JSX.Element {
       <div className="topbar">
         <img src={icon} alt="" className="topbar-icon" />
         <span className="topbar-title">pwshCommander</span>
+        <Toolbar />
         <span className="topbar-spacer" />
         {message && <span className="topbar-message">{message}</span>}
         <span className={`topbar-status${busy ? ' is-busy' : ''}${ready ? '' : ' is-off'}`}>

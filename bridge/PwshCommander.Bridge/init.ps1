@@ -183,8 +183,9 @@ function global:Start-PcJob {
 # ---------------------------------------------------------------- key mappings and context menu (keys.ps1)
 # Two files are dot-sourced at global scope and call the functions below: the app's default keys.ps1
 # (resources, replaced on update), then the user's keys.ps1 ($env:PWSHCMD_KEYS), which adds to it,
-# overrides it (a later Set-PcKey / Add-PcCommand / Add-PcMenuItem of the same chord, name or title wins)
-# or removes from it (Remove-PcKey / Remove-PcCommand / Remove-PcMenuItem, Clear-PcKeys).
+# overrides it (a later Set-PcKey / Add-PcCommand / Add-PcMenuItem / Add-PcToolbarItem of the same chord,
+# name or title wins) or removes from it (Remove-PcKey / Remove-PcCommand / Remove-PcMenuItem /
+# Remove-PcToolbarItem, Clear-PcKeys).
 # Publish-PcKeys sends the result to the app. A binding is a UI action id / command name (string) or
 # PowerShell (scriptblock, sent as text and run in this session, so functions defined in keys.ps1 are
 # available to it).
@@ -197,6 +198,7 @@ function global:Reset-PcKeys {
         keys     = [Collections.Generic.List[object]]::new()
         commands = [Collections.Generic.List[object]]::new()
         menu     = [Collections.Generic.List[object]]::new()
+        toolbar  = [Collections.Generic.List[object]]::new()
         errors   = [Collections.Generic.List[string]]::new()
     }
 }
@@ -353,19 +355,70 @@ function global:Add-PcMenuItem {
         $b.ext = @(foreach ($x in @($Extension)) { if ($x) { $x.TrimStart('.').ToLowerInvariant() } })
         $b.target = if ($Directory) { 'dir' } elseif ($File -or $b.ext.Count) { 'file' } else { 'all' }
     }
-    $menu = $__pcKeys.menu
-    $own = if ($Separator) { -1 } else { Find-PcIndex $menu 'title' $Title }
+    Add-PcListEntry $__pcKeys.menu $b $(if ($Separator) { $null } else { $Title }) $Before $After $what 'menu entry'
+}
+
+# Puts an entry (menu or toolbar) into its list: next to the -Before / -After anchor (moving an existing
+# entry of the same title), else in place of the entry with that title, else at the end.
+function global:Add-PcListEntry($List, $Entry, [string]$Title, [string]$Before, [string]$After, [string]$What, [string]$Noun) {
+    $own = if ($Title) { Find-PcIndex $List 'title' $Title } else { -1 }
     $anchor = if ($Before) { $Before } else { $After }
     if ($anchor -and -not [string]::Equals($anchor, $Title, [StringComparison]::OrdinalIgnoreCase)) {
-        if ((Find-PcIndex $menu 'title' $anchor) -ge 0) {
-            if ($own -ge 0) { $menu.RemoveAt($own) }
-            $at = Find-PcIndex $menu 'title' $anchor
-            $menu.Insert($(if ($After) { $at + 1 } else { $at }), $b)
+        if ((Find-PcIndex $List 'title' $anchor) -ge 0) {
+            if ($own -ge 0) { $List.RemoveAt($own) }
+            $at = Find-PcIndex $List 'title' $anchor
+            $List.Insert($(if ($After) { $at + 1 } else { $at }), $Entry)
             return
         }
-        $__pcKeys.errors.Add("${what}: no menu entry '$anchor' to place it next to.")
+        $__pcKeys.errors.Add("${What}: no $Noun '$anchor' to place it next to.")
     }
-    if ($own -ge 0) { $menu[$own] = $b } else { $menu.Add($b) }
+    if ($own -ge 0) { $List[$own] = $Entry } else { $List.Add($Entry) }
+}
+
+<#
+.SYNOPSIS
+Adds a button to the toolbar in the title bar. -Icon names one of the app's icons (back, forward, find,
+pack, unpack, refresh, …; "View default key mappings" lists them) or is a character or emoji; without it a
+UI action gets its own icon. -Tooltip adds to the hover text. Settings chooses icons, icons and text, or text.
+An item with the title of an existing one replaces it in place; -Before / -After 'Title' place it (or a
+separator) next to an existing item instead, as with Add-PcMenuItem.
+#>
+function global:Add-PcToolbarItem {
+    param(
+        [Parameter(Position = 0)][string]$Title,
+        [Parameter(Position = 1)]$Do,
+        [string]$Icon,
+        [string]$Tooltip,
+        [switch]$Separator,
+        [string]$Prompt,
+        [switch]$Edit,
+        [switch]$Silent,
+        [switch]$Terminal,
+        [string]$Before,
+        [string]$After
+    )
+    $what = if ($Separator) { 'Add-PcToolbarItem -Separator' } else { "Add-PcToolbarItem '$Title'" }
+    if ($Before -and $After) { $__pcKeys.errors.Add("${what}: give -Before or -After, not both."); return }
+    if ($Separator) { $b = @{ separator = $true } }
+    else {
+        if (-not $Title) { $__pcKeys.errors.Add('Add-PcToolbarItem: a title is needed.'); return }
+        $b = ConvertTo-PcBinding $Do $what $Prompt -Edit:$Edit -HasPrompt:$PSBoundParameters.ContainsKey('Prompt')
+        if (-not $b) { return }
+        $b.title = $Title; $b.icon = $Icon; $b.tooltip = $Tooltip; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
+    }
+    Add-PcListEntry $__pcKeys.toolbar $b $(if ($Separator) { $null } else { $Title }) $Before $After $what 'toolbar item'
+}
+
+<#
+.SYNOPSIS
+Removes toolbar items by title, for example ones the default keys.ps1 adds.
+#>
+function global:Remove-PcToolbarItem {
+    param([Parameter(Mandatory, Position = 0)][string[]]$Title)
+    foreach ($t in $Title) {
+        $i = Find-PcIndex $__pcKeys.toolbar 'title' $t
+        if ($i -ge 0) { $__pcKeys.toolbar.RemoveAt($i) } else { $__pcKeys.errors.Add("Remove-PcToolbarItem: no toolbar item '$t'.") }
+    }
 }
 
 <#
@@ -382,15 +435,16 @@ function global:Remove-PcMenuItem {
 
 <#
 .SYNOPSIS
-Drops everything defined so far (the defaults, when called from your keys.ps1): with -Keys, -Commands or
--Menu only that part.
+Drops everything defined so far (the defaults, when called from your keys.ps1): with -Keys, -Commands,
+-Menu or -Toolbar only that part.
 #>
 function global:Clear-PcKeys {
-    param([switch]$Keys, [switch]$Commands, [switch]$Menu)
-    $all = -not ($Keys -or $Commands -or $Menu)
+    param([switch]$Keys, [switch]$Commands, [switch]$Menu, [switch]$Toolbar)
+    $all = -not ($Keys -or $Commands -or $Menu -or $Toolbar)
     if ($all -or $Keys) { $__pcKeys.keys.Clear() }
     if ($all -or $Commands) { $__pcKeys.commands.Clear() }
     if ($all -or $Menu) { $__pcKeys.menu.Clear() }
+    if ($all -or $Toolbar) { $__pcKeys.toolbar.Clear() }
 }
 
 function global:Publish-PcKeys {
@@ -400,6 +454,7 @@ function global:Publish-PcKeys {
         keys     = @($__pcKeys.keys)
         commands = @($__pcKeys.commands)
         menu     = @($__pcKeys.menu)
+        toolbar  = @($__pcKeys.toolbar)
         errors   = @($__pcKeys.errors)
     }
     [PwshCommander.Bridge.Engine]::SendKeys((ConvertTo-Json $data -Depth 5 -Compress))

@@ -35,7 +35,13 @@ export interface Config {
   agentDock: AgentDock
   /** Agent pane share of the terminal area, 0.15–0.7 */
   agentSize: number
+  /** The title bar's toolbar (keys.ps1 Add-PcToolbarItem): icons, icons and text, text, or hidden. */
+  toolbarStyle: ToolbarStyle
 }
+
+export type ToolbarStyle = 'icon' | 'iconText' | 'text' | 'hidden'
+export const TOOLBAR_STYLES: readonly ToolbarStyle[] = ['icon', 'iconText', 'text', 'hidden']
+export const parseToolbarStyle = (v: unknown): ToolbarStyle => (TOOLBAR_STYLES.includes(v as ToolbarStyle) ? (v as ToolbarStyle) : 'icon')
 
 export const DEFAULT_CONFIG: Config = {
   leftPath: '',
@@ -55,6 +61,7 @@ export const DEFAULT_CONFIG: Config = {
   agent: DEFAULT_AGENT,
   agentDock: 'right',
   agentSize: 0.35,
+  toolbarStyle: 'icon',
 }
 
 export const LIMITS = {
@@ -83,5 +90,6 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     agent: parseAgentConfig(user.agent),
     agentDock: parseDock(user.agentDock),
     agentSize: clamp(user.agentSize, LIMITS.agentSize, DEFAULT_CONFIG.agentSize),
+    toolbarStyle: parseToolbarStyle(user.toolbarStyle),
   }
 }

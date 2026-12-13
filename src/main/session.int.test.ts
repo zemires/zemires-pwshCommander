@@ -9,6 +9,7 @@ import { PwshSession } from './session'
 import type { BridgeEvent, JobInfo, OverwriteAnswer, PcKeysDef, ProgressBar } from '../shared/protocol'
 import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
 import * as ps from '../renderer/src/lib/ps'
+import { toolbarIconError } from '../renderer/src/lib/toolbar'
 import { q } from '../renderer/src/lib/ps'
 
 const bridgeDir = resolve(__dirname, '../../resources/bridge')
@@ -568,7 +569,51 @@ describe('PwshSession + bridge', () => {
       expect(extract).toMatchObject({ target: 'file', ext: ['zip'] })
       expect(extract?.script).toContain('Expand-PcArchive')
       expect(def.menu.find((m) => m.title === 'Calculate size')).toMatchObject({ target: 'dir', action: 'toggleSelectSize' })
+      const bar = def.toolbar ?? []
+      expect(bar.slice(0, 2)).toMatchObject([
+        { title: 'Back', action: 'back' },
+        { title: 'Forward', action: 'forward' },
+      ])
+      for (const a of ['find', 'pack', 'unpack']) expect(bar.some((t) => t.action === a)).toBe(true)
+      for (const t of bar) if (!t.separator) expect(toolbarIconError(t)).toBeNull()
     })
+
+    it('adds, places, replaces and removes toolbar items', async () => {
+      const file = join(dir, 'keys-toolbar.ps1')
+      writeFileSync(
+        file,
+        [
+          "Add-PcToolbarItem 'Hash' -Icon check -Tooltip 'SHA-256' -After 'Find' { Get-FileHash $selPaths }",
+          "Add-PcToolbarItem 'Ask' -Prompt 'What is this?' -Edit",
+          "Add-PcToolbarItem 'Back' forward",
+          "Remove-PcToolbarItem 'Hotlist', 'Nope'",
+          "Add-PcToolbarItem -Separator -Before 'Ask'",
+          "Add-PcToolbarItem 'Lost' -Before 'Nope' copy",
+          "Add-PcToolbarItem 'Empty'",
+        ].join('\n'),
+      )
+      const def = await loadKeys(file)
+      expect(def.errors).toEqual([
+        "Remove-PcToolbarItem: no toolbar item 'Nope'.",
+        "Add-PcToolbarItem 'Lost': no toolbar item 'Nope' to place it next to.",
+        "Add-PcToolbarItem 'Empty': expected an action name, a { scriptblock } or -Prompt.",
+      ])
+      const t = def.toolbar!.map((x) => (x.separator ? '-' : x.title))
+      expect(t[0]).toBe('Back')
+      expect(def.toolbar![0].action).toBe('forward')
+      expect(t.slice(t.indexOf('Find'), t.indexOf('Find') + 2)).toEqual(['Find', 'Hash'])
+      expect(def.toolbar![t.indexOf('Hash')]).toMatchObject({ icon: 'check', tooltip: 'SHA-256', script: 'Get-FileHash $selPaths' })
+      expect(t).not.toContain('Hotlist')
+      expect(t.slice(-3)).toEqual(['-', 'Ask', 'Lost'])
+      expect(def.toolbar![t.indexOf('Ask')]).toMatchObject({ prompt: 'What is this?', edit: true })
+
+      const cleared = join(dir, 'keys-toolbar-clear.ps1')
+      writeFileSync(cleared, ['Clear-PcKeys -Toolbar', "Add-PcToolbarItem 'Only' find"].join('\n'))
+      const c = await loadKeys(cleared)
+      expect(c.toolbar!.map((x) => x.title)).toEqual(['Only'])
+      expect(c.menu).toEqual(startupKeys!.menu)
+      await loadKeys('')
+    }, 20000)
 
     it('sends scriptblocks as text that can call functions defined in the file', async () => {
       const file = join(dir, 'keys-ok.ps1')

@@ -2,6 +2,7 @@ import { joinPath, samePath, UP } from '../lib/entries'
 import { nextFocus } from '../lib/agent'
 import { bindingLabel, keyHints } from '../lib/keys'
 import type { PcBinding } from '@shared/protocol'
+import { TOOLBAR_STYLES, type ToolbarStyle } from '@shared/config'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { type MenuItem, other } from './types'
@@ -44,6 +45,7 @@ export const ACTION_TITLES: Record<string, string> = {
   folderHistory: 'Folder history',
   toggleHidden: 'Show / hide hidden files',
   toggleView: 'Switch view: normal / PowerShell format',
+  toolbarStyle: 'Toolbar: icons, icons and text, text or hidden',
   toggleTerminal: 'Focus terminal / panels',
   settings: 'Settings',
   about: 'About pwshCommander',
@@ -237,6 +239,7 @@ export function createActions(s: Store): Record<string, () => void> {
     // The choice is saved, like the Settings checkbox.
     toggleHidden: () => void s.saveConfig({ showHidden: !s.state.showHidden }),
     toggleView: () => s.toggleView(),
+    toolbarStyle: () => s.openDialog({ kind: 'menu', title: 'Toolbar', items: toolbarStyleItems(s), filter: false }),
 
     hotlist: () => {
       const side = s.state.active
@@ -309,6 +312,34 @@ export function createActions(s: Store): Record<string, () => void> {
       s.openDialog({ kind: 'menu', title: 'Commands', items, filter: true })
     },
   }
+}
+
+/** How the toolbar shows: one entry per style, the current one marked, each saved to config.json. */
+export function toolbarStyleItems(s: Store): MenuItem[] {
+  const current = s.state.config.toolbarStyle
+  return TOOLBAR_STYLES.map((style) => ({
+    label: TOOLBAR_STYLE_LABELS[style],
+    hint: style === current ? '✓' : undefined,
+    run: () => void s.saveConfig({ toolbarStyle: style }),
+  }))
+}
+
+export const TOOLBAR_STYLE_LABELS: Record<ToolbarStyle, string> = {
+  icon: 'Icons',
+  iconText: 'Icons and text',
+  text: 'Text',
+  hidden: 'Hidden',
+}
+
+/** The toolbar's right-click menu: its styles, then editing keys.ps1. */
+export function openToolbarMenu(this: Store, x: number, y: number): void {
+  const items = [
+    ...toolbarStyleItems(this),
+    { label: '', separator: true },
+    { label: 'Edit toolbar (keys.ps1)…', run: () => this.dispatch('editKeys') },
+    { label: 'Reload key mappings and toolbar', run: () => this.dispatch('reloadKeys') },
+  ]
+  this.set({ contextMenu: { x, y, items } })
 }
 
 /** A UI action id, a keys.ps1 command name, or "ps:<n>" (a Set-PcKey scriptblock). */
