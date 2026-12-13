@@ -354,6 +354,10 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
           <input type="checkbox" className="checkbox" data-accel="f" checked={value.errorHint} onChange={(e) => set({ errorHint: e.target.checked })} />
           <Mn>O&ffer the agent after a failed command</Mn>
         </label>
+        <label className="settings-check" title="Off: the agent pane starts closed; the agent button in the terminal (or Ctrl+Shift+A) opens it.">
+          <input type="checkbox" className="checkbox" checked={value.showOnStartup} onChange={(e) => set({ showOnStartup: e.target.checked })} />
+          Show agent on startup
+        </label>
         <div className="agent-test">
           <button type="button" className="btn" data-accel="i" onClick={() => void window.pc.openAgentInstructions()}>
             <Mn>Edit my &instructions (agent.md)</Mn>

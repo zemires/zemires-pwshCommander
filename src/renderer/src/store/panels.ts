@@ -207,7 +207,8 @@ export function previewConfig(this: Store, patch: Partial<Config>): void {
 export async function saveConfig(this: Store, patch: Partial<Config>): Promise<void> {
   try {
     const config = await window.pc.saveConfig(patch)
-    this.set({ config })
+    // The file holds the last dock; whether the pane is open now (agentDock 'hidden') stays as it is.
+    this.set({ config: { ...config, agentDock: this.state.config.agentDock } })
     this.applyHidden(config.showHidden)
   } catch (e) {
     this.flash(`Could not save settings: ${(e as Error).message}`)
