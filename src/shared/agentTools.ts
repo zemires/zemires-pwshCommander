@@ -96,3 +96,87 @@ export const READ_TOOLS: ToolSpec[] = [
     changes: false,
   },
 ]
+
+const SIDE = { type: 'string', enum: ['active', 'other'], description: 'Which panel: the active one (default) or the other one.' }
+const PATHS = 'Items: absolute paths, or names relative to the active panel. Spell every path out (the tools quote them); do not use $sel or other variables here.'
+
+/** Change only what the panels show: no card. */
+export const PANEL_TOOLS: ToolSpec[] = [
+  {
+    name: 'select_items',
+    description:
+      'Selects items in a panel (all in one folder; the panel goes to that folder first if needed), so the user sees them and $sel/$selPaths hold them. Use it to show results of a search, or before the user acts on them.',
+    parameters: object({ paths: strings(PATHS), side: SIDE, add: bool('Add to the current selection instead of replacing it.') }, ['paths']),
+    changes: false,
+  },
+  {
+    name: 'navigate',
+    description: 'Opens a folder in a panel (the active panel also moves the terminal there).',
+    parameters: object({ path: str(PATH), side: SIDE }, ['path']),
+    changes: false,
+  },
+]
+
+/**
+ * Changing tools: each shows a card with the exact PowerShell; it runs, typed into the active terminal session,
+ * only when the user approves it. The result says whether it succeeded and what the terminal showed.
+ */
+export const CHANGE_TOOLS: ToolSpec[] = [
+  {
+    name: 'run_command',
+    description:
+      'Runs a PowerShell script in the active terminal session, after the user approves it on a card. Use it for anything the specific tools do not cover. Write best-practice PowerShell (full cmdlet and parameter names, -LiteralPath, pwshCommander cmdlets and variables). The script is checked first: one that does not parse comes back as an error to fix.',
+    parameters: object(
+      {
+        script: str('The PowerShell to run (at most 20000 characters). Multi-line is fine.'),
+        explanation: str('One line for the card: what it does, e.g. "Number the 12 selected photos by date".'),
+      },
+      ['script', 'explanation'],
+    ),
+    changes: true,
+  },
+  {
+    name: 'copy_items',
+    description:
+      'Copies files and folders (Copy-PcItem: asks the user before overwriting unless force; folders merge). Into zip archives too. Destination: an existing folder receives the items; for one item a new path is its new name.',
+    parameters: object({ paths: strings(PATHS), destination: str(PATH), force: bool('Overwrite existing files without asking (only when the user asked for it).') }, ['paths', 'destination']),
+    changes: true,
+  },
+  {
+    name: 'move_items',
+    description: 'Moves files and folders (Move-PcItem: asks before overwriting unless force; folders merge). Same destination rules as copy_items.',
+    parameters: object({ paths: strings(PATHS), destination: str(PATH), force: bool('Overwrite existing files without asking (only when the user asked for it).') }, ['paths', 'destination']),
+    changes: true,
+  },
+  {
+    name: 'rename_items',
+    description:
+      'Renames items in place (one Rename-Item each; the card shows an old → new table). Check for collisions first: a new name that exists fails. For many items or names computed from data, plan the names with read tools first.',
+    parameters: object(
+      {
+        items: {
+          type: 'array',
+          description: 'The renames, at most 200.',
+          items: object({ path: str(PATH), newName: str('The new name only (no folder), e.g. "001 holiday.jpg".') }, ['path', 'newName']),
+        },
+      },
+      ['items'],
+    ),
+    changes: true,
+  },
+  {
+    name: 'delete_items',
+    description: 'Deletes items: to the Recycle Bin by default, permanently only when the user says so. Inside zip archives always permanently.',
+    parameters: object({ paths: strings(PATHS), permanent: bool('Delete permanently instead of to the Recycle Bin.') }, ['paths']),
+    changes: true,
+  },
+  {
+    name: 'new_folder',
+    description: 'Creates a folder (also inside a zip archive).',
+    parameters: object({ path: str(PATH) }, ['path']),
+    changes: true,
+  },
+]
+
+/** Everything main offers the model. */
+export const AGENT_TOOLS: ToolSpec[] = [...READ_TOOLS, ...PANEL_TOOLS, ...CHANGE_TOOLS]

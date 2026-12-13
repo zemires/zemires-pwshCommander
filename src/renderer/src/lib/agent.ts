@@ -4,6 +4,7 @@
 import type { AgentEvent, AgentProvider, AgentState, ProviderKind, Usage } from '@shared/agent'
 import type { LastError } from '@shared/protocol'
 import { formatLastError } from './agentTools'
+import type { Card } from './agentChanges'
 import { TERMINAL_KEYS } from './keys'
 
 export type AgentEntryKind = 'user' | 'assistant' | 'tool' | 'error' | 'note'
@@ -14,6 +15,8 @@ export interface AgentEntry {
   text: string
   /** A tool entry's call, so its result summary lands on it (toolSummary). */
   callId?: string
+  /** A changing tool's confirmation card. */
+  card?: Card
 }
 
 export interface AgentView {
