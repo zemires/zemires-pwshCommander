@@ -4,9 +4,10 @@
 # %APPDATA%\pwshCommander\keys.ps1 ("Edit key mappings" in the command palette), which loads after this
 # file and can add, replace or remove what it defines:
 #   Set-PcKey on a chord bound here replaces it, Remove-PcKey <chord> unbinds it;
-#   Add-PcCommand / Add-PcMenuItem with a name / title used here replace it, Remove-PcCommand <name> and
-#   Remove-PcMenuItem <title> drop it; Add-PcMenuItem -Before / -After 'Title' places an entry (or a
-#   separator) next to one of these; Clear-PcKeys [-Keys] [-Commands] [-Menu] drops all of this.
+#   Add-PcCommand / Add-PcMenuItem / Add-PcToolbarItem with a name / title used here replace it,
+#   Remove-PcCommand <name>, Remove-PcMenuItem <title> and Remove-PcToolbarItem <title> drop it;
+#   Add-PcMenuItem / Add-PcToolbarItem -Before / -After 'Title' places an entry (or a separator) next to
+#   one of these; Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] drops all of this.
 # Both files are dot-sourced into the pwsh session; run "Reload key mappings" (Ctrl+Shift+P) after editing.
 #
 #   Set-PcKey <chord> <action>                 UI action (list below) or a command from Add-PcCommand
@@ -18,6 +19,17 @@
 #   Add-PcPrompt <name> 'text' [-Edit]         named agent prompt: command palette, keys and menu can use it
 #   Add-PcMenuItem 'Title' <action|{ PowerShell }|-Prompt 'text'> [-Extension zip,7z] [-File] [-Directory]
 #   Add-PcMenuItem -Separator
+#   Add-PcToolbarItem 'Title' <action|{ PowerShell }|-Prompt 'text'> [-Icon name] [-Tooltip 'text']
+#   Add-PcToolbarItem -Separator               toolbar in the title bar; Remove-PcToolbarItem <title>
+#
+# Toolbar icons (-Icon; or a character / emoji; UI actions have a default icon):
+#   app:     back forward up home history refresh find filter pack unpack swap star eye table copy move
+#            folderPlus trash file edit paste sort info windows check drive terminal agent plus code settings
+#   files:   folder folderOpen filePlus fileText fileCode image music video archive save
+#   actions: download upload sync cut link external share compare play stop pause close minus print
+#   things:  terminalBox globe cloud git database server monitor package lock unlock key shield user mail
+#            calendar clock bookmark tag flag heart bell bolt bug wrench rocket layers columns list grid
+#            hash help warning chat sun moon
 #
 # Chords: F1..F12, Shift+F12, Ctrl+Q, Alt+X, Ctrl+Alt+Shift+Del, Num+, Ctrl+\ ... Letters as upper case.
 # An Alt+<character> left unbound starts a quick search with that character.
@@ -152,3 +164,22 @@ Add-PcMenuItem -Separator
 Add-PcMenuItem 'Path to command line' pathToCmd
 Add-PcMenuItem 'Windows menu…' shellMenu
 Add-PcMenuItem 'Properties' properties
+
+# ---------------------------------------------------------------- toolbar (title bar)
+# Settings → General → Toolbar shows it as icons, icons and text, or text (also: right click on it).
+Add-PcToolbarItem 'Back' back
+Add-PcToolbarItem 'Forward' forward
+Add-PcToolbarItem 'Up' parent
+Add-PcToolbarItem -Separator
+Add-PcToolbarItem 'Find' find
+Add-PcToolbarItem 'Filter' quickFilter
+Add-PcToolbarItem -Separator
+Add-PcToolbarItem 'Pack' pack
+Add-PcToolbarItem 'Unpack' unpack
+Add-PcToolbarItem -Separator
+Add-PcToolbarItem 'Swap' swapPanels
+Add-PcToolbarItem 'Hotlist' hotlist
+Add-PcToolbarItem 'Hidden' toggleHidden
+Add-PcToolbarItem 'Format view' toggleView
+Add-PcToolbarItem -Separator
+Add-PcToolbarItem 'Agent' toggleAgent

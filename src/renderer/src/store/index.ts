@@ -149,6 +149,7 @@ export class Store extends StoreCore {
   agentPrompt = agent.agentPrompt
   dispatch = actions.dispatch
   runBinding = actions.runBinding
+  openToolbarMenu = actions.openToolbarMenu
   isPromptAction = actions.isPromptAction
 }
 

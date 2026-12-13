@@ -117,4 +117,9 @@ describe('IPC argument shapes', () => {
     expect(() => v.configPatch({ agentDock: 'left' })).toThrow()
     expect(() => v.configPatch({ agent: [] })).toThrow()
   })
+
+  it('accepts only the known toolbar styles', () => {
+    expect(v.configPatch({ toolbarStyle: 'iconText' })).toEqual({ toolbarStyle: 'iconText' })
+    expect(() => v.configPatch({ toolbarStyle: 'big' })).toThrow()
+  })
 })

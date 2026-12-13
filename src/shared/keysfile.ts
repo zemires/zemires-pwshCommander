@@ -32,7 +32,12 @@ export const USER_KEYS_TEMPLATE = `# pwshCommander: your key mappings and item c
 #        -Before 'Title' / -After 'Title' place it (or moves it) next to another entry
 #   Add-PcMenuItem -Separator [-Before 'Title' | -After 'Title']
 #   Remove-PcMenuItem 'Title'
-#   Clear-PcKeys [-Keys] [-Commands] [-Menu]                  drops the defaults (all, or that part)
+#   Add-PcToolbarItem 'Title' <action | { PowerShell } | -Prompt 'text' [-Edit]> [-Icon name] [-Tooltip 'text']
+#        a button in the title bar's toolbar; -Before / -After 'Title' and replacing work as for the menu;
+#        icon names are listed in the default keys.ps1
+#   Add-PcToolbarItem -Separator [-Before 'Title' | -After 'Title']
+#   Remove-PcToolbarItem 'Title'
+#   Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar]       drops the defaults (all, or that part)
 #
 # PowerShell bindings see the selection variables: $sel (items), $selPaths, $cur (cursor item),
 # $other / $otherPaths (other panel), $target (other panel's folder), $source (this panel's folder).
@@ -43,6 +48,8 @@ export const USER_KEYS_TEMPLATE = `# pwshCommander: your key mappings and item c
 #   Remove-PcKey Ctrl+U
 #   Add-PcMenuItem 'Open in VS Code' -After 'Edit' { code $selPaths }
 #   Remove-PcMenuItem 'Pack…'
+#   Add-PcToolbarItem 'Hash' -Icon check -After 'Find' { Get-FileHash $selPaths | Format-Table -AutoSize }
+#   Remove-PcToolbarItem 'Hotlist'
 #   Set-PcKey Ctrl+Alt+S -Prompt 'Summarize what the selected files contain.' -Title 'Summarize'
 #   Add-PcMenuItem 'Rename with the agent…' -Prompt 'Rename the selected files: ' -Edit -File
 #   Add-PcPrompt Explain-Folder 'What is in this folder, and what is it for?' -Title 'Explain this folder'

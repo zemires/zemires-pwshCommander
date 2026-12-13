@@ -24,6 +24,7 @@ Two file panels sit on top and a live `pwsh` terminal sits below; the terminal t
   Copy-Item $selPaths -Destination $target
   ```
 - **Keys, commands and menu in PowerShell**: every key binding, named command and right-click menu entry is defined in one editable script, `keys.ps1` (see below).
+- **Toolbar** in the title bar for functions the F-key bar doesn't show: back/forward, find files, pack/unpack, swap panels, hotlist and more. It shows icons, icons and text, or text only (Settings, or right click the toolbar), and its buttons come from `keys.ps1` like everything else.
 - **Item context menu** on right click or Shift+F10, with entries per file type. Shift+right-click, or Ctrl+Shift+F10, opens the Windows Explorer menu, and Alt+Enter shows Windows Properties.
 - **Zip archives as folders**: Enter on a `.zip` opens it like a folder, sub folders included. Copy, move, delete, rename and new folder work into, out of and inside archives. **Alt+F5** packs the selection into a zip (it proposes a name in the other panel's folder), and **Alt+F6** unpacks the selected archives. Shift+Enter in either dialog runs it as a background job.
 - **Media viewer**: F3 shows images (PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, and HEIC/HEIF and TIFF through the Windows codecs), plays video (MP4, MOV, WebM, MKV) and audio (MP3, WAV, FLAC, OGG, M4A…), also from inside zip archives. PgUp/PgDn step to the previous/next file.
@@ -58,7 +59,7 @@ The app keeps its settings in `%APPDATA%\pwshCommander\`:
 | `config.json` | hotlist, editor, start folders, hidden files, fonts, delete behaviour. The Settings dialog (Ctrl+,) edits the fonts, hidden files and "F8/Del deletes to Recycle Bin (Shift=directly)" (on by default; Shift+F8/Shift+Del always does the opposite). |
 | `startup.ps1` | optional, dot-sourced into the session after the app has loaded. |
 
-`keys.ps1` is plain PowerShell with three commands:
+`keys.ps1` is plain PowerShell with a few commands:
 
 ```powershell
 Set-PcKey F5 copy                                    # a built-in action
@@ -73,6 +74,10 @@ Add-PcMenuItem 'Extract here' -Extension zip {       # right-click menu, only fo
 }
 Add-PcMenuItem 'Calculate size' -Directory toggleSelectSize
 Add-PcMenuItem -Separator
+Add-PcToolbarItem 'Hash' -Icon check -After 'Find' { # a toolbar button (icon names: see the default file)
+    Get-FileHash -LiteralPath $selPaths
+}
+Remove-PcToolbarItem 'Hotlist'
 ```
 
 A scriptblock runs in the session as if you had typed it (`-Silent` runs it without echo). Functions you define in the file can be called from it. Run **"Edit key mappings"** and then **"Reload key mappings and menu"** from the command palette (Ctrl+Shift+P) to apply changes without restarting. A mistake on one line is reported with its line number, and the rest of the file still loads. The header of the [default file](resources/keys.ps1) lists every built-in action.

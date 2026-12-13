@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { LIMITS, type Config } from '@shared/config'
+import { LIMITS, TOOLBAR_STYLES, type Config, type ToolbarStyle } from '@shared/config'
+import { TOOLBAR_STYLE_LABELS } from './store/actions'
 import type { AgentProvider } from '@shared/agent'
 import { store } from './store'
 import { Mn, handleAccel } from './Accel'
@@ -16,6 +17,7 @@ type FontKeys =
   | 'terminalFontSize'
   | 'terminalLineHeight'
   | 'agent'
+  | 'toolbarStyle'
 type Draft = Pick<Config, FontKeys>
 type NumKey = 'listFontSize' | 'terminalFontSize' | 'terminalLineHeight'
 
@@ -66,6 +68,7 @@ const pick = (c: Config): Draft => ({
   terminalFontSize: c.terminalFontSize,
   terminalLineHeight: c.terminalLineHeight,
   agent: c.agent,
+  toolbarStyle: c.toolbarStyle,
 })
 
 const SUGGESTED = ['Stack Sans Text', 'Caskaydia Cove', 'CaskaydiaCove Nerd Font', 'Cascadia Code', 'Cascadia Mono', 'Consolas', 'Segoe UI', 'Segoe UI Variable', 'Arial']
@@ -226,6 +229,20 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
               <label className="settings-row">
                 <Mn>&Hidden files and folders</Mn>
                 <input type="checkbox" className="checkbox" data-accel="h" checked={draft.showHidden} onChange={(e) => update('showHidden', e.target.checked)} />
+              </label>
+            </fieldset>
+
+            <fieldset className="settings-group">
+              <legend>Title bar</legend>
+              <label className="settings-row" title="The buttons are defined in keys.ps1 (Add-PcToolbarItem); right click the toolbar to switch.">
+                <Mn>&Toolbar</Mn>
+                <select className="input" data-accel="t" value={draft.toolbarStyle} onChange={(e) => update('toolbarStyle', e.target.value as ToolbarStyle)}>
+                  {TOOLBAR_STYLES.map((s) => (
+                    <option key={s} value={s}>
+                      {TOOLBAR_STYLE_LABELS[s]}
+                    </option>
+                  ))}
+                </select>
               </label>
             </fieldset>
 
