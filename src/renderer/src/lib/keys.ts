@@ -130,6 +130,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Ctrl+J': 'jobs',
   'Ctrl+N': 'newSession',
   'Ctrl+Shift+A': 'toggleAgent',
+  'Ctrl+Shift+E': 'agentExplainError',
   'Ctrl+S': 'quickFilter',
   Esc: 'clearFilter',
   'Shift+F10': 'contextMenu',

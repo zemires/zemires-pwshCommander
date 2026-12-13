@@ -122,12 +122,13 @@ export const AGENT_HELP = [
   '/clear            start a new conversation',
   '/model <id>       use another model of this provider',
   '/provider <name>  use another configured provider',
+  '/explain          explain the last failed command (Ctrl+Shift+E)',
   '/help             this list',
   'Enter sends, Shift+Enter starts a new line, Up/Down recall earlier input, Esc goes back to the panels.',
 ].join('\n')
 
 /** Actions whose keys.ps1 keys work while the agent's input has focus. */
-const AGENT_PANE_KEYS = new Set(['toggleTerminal', 'toggleAgent', 'newSession', 'settings', 'commandPalette'])
+const AGENT_PANE_KEYS = new Set(['toggleTerminal', 'toggleAgent', 'agentExplainError', 'newSession', 'settings', 'commandPalette'])
 
 export function agentKeyAction(chord: string, keymap: ReadonlyMap<string, string>): string | undefined {
   const fixed = TERMINAL_KEYS[chord]

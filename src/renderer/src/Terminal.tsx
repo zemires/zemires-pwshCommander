@@ -63,7 +63,7 @@ async function loadFont(o: FontOptions): Promise<void> {
 }
 
 /** Actions whose keys.ps1 keys are taken from the terminal as well as from the panels. */
-const IN_TERMINAL = new Set(['toggleTerminal', 'toggleAgent', 'newSession', 'closeSession', 'nextSession', 'prevSession'])
+const IN_TERMINAL = new Set(['toggleTerminal', 'toggleAgent', 'agentExplainError', 'newSession', 'closeSession', 'nextSession', 'prevSession'])
 
 const noFocus =(e: React.MouseEvent): void => e.preventDefault()
 
@@ -92,7 +92,11 @@ export function Terminal(): React.JSX.Element {
   const sessions = useStore((s) => s.sessions)
   const activeSession = useStore((s) => s.activeSession)
   const focus = useStore((s) => s.focus)
+  const errorHint = useStore((s) => s.config.agent.errorHint)
   const tabs = sessions.length > 1
+  // "Ask agent" after a failed command (Settings → Agent: "Offer help…"); it goes once used or at the next prompt.
+  const failed = sessions.find((s) => s.id === activeSession)
+  const askError = errorHint && failed?.lastError && !failed.errorAsked && !failed.busy ? failed.lastError : null
   const newButton = (
     <button
       className="term-new"
@@ -149,6 +153,20 @@ export function Terminal(): React.JSX.Element {
       )}
       <div className="terminal-host" onMouseDown={() => store.setFocus('terminal')}>
         {!tabs && newButton}
+        {askError && (
+          <button
+            className={`term-error-chip${tabs ? '' : ' beside-new'}`}
+            title={`Ask the agent about: ${askError.message.split('\n')[0]} (Ctrl+Shift+E)`}
+            tabIndex={-1}
+            onMouseDown={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+            }}
+            onClick={() => store.agentExplainError()}
+          >
+            <span aria-hidden="true">✗</span> Ask agent
+          </button>
+        )}
         {sessions.map((s) => (
           <SessionTerminal key={s.key} id={s.id} active={s.id === activeSession} />
         ))}

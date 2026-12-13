@@ -71,6 +71,7 @@ export const ACTION_TITLES: Record<string, string> = {
   agentDockRight: 'Agent: dock right of the terminal',
   agentDockBottom: 'Agent: dock below the terminal',
   agentNewChat: 'Agent: new conversation',
+  agentExplainError: 'Agent: explain the last error',
   agentSettings: 'Agent: settings (providers, keys, model)',
   editAgentInstructions: 'Agent: edit my instructions (agent.md)',
   viewAgentInstructions: 'Agent: view default instructions',
@@ -281,6 +282,7 @@ export function createActions(s: Store): Record<string, () => void> {
     agentDockRight: () => s.setAgentDock('right'),
     agentDockBottom: () => s.setAgentDock('bottom'),
     agentNewChat: () => s.agentReset(),
+    agentExplainError: () => s.agentExplainError(),
     agentSettings: () => {
       s.settingsTab = 'agent'
       s.openDialog({ kind: 'settings', title: 'Settings' })

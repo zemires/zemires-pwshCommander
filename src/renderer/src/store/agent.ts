@@ -1,5 +1,5 @@
 import { AGENT_LIMITS, type AgentDock, type AgentEvent, type ToolCall } from '@shared/agent'
-import { AGENT_HELP, addEntry, agentContext, emptyAgentView, parseSlash, reduceAgent, terminalTail, toolSummary } from '../lib/agent'
+import { AGENT_HELP, addEntry, agentContext, emptyAgentView, explainPrompt, parseSlash, reduceAgent, terminalTail, toolSummary } from '../lib/agent'
 import {
   capsFrom,
   formatDirSize,
@@ -141,10 +141,11 @@ function note(this: Store, text: string): void {
   this.set({ agent: addEntry(this.state.agent, 'note', text) })
 }
 
-export function agentSend(this: Store, text: string): void {
+/** Sends a message (slash commands run here). shown: the transcript's text, when it differs from what is sent. */
+export function agentSend(this: Store, text: string, shown?: string): void {
   const t = text.trim()
   if (!t) return
-  const slash = parseSlash(t)
+  const slash = shown === undefined ? parseSlash(t) : null
   if (slash) {
     switch (slash.cmd) {
       case 'clear':
@@ -163,16 +164,16 @@ export function agentSend(this: Store, text: string): void {
         return void this.setAgentProvider(p.id)
       }
       case 'explain':
-        return note.call(this, '/explain comes with the next version.')
+        return this.agentExplainError()
       default:
-        return note.call(this, `Unknown command /${slash.arg}. ${AGENT_HELP.split('\n')[3]}`)
+        return note.call(this, `Unknown command /${slash.arg}. ${AGENT_HELP.split('\n').find((l) => l.startsWith('/help'))}`)
     }
   }
   if (this.state.agent.state === 'thinking' || this.state.agent.state === 'tool' || this.state.agent.state === 'approval') {
     return note.call(this, 'Still working on the last message: Stop it first (Ctrl+C).')
   }
   this.agentGen++
-  this.set({ agent: { ...addEntry(this.state.agent, 'user', t), state: 'thinking', step: 0, detail: '' } })
+  this.set({ agent: { ...addEntry(this.state.agent, 'user', shown ?? t), state: 'thinking', step: 0, detail: '' } })
   const context = this.agentContextText()
   // The first message of a run waits for the list of commands (the system prompt includes it).
   const ready = (this.agentCapsReady ?? this.sendAgentCaps()).catch(() => undefined)
@@ -230,6 +231,20 @@ export async function agentModels(this: Store): Promise<string[]> {
     this.flash(`Models: ${(e as Error).message}`)
     return []
   }
+}
+
+/**
+ * /explain, Ctrl+Shift+E and the terminal's chip: opens the pane and asks about the active session's last
+ * failed command, with the terminal's last 40 lines.
+ */
+export function agentExplainError(this: Store): void {
+  const s = activeSession.call(this)
+  if (this.state.config.agentDock === 'hidden') this.setAgentDock(this.lastDock)
+  else this.setFocus('agent')
+  if (!s?.lastError) return note.call(this, 'No failed command to explain.')
+  this.updateSession(s.id, { errorAsked: true })
+  const first = s.lastError.message.split('\n')[0]
+  this.agentSend(explainPrompt(s.lastError, this.terminalText(s.id, 40)), `Explain the last error: ${first}`)
 }
 
 /** Ctrl+Shift+A: open (at the last dock) and focus, focus, or close when it already has the focus. */

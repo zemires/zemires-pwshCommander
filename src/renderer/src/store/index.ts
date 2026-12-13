@@ -140,6 +140,7 @@ export class Store extends StoreCore {
   runAgentTool = agent.runAgentTool
   terminalText = agent.terminalText
   sendAgentCaps = agent.sendAgentCaps
+  agentExplainError = agent.agentExplainError
   dispatch = actions.dispatch
   runBinding = actions.runBinding
 }
