@@ -69,7 +69,7 @@ export function anthropicProvider(p: AgentProvider, key: string | undefined, fet
     }
     if (req.tools.length) body.tools = req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
     if (req.temperature !== null) body.temperature = req.temperature
-    const res = await fetchImpl(`${base()}/v1/messages`, { method: 'POST', headers: headers(), body: JSON.stringify(body), signal })
+    const res = await fetchImpl(`${base()}/v1/messages`, { method: 'POST', headers: headers(), body: JSON.stringify(body), signal, redirect: 'error' })
     await checkResponse(res, key)
     if (!res.body) throw new Error('Empty response')
 
@@ -91,7 +91,7 @@ export function anthropicProvider(p: AgentProvider, key: string | undefined, fet
           break
         case 'content_block_start':
           if (ev.content_block?.type === 'tool_use') {
-            open.set(ev.index ?? 0, { id: ev.content_block.id ?? '', name: ev.content_block.name ?? '', args: '' })
+            open.set(ev.index ?? 0, { id: ev.content_block.id || `call_${ev.index ?? 0}`, name: ev.content_block.name ?? '', args: '' })
           }
           break
         case 'content_block_delta':
@@ -123,7 +123,7 @@ export function anthropicProvider(p: AgentProvider, key: string | undefined, fet
   async function models(signal: AbortSignal): Promise<string[]> {
     const h = headers()
     delete h['content-type']
-    const res = await fetchImpl(`${base()}/v1/models?limit=1000`, { headers: h, signal })
+    const res = await fetchImpl(`${base()}/v1/models?limit=1000`, { headers: h, signal, redirect: 'error' })
     await checkResponse(res, key)
     const v = (await res.json()) as { data?: { id?: string }[] }
     return [...new Set((v.data ?? []).map((m) => m.id ?? '').filter(Boolean))].sort()

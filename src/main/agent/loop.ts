@@ -38,6 +38,7 @@ export class AgentChat {
   readonly messages: ChatMessage[] = []
   running = false
   private controller: AbortController | undefined
+  private generation = 0
   private readonly maxContextChars: number
   private readonly maxToolResultChars: number
 
@@ -58,16 +59,14 @@ export class AgentChat {
     this.controller = controller
     const { signal } = controller
     const emit = this.opts.emit
-    this.messages.push({ role: 'user', content: text })
-    let step = 0
+    // A reset() while this run unwinds starts a new conversation: nothing of this run may land in it.
+    const generation = this.generation
+    const push = (m: ChatMessage): void => {
+      if (generation === this.generation) this.messages.push(m)
+    }
+    push({ role: 'user', content: text })
     try {
-      while (true) {
-        if (step >= o.maxSteps) {
-          this.messages.push({ role: 'assistant', content: `Stopped after ${o.maxSteps} steps.` })
-          emit({ t: 'state', state: 'idle', step })
-          return
-        }
-        step++
+      for (let step = 1; ; step++) {
         emit({ t: 'state', state: 'thinking', step })
         let reply = ''
         const calls: ToolCall[] = []
@@ -83,20 +82,22 @@ export class AgentChat {
           }
         } catch (e) {
           if (isAbort(e, signal)) {
-            if (reply) this.messages.push({ role: 'assistant', content: `${reply} [cancelled]` })
+            if (reply) push({ role: 'assistant', content: `${reply} [cancelled]` })
             emit({ t: 'state', state: 'idle', step })
           } else emit({ t: 'state', state: 'error', step, detail: (e as Error).message })
           return
         }
-        this.messages.push(calls.length ? { role: 'assistant', content: reply, toolCalls: calls } : { role: 'assistant', content: reply })
+        push(calls.length ? { role: 'assistant', content: reply, toolCalls: calls } : { role: 'assistant', content: reply })
         if (calls.length === 0) {
           emit(usage ? { t: 'done', usage } : { t: 'done' })
           emit({ t: 'state', state: 'idle', step })
           return
         }
+        // On the last step a tool's result could not reach the model any more: do not run (or ask about) it.
+        const last = step >= o.maxSteps
         for (const call of calls) {
-          if (signal.aborted) {
-            this.messages.push({ role: 'tool', callId: call.id, name: call.name, content: 'cancelled by user' })
+          if (signal.aborted || last) {
+            push({ role: 'tool', callId: call.id, name: call.name, content: last ? `Not run: the step limit (${o.maxSteps}) was reached.` : 'cancelled by user' })
             continue
           }
           emit({ t: 'tool', call })
@@ -108,9 +109,17 @@ export class AgentChat {
             result = signal.aborted ? 'cancelled by user' : `Error: ${(e as Error).message}`
           }
           if (signal.aborted) result = 'cancelled by user'
-          this.messages.push({ role: 'tool', callId: call.id, name: call.name, content: this.truncate(result) })
+          push({ role: 'tool', callId: call.id, name: call.name, content: this.truncate(result) })
         }
         if (signal.aborted) {
+          emit({ t: 'state', state: 'idle', step })
+          return
+        }
+        if (last) {
+          const note = `Stopped after ${o.maxSteps} steps.`
+          push({ role: 'assistant', content: note })
+          emit({ t: 'text', delta: `\n\n${note}` })
+          emit({ t: 'done' })
           emit({ t: 'state', state: 'idle', step })
           return
         }
@@ -120,13 +129,13 @@ export class AgentChat {
       if (this.controller === controller) this.controller = undefined
     }
   }
-
   cancel(): void {
     this.controller?.abort()
   }
 
   reset(): void {
     this.cancel()
+    this.generation++
     this.messages.length = 0
   }
 }

@@ -112,6 +112,20 @@ describe('openAiProvider', () => {
     expect((err as Error).message).not.toContain('sk-123')
   })
 
+  it('does not follow redirects (the key would go along)', async () => {
+    mock = await startMock((r, res) => {
+      if (r.path.startsWith('/v1/') || r.path.startsWith('/openai/')) {
+        res.writeHead(302, { location: `${mock!.url}/elsewhere` })
+        res.end()
+      } else sendSse(res, [])
+    })
+    const s = new AbortController().signal
+    await expect(parts(openAiProvider(prov(), 'k').stream(req(), s))).rejects.toThrow()
+    await expect(parts(openAiProvider(prov({ kind: 'azure', baseUrl: mock.url, deployment: 'd' }), 'k').stream(req(), s))).rejects.toThrow()
+    await expect(openAiProvider(prov(), 'k').models(s)).rejects.toThrow()
+    expect(mock.requests.map((r) => r.path)).not.toContain('/elsewhere')
+  })
+
   it('stops when aborted mid-stream', async () => {
     mock = await startMock((_r, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })

@@ -70,7 +70,7 @@ export function openAiProvider(p: AgentProvider, key: string | undefined, fetchI
       body.tools = req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
     }
     if (req.temperature !== null) body.temperature = req.temperature
-    const res = await fetchImpl(chatUrl(p), { method: 'POST', headers: headers(p, key), body: JSON.stringify(body), signal })
+    const res = await fetchImpl(chatUrl(p), { method: 'POST', headers: headers(p, key), body: JSON.stringify(body), signal, redirect: 'error' })
     await checkResponse(res, key)
     if (!res.body) throw new Error('Empty response')
 
@@ -108,7 +108,7 @@ export function openAiProvider(p: AgentProvider, key: string | undefined, fetchI
   async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
     const h = headers(p, key)
     delete h['content-type']
-    const res = await fetchImpl(url, { headers: h, signal })
+    const res = await fetchImpl(url, { headers: h, signal, redirect: 'error' })
     await checkResponse(res, key)
     return res.json()
   }

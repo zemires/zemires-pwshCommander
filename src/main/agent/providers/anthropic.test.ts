@@ -125,6 +125,26 @@ describe('anthropicProvider', () => {
     expect(body.temperature).toBe(0.5)
   })
 
+  it('gives a tool_use without an id one, so it can be answered', async () => {
+    mock = await startMock((_r, res) =>
+      sendSse(res, [ev('content_block_start', { index: 3, content_block: { type: 'tool_use', name: 'get_context' } }), ev('content_block_stop', { index: 3 })], false),
+    )
+    const out = await parts(anthropicProvider(prov(), 'ak').stream(req(), new AbortController().signal))
+    expect(out[0]).toEqual({ t: 'toolCall', call: { id: 'call_3', name: 'get_context', args: '{}' } })
+  })
+
+  it('does not follow redirects (the key would go along)', async () => {
+    mock = await startMock((r, res) => {
+      if (r.path.startsWith('/v1/')) {
+        res.writeHead(302, { location: `${mock!.url}/elsewhere` })
+        res.end()
+      } else sendSse(res, [], false)
+    })
+    await expect(parts(anthropicProvider(prov(), 'ak').stream(req(), new AbortController().signal))).rejects.toThrow()
+    await expect(anthropicProvider(prov(), 'ak').models(new AbortController().signal)).rejects.toThrow()
+    expect(mock.requests.map((r) => r.path)).not.toContain('/elsewhere')
+  })
+
   it('throws on an error event', async () => {
     mock = await startMock((_r, res) => sendSse(res, [ev('error', { error: { type: 'overloaded_error', message: 'Overloaded' } })], false))
     await expect(parts(anthropicProvider(prov(), 'ak').stream(req(), new AbortController().signal))).rejects.toThrow('Overloaded')

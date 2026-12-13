@@ -74,7 +74,6 @@ describe('AgentChat', () => {
     const p = scripted([call()])
     await chat.send('loop', opts(p, async () => 'ok', 2))
     expect(p.requests).toHaveLength(2)
-    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'Stopped after 2 steps.' })
   })
 
   it('cancels while waiting for a tool', async () => {
@@ -143,6 +142,43 @@ describe('AgentChat', () => {
     await expect(chat.send('b', opts(scripted([text('x')])))).rejects.toThrow('Agent is busy')
     chat.cancel()
     await first
+  })
+
+  it('reset during a stream leaves an empty conversation', async () => {
+    const { chat } = setup()
+    const p: ChatProvider = {
+      async *stream(_req, signal) {
+        yield { t: 'text', text: 'part' }
+        await new Promise((_r, reject) => signal.addEventListener('abort', () => reject(new DOMException('x', 'AbortError'))))
+      },
+      models: async () => [],
+    }
+    const done = chat.send('x', opts(p))
+    await new Promise((r) => setTimeout(r, 10))
+    chat.reset()
+    await done
+    expect(chat.messages).toEqual([])
+  })
+
+  it('reset while waiting for a tool leaves an empty conversation', async () => {
+    const { chat } = setup()
+    const runTool: ToolRunner = (_c, signal) => new Promise((_r, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))
+    const done = chat.send('x', opts(scripted([call()]), runTool))
+    await new Promise((r) => setTimeout(r, 10))
+    chat.reset()
+    await done
+    expect(chat.messages).toEqual([])
+  })
+
+  it('does not run tools on the last step and says why it stopped', async () => {
+    const { chat, events } = setup()
+    let ran = 0
+    await chat.send('loop', opts(scripted([call()]), async () => (ran++, 'ok'), 2))
+    expect(ran).toBe(1)
+    const tools = chat.messages.filter((m) => m.role === 'tool')
+    expect(tools.at(-1)).toMatchObject({ content: 'Not run: the step limit (2) was reached.' })
+    expect(events).toContainEqual({ t: 'text', delta: '\n\nStopped after 2 steps.' })
+    expect(chat.messages.at(-1)).toEqual({ role: 'assistant', content: 'Stopped after 2 steps.' })
   })
 
   it('reset empties the conversation', async () => {
