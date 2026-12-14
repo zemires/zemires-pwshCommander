@@ -1154,6 +1154,35 @@ describe('PwshSession + bridge', () => {
     }
   }, 60000)
 
+  // ApiVersion 1: every public command is in the docs' API reference, and every command named there exists.
+  it('documents every public command', async () => {
+    const file = join(dir, 'public-commands.txt')
+    await s.request('run', {
+      kind: 'silent',
+      script:
+        `$__b = ${q(bridgeDir)}; @(Get-Command -Name '*-Pc*', Remove-ItemToRecycleBin -CommandType Function, Cmdlet | ` +
+        `Where-Object { $_.Source -eq 'PwshCommander.Bridge' -or ($_.ScriptBlock.File -and $_.ScriptBlock.File.StartsWith($__b, 'OrdinalIgnoreCase')) } | ` +
+        `ForEach-Object Name | Sort-Object -Unique) | Set-Content -LiteralPath ${q(file)}`,
+    })
+    const actual = readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).sort()
+    const doc = readFileSync(resolve(__dirname, '../../docs/plugins.md'), 'utf8')
+    const ref = doc.slice(doc.indexOf('## API reference'), doc.indexOf('### What is private'))
+    const documented = [...new Set([...ref.matchAll(/(?:^|`)([A-Z][a-z]+-(?:Pc[A-Za-z]+|ItemToRecycleBin))\b/gm)].map((m) => m[1]))].sort()
+    expect(actual).toContain('Set-PcKey')
+    expect(actual).toEqual(documented)
+  })
+
+  it('documents every UI action id', () => {
+    const doc = readFileSync(resolve(__dirname, '../../docs/plugins.md'), 'utf8')
+    const block = doc.slice(doc.indexOf('#### UI action ids')).split('```')[1]
+    // The action table (createActions in store/actions.ts), read as text: the store needs a DOM to load.
+    const src = readFileSync(resolve(__dirname, '../renderer/src/store/actions.ts'), 'utf8')
+    const table = src.slice(src.indexOf('export function createActions'))
+    const ids = [...new Set([...table.slice(0, table.search(/\r?\n}/)).matchAll(/^ {4}(\w+):/gm)].map((m) => m[1]))]
+    expect(ids).toContain('cursorUp')
+    expect(block.split(/\s+/).filter(Boolean).sort()).toEqual(ids.sort())
+  })
+
   it('reads a file head for the viewer', async () => {
     const h = await s.request('read', { path: join(dir, 'a.txt') })
     expect(h.text).toBe('hello')

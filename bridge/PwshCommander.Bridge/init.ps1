@@ -221,7 +221,7 @@ $global:__pcShippedPluginsPath = if ($env:PWSHCMD_SHIPPED_PLUGINS) { $env:PWSHCM
 $global:__pcPluginsPath = $env:PWSHCMD_PLUGINS
 $global:__pcDisabledPlugins = @($env:PWSHCMD_DISABLED_PLUGINS -split '\|' | Where-Object { $_ })
 
-function global:Publish-PcKeys {
+function global:__pcPublishKeys {
     $data = @{
         defaultPath = $__pcDefaultKeysPath
         path     = $__pcKeysPath
@@ -236,7 +236,7 @@ function global:Publish-PcKeys {
 
 # PSReadLine's token colours (escape sequences, e.g. "`e[93m"), so the app highlights code (F3 viewer, agent) in
 # the colours the terminal uses. Sent with the key mappings: after $PROFILE and startup.ps1, and on reload.
-function global:Publish-PcColors {
+function global:__pcPublishColors {
     $o = Get-PSReadLineOption -ErrorAction SilentlyContinue
     if (-not $o) { return }
     $colors = @{}
@@ -255,7 +255,7 @@ function global:Publish-PcColors {
 #   define are promoted to the global scope, where the key's scriptblocks run. At startup this is the
 #   global scope already.
 $global:__pcLoadKeys = {
-    Reset-PcKeys
+    __pcResetKeys
     # Plugin columns registered from here on replace the current set at Commit (below, also when loading fails).
     [PwshCommander.Bridge.PcColumns]::Begin()
     try {
@@ -275,14 +275,14 @@ $global:__pcLoadKeys = {
         [PwshCommander.Bridge.ScriptDriveProvider]::ReserveNames(@(Get-PSDrive | Where-Object { $_.Provider.Name -ne 'PcScript' } | ForEach-Object Name))
         $__pcPlugins = [PwshCommander.Bridge.Plugins]::Discover($__pcShippedPluginsPath, $__pcPluginsPath, @($__pcDisabledPlugins), $env:PWSHCMD_VERSION)
         [PwshCommander.Bridge.Plugins]::Publish($__pcPlugins, $__pcShippedPluginsPath, $__pcPluginsPath, @($__pcDisabledPlugins), $env:PWSHCMD_VERSION)
-        Import-PcPlugins $__pcPlugins
+        __pcImportPlugins $__pcPlugins
     }
     finally { [PwshCommander.Bridge.PcColumns]::Commit() }
     Get-Variable -Scope 0 -Name '__pc*' |
         Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys', '__pcRunStatements', '__pcShippedPluginsPath', '__pcPluginsPath', '__pcDisabledPlugins' |
         Remove-Variable -Scope 0 -ErrorAction SilentlyContinue
-    Publish-PcKeys
-    Publish-PcColors
+    __pcPublishKeys
+    __pcPublishColors
 }
 
 # User extension point: %APPDATA%\pwshCommander\startup.ps1 is dot-sourced here.

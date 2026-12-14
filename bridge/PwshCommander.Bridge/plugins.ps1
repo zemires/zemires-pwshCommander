@@ -1,6 +1,6 @@
 # pwshCommander: statement-by-statement loader for keys.ps1 and plugins, and the plugin loader.
 # Dot-sourced by init.ps1 (the main session), pool.ps1 (every listing runspace) and the administrator helper,
-# after dsl.ps1. Errors go to $__pcKeys.errors (Reset-PcKeys creates it).
+# after dsl.ps1. Errors go to $__pcKeys.errors (__pcResetKeys creates it).
 
 <#
 Runs a script file statement by statement: dot-source it as
@@ -22,7 +22,7 @@ $global:__pcRunStatements = {
         foreach ($__pcE in $__pcParseErrors) { $__pcKeys.errors.Add("${__pcLeaf}: $($__pcE.Message) (line $($__pcE.Extent.StartLineNumber))") }
         return
     }
-    $__pcUnsafe = Find-PcUnsafeStatement $__pcAst
+    $__pcUnsafe = __pcFindUnsafeStatement $__pcAst
     if ($__pcUnsafe) {
         $__pcKeys.errors.Add("${__pcLeaf}: '$($__pcUnsafe.Extent.Text)' at the top level would stop loading; the file was not loaded. Put it in a function, or use return inside one. (line $($__pcUnsafe.Extent.StartLineNumber))")
         return
@@ -83,7 +83,7 @@ $global:__pcRunStatements = {
 # The first top-level statement of a file that would leave the loader: exit (ends pwsh), or break / continue
 # outside a loop or switch of the file (PowerShell would unwind to the loader's own loop). Inside functions and
 # { } script blocks they are fine.
-function global:Find-PcUnsafeStatement($Ast) {
+function global:__pcFindUnsafeStatement($Ast) {
     $flow = $Ast.FindAll({
             param($a)
             $a -is [System.Management.Automation.Language.ExitStatementAst] -or
@@ -109,10 +109,10 @@ entry script statement by statement, each in a scope of its own. $PcPlugin holds
 Version, Dir…) while its entry script runs ($PSScriptRoot is empty there): keep what functions need later in a
 $script: variable. Skipped plugins are reported with their reason.
 #>
-function global:Import-PcPlugins([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
+function global:__pcImportPlugins([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
     # Register-PcDrive notes each drive here; plugin drives nobody registered again are dropped afterwards.
     $global:__pcDrivesRegistered = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    try { Import-PcPluginList $Plugins }
+    try { __pcImportPluginList $Plugins }
     finally {
         foreach ($__pcD in @(Get-PSDrive -PSProvider PcScript -Scope Global -ErrorAction Ignore)) {
             if (-not $__pcDrivesRegistered.Contains($__pcD.Name)) { Remove-PSDrive -Name $__pcD.Name -Scope Global -Force -ErrorAction Ignore }
@@ -121,7 +121,7 @@ function global:Import-PcPlugins([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
     }
 }
 
-function global:Import-PcPluginList([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
+function global:__pcImportPluginList([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
     foreach ($__pcP in @($Plugins)) {
         if ($__pcP.Status -eq 'skipped') { $__pcKeys.errors.Add("plugin $($__pcP.Name): $($__pcP.Message)"); continue }
         if ($__pcP.Status -ne 'ok') { continue }

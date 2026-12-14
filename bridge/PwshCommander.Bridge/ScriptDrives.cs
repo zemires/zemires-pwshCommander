@@ -417,7 +417,7 @@ public sealed class RegisterDriveCmdlet : PSCmdlet
         d.Plugin = plugin?.Name ?? "";
     }
 
-    /// <summary>Import-PcPlugins drops the plugin drives no plugin registered again.</summary>
+    /// <summary>__pcImportPlugins drops the plugin drives no plugin registered again.</summary>
     private void Track()
     {
         var v = SessionState.PSVariable.GetValue("__pcDrivesRegistered");

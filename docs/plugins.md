@@ -241,7 +241,9 @@ folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortS
 toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter contextMenu
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings
-editAgentInstructions viewAgentInstructions
+editAgentInstructions viewAgentInstructions clipboardCopy clipboardCut copyPaths toggleView
+toolbarStyle openConfig clearJobs adminRun stopAdmin checkUpdate installUpdate newSession closeSession
+nextSession prevSession
 ```
 
 ### Selection variables
@@ -465,9 +467,8 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
 
 ### What is private
 
-Names starting with `__pc` (variables and functions) and the helper functions the DSL uses internally
-(`ConvertTo-PcBinding`, `Test-PcChord`, `Find-PcIndex`, `Add-PcListEntry`, `Reset-PcKeys`, `Invoke-PcStatements`,
-`Import-PcPlugins`, `Import-PcPluginList`, `Find-PcUnsafeStatement`) may change without notice. Do not call them.
+Every name starting with `__pc` (variables and functions: the DSL's and the loader's helpers) is private and may
+change without notice. Do not call them. Everything else named in this reference is ApiVersion 1 (see below).
 
 ## Sample: the Checksums plugin
 

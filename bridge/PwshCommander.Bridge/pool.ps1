@@ -5,10 +5,10 @@
 try {
     . (Join-Path $PSScriptRoot 'dsl.ps1')
     . (Join-Path $PSScriptRoot 'plugins.ps1')
-    Reset-PcKeys
+    __pcResetKeys
     # Register-PcColumn ignores this runspace's registrations: the main session's count.
     $global:__pcPool = $true
-    Import-PcPlugins ([PwshCommander.Bridge.Plugins]::Current)
+    __pcImportPlugins ([PwshCommander.Bridge.Plugins]::Current)
 }
 catch { }
 $Error.Clear()

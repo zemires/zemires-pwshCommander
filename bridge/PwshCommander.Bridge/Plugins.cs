@@ -106,8 +106,8 @@ public static class Plugins
         var dir = Path.GetDirectoryName(typeof(Plugins).Assembly.Location)!;
         string Lit(string? s) => s is null ? "$null" : Engine.Quote(s);
         var disabled = string.Join(", ", o.Disabled.Select(Engine.Quote));
-        return $". {Engine.Quote(Path.Combine(dir, "dsl.ps1"))}; . {Engine.Quote(Path.Combine(dir, "plugins.ps1"))}; Reset-PcKeys; " +
-               $"try {{ Import-PcPlugins ([PwshCommander.Bridge.Plugins]::Discover({Lit(o.Shipped)}, {Lit(o.User)}, @({disabled}), {Lit(o.AppVersion)})) }} catch {{ }}";
+        return $". {Engine.Quote(Path.Combine(dir, "dsl.ps1"))}; . {Engine.Quote(Path.Combine(dir, "plugins.ps1"))}; __pcResetKeys; " +
+               $"try {{ __pcImportPlugins ([PwshCommander.Bridge.Plugins]::Discover({Lit(o.Shipped)}, {Lit(o.User)}, @({disabled}), {Lit(o.AppVersion)})) }} catch {{ }}";
     }
 
     private static (string? Shipped, string? User, string[] Disabled, string? AppVersion) Options
