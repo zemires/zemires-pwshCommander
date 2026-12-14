@@ -18,7 +18,7 @@ pwshCommander: a Windows two-panel file manager (Total Commander style) whose en
 - `pnpm dev`: run the app with HMR.
 - `pnpm build` then `pnpm start`: production build and preview.
 - `pnpm dist`: Windows installer via electron-builder (`electron-builder.yml`) → `dist/pwshCommander-Setup-<version>.exe`, plus `dist/win-unpacked/` to run without installing. `pnpm dist:dir` builds only the unpacked app.
-  - The bridge and `icon.ico` are extra resources (`process.resourcesPath`), and node-pty is unpacked from the asar.
+  - The bridge, `icon.ico`, `keys.ps1`, `agent` and `plugins` (shipped plugins) are extra resources (`process.resourcesPath`), and node-pty is unpacked from the asar.
   - `npmRebuild: false`, because node-pty's prebuilds are used.
   - Renderer libraries are devDependencies since Vite bundles them; only node-pty is a runtime dependency.
   - Not code-signed. Target machines need PowerShell 7 on PATH.
@@ -60,6 +60,7 @@ There are three processes, plus the pwsh child:
    - `Terminal.tsx` is xterm.js with the WebGL renderer.
 3. **Bridge** (`bridge/PwshCommander.Bridge`, C# `net8.0-windows` with WPF, loaded *inside* the user's pwsh):
    - `init.ps1` is **dot-sourced at global scope** on purpose. Its functions and scriptblocks bind to the user's global session state, so a module `.psm1` would break this.
+   - `dsl.ps1` (the keys.ps1 DSL: `Set-PcKey`, `Add-PcCommand`…) and `plugins.ps1` (`Invoke-PcStatements`, the statement-by-statement loader, and `Import-PcPlugins`) are dot-sourced by `init.ps1`, by `pool.ps1` (the startup script of every Lister pool runspace) and by the admin helper, so plugins load the same way in all three (see Plugins).
 
 Threading rule (the earlier prototype at `D:\lolochristen\pwshTerminal` failed on this): **never touch the main runspace from a non-pipeline thread.** While PSReadLine waits at the prompt, the runspace is busy. The design has two lanes:
 
@@ -152,10 +153,24 @@ Behavior:
 - Printable keys typed in a panel go to the terminal, and focus returns to the panel at the next prompt.
 - Keys that must work while the terminal has focus are listed in `TERMINAL_KEYS`. They are intercepted in xterm's custom key handler.
 
+## Plugins
+
+Design: `docs/superpowers/specs/2026-12-13-plugin-tools-design.md` (issues #18–#23; plans in `docs/superpowers/plans/2026-12-14-plugin-api-*.md`). Phase 1 (#18) is the loader.
+
+- A plugin is a folder with `plugin.psd1` (`Name` — letters, digits, `.`, `_`, `-` —, `Version`, `Description`, `Author`, `MinAppVersion`, `ApiVersion`, `EntryScript`, optional `Assemblies`) and its entry `.ps1`. Shipped: `resources/plugins/` (extra resource `plugins`, replaced on update; `PWSHCMD_SHIPPED_PLUGINS` / `SessionOptions.shippedPluginsPath` overrides it). User: `%APPDATA%\pwshCommander\plugins\` (`ConfigFiles.pluginsDir`, `PWSHCMD_PLUGINS`). A user plugin with the same Name (case-insensitive) overrides the shipped one (status `overridden`), even when the user's copy is skipped or disabled.
+- `Plugins.Discover` (`Plugins.cs`, no runspace: `Parser.ParseFile` + `SafeGetValue`) decides each plugin's status: `ok`, `disabled` (`disabledPlugins`, passed as `PWSHCMD_DISABLED_PLUGINS`, `|`-joined), `overridden` or `skipped` with a message: manifest errors, any file with a Mark of the Web (hint: `Unblock-File`; no trust prompt otherwise), `ApiVersion` major ≠ `Plugins.ApiMajor` (1), `MinAppVersion` above the app (skipped for `0.0.0-*` dev/CI builds), a missing entry script or assembly. Sorted by name, shipped before user.
+- Main session: `$__pcLoadKeys` loads the default keys.ps1, the user's, then `Discover` → `Plugins.Publish` → `Import-PcPlugins`, then `Publish-PcKeys`. `Import-PcPlugins` loads a plugin's assemblies (`Add-Type`), sets `$global:PcPlugin` (its `PluginInfo`: Name, Dir…; `$PSScriptRoot` is empty when a file runs statement by statement) and runs the entry through `Invoke-PcStatements` with the leaf `plugin <Name> (<file>)`. Skipped plugins are reported as `plugin <Name>: <message>`. Every error a statement adds, thrown or recorded by the DSL, reads `<leaf>: <message> (line N)` (keys.ps1 too); the renderer flashes the first (`problemsFlash`) and writes all to the terminal.
+- `Plugins.Publish` keeps the list (`Plugins.Current`) and the options, sends `{t:'plugins', plugins}` (`PluginInfo` in protocol.ts; the active session's go to `state.plugins`), replaces the Lister pool off the pipeline thread (`Engine.ReloadLister` → `Lister.Reload`: requests hold a lease on their pool, a replaced pool closes after the last one), and ends a running admin helper when the set of loaded plugins changed.
+- Pool: every runspace runs `pool.ps1` as an `InitialSessionState` startup script (DSL, loader, `Plugins.Current`); it never throws, or the runspace would not open. Listings right after a start or reload may still run in the previous pool for a moment.
+- Admin helper: its bootstrap adds `Plugins.AdminBootstrap()` (DSL, loader, `Discover` with the main session's last options). Plugin code must not rely on user session state: the pool and the helper have none.
+- Renderer: `reloadKeys` and `reloadPlugins` ("Reload plugins") both run `ps.loadKeysCmd(config.disabledPlugins)` silently; `openPlugins` ("Open plugins folder", `IPC.openPlugins` creates the folder); `pluginSettings` opens Settings → Plugins (`SettingsPlugins.tsx`: a row per plugin with an Enabled checkbox, disabled for skipped/overridden ones, the message under it; Save reloads the plugins when `disabledPlugins` changed). Settings tabs: General, Agent, Plugins (Ctrl+Tab / Ctrl+Shift+Tab).
+- Tests: `describe('plugins')` in `session.int.test.ts` runs its own session with temporary shipped and user folders.
+
 ## User configuration
 
 `%APPDATA%\pwshCommander\config.json` is merged over `DEFAULT_CONFIG` (`src/shared/config.ts`); `mergeConfig` clamps values to `LIMITS` and maps the legacy `fontSize` to `terminalFontSize`. Keys and commands are no longer here (see keys.ps1 under Keyboard; `mergeConfig` drops the old fields). It holds:
 - `hotlist`, `editor` (`{path}` placeholder), `editorInTerminal`, start paths and `showHidden` (default false; the Settings checkbox and Ctrl+H both save it).
+- `disabledPlugins` (names, default `[]`; Settings → Plugins): plugins not to load.
 - `deleteToRecycleBin` (default true, Settings → Operations): the `delete` action (F8/Del) moves to the Recycle Bin, or deletes permanently when off; `deletePermanent` (Shift+F8/Shift+Del) always does the opposite (`store.permanentDelete`). In panels and the list popup alike. Providers other than FileSystem always delete permanently.
 
 The panels' folders, sort orders (`leftSort`/`rightSort`), views (`leftView`/`rightView`: normal or the PowerShell format view) and folder histories (`leftHistory`/`rightHistory`) are kept in `%APPDATA%\pwshCommander\session.json` (`IPC.lastPaths`/`saveLastPaths`, read and written through `parseLastPaths` in `src/shared/ipc.ts`), apart from config.json so navigating never rewrites settings. The store saves them whenever a panel's path, sort, view or history changes, once the start folders are open; the saved sorts and views apply at `init`, before the first listing. Column headers sort on click (`nextSort`: a new column ascending, the same column again reversed; folders always stay above files). At start each panel tries, quietly, its last folder, then `leftPath`/`rightPath`, then home (`openStart`).
