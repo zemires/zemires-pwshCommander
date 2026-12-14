@@ -224,7 +224,15 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       onMouseDown={() => store.activate(side)}
       onContextMenu={(ev) => ev.preventDefault()}
     >
-      <header className="panel-path" title={p.path}>
+      <header
+        className="panel-path"
+        title={p.path ? `${p.path}\nDouble click to copy the path` : undefined}
+        onDoubleClick={(ev) => {
+          // The header's buttons (drive, history, view…) keep their own clicks.
+          if ((ev.target as Element).closest('button')) return
+          store.copyPanelPath(side)
+        }}
+      >
         <button
           type="button"
           tabIndex={-1}

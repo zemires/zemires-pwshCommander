@@ -116,6 +116,7 @@ export class Store extends StoreCore {
   dropFiles = operations.dropFiles
   toClipboard = operations.toClipboard
   copyPaths = operations.copyPaths
+  copyPanelPath = operations.copyPanelPath
   pasteFiles = operations.pasteFiles
   askOverwrite = operations.askOverwrite
   showForm = forms.showForm
