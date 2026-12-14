@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, JobInfo, OverwriteAnswer, PcKeysDef, ProgressBar } from '../shared/protocol'
+import type { BridgeEvent, JobInfo, OverwriteAnswer, PcKeysDef, ProgressBar, PsColors } from '../shared/protocol'
 import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
 import * as ps from '../renderer/src/lib/ps'
 import { toolbarIconError } from '../renderer/src/lib/toolbar'
@@ -33,6 +33,7 @@ describe('PwshSession + bridge', () => {
   let dir: string
   let out = ''
   let startupKeys: PcKeysDef | null = null
+  let startupColors: PsColors | null = null
   let mainPid = 0
 
   beforeAll(async () => {
@@ -48,6 +49,7 @@ describe('PwshSession + bridge', () => {
     s.on('data', (d: string) => (out += d))
     s.on('event', (e: BridgeEvent) => {
       if (e.t === 'keys' && !startupKeys) startupKeys = e.def
+      if (e.t === 'colors' && !startupColors) startupColors = e.colors
     })
     const hello = waitFor(s, 'hello', 30000)
     await s.start()
@@ -563,6 +565,20 @@ describe('PwshSession + bridge', () => {
   it('rejects a Windows menu for a path that does not exist', async () => {
     await expect(s.request('shellMenu', { paths: [join(dir, 'missing.txt')], x: 0, y: 0, owner: '0' })).rejects.toThrow(/Not a shell item/)
   })
+
+  it("sends PSReadLine's token colours at startup and when the key mappings reload", async () => {
+    expect(startupColors?.command?.startsWith('\x1b[')).toBe(true)
+    expect(startupColors?.command).toMatch(/\[[\d;]+m$/)
+    expect(Object.keys(startupColors!)).toEqual(expect.arrayContaining(['command', 'string', 'variable', 'parameter', 'comment']))
+    const ev = waitFor(s, 'colors')
+    const before = startupColors!.command!
+    await s.request('run', {
+      kind: 'silent',
+      script: "Set-PSReadLineOption -Colors @{ Command = '#ff8000' }; . $__pcLoadKeys",
+    })
+    expect((await ev).colors.command).toBe('\x1b[38;2;255;128;0m')
+    await s.request('run', { kind: 'silent', script: `Set-PSReadLineOption -Colors @{ Command = ${q(before)} }; . $__pcLoadKeys` })
+  }, 30000)
 
   describe('keys.ps1', () => {
     const loadKeys = async (path: string): Promise<PcKeysDef> => {

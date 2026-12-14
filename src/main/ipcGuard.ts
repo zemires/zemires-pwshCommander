@@ -2,7 +2,7 @@
 // Pure (no Electron imports), so it is unit-tested in ipcGuard.test.ts.
 
 import { parseAgentConfig, parseDock, type Capabilities } from '../shared/agent'
-import { DEFAULT_CONFIG, parseToolbarStyle, type Config } from '../shared/config'
+import { DEFAULT_CONFIG, parseSyntaxTheme, parseToolbarStyle, type Config } from '../shared/config'
 import { OVERWRITE_ANSWERS, type BridgeOp, type IconRequest, type OverwriteAnswer, type PanelSnapshot } from '../shared/protocol'
 
 /** A call whose arguments do not have the expected shape. */
@@ -158,6 +158,7 @@ export function configPatch(v: unknown): Partial<Config> {
     }
     if (k === 'agentDock' && parseDock(x) !== x) throw new IpcArgError(`Invalid value for ${k}`)
     if (k === 'toolbarStyle' && parseToolbarStyle(x) !== x) throw new IpcArgError(`Invalid value for ${k}`)
+    if (k === 'syntaxTheme' && parseSyntaxTheme(x) !== x) throw new IpcArgError(`Invalid value for ${k}`)
     const ok = Array.isArray(def) ? Array.isArray(x) && x.every((s) => typeof s === 'string') : typeof x === typeof def
     if (!ok) throw new IpcArgError(`Invalid value for ${k}`)
     out[k] = x

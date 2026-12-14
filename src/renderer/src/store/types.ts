@@ -1,4 +1,4 @@
-import type { Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcKeysDef, ProgressBar } from '@shared/protocol'
+import type { Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcKeysDef, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -130,6 +130,8 @@ export interface State {
   progress: ProgressBar[]
   /** What keys.ps1 defined (null until it has loaded). */
   keysDef: PcKeysDef | null
+  /** PSReadLine's token colours in the active session (null until it sent them): code highlighting uses them. */
+  psColors: PsColors | null
   /** chord → Set-PcKey -Title, for the F-key bar. */
   keyTitles: ReadonlyMap<string, string>
   /** The open item context menu (right click, Shift+F10). */

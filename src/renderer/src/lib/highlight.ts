@@ -1,5 +1,5 @@
-// Syntax highlighting for the F3 viewer (highlight.js core with a chosen set of languages).
-// The viewer imports this module lazily, so it stays out of the startup bundle.
+// Syntax highlighting for the F3 viewer and the agent pane (highlight.js core with a chosen set of languages).
+// Both import this module lazily, so it stays out of the startup bundle.
 import hljs from 'highlight.js/lib/core'
 import bash from 'highlight.js/lib/languages/bash'
 import c from 'highlight.js/lib/languages/c'
@@ -28,7 +28,7 @@ import sql from 'highlight.js/lib/languages/sql'
 import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
-import { LANGUAGE_NAMES, languageFor } from './languages'
+import { LANGUAGE_NAMES, languageFor, languageForFence } from './languages'
 
 const LANGS = {
   bash, c, cpp, csharp, css, diff, dockerfile, dos, go, ini, java, javascript, json, kotlin, lua, makefile,
@@ -51,4 +51,11 @@ export function highlight(text: string, fileName: string): Highlighted | null {
   const lang = languageFor(fileName)
   if (!lang || text.length > MAX_HIGHLIGHT || !hljs.getLanguage(lang)) return null
   return { html: hljs.highlight(text, { language: lang, ignoreIllegals: true }).value, language: LANGUAGE_NAMES[lang] ?? lang }
+}
+
+/** Highlighted HTML for code in a Markdown fence of language `info` (see `languageForFence`), or null. */
+export function highlightCode(text: string, info: string): string | null {
+  const lang = languageForFence(info)
+  if (!lang || text.length > MAX_HIGHLIGHT || !hljs.getLanguage(lang)) return null
+  return hljs.highlight(text, { language: lang, ignoreIllegals: true }).value
 }

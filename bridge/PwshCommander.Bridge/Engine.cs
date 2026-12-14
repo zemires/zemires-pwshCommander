@@ -371,6 +371,13 @@ public static class Engine
         _pipe?.TrySend(new { t = "keys", def = doc.RootElement.Clone() });
     }
 
+    /// <summary>PSReadLine's token colours (escape sequences by token: command, string…), as JSON; see init.ps1.</summary>
+    public static void SendColors(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        _pipe?.TrySend(new { t = "colors", colors = doc.RootElement.Clone() });
+    }
+
     public static void Reply(string id, bool ok, object? data, string? error) =>
         _pipe?.TrySend(new { t = "res", id, ok, data, error });
 

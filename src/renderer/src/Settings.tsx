@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { LIMITS, TOOLBAR_STYLES, type Config, type ToolbarStyle } from '@shared/config'
+import { LIMITS, SYNTAX_THEMES, TOOLBAR_STYLES, type Config, type SyntaxTheme, type ToolbarStyle } from '@shared/config'
 import { TOOLBAR_STYLE_LABELS } from './store/actions'
 import type { AgentProvider } from '@shared/agent'
 import { store } from './store'
@@ -18,6 +18,7 @@ type FontKeys =
   | 'terminalLineHeight'
   | 'agent'
   | 'toolbarStyle'
+  | 'syntaxTheme'
 type Draft = Pick<Config, FontKeys>
 type NumKey = 'listFontSize' | 'terminalFontSize' | 'terminalLineHeight'
 
@@ -69,7 +70,14 @@ const pick = (c: Config): Draft => ({
   terminalLineHeight: c.terminalLineHeight,
   agent: c.agent,
   toolbarStyle: c.toolbarStyle,
+  syntaxTheme: c.syntaxTheme,
 })
+
+const SYNTAX_THEME_LABELS: Record<SyntaxTheme, string> = {
+  powershell: 'PowerShell (terminal colours)',
+  'vs-dark': 'Visual Studio dark (vs-dark)',
+  vs: 'Visual Studio light (vs)',
+}
 
 const SUGGESTED = ['Stack Sans Text', 'Caskaydia Cove', 'CaskaydiaCove Nerd Font', 'Cascadia Code', 'Cascadia Mono', 'Consolas', 'Segoe UI', 'Segoe UI Variable', 'Arial']
 
@@ -240,6 +248,20 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                   {TOOLBAR_STYLES.map((s) => (
                     <option key={s} value={s}>
                       {TOOLBAR_STYLE_LABELS[s]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </fieldset>
+
+            <fieldset className="settings-group">
+              <legend>Code</legend>
+              <label className="settings-row" title="Highlighted code in the F3 viewer and the agent pane. PowerShell uses PSReadLine's colours (Set-PSReadLineOption -Colors) on the window's background.">
+                <Mn>S&yntax colours</Mn>
+                <select className="input" data-accel="y" value={draft.syntaxTheme} onChange={(e) => update('syntaxTheme', e.target.value as SyntaxTheme)}>
+                  {SYNTAX_THEMES.map((t) => (
+                    <option key={t} value={t}>
+                      {SYNTAX_THEME_LABELS[t]}
                     </option>
                   ))}
                 </select>

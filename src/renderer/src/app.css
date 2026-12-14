@@ -597,11 +597,34 @@ html, body, #root {
 .agent-entry.is-tool, .agent-entry.is-note, .agent-entry.is-pending { color: var(--agent-dim); }
 .agent-entry.is-error { color: var(--agent-red); }
 .agent-entry.is-assistant { white-space: normal; }
+.agent-entry.is-assistant > :last-child { margin-bottom: 0; }
 .agent-entry.is-assistant p { margin: 0 0 0.5em; white-space: pre-wrap; }
-.agent-entry.is-assistant .agent-h { color: var(--text-strong); font-weight: 600; }
+.agent-entry.is-assistant :is(h1, h2, h3, h4, h5, h6) { margin: 0.6em 0 0.3em; font-size: 1em; color: var(--text-strong); font-weight: 600; }
+.agent-entry.is-assistant h1 { font-size: 1.25em; }
+.agent-entry.is-assistant h2 { font-size: 1.12em; }
+.agent-entry.is-assistant h1:first-child, .agent-entry.is-assistant h2:first-child, .agent-entry.is-assistant h3:first-child { margin-top: 0; }
+.agent-entry.is-assistant h5, .agent-entry.is-assistant h6 { color: var(--agent-dim); }
 .agent-entry.is-assistant ul, .agent-entry.is-assistant ol { margin: 0 0 0.5em; padding-left: 2.5ch; }
+.agent-entry.is-assistant li > :is(ul, ol) { margin-bottom: 0; }
+.agent-entry.is-assistant li > p { margin: 0 0 0.25em; }
+.agent-entry.is-assistant li.task-list-item { list-style: none; }
+.agent-entry.is-assistant li.task-list-item > input { margin: 0 0.6ch 0 -2.2ch; vertical-align: -1px; accent-color: var(--accent); }
 .agent-entry.is-assistant code { color: var(--agent-yellow); }
+.agent-pane code.hljs-inline { color: var(--syn-fg, var(--agent-fg)); background: var(--syn-bg, transparent); }
 .agent-entry.is-assistant strong { color: var(--text-strong); font-weight: 600; }
+.agent-entry.is-assistant em { font-style: italic; }
+.agent-entry.is-assistant del { color: var(--agent-dim); }
+.agent-entry.is-assistant blockquote { margin: 0 0 0.5em; padding: 0 0 0 1ch; border-left: 2px solid var(--border-strong); color: var(--agent-dim); }
+.agent-entry.is-assistant hr { margin: 0.6em 0; border: 0; border-top: 1px solid var(--border-strong); }
+.agent-entry.is-assistant .agent-img { color: var(--agent-dim); }
+.agent-entry.is-assistant section.footnotes { margin-top: 0.6em; color: var(--agent-dim); }
+.agent-entry.is-assistant sup a { text-decoration: none; }
+/* overflow-x alone would make overflow-y auto too: a wide table scrolls sideways, never up and down. */
+.agent-table-wrap { margin: 0.4em 0 0.7em; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding-bottom: 1px; }
+.agent-table { border-collapse: collapse; }
+/* Cells wrap at spaces only; a table too wide for the pane scrolls sideways. */
+.agent-table :is(th, td) { padding: 3px 1.2ch; border: 1px solid var(--zem-blue); text-align: left; vertical-align: top; overflow-wrap: normal; }
+.agent-table th { white-space: nowrap;color: var(--text-strong); font-weight: 600; background: rgba(255, 255, 255, 0.03); }
 .agent-prompt { color: var(--accent); font-weight: 600; flex: none; }
 
 /* A changing tool's confirmation card. */
@@ -664,7 +687,8 @@ html, body, #root {
   position: relative;
   margin: 0 0 0.6em;
   padding: 4px 8px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--syn-bg, transparent);
+  color: var(--syn-fg, inherit);
   border-left: 2px solid var(--border-strong);
 }
 .agent-code pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1253,47 +1277,90 @@ kbd {
 }
 .viewer-text:focus { border-color: var(--accent); }
 
-/* Syntax highlighting (highlight.js classes), from the terminal's ANSI palette. */
-.viewer-text.hljs {
-  --syn-keyword: #b597ff;
-  --syn-string: #5cbf8a;
-  --syn-number: #e0a548;
-  --syn-comment: #89817b;
-  --syn-type: #7aa2ff;
-  --syn-name: #00b6f1;
-  --syn-variable: #ff7a7a;
-  --syn-meta: #9bb8ff;
+/* Syntax highlighting (highlight.js classes) in the F3 viewer and the agent pane, by config.json syntaxTheme
+   (App.tsx sets <html data-syntax>).
+   powershell (default): PSReadLine's token colours through the terminal's ANSI palette (--ansi-N, set from
+   Terminal.tsx's THEME), on the window's own background. The values below are PSReadLine's defaults; the session's
+   actual colours (Get-PSReadLineOption) arrive as a rule App.tsx adds (lib/ansi.ts psSyntaxCss). */
+.viewer-text.hljs, .agent-pane {
+  --syn-builtin: var(--ansi-11);   /* Command: bright yellow */
+  --syn-name: var(--ansi-11);
+  --syn-keyword: var(--ansi-10);   /* Keyword: bright green */
+  --syn-string: var(--ansi-6);     /* String: cyan */
+  --syn-number: var(--ansi-15);    /* Number: bright white */
+  --syn-comment: var(--ansi-2);    /* Comment: green */
+  --syn-type: var(--ansi-7);       /* Type: white */
+  --syn-variable: var(--ansi-10);  /* Variable: bright green */
+  --syn-parameter: var(--ansi-8);  /* Parameter: bright black */
+  --syn-operator: var(--ansi-8);   /* Operator: bright black */
+  --syn-member: var(--ansi-7);     /* Member: white */
+  --syn-meta: var(--ansi-7);
+  --syn-comment-style: normal;
 }
+/* The agent pane always has the terminal's dark background; the viewer follows the app theme, so on a light one
+   the ANSI colours are darker versions (the same hue, readable on paper). */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) .viewer-text.hljs {
-    --syn-keyword: #6a3fc2;
-    --syn-string: #145f33;
-    --syn-number: #8a5400;
-    --syn-comment: #8a827b;
-    --syn-type: #2a52be;
-    --syn-name: #00739a;
-    --syn-variable: #b3261e;
-    --syn-meta: #3c5fa8;
+    --ansi-0: #1d1b1a; --ansi-1: #b3261e; --ansi-2: #1e7a3c; --ansi-3: #8a5400;
+    --ansi-4: #2a52be; --ansi-5: #6a3fc2; --ansi-6: #00739a; --ansi-7: #4a4440;
+    --ansi-8: #7a726c; --ansi-9: #c0392b; --ansi-10: #145f33; --ansi-11: #7a5d00;
+    --ansi-12: #3c5fa8; --ansi-13: #a3195b; --ansi-14: #006a8e; --ansi-15: #1d1b1a;
   }
 }
 :root[data-theme='light'] .viewer-text.hljs,
 :root[data-theme='zem-light'] .viewer-text.hljs {
-  --syn-keyword: #6a3fc2;
-  --syn-string: #145f33;
-  --syn-number: #8a5400;
-  --syn-comment: #8a827b;
-  --syn-type: #2a52be;
-  --syn-name: #00739a;
-  --syn-variable: #b3261e;
-  --syn-meta: #3c5fa8;
+  --ansi-0: #1d1b1a; --ansi-1: #b3261e; --ansi-2: #1e7a3c; --ansi-3: #8a5400;
+  --ansi-4: #2a52be; --ansi-5: #6a3fc2; --ansi-6: #00739a; --ansi-7: #4a4440;
+  --ansi-8: #7a726c; --ansi-9: #c0392b; --ansi-10: #145f33; --ansi-11: #7a5d00;
+  --ansi-12: #3c5fa8; --ansi-13: #a3195b; --ansi-14: #006a8e; --ansi-15: #1d1b1a;
 }
-.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in.hljs-keyword, .hljs-doctag { color: var(--syn-keyword); }
+/* vs-dark and vs: Visual Studio Code's dark and light colours, with their own background (--syn-bg/--syn-fg)
+   whatever the app theme. */
+:root[data-syntax='vs-dark'] :is(.viewer-text.hljs, .agent-pane) {
+  --syn-keyword: #569cd6;
+  --syn-string: #ce9178;
+  --syn-number: #b5cea8;
+  --syn-comment: #6a9955;
+  --syn-type: #4ec9b0;
+  --syn-builtin: #dcdcaa;
+  --syn-name: #dcdcaa;
+  --syn-variable: #9cdcfe;
+  --syn-parameter: #569cd6;
+  --syn-operator: #d4d4d4;
+  --syn-member: #9cdcfe;
+  --syn-meta: #c586c0;
+  --syn-bg: #1e1e1e;
+  --syn-fg: #d4d4d4;
+}
+:root[data-syntax='vs'] :is(.viewer-text.hljs, .agent-pane) {
+  --syn-keyword: #0000ff;
+  --syn-string: #a31515;
+  --syn-number: #098658;
+  --syn-comment: #008000;
+  --syn-type: #267f99;
+  --syn-builtin: #795e26;
+  --syn-name: #795e26;
+  --syn-variable: #001080;
+  --syn-parameter: #0000ff;
+  --syn-operator: #000000;
+  --syn-member: #001080;
+  --syn-meta: #af00db;
+  --syn-bg: #ffffff;
+  --syn-fg: #000000;
+}
+:root:is([data-syntax='vs-dark'], [data-syntax='vs']) .agent-pane code.hljs-inline { padding: 0 0.4ch; border-radius: 3px; }
+.viewer-text.hljs { background: var(--syn-bg, var(--surface-page)); color: var(--syn-fg, var(--text-body)); }
+.hljs-keyword, .hljs-built_in.hljs-keyword, .hljs-doctag { color: var(--syn-keyword); }
+.hljs-literal { color: var(--syn-parameter); }
+.hljs-operator, .hljs-selector-tag { color: var(--syn-operator); }
 .hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol, .hljs-char.escape_ { color: var(--syn-string); }
 .hljs-number, .hljs-bullet, .hljs-link { color: var(--syn-number); }
-.hljs-comment, .hljs-quote { color: var(--syn-comment); font-style: italic; }
-.hljs-type, .hljs-class .hljs-title, .hljs-title.class_, .hljs-built_in, .hljs-selector-class, .hljs-selector-id { color: var(--syn-type); }
+.hljs-comment, .hljs-quote { color: var(--syn-comment); font-style: var(--syn-comment-style, italic); }
+.hljs-type, .hljs-class .hljs-title, .hljs-title.class_, .hljs-selector-class, .hljs-selector-id { color: var(--syn-type); }
+.hljs-built_in { color: var(--syn-builtin); }
 .hljs-title, .hljs-title.function_, .hljs-section, .hljs-name, .hljs-tag .hljs-name { color: var(--syn-name); }
-.hljs-variable, .hljs-template-variable, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-deletion, .hljs-params .hljs-variable { color: var(--syn-variable); }
+.hljs-variable, .hljs-template-variable, .hljs-deletion, .hljs-params .hljs-variable { color: var(--syn-variable); }
+.hljs-attr, .hljs-attribute, .hljs-property { color: var(--syn-member); }
 .hljs-meta, .hljs-meta .hljs-keyword, .hljs-subst, .hljs-selector-attr, .hljs-selector-pseudo { color: var(--syn-meta); }
 .hljs-section, .hljs-strong { font-weight: 600; }
 .hljs-emphasis { font-style: italic; }
