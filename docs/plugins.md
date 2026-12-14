@@ -11,6 +11,7 @@ takes PowerShell.
 - [Sample: the Checksums plugin](#sample-the-checksums-plugin)
 - [Sample: the Bookmarks drive](#sample-the-bookmarks-drive)
 - [Sample: the Renamer dialog](#sample-the-renamer-dialog)
+- [Sample: the Duplicates list](#sample-the-duplicates-list)
 - [Sample: the LogTail tab](#sample-the-logtail-tab)
 - [Problems and troubleshooting](#problems-and-troubleshooting)
 - [Security](#security)
@@ -263,7 +264,7 @@ them:
 
 | Command | What it does |
 | --- | --- |
-| `Show-PcList [-InputObject] <items> [-Title <string>]` | Shows files, folders, zip entries or other items in the list popup, where the panel keys work on them. Also from the pipeline. |
+| `Show-PcList [-InputObject] <items> [-Title <string>] [-Actions <hashtable[]>]` | Shows files, folders, zip entries or other items in the list popup, where the panel keys work on them. Also from the pipeline. `-Actions`: keys for that list only (see List actions below). |
 | `Select-PcItem [-InputObject] <items or names> [-Other] [-Add]` | Sets the active (or `-Other`) panel's selection: `gci \| ? Length -gt 100MB \| Select-PcItem`. |
 | `Find-PcItem [-Path] [-Name] [-Exclude] [-Regex] [-Depth] [-Text] [-CaseSensitive] [-WholeWord] [-TextRegex] [-NotContaining] [-SearchArchive] [-File] [-Directory]` | Searches like Alt+F7, results as FileInfo/DirectoryInfo. |
 | `Copy-PcItem`, `Move-PcItem` `[-LiteralPath] <string[]> [-Destination] <string> [-Force]` | Copy and move files with the app's overwrite questions. Without `-Force`, an existing target is asked about in the app. |
@@ -389,6 +390,31 @@ Show-PcDialog -Title 'Rename with pattern' -OkLabel 'Rename' -Fields @(
   does not close the dialog. Preview and OK go to the terminal tab that showed it, even when another one is
   active by then.
 
+### List actions: `Show-PcList -Actions`
+
+```powershell
+$found | Show-PcList -Title 'Large logs' -Actions @(
+    @{ Key = 'Del'; Title = 'Recycle'; Command = { Remove-ItemToRecycleBin -LiteralPath $selPaths }; Drop = $true }
+    @{ Key = 'Ctrl+K'; Title = 'Compress'; Command = { Compress-PcArchive -LiteralPath $selPaths -Destination logs.zip } }
+    @{ Key = 'F2'; Title = 'Select all'; Command = 'selectAll' }
+)
+```
+
+Each action is a hashtable:
+
+| Key | Meaning |
+| --- | --- |
+| `Key` | The chord, written as in `Set-PcKey`. Esc and Ctrl+Enter belong to the list (close, go to the item) and are refused; a key may be used once. |
+| `Title` | Shown in the list's footer and its menu. |
+| `Command` | A scriptblock, **typed** in the session (echoed, in history) with `$sel` and `$selPaths` set to the list's selection, or the item under the cursor; or a string: an action id (`selectAll`, `view`…) or a command name. |
+| `Drop` | `$true`: when the scriptblock succeeds, its items leave the list (for actions that delete or move them). |
+
+- While the list is open its actions come before every other key, the panel keys included: `Del` above replaces
+  the list's own delete.
+- The footer shows them first. The list's menu (right click, Shift+F10) shows them, then "Windows menu…" for files;
+  Shift+right click is still the Windows menu.
+- A bad action is an error and no list shows.
+
 ### Terminal tabs: `New-PcSession`
 
 ```powershell
@@ -474,6 +500,13 @@ find and replace, optionally a regular expression, and a case, and shows the old
   message instead of typing an empty command.
 - `Show-PcRenamer -Items (Get-ChildItem *.log)` opens it for other items than the selection.
 
+## Sample: the Duplicates list
+
+[`docs/plugin-sample/Duplicates`](plugin-sample/Duplicates) adds the command **Find duplicates…** (FileSystem
+folders only). It lists every file under the active panel's folder whose content another file there has, grouped,
+with two list actions: **Del** recycles the selected copies and takes them out of the list, **Ctrl+H** prints
+their SHA-256 hashes in the terminal. Only files of the same size are hashed.
+
 ## Sample: the LogTail tab
 
 [`docs/plugin-sample/LogTail`](plugin-sample/LogTail) adds **Follow in a new tab** to the item menu of `.log` and
@@ -519,5 +552,5 @@ keys.ps1).
 
 These are planned for ApiVersion 1 and are not available yet:
 
-- `Show-PcList -Actions`, `Register-PcColumn` (#22).
+- `Register-PcColumn` (#22).
 - `Test-PcPlugin <path>`: loads a plugin in a clean runspace and reports its problems (#23).

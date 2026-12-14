@@ -33,6 +33,7 @@ import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { baseName, parentOf, planDrop } from './drop'
 import { sessionLabel, tabTitle, windowTitle } from './sessions'
+import { listActionMap } from './listActions'
 import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
 import type { DriveInfo } from '@shared/protocol'
 import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from './scriptDrive'
@@ -41,7 +42,7 @@ import { TOOLBAR_ICONS } from './toolbar'
 import type { PcCommand, PcScope } from '@shared/protocol'
 import { commandFor, commandsFor, type KeyContext, keyContextOf, sameScope, scopeMatches } from './scope'
 import { keymapFor } from './keys'
-import type { PcDialogField, PcDialogFieldType } from '@shared/protocol'
+import type { ListAction, PcDialogField, PcDialogFieldType } from '@shared/protocol'
 import { PreviewGate, formKey, initialValues, invalidNumber, numberValue } from './form'
 import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
 
@@ -1208,5 +1209,16 @@ describe('session tabs', () => {
     expect(tabTitle({ title: 'Clock', location: 'C:\\x' }, '')).toBe('Clock')
     expect(tabTitle({ title: '', location: 'C:\\Users\\me' }, 'C:\\Users\\me')).toBe('~')
     expect(tabTitle({ location: 'C:\\x' }, '')).toBe('C:\\x')
+  })
+})
+
+describe('list actions', () => {
+  const a = (chord: string, title = chord): ListAction => ({ chord, title, script: '1', drop: false })
+
+  it('lays list actions over the keymap by normalized chord', () => {
+    const m = listActionMap([a('ctrl+k'), a('Nope+X'), a('Ctrl+K', 'later'), a('Del')])
+    expect([...m.keys()]).toEqual(['Ctrl+K', 'Del'])
+    expect(m.get('Ctrl+K')?.title).toBe('later')
+    expect(listActionMap(undefined).size).toBe(0)
   })
 })

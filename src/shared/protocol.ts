@@ -40,8 +40,22 @@ export interface ListItem extends Entry {
   p: string
 }
 
+/** Show-PcList -Actions: a key for that list only. */
+export interface ListAction {
+  chord: string
+  title: string
+  /** PowerShell typed in the session ($sel/$selPaths are the list's targets). */
+  script?: string
+  /** Or a UI action id / keys.ps1 command name. */
+  action?: string
+  /** Take the targets out of the list when the script succeeds. */
+  drop: boolean
+}
+
 export interface ShowListEvent {
   t: 'list'
+  /** Keys for this list only (omitted when none). */
+  actions?: ListAction[]
   title: string
   /** FileSystem, Archive (zip entries, possibly with files), another provider's name, or '' (mixed / none). */
   provider: string

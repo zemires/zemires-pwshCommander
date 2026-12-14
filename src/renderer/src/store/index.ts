@@ -95,6 +95,8 @@ export class Store extends StoreCore {
   setList = listPopup.setList
   closeList = listPopup.closeList
   listModel = listPopup.listModel
+  listRunAction = listPopup.listRunAction
+  listActionsMenu = listPopup.listActionsMenu
   listMove = listPopup.listMove
   listToggle = listPopup.listToggle
   listClick = listPopup.listClick

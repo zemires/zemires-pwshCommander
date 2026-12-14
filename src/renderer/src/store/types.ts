@@ -1,4 +1,4 @@
-import type { DialogEvent, Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
+import type { DialogEvent, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -240,6 +240,8 @@ export interface ListPopup {
   selected: ReadonlySet<number>
   /** The text search that found the items (Alt+F7): the viewer's find box starts with it. */
   find?: string
+  /** Show-PcList -Actions: keys for this list, by normalized chord, before the keymap. */
+  actions: Map<string, ListAction>
 }
 
 export interface ContextMenuItem {

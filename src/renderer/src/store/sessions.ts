@@ -1,3 +1,4 @@
+import { listActionMap } from '../lib/listActions'
 import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
 import { updateText } from '@shared/update'
 import { startDock } from '../lib/agent'
@@ -188,7 +189,7 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       // A list from our own search: files viewed from it start with its text in the viewer's find box.
       const find = this.findList?.title === e.title ? this.findList.text || undefined : undefined
       this.set({
-        list: { title: e.title, provider: e.provider, items: e.items, format: e.format, cursor: 0, selected: new Set(), find },
+        list: { title: e.title, provider: e.provider, items: e.items, format: e.format, cursor: 0, selected: new Set(), find, actions: listActionMap(e.actions) },
         focus: 'panel',
       })
       this.scheduleSelection()

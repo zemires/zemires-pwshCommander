@@ -1829,6 +1829,34 @@ describe('plugins', () => {
     }, 30000)
   })
 
+  describe('list actions', () => {
+    it('Show-PcList sends its actions', async () => {
+      const ev = waitFor(s, 'list')
+      await s.request('run', {
+        kind: 'silent',
+        script: "Show-PcList 'a','b' -Actions @{Key='Del';Title='Recycle';Command={ 'x' };Drop=$true}, @{Key='Ctrl+K';Title='Keep';Command='selectAll'}",
+      })
+      expect((await ev).actions).toEqual([
+        { chord: 'Del', title: 'Recycle', script: " 'x' ", drop: true },
+        { chord: 'Ctrl+K', title: 'Keep', action: 'selectAll', drop: false },
+      ])
+      const none = waitFor(s, 'list')
+      await s.request('run', { kind: 'silent', script: "Show-PcList 'a'" })
+      expect((await none).actions).toBeUndefined()
+    }, 30000)
+
+    it('refuses bad actions', async () => {
+      const err = (actions: string): Promise<string> => evaluate(`try { Show-PcList 1 -Actions ${actions}; 'none' } catch { $_.Exception.Message }`)
+      expect(await err("@{Title='T';Command={1}}")).toMatch(/Key/)
+      expect(await err("@{Key='Ctrl+Nope';Title='T';Command={1}}")).toMatch(/not a key/)
+      expect(await err("@{Key='Esc';Title='T';Command={1}}")).toMatch(/used by the list/)
+      expect(await err("@{Key='ctrl+enter';Title='T';Command={1}}")).toMatch(/used by the list/)
+      expect(await err("@{Key='F2';Command={1}}")).toMatch(/Title/)
+      expect(await err("@{Key='F2';Title='T'}")).toMatch(/Command/)
+      expect(await err("@{Key='Del';Title='A';Command={1}}, @{Key='del';Title='B';Command={2}}")).toMatch(/twice/)
+    }, 30000)
+  })
+
   describe('terminal tabs', () => {
     it('New-PcSession sends the command, title and folder', async () => {
       let ev = waitFor(s, 'newSession')
@@ -2041,6 +2069,37 @@ describe('plugins', () => {
         d = await show()
         await expect(s.request('dialogOk', { dialog: d.id, values: { Find: 'zzz', Replace: 'y', Regex: false, Case: 'Keep' } })).rejects.toThrow(/Nothing to rename/)
         await s.request('dialogClose', { dialog: d.id })
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+
+    it('Duplicates: lists duplicate files with its actions', async () => {
+      const copy = join(userDir, 'Duplicates')
+      cpSync(resolve(__dirname, '../../docs/plugin-sample/Duplicates'), copy, { recursive: true })
+      const dir = join(root, 'dups')
+      mkdirSync(join(dir, 'sub'), { recursive: true })
+      writeFileSync(join(dir, 'a.txt'), 'same')
+      writeFileSync(join(dir, 'sub', 'b.txt'), 'same')
+      writeFileSync(join(dir, 'c.txt'), 'diff')
+      writeFileSync(join(dir, 'empty1.txt'), '')
+      writeFileSync(join(dir, 'empty2.txt'), '')
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'Duplicates')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('Duplicates'))).toEqual([])
+        expect(def.commands.find((c) => c.name === 'duplicates')).toMatchObject({ scope: { provider: ['FileSystem'], path: [] } })
+        const ev = waitFor(s, 'list')
+        await s.request('run', { kind: 'silent', script: `Find-PcDuplicates ${q(dir)}` })
+        const l = await ev
+        expect(l.title).toBe('Duplicates in dups')
+        expect(l.items.map((i) => i.p)).toEqual([join(dir, 'a.txt'), join(dir, 'sub', 'b.txt')])
+        expect(l.actions?.map((a) => [a.chord, a.drop])).toEqual([
+          ['Del', true],
+          ['Ctrl+H', false],
+        ])
       } finally {
         rmSync(copy, { recursive: true, force: true })
         rmSync(dir, { recursive: true, force: true })

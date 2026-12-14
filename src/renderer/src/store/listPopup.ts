@@ -1,9 +1,9 @@
-import type { ListItem } from '@shared/protocol'
+import type { ListAction, ListItem } from '@shared/protocol'
 import { itemProvider, splitPath } from '../lib/entries'
 import type { CursorModel, CursorMove } from '../lib/cursor'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
-import type { ListPopup } from './types'
+import type { ContextMenuItem, ListPopup } from './types'
 import type { Store } from './index'
 
 /** The Show-PcList popup (Find Files results): its cursor, selection and commands. */
@@ -189,12 +189,37 @@ export function listAction(this: Store, action: string): boolean {
     case 'shellMenu':
     case 'properties': {
       const row = document.querySelector('.list-popup .row.is-cursor')?.getBoundingClientRect()
+      // A list with its own actions: they come first in its menu (the Windows menu is an entry there).
+      if (action === 'contextMenu' && l.actions.size > 0) {
+        this.listActionsMenu(row ? row.left + 24 : 100, row ? row.bottom : 100)
+        return true
+      }
       void this.listShellMenu(row ? row.left + 24 : 100, row ? row.bottom : 100, false, action === 'properties' ? 'properties' : undefined)
       return true
     }
     default:
       return false
   }
+}
+
+/**
+ * A Show-PcList action: its PowerShell is typed with $sel/$selPaths = the list's targets (Drop takes them out of
+ * the list when it succeeds); an action id works on the list where it can, else as anywhere.
+ */
+export function listRunAction(this: Store, a: ListAction): void {
+  if (a.script !== undefined) return this.listRun(a.script, this.listTargets(), a.drop)
+  if (a.action && !this.listAction(a.action)) this.dispatch(a.action)
+}
+
+/** The menu of a list with actions: each action (its key as hint), then the Windows menu for files. */
+export function listActionsMenu(this: Store, x: number, y: number): void {
+  const l = this.state.list
+  if (!l) return
+  const items: ContextMenuItem[] = [...l.actions].map(([chord, a]) => ({ label: a.title, hint: chord, run: () => this.listRunAction(a) }))
+  if (this.listProvider(this.listTargets()) === 'FileSystem') {
+    items.push({ label: '', separator: true }, { label: 'Windows menu…', run: () => void this.listShellMenu(x, y) })
+  }
+  this.set({ contextMenu: { x, y, items } })
 }
 
 /** The Windows menu for the list's targets (files and folders only). */

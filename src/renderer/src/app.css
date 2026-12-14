@@ -894,6 +894,8 @@ kbd {
   font-size: var(--fs-caption);
   color: var(--text-muted);
 }
+/* Show-PcList -Actions: the list's own keys, first and brighter. */
+.list-foot-action { color: var(--text-strong); }
 .list-foot kbd { font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin-right: 4px; }
 
 /* The elevated helper runs: commands typed as Invoke-PcAdmin run as administrator without a UAC prompt. */
