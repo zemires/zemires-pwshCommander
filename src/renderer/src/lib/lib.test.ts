@@ -34,6 +34,10 @@ import { languageFor } from './languages'
 import { baseName, parentOf, planDrop } from './drop'
 import { sessionLabel, windowTitle } from './sessions'
 import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
+import type { DriveInfo } from '@shared/protocol'
+import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from './scriptDrive'
+import { driveCopyCmd } from './ps'
+import { TOOLBAR_ICONS } from './toolbar'
 import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
 
 describe('drag and drop', () => {
@@ -918,6 +922,51 @@ describe('mergeConfig disabledPlugins', () => {
 })
 
 import { loadKeysCmd } from './ps'
+
+describe('plugin drives in the renderer', () => {
+  const drive = (name: string, provider: string, extra: Partial<DriveInfo> = {}): DriveInfo => ({
+    name,
+    root: name,
+    provider,
+    path: `${name}:\\`,
+    free: null,
+    used: null,
+    description: null,
+    ...extra,
+  })
+
+  it('orders the drive menu: disks, then plugin drives, then the other providers', () => {
+    const list = [drive('Alias', 'Alias'), drive('Proc', 'PcScript'), drive('C', 'FileSystem'), drive('HKCU', 'Registry'), drive('Demo', 'PcScript'), drive('D', 'FileSystem')]
+    expect(driveMenuOrder(list).map((d) => d.name)).toEqual(['C', 'D', 'Proc', 'Demo', 'Alias', 'HKCU'])
+  })
+
+  it('labels plugin drives with their description and marks them as plugin drives', () => {
+    expect(driveMenuLabel(drive('Proc', 'PcScript', { description: 'Processes' }))).toBe('Proc:  Processes')
+    expect(driveMenuHint(drive('Proc', 'PcScript'))).toBe('plugin')
+    expect(driveMenuLabel(drive('HKCU', 'Registry', { description: 'The registry' }))).toBe('HKCU:')
+    expect(driveMenuHint(drive('C', 'FileSystem', { free: 5 * 2 ** 30 }))).toBe('5 GB free')
+  })
+
+  it('gives a plugin drive its -Icon in the menu: a name, a glyph, or none', () => {
+    expect(driveIcon(drive('Proc', 'PcScript', { icon: 'star' }))).toEqual({ path: TOOLBAR_ICONS.star })
+    expect(driveIcon(drive('Proc', 'PcScript', { icon: '⚙' }))).toEqual({ glyph: '⚙' })
+    expect(driveIcon(drive('Proc', 'PcScript', { icon: 'no-such-icon' }))).toEqual({ path: TOOLBAR_ICONS.drive })
+    expect(driveIcon(drive('C', 'FileSystem'))).toEqual({ path: TOOLBAR_ICONS.drive })
+  })
+
+  it('says which operation a plugin drive does not offer', () => {
+    const d = { name: 'Proc', ops: ['remove' as const], refresh: 0 }
+    expect(driveOpBlocked(d, 'remove')).toBeNull()
+    expect(driveOpBlocked(d, 'rename')).toBe('Proc: cannot rename here (the plugin gives no -Rename)')
+    expect(driveOpBlocked(d, 'newItem')).toBe('Proc: cannot create items here (the plugin gives no -NewItem)')
+    expect(driveOpBlocked(d, 'copy')).toBe('Proc: cannot copy from here (the plugin gives no -Copy)')
+    expect(driveOpBlocked(null, 'copy')).toBeNull()
+  })
+
+  it('copies from a plugin drive with Copy-PcDriveItem', () => {
+    expect(driveCopyCmd("'a b'", "C:\\it's")).toBe("Copy-PcDriveItem -LiteralPath 'a b' -Destination 'C:\\it''s'")
+  })
+})
 
 describe('sessions and plugin reloads', () => {
   const plugin = { name: 'P', version: '1', description: '', author: '', dir: 'C:\\p', source: 'user', status: 'ok', message: null } as const

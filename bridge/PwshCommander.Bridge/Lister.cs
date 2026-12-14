@@ -43,7 +43,7 @@ internal sealed class Lister : IDisposable
         """;
 
     private const string DrivesScript = """
-        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias','Network' } |
+        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias','Network','PcScript' } |
             ForEach-Object {
                 [pscustomobject]@{
                     name = $_.Name; root = $_.Root; provider = $_.Provider.Name
@@ -51,6 +51,7 @@ internal sealed class Lister : IDisposable
                     free = if ($_.Provider.Name -eq 'FileSystem') { [long]$_.Free } else { $null }
                     used = if ($_.Provider.Name -eq 'FileSystem') { [long]$_.Used } else { $null }
                     description = $_.Description
+                    icon = if ($_.Provider.Name -eq 'PcScript') { $_.Icon } else { $null }
                 }
             }
         """;

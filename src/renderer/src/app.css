@@ -1177,6 +1177,10 @@ kbd {
 }
 .menu-list li.is-current { background: rgba(0, 182, 241, 0.16); color: var(--text-strong); }
 .menu-list li kbd { color: var(--text-muted); }
+.menu-list li .menu-label { flex: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.menu-list li .menu-icon { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 12px; line-height: 1; }
+.menu-list li .menu-icon svg { width: 14px; height: 14px; }
+.menu-list li.is-current .menu-icon { color: var(--accent); }
 .menu-list li.is-current kbd { color: var(--accent); }
 .menu-empty { color: var(--text-muted); cursor: default; }
 

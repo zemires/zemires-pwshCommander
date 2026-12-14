@@ -83,6 +83,7 @@ export async function load(
       provider: l.provider,
       parent: l.parent,
       archive: l.archive ?? '',
+      pcDrive: l.pcDrive ?? null,
       raw: l.items,
       entries,
       cursor,
@@ -96,6 +97,7 @@ export async function load(
       format: l.format ?? null,
       history: opts.historyIndex === undefined ? visit(p.history, l.path) : moveTo(p.history, opts.historyIndex, l.path),
     })
+    this.scheduleDriveRefresh(side)
     const drive = driveKey(l.path)
     if (drive) this.lastDirs.set(drive, l.path)
     if (side === this.state.active && opts.cd !== false) this.syncShell()
@@ -156,6 +158,23 @@ export function toggleView(this: Store, side: Side = this.state.active): void {
   void this.reload(side)
 }
 
+/**
+ * A panel on a plugin drive with -Refresh re-lists itself at that interval, keeping cursor and selection.
+ * The timer restarts after every listing, so a slow -List never stacks reloads; while the panel renames in
+ * place, the reload waits for the next tick.
+ */
+export function scheduleDriveRefresh(this: Store, side: Side): void {
+  const t = this.driveTimers[side]
+  if (t) clearTimeout(t)
+  this.driveTimers[side] = null
+  const ms = this.state[side].pcDrive?.refresh ?? 0
+  if (ms <= 0) return
+  this.driveTimers[side] = setTimeout(() => {
+    this.driveTimers[side] = null
+    if (this.state[side].renaming) return this.scheduleDriveRefresh(side)
+    void this.reload(side)
+  }, ms)
+}
 /** Re-list keeping cursor and selection by name. Falls back to the nearest existing parent. */
 export async function reload(this: Store, side: Side): Promise<void> {
   const p = this.state[side]
@@ -182,9 +201,11 @@ export async function reload(this: Store, side: Side): Promise<void> {
       parent: l.parent,
       provider: l.provider,
       archive: l.archive ?? '',
+      pcDrive: l.pcDrive ?? null,
       dirSizes: keepExisting(cur.dirSizes, l.items),
       format: l.format ?? null,
     })
+    this.scheduleDriveRefresh(side)
   } catch {
     if (token !== this.loadToken[side]) return
     if (p.parent) void this.load(side, p.parent, { cd: side === this.state.active })

@@ -3,6 +3,7 @@ import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'
 import * as ps from '../lib/ps'
 import { parentOf, planDrop } from '../lib/drop'
 import { driveCandidates } from '../lib/drives'
+import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from '../lib/scriptDrive'
 import { type MenuItem, other, type OverwriteAsk, type Side } from './types'
 import type { Store } from './index'
 
@@ -32,12 +33,31 @@ export function transfer(this: Store, kind: 'copy' | 'move'): void {
   const names = this.targets()
   if (names.length === 0) return
   const side = this.state.active
+  const src = this.panel()
   const destPanel = this.panel(other(side))
-  this.transferDialog(kind, names, this.pathsArg(names), this.panel().provider, destPanel.path, destPanel.provider, (script) =>
+  // A plugin drive copies with its -Copy scriptblock (Copy-PcDriveItem); moving is not a drive operation.
+  if (src.pcDrive) {
+    if (kind === 'move') return this.flash(`${src.pcDrive.name}: items of a plugin drive cannot be moved (F5 copies, if the plugin allows)`)
+    const blocked = driveOpBlocked(src.pcDrive, 'copy')
+    if (blocked) return this.flash(blocked)
+    const arg = this.pathsArg(names)
+    const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
+    return this.openDialog({
+      kind: 'input',
+      title: `Copy ${what}`,
+      label: 'To',
+      value: destPanel.path,
+      onSubmit: (to) => {
+        to = to.trim()
+        if (to) this.runOnSelection(side, ps.driveCopyCmd(arg, to))
+      },
+    })
+  }
+  if (destPanel.pcDrive) return this.flash(`${destPanel.pcDrive.name}: files cannot be copied or moved into a plugin drive`)
+  this.transferDialog(kind, names, this.pathsArg(names), src.provider, destPanel.path, destPanel.provider, (script) =>
     this.runOnSelection(side, script),
   )
 }
-
 /** Ctrl+C / Ctrl+X: the selection (or the cursor item) onto the Windows clipboard, as Explorer does. */
 export function toClipboard(this: Store, cut: boolean): void {
   const names = this.targets()
@@ -207,6 +227,8 @@ export function permanentDelete(this: Store, shift: boolean): boolean {
 export function remove(this: Store, permanent: boolean): void {
   const names = this.targets()
   if (names.length === 0) return
+  const blocked = driveOpBlocked(this.panel().pcDrive, 'remove')
+  if (blocked) return this.flash(blocked)
   const side = this.state.active
   this.removeDialog(permanent, names, this.pathsArg(names), this.panel().provider, (script) => this.runOnSelection(side, script))
 }
@@ -331,10 +353,12 @@ export function drives(this: Store, side: Side): void {
   window.pc
     .request('drives', {})
     .then((drives: DriveInfo[]) => {
-      const fsFirst = [...drives].sort((a, b) => Number(b.provider === 'FileSystem') - Number(a.provider === 'FileSystem'))
-      const items: MenuItem[] = fsFirst.map((d) => ({
-        label: d.provider === 'FileSystem' ? `${d.name}:  ${d.description ?? ''}`.trim() : `${d.name}:`,
-        hint: d.provider === 'FileSystem' && d.free != null ? `${Math.round(d.free / 2 ** 30)} GB free` : d.provider,
+      const plugins = drives.some((d) => d.provider === 'PcScript')
+      const items: MenuItem[] = driveMenuOrder(drives).map((d) => ({
+        label: driveMenuLabel(d),
+        hint: driveMenuHint(d),
+        // Icons only when plugin drives are listed, so the usual menu stays as it was.
+        icon: plugins ? driveIcon(d) : undefined,
         run: () => {
           this.activate(side)
           void this.openDrive(side, d)

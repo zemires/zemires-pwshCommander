@@ -61,6 +61,8 @@ export class StoreCore {
   listeners = new Set<() => void>()
   loadToken: Record<Side, number> = { left: 0, right: 0 }
   pendingFocus: Record<Side, string | null> = { left: null, right: null }
+  /** Re-lists a panel showing a plugin drive with -Refresh (scheduleDriveRefresh). */
+  driveTimers: Record<Side, ReturnType<typeof setTimeout> | null> = { left: null, right: null }
   /** The last folder either panel listed on each drive (`driveKey`), for the drive menu. */
   lastDirs = new Map<string, string>()
   /** Names Select-PcItem selects once the panel has gone to their folder. */

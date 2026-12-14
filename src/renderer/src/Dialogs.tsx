@@ -294,7 +294,22 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
             onMouseEnter={() => setIndex(n)}
             onMouseDown={() => choose(i)}
           >
-            <span>{i.label}</span>
+            {i.icon ? (
+              <span className="menu-label">
+                <span className="menu-icon" aria-hidden="true">
+                  {'glyph' in i.icon ? (
+                    i.icon.glyph
+                  ) : (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d={i.icon.path} />
+                    </svg>
+                  )}
+                </span>
+                <span>{i.label}</span>
+              </span>
+            ) : (
+              <span>{i.label}</span>
+            )}
             {i.hint && <kbd>{i.hint}</kbd>}
           </li>
         ))}

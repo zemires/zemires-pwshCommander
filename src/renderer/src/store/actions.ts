@@ -5,6 +5,7 @@ import type { PcBinding } from '@shared/protocol'
 import { TOOLBAR_STYLES, type ToolbarStyle } from '@shared/config'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
+import { driveOpBlocked } from '../lib/scriptDrive'
 import { type MenuItem, other } from './types'
 import type { Store } from './index'
 
@@ -169,6 +170,7 @@ export function createActions(s: Store): Record<string, () => void> {
       const e = s.cursorEntry()
       if (!e || e === UP || e.d) return
       if (s.panel().provider === 'Archive') return s.flash('Files inside an archive cannot be edited: copy them out first (F5)')
+      if (s.panel().pcDrive) return s.flash(`${s.panel().pcDrive?.name}: items of a plugin drive cannot be edited`)
       const c = s.state.config
       s.run(ps.editCmd(c.editor, joinPath(s.panel().path, e.n)), { terminal: c.editorInTerminal })
     },
@@ -180,6 +182,8 @@ export function createActions(s: Store): Record<string, () => void> {
     delete: () => s.remove(s.permanentDelete(false)),
     deletePermanent: () => s.remove(s.permanentDelete(true)),
     mkdir: () => {
+      const blocked = driveOpBlocked(s.panel().pcDrive, 'newItem')
+      if (blocked) return s.flash(blocked)
       const side = s.state.active
       s.openDialog({
         kind: 'input',
@@ -199,6 +203,8 @@ export function createActions(s: Store): Record<string, () => void> {
     rename: () => {
       const e = s.cursorEntry()
       if (!e || e === UP) return
+      const blocked = driveOpBlocked(s.panel().pcDrive, 'rename')
+      if (blocked) return s.flash(blocked)
       s.setPanel(s.state.active, { renaming: true })
     },
     find: () => s.find(),

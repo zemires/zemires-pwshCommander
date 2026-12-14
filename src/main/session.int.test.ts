@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
+import type { BridgeEvent, DriveInfo, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
 import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
 import * as ps from '../renderer/src/lib/ps'
 import { toolbarIconError } from '../renderer/src/lib/toolbar'
@@ -1565,6 +1565,11 @@ describe('plugins', () => {
       demoDir = makePlugin(userDir, 'DemoDrive', {}, demoEntry)
       const { def } = await reload()
       expect(def.errors.filter((e) => e.includes('DemoDrive'))).toEqual([])
+      // The listing pool is replaced in the background after a reload: wait until it has the drive.
+      for (let i = 0; i < 50; i++) {
+        if (await s.request('list', { path: 'Demo:\\' }).then(() => true, () => false)) break
+        await new Promise((r) => setTimeout(r, 200))
+      }
     }, 30000)
 
     afterAll(async () => {
@@ -1578,6 +1583,12 @@ describe('plugins', () => {
       expect(await evaluate("Set-Location Demo:\\sub; (Get-ChildItem | ForEach-Object Name) -join ','; (Get-Location).Path")).toBe('leaf.txt,deeper\r\nDemo:\\sub')
       expect(await evaluate("(Get-Item -LiteralPath Demo:\\sub\\leaf.txt).Length; (Get-Item Demo:\\sub).PSIsContainer; Test-Path Demo:\\nope")).toBe('42\r\nTrue\r\nFalse')
       await s.request('run', { kind: 'silent', script: 'Set-Location -LiteralPath $HOME' })
+    })
+
+    it('is in the drive menu with its description and icon', async () => {
+      const drives = (await s.request('drives', {})) as DriveInfo[]
+      const demo = drives.find((d) => d.name === 'Demo')
+      expect(demo).toMatchObject({ provider: 'PcScript', path: 'Demo:\\', description: 'Demo drive', icon: 'star' })
     })
 
     it('lists in the panel with sizes, dates, parent and the drive operations', async () => {

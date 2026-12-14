@@ -1,4 +1,4 @@
-import type { Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
+import type { Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcDriveInfo, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -6,6 +6,7 @@ import type { PanelHistory } from '@shared/ipc'
 import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
 import type { AgentView, Focus } from '../lib/agent'
+import type { ToolbarIcon } from '../lib/toolbar'
 
 export type Side = 'left' | 'right'
 export const other = (s: Side): Side => (s === 'left' ? 'right' : 'left')
@@ -16,6 +17,8 @@ export interface Panel {
   parent: string | null
   /** The zip file when the panel shows a folder inside an archive (provider "Archive"), else ''. */
   archive: string
+  /** A plugin drive's name, operations and refresh interval (Register-PcDrive), else null. */
+  pcDrive: PcDriveInfo | null
   raw: Entry[]
   /** Sorted and filtered; includes the ".." row first when there is a parent. */
   entries: Entry[]
@@ -44,6 +47,8 @@ export type PanelView = 'normal' | 'format'
 export interface MenuItem {
   label: string
   hint?: string
+  /** An icon left of the label (the drive menu: a plugin drive's -Icon). */
+  icon?: ToolbarIcon
   run: () => void
 }
 
@@ -244,6 +249,7 @@ export const emptyPanel = (): Panel => ({
   provider: '',
   parent: null,
   archive: '',
+  pcDrive: null,
   raw: [],
   entries: [],
   cursor: 0,

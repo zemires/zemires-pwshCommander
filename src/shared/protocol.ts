@@ -85,6 +85,8 @@ export interface DriveInfo {
   free: number | null
   used: number | null
   description: string | null
+  /** A plugin drive's -Icon (a toolbar icon name or a glyph). */
+  icon?: string | null
 }
 
 export interface FileHead {
