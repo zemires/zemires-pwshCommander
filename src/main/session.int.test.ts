@@ -1,7 +1,7 @@
 // Integration test: real pwsh.exe under ConPTY + the built bridge. Run with `pnpm test:int`
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -1421,11 +1421,36 @@ describe('plugins', () => {
       expect(l.items.map((i) => i.n)).toEqual(expect.arrayContaining(['Probe', 'Rooted', 'Sample']))
     })
 
+    it('reloading unchanged plugins keeps the pool; editing one replaces it', async () => {
+      const count = (): number => probeLoads().filter((l) => Number(l.split(' ')[0]) === sessionPid).length
+      // Let the pool settle (it may still be opening runspaces from an earlier reload).
+      let last = -1
+      while (last !== count()) {
+        last = count()
+        await s.request('list', { path: root })
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+      await reload()
+      await new Promise((r) => setTimeout(r, 1500))
+      await s.request('list', { path: root })
+      // Only the main session loaded the plugins again.
+      expect(count()).toBe(last + 1)
+      writeFileSync(join(shippedDir, 'Probe', 'entry.ps1'), `${readFileSync(join(shippedDir, 'Probe', 'entry.ps1'), 'utf8')}\r\n# edited`)
+      await reload()
+      for (let i = 0; i < 50 && count() < last + 3; i++) {
+        await s.request('list', { path: root })
+        await new Promise((r) => setTimeout(r, 200))
+      }
+      expect(count()).toBeGreaterThanOrEqual(last + 3)
+    }, 60000)
+
     it('reload during a listing', async () => {
       const big = join(root, 'big')
       mkdirSync(big)
       for (let i = 0; i < 4000; i++) writeFileSync(join(big, `f${i}.txt`), 'x')
       const listing = s.request('list', { path: big, format: true })
+      // A changed plugin, so the reload replaces the pool.
+      writeFileSync(join(shippedDir, 'Probe', 'entry.ps1'), `${readFileSync(join(shippedDir, 'Probe', 'entry.ps1'), 'utf8')}\r\n# again`)
       await reload()
       expect((await listing).items.length).toBe(4000)
       expect((await s.request('list', { path: root })).items.length).toBeGreaterThan(0)
@@ -1670,6 +1695,18 @@ describe('plugins', () => {
       expect(r.map((p) => [p.Name, p.Status])).toEqual([
         ['Kept', 'ok'],
         ['Other', 'disabled'],
+      ])
+    })
+
+    it('a junction loop or link inside a plugin folder does not break discovery', async () => {
+      const { user } = fresh()
+      const d = makePlugin(user, 'Linked', {})
+      symlinkSync(d, join(d, 'loop'), 'junction')
+      makePlugin(user, 'Neighbour', {})
+      const r = await discover(null, user)
+      expect(r.map((p) => [p.Name, p.Status])).toEqual([
+        ['Linked', 'ok'],
+        ['Neighbour', 'ok'],
       ])
     })
 

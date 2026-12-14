@@ -66,22 +66,33 @@ public static class Plugins
     /// <summary>Called by the main session after it discovered the plugins it loads.</summary>
     public static void Publish(PluginInfo[] list, string? shippedDir, string? userDir, string[]? disabled, string? appVersion)
     {
+        var stamp = Stamp(list);
         bool changed;
         lock (Lock)
         {
-            changed = !Loaded(_current).SequenceEqual(Loaded(list));
+            changed = stamp != _stamp;
+            _stamp = stamp;
             _current = list;
             _options = (shippedDir, userDir, disabled ?? [], appVersion);
         }
-        // A running administrator helper keeps the plugins it started with: end it when they change, so the next
-        // Invoke-PcAdmin starts one with the new set.
-        if (changed && AdminClient.Running) AdminClient.Stop();
-        Engine.ReloadLister();
+        // The listing pool and a running administrator helper keep the plugins they started with: replace the pool
+        // and end the helper only when the loaded plugins changed (another set, version or file), so a plain
+        // "Reload key mappings" costs no new pool.
+        if (changed)
+        {
+            if (AdminClient.Running) AdminClient.Stop();
+            Engine.ReloadLister();
+        }
         Engine.SendPlugins(list);
     }
 
-    private static IEnumerable<string> Loaded(PluginInfo[] list) =>
-        list.Where(p => p.Status == "ok").Select(p => p.Dir.ToLowerInvariant() + "|" + p.Version);
+    /// <summary>The plugins the pool was opened with; the first pool opens with none.</summary>
+    private static string _stamp = "";
+
+    /// <summary>Identifies the loaded plugins: folder, version and the last write of their entry and assemblies.</summary>
+    private static string Stamp(PluginInfo[] list) => string.Join("\n", list.Where(p => p.Status == "ok").Select(p =>
+        p.Dir.ToLowerInvariant() + "|" + p.Version + "|" +
+        string.Join(",", p.Assemblies.Prepend(p.EntryScript).Select(f => File.GetLastWriteTimeUtc(f).Ticks))));
 
     /// <summary>
     /// PowerShell for the administrator helper's start: the DSL, the loader and the plugins of the folders and
@@ -110,7 +121,12 @@ public static class Plugins
         {
             var manifest = Path.Combine(dir, "plugin.psd1");
             if (!File.Exists(manifest)) continue;
-            result.Add(Read(dir, manifest, source, off, app));
+            try { result.Add(Read(dir, manifest, source, off, app)); }
+            catch (Exception ex)
+            {
+                // One unreadable folder must not hide the others.
+                result.Add(new(Path.GetFileName(dir), "", "", "", dir, "", [], source, "skipped", ex.Message));
+            }
         }
         return result;
     }
@@ -140,7 +156,9 @@ public static class Plugins
         if (name.Length == 0) return Skip(folder, "plugin.psd1 has no Name.", m);
         if (!ValidName.IsMatch(name)) return Skip(name, $"Name '{name}' may only hold letters, digits, '.', '_' and '-'.", m);
 
-        var motw = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).FirstOrDefault(f => ArchivePath.ReadMotw(f) is not null);
+        // Links are not followed (a junction loop would never end), unreadable folders are passed over.
+        var files = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        var motw = Directory.EnumerateFiles(dir, "*", files).FirstOrDefault(f => ArchivePath.ReadMotw(f) is not null);
         if (motw is not null)
             return Skip(name, $"downloaded files are blocked (Mark of the Web): Get-ChildItem -LiteralPath {Engine.Quote(dir)} -Recurse | Unblock-File", m);
 
