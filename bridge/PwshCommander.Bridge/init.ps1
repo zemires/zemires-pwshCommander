@@ -264,14 +264,14 @@ $global:__pcLoadKeys = {
         if (-not (Test-Path -LiteralPath $__pcFile.path)) {
             if ($__pcFile.required) { $__pcKeys.errors.Add("$($__pcFile.path) not found; using the built-in keys.") }
         }
-        else { Invoke-PcStatements $__pcFile.path $__pcLeaf }
+        else { . $__pcRunStatements $__pcFile.path $__pcLeaf $true }
     }
     # Then the plugins (shipped, then the user's), which may add keys, commands and menu entries too.
     $__pcPlugins = [PwshCommander.Bridge.Plugins]::Discover($__pcShippedPluginsPath, $__pcPluginsPath, @($__pcDisabledPlugins), $env:PWSHCMD_VERSION)
     [PwshCommander.Bridge.Plugins]::Publish($__pcPlugins, $__pcShippedPluginsPath, $__pcPluginsPath, @($__pcDisabledPlugins), $env:PWSHCMD_VERSION)
     Import-PcPlugins $__pcPlugins
     Get-Variable -Scope 0 -Name '__pc*' |
-        Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys', '__pcShippedPluginsPath', '__pcPluginsPath', '__pcDisabledPlugins' |
+        Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys', '__pcRunStatements', '__pcShippedPluginsPath', '__pcPluginsPath', '__pcDisabledPlugins' |
         Remove-Variable -Scope 0 -ErrorAction SilentlyContinue
     Publish-PcKeys
     Publish-PcColors

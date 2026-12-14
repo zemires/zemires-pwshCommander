@@ -1,7 +1,7 @@
 // Integration test: real pwsh.exe under ConPTY + the built bridge. Run with `pnpm test:int`
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -1430,6 +1430,73 @@ describe('plugins', () => {
       expect((await listing).items.length).toBe(4000)
       expect((await s.request('list', { path: root })).items.length).toBeGreaterThan(0)
     }, 60000)
+  })
+
+  describe('loader scope and safety', () => {
+    /** Adds user plugins, reloads, runs `check`, then removes them and reloads again. */
+    async function withPlugins(plugins: Record<string, string[]>, check: (r: { def: PcKeysDef; plugins: PluginInfo[] }) => Promise<void>): Promise<void> {
+      const dirs = Object.entries(plugins).map(([name, entry]) => makePlugin(userDir, name, {}, entry))
+      try {
+        await check(await reload())
+      } finally {
+        for (const d of dirs) rmSync(d, { recursive: true, force: true })
+        await reload()
+      }
+    }
+
+    it('keeps aliases and drives a plugin creates; its plain variables stay private', async () => {
+      await s.request('run', { kind: 'silent', script: "$global:pcShared = 'user'" })
+      await withPlugins(
+        {
+          Scoped: [
+            'Set-Alias pcScopedAlias Get-Date',
+            'New-PSDrive -Name PcScopedDrive -PSProvider FileSystem -Root $PcPlugin.Dir | Out-Null',
+            "$pcShared = 'plugin'",
+            "$script:pcScopedKept = 'kept'",
+          ],
+        },
+        async ({ def }) => {
+          expect(def.errors).not.toEqual(expect.arrayContaining([expect.stringContaining('Scoped')]))
+          expect(await evaluate('(Get-Alias pcScopedAlias).Definition')).toBe('Get-Date')
+          expect(await evaluate('(Get-PSDrive PcScopedDrive).Root')).toBe(join(userDir, 'Scoped'))
+          expect(await evaluate('$global:pcShared')).toBe('user')
+          expect(await evaluate('$pcScopedKept')).toBe('kept')
+        },
+      )
+    }, 30000)
+
+    it('keeps aliases keys.ps1 defines, on reload too', async () => {
+      const file = join(root, 'keys-alias.ps1')
+      writeFileSync(file, 'Set-Alias pcKeysAlias Get-Location')
+      await s.request('run', { kind: 'silent', script: `$global:__pcKeysPath = ${q(file)}; . $__pcLoadKeys` })
+      try {
+        expect(await evaluate('(Get-Alias pcKeysAlias).Definition')).toBe('Get-Location')
+      } finally {
+        await s.request('run', { kind: 'silent', script: "$global:__pcKeysPath = ''; . $__pcLoadKeys" })
+      }
+    }, 30000)
+
+    it('refuses a file whose top level would exit or break out of the loader', async () => {
+      await withPlugins(
+        {
+          ExitGuard: ['function Get-PcExitGuard { 1 }', 'if ($true) { exit }'],
+          BreakOut: ['function Get-PcBreakOut { 1 }', 'break'],
+          Fine: ['function Get-PcFine { 1 }', 'foreach ($i in 1, 2) { if ($i -eq 1) { continue }; break }', 'function Get-PcLoop { foreach ($x in 1) { break } }'],
+        },
+        async ({ def, plugins }) => {
+          const errors = def.errors.join('\n')
+          expect(errors).toMatch(/plugin ExitGuard \(entry\.ps1\): .*exit.*\(line 2\)/)
+          expect(errors).toMatch(/plugin BreakOut \(entry\.ps1\): .*break.*\(line 2\)/)
+          expect(errors).not.toMatch(/plugin Fine/)
+          expect(await evaluate('[bool](Get-Command Get-PcExitGuard -ErrorAction Ignore)')).toBe('False')
+          expect(await evaluate('[bool](Get-Command Get-PcBreakOut -ErrorAction Ignore)')).toBe('False')
+          expect(await evaluate('Get-PcFine')).toBe('1')
+          // The loader went on: plugins after them loaded, and the keys were published (this event).
+          expect(plugins.map((p) => p.name)).toEqual(expect.arrayContaining(['Sample', 'Rooted']))
+          expect(await evaluate('Get-PcRooted')).toBe(join(shippedDir, 'Rooted'))
+        },
+      )
+    }, 30000)
   })
 
   describe('session options', () => {

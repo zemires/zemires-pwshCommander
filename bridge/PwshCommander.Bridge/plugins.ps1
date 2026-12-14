@@ -3,21 +3,37 @@
 # after dsl.ps1. Errors go to $__pcKeys.errors (Reset-PcKeys creates it).
 
 <#
-Runs a script file statement by statement in this function's scope: one bad statement (a typo, a throw, an
-error it writes) is reported as "<Leaf>: <message> (line N)" and the rest still runs. Functions the file
-defines and variables it creates are then promoted to the global scope, where key bindings, listings and
-the user's commands find them. Names of this function's own variables start with __pc, which are never
-promoted.
+Runs a script file statement by statement: dot-source it as
+    . $__pcRunStatements <path> <leaf> <keepVariables>
+so it runs in the caller's scope (global at startup, as keys.ps1 always did). One bad statement (a typo, a
+throw, an error it writes, a mistake the DSL records) is reported as "<leaf>: <message> (line N)" and the rest
+still runs. A file whose top level would end the session or the loader (exit, or break/continue outside a
+loop) is refused whole.
+Afterwards the functions, aliases and PSDrives the file created in a non-global scope (a reload runs inside the
+wake handler's function) are promoted to the global scope, where key bindings, listings and the user's commands
+find them; so are its new variables when <keepVariables> is true (keys.ps1; plugins keep theirs private and
+use $script: / $global: for state that must last). Names starting with __pc are never promoted.
 #>
-function global:Invoke-PcStatements([string]$__pcPath, [string]$__pcLeaf) {
+$global:__pcRunStatements = {
+    param([string]$__pcPath, [string]$__pcLeaf, [bool]$__pcKeepVariables)
     $__pcTokens = $null; $__pcParseErrors = $null
     $__pcAst = [System.Management.Automation.Language.Parser]::ParseFile($__pcPath, [ref]$__pcTokens, [ref]$__pcParseErrors)
     if ($__pcParseErrors) {
         foreach ($__pcE in $__pcParseErrors) { $__pcKeys.errors.Add("${__pcLeaf}: $($__pcE.Message) (line $($__pcE.Extent.StartLineNumber))") }
         return
     }
+    $__pcUnsafe = Find-PcUnsafeStatement $__pcAst
+    if ($__pcUnsafe) {
+        $__pcKeys.errors.Add("${__pcLeaf}: '$($__pcUnsafe.Extent.Text)' at the top level would stop loading; the file was not loaded. Put it in a function, or use return inside one. (line $($__pcUnsafe.Extent.StartLineNumber))")
+        return
+    }
+
     $__pcFnBefore = @{}
     foreach ($__pcF in Get-ChildItem function:) { $__pcFnBefore[$__pcF.Name] = $__pcF.ScriptBlock }
+    $__pcAliasBefore = @{}
+    foreach ($__pcA in Get-Alias -Scope 0 -ErrorAction Ignore) { $__pcAliasBefore[$__pcA.Name] = $__pcA.Definition }
+    $__pcDriveBefore = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($__pcD in Get-PSDrive -Scope 0 -ErrorAction Ignore) { [void]$__pcDriveBefore.Add($__pcD.Name) }
     $__pcVarBefore = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($__pcV in Get-Variable -Scope 0) { [void]$__pcVarBefore.Add($__pcV.Name) }
 
@@ -43,17 +59,55 @@ function global:Invoke-PcStatements([string]$__pcPath, [string]$__pcLeaf) {
             Set-Item -LiteralPath "function:global:$($__pcF.Name)" -Value $__pcF.ScriptBlock
         }
     }
-    foreach ($__pcV in Get-Variable -Scope 0) {
-        if ($__pcV.Name -notlike '__pc*' -and -not $__pcVarBefore.Contains($__pcV.Name)) {
-            Set-Variable -Scope Global -Name $__pcV.Name -Value $__pcV.Value
+    foreach ($__pcA in Get-Alias -Scope 0 -ErrorAction Ignore) {
+        if ($__pcAliasBefore[$__pcA.Name] -ne $__pcA.Definition) {
+            try { Set-Alias -Name $__pcA.Name -Value $__pcA.Definition -Scope Global -Force -ErrorAction Stop }
+            catch { $__pcKeys.errors.Add("${__pcLeaf}: alias $($__pcA.Name): $($_.Exception.Message)") }
+        }
+    }
+    foreach ($__pcD in Get-PSDrive -Scope 0 -ErrorAction Ignore) {
+        if (-not $__pcDriveBefore.Contains($__pcD.Name) -and -not (Get-PSDrive -Name $__pcD.Name -Scope Global -ErrorAction Ignore)) {
+            try { New-PSDrive -Name $__pcD.Name -PSProvider $__pcD.Provider.Name -Root $__pcD.Root -Description ([string]$__pcD.Description) -Scope Global -ErrorAction Stop | Out-Null }
+            catch { $__pcKeys.errors.Add("${__pcLeaf}: drive $($__pcD.Name): $($_.Exception.Message)") }
+        }
+    }
+    if ($__pcKeepVariables) {
+        foreach ($__pcV in Get-Variable -Scope 0) {
+            if ($__pcV.Name -notlike '__pc*' -and -not $__pcVarBefore.Contains($__pcV.Name)) {
+                Set-Variable -Scope Global -Name $__pcV.Name -Value $__pcV.Value
+            }
         }
     }
 }
 
+# The first top-level statement of a file that would leave the loader: exit (ends pwsh), or break / continue
+# outside a loop or switch of the file (PowerShell would unwind to the loader's own loop). Inside functions and
+# { } script blocks they are fine.
+function global:Find-PcUnsafeStatement($Ast) {
+    $flow = $Ast.FindAll({
+            param($a)
+            $a -is [System.Management.Automation.Language.ExitStatementAst] -or
+            $a -is [System.Management.Automation.Language.BreakStatementAst] -or
+            $a -is [System.Management.Automation.Language.ContinueStatementAst]
+        }, $false)
+    foreach ($s in $flow) {
+        if ($s -is [System.Management.Automation.Language.ExitStatementAst]) { return $s }
+        $p = $s.Parent
+        $inLoop = $false
+        while ($p -and $p -ne $Ast) {
+            if ($p -is [System.Management.Automation.Language.LoopStatementAst] -or $p -is [System.Management.Automation.Language.SwitchStatementAst]) { $inLoop = $true; break }
+            $p = $p.Parent
+        }
+        if (-not $inLoop) { return $s }
+    }
+    $null
+}
+
 <#
 Loads the plugins whose Status is ok ([PwshCommander.Bridge.Plugins]::Discover): their assemblies, then their
-entry script statement by statement. $PcPlugin holds the plugin's PluginInfo (Name, Version, Dir…) while its
-entry script runs ($PSScriptRoot is empty there). Skipped plugins are reported with their reason.
+entry script statement by statement, each in a scope of its own. $PcPlugin holds the plugin's PluginInfo (Name,
+Version, Dir…) while its entry script runs ($PSScriptRoot is empty there): keep what functions need later in a
+$script: variable. Skipped plugins are reported with their reason.
 #>
 function global:Import-PcPlugins([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
     foreach ($__pcP in @($Plugins)) {
@@ -66,7 +120,12 @@ function global:Import-PcPlugins([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
         }
         if (-not $__pcOk) { continue }
         $global:PcPlugin = $__pcP
-        try { Invoke-PcStatements $__pcP.EntryScript "plugin $($__pcP.Name) ($(Split-Path -Leaf $__pcP.EntryScript))" }
+        try {
+            & {
+                param($__pcEntry, $__pcEntryLeaf)
+                . $__pcRunStatements $__pcEntry $__pcEntryLeaf $false
+            } $__pcP.EntryScript "plugin $($__pcP.Name) ($(Split-Path -Leaf $__pcP.EntryScript))"
+        }
         finally { Remove-Variable -Scope Global -Name PcPlugin -ErrorAction SilentlyContinue }
     }
 }
