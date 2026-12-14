@@ -1,6 +1,6 @@
 # Writing pwshCommander plugins
 
-A plugin adds keys, commands, context menu entries, toolbar buttons and drives to pwshCommander, together with
+A plugin adds keys, commands, context menu entries, toolbar buttons, drives and dialogs to pwshCommander, together with
 the PowerShell functions behind them. It is a folder holding a manifest and a PowerShell script, so writing one only
 takes PowerShell.
 
@@ -10,6 +10,7 @@ takes PowerShell.
 - [API reference (ApiVersion 1)](#api-reference-apiversion-1)
 - [Sample: the Checksums plugin](#sample-the-checksums-plugin)
 - [Sample: the Bookmarks drive](#sample-the-bookmarks-drive)
+- [Sample: the Renamer dialog](#sample-the-renamer-dialog)
 - [Problems and troubleshooting](#problems-and-troubleshooting)
 - [Security](#security)
 - [Coming in later versions](#coming-in-later-versions)
@@ -268,6 +269,7 @@ them:
 | `Compress-PcArchive [-LiteralPath] [-DestinationPath] [-Force]`, `Expand-PcArchive [-LiteralPath] [-DestinationPath] [-Force]` | Zip and unzip. |
 | `Copy-PcArchiveItem`, `Move-PcArchiveItem`, `Remove-PcArchiveItem`, `Rename-PcArchiveItem`, `New-PcArchiveFolder`, `Invoke-PcArchiveItem` | Work inside zip archives, with paths such as `C:\a.zip\dir\file.txt`. |
 | `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
+| `Show-PcDialog -Title -Fields [-Preview] -Command [-Items] [-Job] [-OkLabel]` | A form drawn by the app, with a live preview; on OK the command the plugin builds is typed: see Dialogs below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
 | `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]` | Runs an operation as a background job in the jobs dropdown. |
 | `Remove-ItemToRecycleBin [-LiteralPath] <string[]>` | Deletes to the Recycle Bin. |
@@ -325,6 +327,62 @@ Paths reach the scriptblocks relative to the drive's root, without the drive: `'
 `Copy-PcDriveItem [-LiteralPath] <string[]> [-Destination] <string>` runs a plugin drive's `-Copy` (Copy-Item cannot
 copy out of a provider into the file system).
 
+### Dialogs: `Show-PcDialog`
+
+A plugin describes a form; the app draws it in its own style, keyboard first. Nothing runs hidden: on OK the
+plugin returns the **text of a command**, and the app types it in the terminal, where it is echoed and kept in
+history like any other.
+
+```powershell
+Show-PcDialog -Title 'Rename with pattern' -OkLabel 'Rename' -Fields @(
+    @{ Name = 'Find'; Label = '&Find' }
+    @{ Name = 'Regex'; Label = 'Regular e&xpression'; Type = 'Bool' }
+    @{ Name = 'Case'; Label = '&Case'; Type = 'Choice'; Options = 'Keep', 'Lower', 'Upper' }
+) -Preview {
+    param($Values, $Items)
+    Get-MyPlan $Values $Items | Select-Object Name, 'New name'      # rows shown as a table
+} -Command {
+    param($Values, $Items, $AsJob)
+    "Rename-Item -LiteralPath '…' -NewName '…'"                     # typed in the terminal on OK
+}
+```
+
+- **It returns at once.** The dialog shows when no other dialog is open (several queue up). The command that
+  called `Show-PcDialog` is long finished when the user presses OK.
+- **Fields** are hashtables: `Name` (required, unique), `Label` (default: the name; an `&` marks the Alt+letter
+  that reaches the field), `Type` and `Default`:
+
+  | Type | Value in `$Values` | Extra keys |
+  | --- | --- | --- |
+  | `Text` (default) | string | |
+  | `Multiline` | string (lines joined with LF); Enter is a new line, Ctrl+Enter is OK | |
+  | `Bool` | `$true` / `$false` | |
+  | `Choice` | the chosen option | `Options` (required); the default is the first unless `Default` names one |
+  | `Number` | double | `Min`, `Max` |
+  | `Path` | string, with a Browse button | `Folder = $true` picks a folder instead of a file |
+
+  A field without a `Name`, a name used twice, an unknown `Type` or a `Choice` without `Options` is an error at
+  `Show-PcDialog`.
+- **`-Preview`** (optional) runs after each change, 300 ms after typing stops; its output shows as a table under
+  the fields: objects by their properties (their default display set if they have one), hashtables by key,
+  strings and numbers as one `Value` column; at most 200 rows and 8 columns. A thrown error shows instead of the
+  table. It is stopped after 10 seconds.
+- **`-Command`** runs on OK (Enter) and returns the command text: one string, or several lines that are typed
+  together. A thrown error, or no text at all, is shown as a message and nothing is typed. With `-Job`, the
+  dialog also offers **As job** (Shift+Enter), and `$AsJob` is `$true` then: return a `Start-PcJob …` or
+  `Start-ThreadJob { … }` command for it.
+- **`$Items`** is `-Items`, by default `$sel` when `Show-PcDialog` ran (the selection, or the item under the
+  cursor). They reach the scriptblocks as plain objects: files and folders as `FileInfo`/`DirectoryInfo`, a
+  `PSCustomObject` as a copy of its properties.
+- **Where they run:** both scriptblocks are sent **as text** to the background lane (the listing pool), which
+  loads your plugin too. So they can call your plugin's functions and use their parameters, but **not** variables
+  of the session, of the function that called `Show-PcDialog` (no closures: `$using:` and `GetNewClosure()` do
+  not help), or modules the user imported in the terminal. Keep the work in a function of your plugin and call
+  it from both, as the Renamer sample does.
+- **Keys:** Tab moves between fields, Enter is OK, Shift+Enter as job (with `-Job`), Esc cancels. A click outside
+  does not close the dialog. Preview and OK go to the terminal tab that showed it, even when another one is
+  active by then.
+
 ### What is private
 
 Names starting with `__pc` (variables and functions) and the helper functions the DSL uses internally
@@ -381,6 +439,19 @@ How it is built:
 - **Errors are thrown** (a bookmark without a URL, a name that exists, a destination that is not a folder on disk),
   so the panel and the terminal show the message.
 
+## Sample: the Renamer dialog
+
+[`docs/plugin-sample/Renamer`](plugin-sample/Renamer) adds **Rename with pattern…** to the command palette and to
+the item menu of file-system panels (`Add-PcMenuItem … -Provider FileSystem`). It renames the selection with
+find and replace, optionally a regular expression, and a case, and shows the old and new names as you type.
+
+- **One function, `Get-PcRenamerPlan`, does the work**: it gives each item's old name, new name and path. The
+  preview shows two of those columns; the command turns the changed ones into `Rename-Item` calls joined with
+  `;`, so the rename is one line in history.
+- **Errors are thrown**: an invalid regular expression shows in the preview; OK with nothing to rename shows a
+  message instead of typing an empty command.
+- `Show-PcRenamer -Items (Get-ChildItem *.log)` opens it for other items than the selection.
+
 ## Problems and troubleshooting
 
 **Settings → Plugins** shows every plugin found, with its status:
@@ -420,6 +491,5 @@ keys.ps1).
 
 These are planned for ApiVersion 1 and are not available yet:
 
-- `Show-PcDialog`: dialogs declared in PowerShell (#21).
 - `Show-PcList -Actions`, `New-PcSession`, `Register-PcColumn` (#22).
 - `Test-PcPlugin <path>`: loads a plugin in a clean runspace and reports its problems (#23).

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, DialogEvent, DriveInfo, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
+import type { BridgeEvent, DialogEvent, DialogPreview, DriveInfo, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
 import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
 import * as ps from '../renderer/src/lib/ps'
 import { toolbarIconError } from '../renderer/src/lib/toolbar'
@@ -1942,6 +1942,57 @@ describe('plugins', () => {
 
   describe('documented sample plugin', () => {
     const sample = resolve(__dirname, '../../docs/plugin-sample/Checksums')
+
+    it('Renamer: its dialog previews the new names and renames on OK', async () => {
+      const copy = join(userDir, 'Renamer')
+      cpSync(resolve(__dirname, '../../docs/plugin-sample/Renamer'), copy, { recursive: true })
+      const dir = join(root, 'renamer')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'a.txt'), '1')
+      writeFileSync(join(dir, 'ba.txt'), '2')
+      const show = async (): Promise<DialogEvent> => {
+        const ev = waitFor(s, 'dialog')
+        await s.request('run', { kind: 'silent', script: `Show-PcRenamer -Items (Get-ChildItem -LiteralPath ${q(dir)} | Sort-Object Name)` })
+        return ev
+      }
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'Renamer')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('Renamer'))).toEqual([])
+        expect(def.commands.map((c) => c.name)).toContain('renamer')
+        expect(def.menu.find((m) => m.title === 'Rename with pattern…')).toMatchObject({ scope: { provider: ['FileSystem'], path: [] } })
+        let d = await show()
+        expect(d).toMatchObject({ title: 'Rename with pattern', ok: 'Rename', preview: true })
+        expect(d.fields.map((f) => `${f.name}:${f.type}`)).toEqual(['Find:text', 'Replace:text', 'Regex:bool', 'Case:choice'])
+        // The listing pool loads the plugin in the background: wait until the preview works.
+        const values = { Find: 'a', Replace: 'x', Regex: false, Case: 'Upper' }
+        let preview: DialogPreview | null = null
+        for (let i = 0; i < 100 && !preview; i++) {
+          preview = await s.request('dialogPreview', { dialog: d.id, values }).catch(() => null)
+          if (!preview) await new Promise((r) => setTimeout(r, 100))
+        }
+        expect(preview).toEqual({
+          columns: ['Name', 'New name'],
+          rows: [
+            ['a.txt', 'X.TXT'],
+            ['ba.txt', 'BX.TXT'],
+          ],
+          more: false,
+        })
+        await expect(s.request('dialogPreview', { dialog: d.id, values: { ...values, Regex: true, Find: '(' } })).rejects.toThrow(/regular expression/i)
+        const reply = await s.request('dialogOk', { dialog: d.id, values: { ...values, Case: 'Keep' } })
+        expect(reply?.success).toBe(true)
+        expect(await evaluate(`(Get-ChildItem -LiteralPath ${q(dir)} | Sort-Object Name).Name -join ','`)).toBe('bx.txt,x.txt')
+        // Nothing to rename: the command says so instead of typing nothing.
+        d = await show()
+        await expect(s.request('dialogOk', { dialog: d.id, values: { Find: 'zzz', Replace: 'y', Regex: false, Case: 'Keep' } })).rejects.toThrow(/Nothing to rename/)
+        await s.request('dialogClose', { dialog: d.id })
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
 
     it('loads without problems and adds its command, key, menu entries and toolbar button', async () => {
       const copy = join(userDir, 'Checksums')
