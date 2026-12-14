@@ -96,6 +96,8 @@ public static class Overwrite
         try
         {
             if (!send(new { t = "overwrite", ask, target, src = source.ToJson(), dst = existing.ToJson(), job })) return null;
+            // Test-PcPlugin recorded the question instead of asking: nothing would ever answer it.
+            if (Engine.InTest) return "skip";
             while (!tcs.Task.Wait(100))
             {
                 if (!stopping()) continue;

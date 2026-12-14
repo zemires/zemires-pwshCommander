@@ -377,6 +377,10 @@ public static class Engine
         _pipe?.TrySend(message);
     }
 
+    /// <summary>True on the pipeline thread of a Test-PcPlugin runspace: events are recorded, nobody answers them.</summary>
+    internal static bool InTest =>
+        !Testing.IsEmpty && System.Management.Automation.Runspaces.Runspace.DefaultRunspace is { } rs && Testing.ContainsKey(rs.InstanceId);
+
     /// <summary>Runspaces of Test-PcPlugin: the events their plugin tried to send.</summary>
     internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, List<string>> Testing = new();
 

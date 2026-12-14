@@ -67,6 +67,11 @@ public sealed class TestPluginCmdlet : PSCmdlet
         }
         """;
 
+    private PowerShell? _ps;
+
+    /// <summary>Ctrl+C stops the plugin's loading too (a top-level statement may block).</summary>
+    protected override void StopProcessing() => Volatile.Read(ref _ps)?.Stop();
+
     protected override void ProcessRecord()
     {
         var dir = GetUnresolvedProviderPathFromPSPath(Path);
@@ -87,6 +92,8 @@ public sealed class TestPluginCmdlet : PSCmdlet
             {
                 using var ps = PowerShell.Create();
                 ps.Runspace = rs;
+                Volatile.Write(ref _ps, ps);
+                if (Stopping) return;
                 var bridge = System.IO.Path.GetDirectoryName(typeof(TestPluginCmdlet).Assembly.Location)!;
                 ps.AddScript(LoadScript).AddArgument(info).AddArgument(bridge);
                 var r = ps.Invoke().FirstOrDefault();
@@ -105,9 +112,17 @@ public sealed class TestPluginCmdlet : PSCmdlet
                     Columns = Strings(r, "Columns"),
                 };
             }
-            finally { Engine.Testing.TryRemove(rs.InstanceId, out _); }
+            finally
+            {
+                Volatile.Write(ref _ps, null);
+                Engine.Testing.TryRemove(rs.InstanceId, out _);
+            }
         }
         foreach (var p in result.Problems) WriteWarning(p);
+        if (info.Status == "ok" && info.Assemblies.Length > 0)
+            WriteWarning($"plugin {info.Name}: {string.Join(", ", info.Assemblies.Select(System.IO.Path.GetFileName))} stay loaded in this pwsh until it exits: " +
+                         "a copy of the plugin elsewhere cannot load them here (Reload plugins skips it), and a rebuilt one is not loaded again. " +
+                         "Check plugins with assemblies in a new terminal tab (New-PcSession) or in a pwsh outside the app.");
         WriteObject(result);
     }
 

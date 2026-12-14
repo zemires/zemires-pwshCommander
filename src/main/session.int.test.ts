@@ -2072,6 +2072,36 @@ describe('plugins', () => {
       expect(await evaluate(`try { Test-PcPlugin ${q(join(tp, 'nope'))} } catch { $_.Exception.Message }`)).toMatch(/not found/)
     }, 30000)
 
+    it('does not wait for an overwrite question while loading', async () => {
+      const files = join(tp, 'ow')
+      mkdirSync(join(files, 'dst'), { recursive: true })
+      writeFileSync(join(files, 'a.txt'), 'new')
+      writeFileSync(join(files, 'dst', 'a.txt'), 'old')
+      const d = makePlugin(tp, 'Overwrites', {}, [`Copy-PcItem -LiteralPath ${q(join(files, 'a.txt'))} -Destination ${q(join(files, 'dst'))}`])
+      expect((await test(d)).Problems).toEqual([expect.stringMatching(/'overwrite'/)])
+      expect(readFileSync(join(files, 'dst', 'a.txt'), 'utf8')).toBe('old')
+    }, 30000)
+
+    it('stops on Ctrl+C', async () => {
+      const d = makePlugin(tp, 'Sleeps', {}, ['Start-Sleep -Seconds 120'])
+      const run = s.request('run', { kind: 'typed', script: `Test-PcPlugin ${q(d)} | Out-Null` })
+      await new Promise((r) => setTimeout(r, 2000))
+      s.write('\x03')
+      expect((await run)?.success).toBe(false)
+    }, 30000)
+
+    it('reports a column the app would refuse', async () => {
+      const d = makePlugin(tp, 'BadColumn', {}, ["Register-PcColumn -Name ' ' -Provider FileSystem -Value { 1 }"])
+      expect(await test(d)).toMatchObject({ Problems: [expect.stringMatching(/-Name is empty/)], Columns: [] })
+    }, 30000)
+
+    it('warns that a plugin\'s assemblies stay loaded in the session', async () => {
+      const d = makePlugin(tp, 'WithAssembly', { Assemblies: 'TpAsm.dll' }, ['function Get-TpOk { [TpAsm]::new() }'])
+      await evaluate(`Add-Type -TypeDefinition 'public class TpAsm {}' -OutputAssembly ${q(join(d, 'TpAsm.dll'))}; 'ok'`)
+      const warned = await evaluate(`$w = $null; Test-PcPlugin ${q(d)} -WarningVariable w 3>$null | Out-Null; $w -join '|'`)
+      expect(warned).toMatch(/TpAsm\.dll.*stay loaded/)
+    }, 30000)
+
     it('reports events sent while loading', async () => {
       let opened = false
       const on = (e: BridgeEvent): void => void (e.t === 'newSession' && (opened = true))

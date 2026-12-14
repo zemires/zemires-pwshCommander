@@ -498,9 +498,15 @@ Columns      : {}
   Every problem the app would report is in `Problems`, with its file and line, and each is also written as a
   warning.
 - `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives` and `Columns` list what it adds or replaces (removals are
-  not listed). Nothing reaches the
-  app: drives exist only in that runspace, columns are only listed, and an event the plugin sends while loading (a
-  `New-PcSession` or `Show-PcList` at the top level) is a problem instead.
+  not listed). Its drives exist only in that runspace, its columns are only listed, and an event its top level sends
+  to the app (a `New-PcSession`, `Show-PcList` or `Show-PcDialog`; an overwrite question, which is then answered
+  Skip) is a problem instead. Anything else the top level does happens for real: files it writes, an
+  `Invoke-PcAdmin`, threads or timers it starts. Keep the top level to definitions and registrations.
+- **Assemblies stay loaded** in the pwsh that ran it until that pwsh exits (.NET cannot unload them): a copy of the
+  plugin in another folder then cannot load them in that session (Reload plugins skips it), and a rebuilt assembly
+  is not loaded again. Test-PcPlugin warns about it; check such plugins in a new terminal tab or a pwsh outside
+  the app.
+- Ctrl+C stops it, also while the plugin's top level runs.
 - A folder without `plugin.psd1` is an error.
 
 ### What is private

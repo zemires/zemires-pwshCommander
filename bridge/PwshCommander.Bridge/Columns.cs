@@ -170,13 +170,6 @@ public sealed class RegisterColumnCmdlet : PSCmdlet
 
     protected override void EndProcessing()
     {
-        // Test-PcPlugin's runspace: only noted, for its report.
-        var noted = SessionState.PSVariable.GetValue("__pcTestColumns");
-        if ((noted is PSObject p ? p.BaseObject : noted) is List<string> list)
-        {
-            list.Add(Name);
-            return;
-        }
         // Listing runspaces load the plugins as well: only the main session's registrations count.
         if (LanguagePrimitives.IsTrue(SessionState.PSVariable.GetValue("__pcPool"))) return;
         if (string.IsNullOrWhiteSpace(Name))
@@ -184,6 +177,13 @@ public sealed class RegisterColumnCmdlet : PSCmdlet
         var providers = Provider.Select(p => p.Trim()).Where(p => p.Length > 0).ToArray();
         if (providers.Length == 0)
             ThrowTerminatingError(new ErrorRecord(new ArgumentException("Register-PcColumn: -Provider is empty."), "PcColumnProvider", ErrorCategory.InvalidArgument, null));
+        // Test-PcPlugin's runspace: only noted, for its report.
+        var noted = SessionState.PSVariable.GetValue("__pcTestColumns");
+        if ((noted is PSObject wrapped ? wrapped.BaseObject : noted) is List<string> list)
+        {
+            list.Add(Name.Trim());
+            return;
+        }
         PcColumns.Register(new PcColumnDef(Name.Trim(), providers, Path.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray(),
             Value.ToString(), Width, Align.ToLowerInvariant()));
     }
