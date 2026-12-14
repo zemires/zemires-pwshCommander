@@ -1392,8 +1392,14 @@ describe('plugins', () => {
   async function reload(disabled: string[] = []): Promise<{ def: PcKeysDef; plugins: PluginInfo[] }> {
     const keys = waitFor(s, 'keys')
     const plugins = waitFor(s, 'plugins')
+    const t0 = Date.now()
     await s.request('run', { kind: 'silent', script: `$global:__pcDisabledPlugins = @(${disabled.map(q).join(', ')}); . $__pcLoadKeys` })
-    return { def: (await keys).def, plugins: (await plugins).plugins }
+    const t1 = Date.now()
+    try {
+      return { def: (await keys).def, plugins: (await plugins).plugins }
+    } catch (e) {
+      throw new Error(`${(e as Error).message} (the reload request took ${t1 - t0} ms); terminal:\n${out.slice(-3000)}`)
+    }
   }
 
   /** Runs PowerShell silently in the session and returns what it wrote, trimmed. */
@@ -1982,6 +1988,94 @@ describe('plugins', () => {
       expect((await s.request('list', { path: cols })).columns ?? null).toBeNull()
       colPlugin = makePlugin(userDir, 'Col', {}, [])
     }, 60000)
+  })
+
+  describe('Test-PcPlugin', () => {
+    interface TestResult {
+      Name: string
+      Version: string
+      Path: string
+      Status: string
+      Problems: string[]
+      Keys: string[]
+      Commands: string[]
+      MenuItems: string[]
+      ToolbarItems: string[]
+      Drives: string[]
+      Columns: string[]
+    }
+    let tp: string
+    const test = async (dir: string): Promise<TestResult> =>
+      JSON.parse(await evaluate(`Test-PcPlugin ${q(dir)} 3>$null | ConvertTo-Json -Compress -Depth 3`)) as TestResult
+
+    beforeAll(() => {
+      tp = join(root, 'tp')
+      mkdirSync(tp, { recursive: true })
+    })
+
+    it('reports what a good plugin adds', async () => {
+      const d = makePlugin(tp, 'Good', { Version: '2.1.0' }, [
+        'function Get-TpThing { 1 }',
+        "Set-PcKey Ctrl+Alt+T { Get-TpThing }",
+        "Add-PcCommand tp { Get-TpThing } -Title 'Tp thing'",
+        "Add-PcMenuItem 'Tp menu' tp",
+        'Add-PcMenuItem -Separator',
+        "Add-PcToolbarItem 'Tp button' tp -Icon star",
+        "Register-PcDrive TpDrive -List { param($Path) }",
+        "Register-PcColumn -Name TpCol -Provider FileSystem -Value { '' }",
+      ])
+      expect(await test(d)).toEqual({
+        Name: 'Good',
+        Version: '2.1.0',
+        Path: d,
+        Status: 'ok',
+        Problems: [],
+        Keys: ['Ctrl+Alt+T'],
+        Commands: ['tp'],
+        MenuItems: ['Tp menu'],
+        ToolbarItems: ['Tp button'],
+        Drives: ['TpDrive'],
+        Columns: ['TpCol'],
+      })
+    }, 30000)
+
+    it('leaves the app as it was', async () => {
+      // The Good plugin's drive and column exist only in the test's runspace.
+      expect(await evaluate('$null -eq (Get-PSDrive TpDrive -ErrorAction Ignore)')).toBe('True')
+      expect((await s.request('list', { path: root })).columns ?? null).toBeNull()
+    }, 30000)
+
+    it('reports problems with their lines', async () => {
+      const bad = makePlugin(tp, 'Bad', {}, ['Set-PcKey Ctrl+Banana copy', "throw 'boom'", 'function Get-TpOk { 1 }'])
+      const r = await test(bad)
+      expect(r.Status).toBe('ok')
+      expect(r.Problems).toEqual([expect.stringMatching(/Ctrl\+Banana.*\(line 1\)/), expect.stringMatching(/boom \(line 2\)/)])
+      const exits = makePlugin(tp, 'Exits', {}, ['function Get-TpOk { 1 }', 'exit'])
+      expect((await test(exits)).Problems).toEqual([expect.stringMatching(/'exit'.*not loaded/)])
+    }, 30000)
+
+    it('reports a plugin the app would skip', async () => {
+      const api = makePlugin(tp, 'Api2', { ApiVersion: '2.0' }, ['function Get-TpOk { 1 }'])
+      expect(await test(api)).toMatchObject({ Status: 'skipped', Problems: [expect.stringMatching(/plugin API 2/)] })
+      const web = makePlugin(tp, 'Web', {}, ['function Get-TpOk { 1 }'])
+      writeFileSync(join(web, 'entry.ps1:Zone.Identifier'), '[ZoneTransfer]\r\nZoneId=3\r\n')
+      expect(await test(web)).toMatchObject({ Status: 'skipped', Problems: [expect.stringMatching(/Unblock-File/)] })
+      expect(await evaluate(`try { Test-PcPlugin ${q(join(tp, 'nope'))} } catch { $_.Exception.Message }`)).toMatch(/not found/)
+    }, 30000)
+
+    it('reports events sent while loading', async () => {
+      let opened = false
+      const on = (e: BridgeEvent): void => void (e.t === 'newSession' && (opened = true))
+      s.on('event', on)
+      try {
+        const d = makePlugin(tp, 'Opens', {}, ["New-PcSession 'Get-Date'"])
+        expect((await test(d)).Problems).toEqual([expect.stringMatching(/newSession.*\(line 1\)|newSession.*function/)])
+        await new Promise((r) => setTimeout(r, 1000))
+        expect(opened).toBe(false)
+      } finally {
+        s.off('event', on)
+      }
+    }, 30000)
   })
 
   describe('list actions', () => {

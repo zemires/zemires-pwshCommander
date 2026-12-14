@@ -75,6 +75,16 @@ internal sealed class Lister : IDisposable
 
     public Lister()
     {
+        var iss = NewSessionState();
+        // Each runspace loads the plugins the main session loaded (Plugins.Current): pool.ps1 never throws.
+        var pool = Path.Combine(Path.GetDirectoryName(typeof(Lister).Assembly.Location)!, "pool.ps1");
+        if (File.Exists(pool)) iss.StartupScripts.Add(pool);
+        _iss = iss;
+    }
+
+    /// <summary>A listing runspace's session state, without its startup script (Test-PcPlugin uses it too).</summary>
+    internal static InitialSessionState NewSessionState()
+    {
         var iss = InitialSessionState.CreateDefault2();
         iss.ExecutionPolicy = ExecutionPolicy.Bypass;
         iss.ThreadOptions = PSThreadOptions.ReuseThread;
@@ -84,10 +94,7 @@ internal sealed class Lister : IDisposable
         iss.Providers.Add(new SessionStateProviderEntry(ScriptDriveProvider.ProviderName, typeof(ScriptDriveProvider), null));
         // The module's cmdlets (Find-PcItem for the agent's find, and their syntax and help).
         foreach (var (name, type) in AgentOps.Cmdlets()) iss.Commands.Add(new SessionStateCmdletEntry(name, type, null));
-        // Each runspace loads the plugins the main session loaded (Plugins.Current): pool.ps1 never throws.
-        var pool = Path.Combine(Path.GetDirectoryName(typeof(Lister).Assembly.Location)!, "pool.ps1");
-        if (File.Exists(pool)) iss.StartupScripts.Add(pool);
-        _iss = iss;
+        return iss;
     }
 
     /// <summary>

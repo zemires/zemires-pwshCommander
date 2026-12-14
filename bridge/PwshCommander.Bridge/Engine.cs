@@ -365,7 +365,20 @@ public static class Engine
     }
 
     /// <summary>An event to the app (for components that live outside Engine).</summary>
-    internal static void Send(object message) => _pipe?.TrySend(message);
+    internal static void Send(object message)
+    {
+        // Test-PcPlugin's runspace: note the event instead of sending it (a plugin loading must not act on the app).
+        if (!Testing.IsEmpty && System.Management.Automation.Runspaces.Runspace.DefaultRunspace is { } rs && Testing.TryGetValue(rs.InstanceId, out var sent))
+        {
+            var t = message is IDictionary<string, object?> d ? d["t"] : message.GetType().GetProperty("t")?.GetValue(message);
+            lock (sent) sent.Add(t?.ToString() ?? "?");
+            return;
+        }
+        _pipe?.TrySend(message);
+    }
+
+    /// <summary>Runspaces of Test-PcPlugin: the events their plugin tried to send.</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, List<string>> Testing = new();
 
     public static void SaveBuffer(string text, int cursor)
     {

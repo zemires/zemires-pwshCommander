@@ -170,6 +170,13 @@ public sealed class RegisterColumnCmdlet : PSCmdlet
 
     protected override void EndProcessing()
     {
+        // Test-PcPlugin's runspace: only noted, for its report.
+        var noted = SessionState.PSVariable.GetValue("__pcTestColumns");
+        if ((noted is PSObject p ? p.BaseObject : noted) is List<string> list)
+        {
+            list.Add(Name);
+            return;
+        }
         // Listing runspaces load the plugins as well: only the main session's registrations count.
         if (LanguagePrimitives.IsTrue(SessionState.PSVariable.GetValue("__pcPool"))) return;
         if (string.IsNullOrWhiteSpace(Name))

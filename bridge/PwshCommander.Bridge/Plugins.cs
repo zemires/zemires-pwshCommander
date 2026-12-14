@@ -45,9 +45,7 @@ public static class Plugins
     public static PluginInfo[] Discover(string? shippedDir, string? userDir, string[]? disabled, string? appVersion)
     {
         var off = new HashSet<string>(disabled ?? [], StringComparer.OrdinalIgnoreCase);
-        var app = ParseVersion(appVersion);
-        // Development and CI builds (0.0.0-dev, 0.0.0-ci.N) and an unknown version load everything.
-        if (app is { Major: 0, Minor: 0, Build: <= 0 }) app = null;
+        var app = AppVersion(appVersion);
 
         var shipped = Scan(shippedDir, "shipped", off, app);
         var user = Scan(userDir, "user", off, app);
@@ -62,6 +60,13 @@ public static class Plugins
             .ThenBy(p => p.Source == "shipped" ? 0 : 1)
             .ToArray();
     }
+
+    /// <summary>One plugin folder, checked as <see cref="Discover"/> checks each (Test-PcPlugin); Source "test".</summary>
+    public static PluginInfo Inspect(string dir, string? appVersion) =>
+        Read(dir, Path.Combine(dir, "plugin.psd1"), "test", new HashSet<string>(StringComparer.OrdinalIgnoreCase), AppVersion(appVersion));
+
+    /// <summary>The app's version for MinAppVersion; development and CI builds (0.0.0-dev, 0.0.0-ci.N) and an unknown version: null (load everything).</summary>
+    private static Version? AppVersion(string? appVersion) => ParseVersion(appVersion) is { Major: 0, Minor: 0, Build: <= 0 } ? null : ParseVersion(appVersion);
 
     /// <summary>Called by the main session after it discovered the plugins it loads.</summary>
     public static void Publish(PluginInfo[] list, string? shippedDir, string? userDir, string[]? disabled, string? appVersion)
