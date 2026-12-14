@@ -86,6 +86,9 @@ export class StoreCore {
   pageSize: Record<Side, number> = { left: 20, right: 20 }
   listeners = new Set<() => void>()
   loadToken: Record<Side, number> = { left: 0, right: 0 }
+  /** When each panel last started a listing (Date.now()): a focus reload right after another one is skipped. */
+  listedAt: Record<Side, number> = { left: 0, right: 0 }
+  focusTimer: ReturnType<typeof setTimeout> | null = null
   pendingFocus: Record<Side, string | null> = { left: null, right: null }
   /** Re-lists a panel showing a plugin drive with -Refresh (scheduleDriveRefresh). */
   driveTimers: Record<Side, ReturnType<typeof setTimeout> | null> = { left: null, right: null }

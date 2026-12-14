@@ -59,6 +59,7 @@ export class Store extends StoreCore {
   historyStep = panels.historyStep
   historyMenu = panels.historyMenu
   reload = panels.reload
+  reloadOnFocus = panels.reloadOnFocus
   scheduleDriveRefresh = panels.scheduleDriveRefresh
   arrange = panels.arrange
   previewConfig = panels.previewConfig

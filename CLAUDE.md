@@ -137,6 +137,7 @@ Overwriting (copy, move, paste, drop, pack, unpack/extract, their jobs):
 
 Behavior:
 - The window title follows the focus (`lib/sessions.ts` `windowTitle`, set as `document.title` in `App.tsx`): an open list popup's title, the active session's location while the terminal has focus (so switching session tabs changes it at once), else the active panel's folder (switching panels changes it). Locations are shortened like a terminal tab (`sessionLabel`: `~` for home); "pwshCommander" until one is known.
+- When the window gets the focus back (window `focus` in `App.tsx` → `store.reloadOnFocus`, debounced 150 ms), both panels reload keeping cursor and selection, so changes made outside the app show. A panel that is loading, renaming in place, or started a listing less than `FOCUS_RELOAD_GAP` (1 s, `listedAt`) ago is skipped, so a prompt's reload is not repeated.
 - Mouse: Ctrl+click toggles an item's selection; Shift+click adds every item from the cursor item to the clicked one (`..` skipped) to the selection and moves the cursor there (`clickRow`, and `listClick` in the list popup).
 - Drag and drop (Windows OLE):
   - Out: rows of FileSystem panels are `draggable` (not `..`). `dragstart` prevents the HTML drag and calls `store.startDrag`: the selection if the row is selected, else that row alone. `IPC.startDrag` (paths checked by `ipcGuard.absPaths`) → `webContents.startDrag` with `resources/icon.png`. Electron offers copy/link only, so Explorer copies (Shift there is Explorer's own move).
