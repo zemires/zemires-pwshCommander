@@ -169,6 +169,9 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
         void this.sendAgentCaps()
       }
       break
+    case 'plugins':
+      if (isActive) this.set({ plugins: e.plugins })
+      break
     case 'colors':
       // Every session sends them with its keys; the active one's count (they share the profile anyway).
       if (isActive) this.set({ psColors: e.colors })

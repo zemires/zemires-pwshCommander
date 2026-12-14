@@ -915,3 +915,12 @@ describe('mergeConfig disabledPlugins', () => {
     expect(mergeConfig({ disabledPlugins: 'a' as unknown as string[] }).disabledPlugins).toEqual([])
   })
 })
+
+import { loadKeysCmd } from './ps'
+
+describe('loadKeysCmd', () => {
+  it('loadKeysCmd quotes disabled names', () => {
+    expect(loadKeysCmd(['a', "b'c"])).toBe("$global:__pcDisabledPlugins = @('a', 'b''c'); . $__pcLoadKeys")
+    expect(loadKeysCmd([])).toBe('$global:__pcDisabledPlugins = @(); . $__pcLoadKeys')
+  })
+})

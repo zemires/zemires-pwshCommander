@@ -61,6 +61,8 @@ export const ACTION_TITLES: Record<string, string> = {
   editKeys: 'Edit key mappings and menu (keys.ps1)',
   viewDefaultKeys: 'View default key mappings and menu',
   reloadKeys: 'Reload key mappings and menu',
+  reloadPlugins: 'Reload plugins',
+  openPlugins: 'Open plugins folder',
   openConfig: 'Open config.json',
   root: 'Go to root',
   adminRun: 'Run as administrator… (Invoke-PcAdmin)',
@@ -77,6 +79,7 @@ export const ACTION_TITLES: Record<string, string> = {
   agentNewChat: 'Agent: new conversation',
   agentExplainError: 'Agent: explain the last error',
   agentSettings: 'Agent: settings (providers, keys, model)',
+  pluginSettings: 'Plugins: settings (enable, disable)',
   editAgentInstructions: 'Agent: edit my instructions (agent.md)',
   viewAgentInstructions: 'Agent: view default instructions',
 }
@@ -275,7 +278,10 @@ export function createActions(s: Store): Record<string, () => void> {
       if (p) s.viewPath(p, 'FileSystem', -1)
       else s.flash('The default keys.ps1 has not loaded yet')
     },
-    reloadKeys: () => void s.run('. $__pcLoadKeys', { kind: 'silent' }),
+    // Both reload keys.ps1 and the plugins, with the disabled plugins of the current config.
+    reloadKeys: () => void s.run(ps.loadKeysCmd(s.state.config.disabledPlugins), { kind: 'silent' }),
+    reloadPlugins: () => void s.run(ps.loadKeysCmd(s.state.config.disabledPlugins), { kind: 'silent' }),
+    openPlugins: () => void window.pc.openPlugins(),
     adminRun: () => s.typeToTerminal('Invoke-PcAdmin {  }\x1b[D\x1b[D'),
     stopAdmin: () => void s.run('Stop-PcAdmin'),
     checkUpdate: () => void s.checkUpdate(),
@@ -289,6 +295,10 @@ export function createActions(s: Store): Record<string, () => void> {
     agentDockBottom: () => s.setAgentDock('bottom'),
     agentNewChat: () => s.agentReset(),
     agentExplainError: () => s.agentExplainError(),
+    pluginSettings: () => {
+      s.settingsTab = 'plugins'
+      s.openDialog({ kind: 'settings', title: 'Settings' })
+    },
     agentSettings: () => {
       s.settingsTab = 'agent'
       s.openDialog({ kind: 'settings', title: 'Settings' })

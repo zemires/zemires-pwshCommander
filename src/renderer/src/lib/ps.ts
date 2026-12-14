@@ -227,3 +227,8 @@ export function viewerFindText(o: FindOptions): string {
 export function cmdLineToken(s: string): string {
   return /[\s'"`$&(){}[\];,|<>@#]/.test(s) ? q(s) : s
 }
+
+/** Reloads keys.ps1 and the plugins ("Reload key mappings", "Reload plugins") with these plugins turned off. */
+export function loadKeysCmd(disabled: string[]): string {
+  return `$global:__pcDisabledPlugins = @(${disabled.map(q).join(', ')}); . $__pcLoadKeys`
+}
