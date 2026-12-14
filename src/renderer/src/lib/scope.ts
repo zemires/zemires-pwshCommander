@@ -1,0 +1,85 @@
+// Scoped keys, commands and menu entries (-Provider / -Path in keys.ps1 and plugins): where each applies.
+import type { PcCommand, PcScope } from '@shared/protocol'
+
+/** Where the keys apply: the active panel's provider and folder, or the list popup's. */
+export interface KeyContext {
+  provider: string
+  path: string
+}
+
+const norm = (p: string): string => {
+  const s = p.replace(/\//g, '\\')
+  // Keep the root's separator on "C:\" and "Name:\" only as the bare drive, so "C:\" and "C:" compare equal.
+  return s.length > 1 && s.endsWith('\\') && !/^\\\\$/.test(s) ? s.replace(/\\+$/, '') : s
+}
+
+/** A PowerShell-like wildcard (* and ?, nothing else) as a whole-string, case-insensitive RegExp. */
+function wildcard(pattern: string): RegExp {
+  const body = [...norm(pattern)].map((c) => (c === '*' ? '.*' : c === '?' ? '.' : c.replace(/[.+^${}()|[\]\\]/g, '\\$&'))).join('')
+  return new RegExp(`^${body}$`, 'i')
+}
+
+/** The folder and every folder above it: C:\a\b, C:\a, C:. */
+function selfAndAbove(path: string): string[] {
+  const out: string[] = []
+  let p = norm(path)
+  for (;;) {
+    out.push(p)
+    const i = p.lastIndexOf('\\')
+    // Stop at a drive (C:, Name:) or a UNC share (\\server\share).
+    if (i <= 0 || /^\\\\[^\\]+\\[^\\]+$/.test(p)) break
+    p = p.slice(0, i)
+  }
+  return out
+}
+
+/** Whether an entry of this scope applies in the context. No scope, or empty lists, = everywhere. */
+export function scopeMatches(scope: PcScope | null | undefined, ctx: KeyContext): boolean {
+  if (!scope) return true
+  if (scope.provider.length > 0 && !scope.provider.some((p) => p.toLowerCase() === ctx.provider.toLowerCase())) return false
+  if (scope.path.length > 0) {
+    const folders = selfAndAbove(ctx.path)
+    if (!scope.path.some((pat) => folders.some((f) => wildcard(pat).test(f)))) return false
+  }
+  return true
+}
+
+const key = (s: PcScope | null | undefined): string =>
+  s && (s.provider.length > 0 || s.path.length > 0)
+    ? `${s.provider.map((p) => p.toLowerCase()).sort().join('|')}#${s.path.map((p) => norm(p).toLowerCase()).sort().join('|')}`
+    : ''
+
+/** The same scope (a later definition replaces or removes an earlier one only within it). */
+export function sameScope(a: PcScope | null | undefined, b: PcScope | null | undefined): boolean {
+  return key(a) === key(b)
+}
+
+const isScoped = (s: PcScope | null | undefined): boolean => key(s) !== ''
+
+/** The command a name runs in the context: the last matching scoped one, else the last unscoped one. */
+export function commandFor(commands: readonly PcCommand[], name: string, ctx: KeyContext): PcCommand | undefined {
+  const lower = name.toLowerCase()
+  let plain: PcCommand | undefined
+  let scoped: PcCommand | undefined
+  for (const c of commands) {
+    if (c.name.toLowerCase() !== lower) continue
+    if (!isScoped(c.scope)) plain = c
+    else if (scopeMatches(c.scope, ctx)) scoped = c
+  }
+  return scoped ?? plain
+}
+
+/** The commands available in the context (the palette), one per name, in definition order. */
+export function commandsFor(commands: readonly PcCommand[], ctx: KeyContext): PcCommand[] {
+  const seen = new Set<string>()
+  const out: PcCommand[] = []
+  for (const c of commands) {
+    const lower = c.name.toLowerCase()
+    if (seen.has(lower)) continue
+    const chosen = commandFor(commands, c.name, ctx)
+    if (!chosen) continue
+    seen.add(lower)
+    out.push(chosen)
+  }
+  return out
+}

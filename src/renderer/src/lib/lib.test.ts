@@ -38,6 +38,9 @@ import type { DriveInfo } from '@shared/protocol'
 import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from './scriptDrive'
 import { driveCopyCmd } from './ps'
 import { TOOLBAR_ICONS } from './toolbar'
+import type { PcCommand, PcScope } from '@shared/protocol'
+import { commandFor, commandsFor, type KeyContext, sameScope, scopeMatches } from './scope'
+import { keymapFor } from './keys'
 import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
 
 describe('drag and drop', () => {
@@ -922,6 +925,101 @@ describe('mergeConfig disabledPlugins', () => {
 })
 
 import { loadKeysCmd } from './ps'
+
+describe('scoped keys, commands and menu entries', () => {
+  const fs = (path: string): KeyContext => ({ provider: 'FileSystem', path })
+  const reg: KeyContext = { provider: 'Registry', path: 'HKCU:\\Software' }
+  const sc = (provider: string[], path: string[] = []): PcScope => ({ provider, path })
+
+  it('matches providers by name and paths as wildcards over the folder or a folder above it', () => {
+    expect(scopeMatches(undefined, reg)).toBe(true)
+    expect(scopeMatches(sc(['registry']), reg)).toBe(true)
+    expect(scopeMatches(sc(['FileSystem']), reg)).toBe(false)
+    const od = sc([], ['C:\\Users\\me\\OneDrive'])
+    expect(scopeMatches(od, fs('C:\\Users\\me\\OneDrive'))).toBe(true)
+    expect(scopeMatches(od, fs('c:\\users\\ME\\onedrive\\Docs\\x'))).toBe(true)
+    expect(scopeMatches(od, fs('C:\\Users\\me\\OneDrive2'))).toBe(false)
+    expect(scopeMatches(od, fs('C:\\Users\\me'))).toBe(false)
+    expect(scopeMatches(sc([], ['Bookmarks:\\']), { provider: 'PcScript', path: 'Bookmarks:\\Work' })).toBe(true)
+    expect(scopeMatches(sc([], ['Bookmarks:\\']), { provider: 'PcScript', path: 'Bookmarks:\\' })).toBe(true)
+    expect(scopeMatches(sc([], ['C:\\x\\*']), fs('C:\\x\\y\\z'))).toBe(true)
+    expect(scopeMatches(sc([], ['C:\\x\\*']), fs('C:\\x'))).toBe(false)
+    expect(scopeMatches(sc([], ['C:/a[1]/?']), fs('C:\\a[1]\\b\\c'))).toBe(true)
+    expect(scopeMatches(sc([], ['C:\\']), fs('C:\\a'))).toBe(true)
+    expect(scopeMatches(sc([], ['\\\\srv\\share']), fs('\\\\srv\\share\\d'))).toBe(true)
+    expect(scopeMatches(sc([], ['*\\OneDrive*']), fs('D:\\OneDrive - Work\\a'))).toBe(true)
+    // Both given: both must match.
+    expect(scopeMatches(sc(['Registry'], ['C:\\']), fs('C:\\a'))).toBe(false)
+    expect(scopeMatches(sc(['FileSystem'], ['C:\\']), fs('C:\\a'))).toBe(true)
+  })
+
+  it('compares scopes case-insensitively and in any order', () => {
+    expect(sameScope(undefined, undefined)).toBe(true)
+    expect(sameScope(sc(['A', 'b']), sc(['B', 'a']))).toBe(true)
+    expect(sameScope(sc([], ['C:\\x\\']), sc([], ['c:/X']))).toBe(true)
+    expect(sameScope(sc(['A']), undefined)).toBe(false)
+  })
+
+  it('lets matching scoped keys win over unscoped ones, and keeps them out of other panels', () => {
+    const km = keymapFromDef([
+      { chord: 'F4', action: 'edit' },
+      { chord: 'F4', action: 'view', scope: sc(['Registry']), title: 'Look' },
+      { chord: 'Ctrl+K', script: 'kill', scope: sc(['PcScript'], ['Proc:\\']), title: 'Kill' },
+      { chord: 'F4', action: 'copy', scope: sc(['registry']) },
+    ])
+    const inReg = keymapFor(km, reg)
+    expect(inReg.map.get('F4')).toBe('copy')
+    expect(inReg.titles.get('F4')).toBeUndefined()
+    expect(inReg.map.get('Ctrl+K')).toBeUndefined()
+    const inProc = keymapFor(km, { provider: 'PcScript', path: 'Proc:\\1234' })
+    expect(inProc.map.get('F4')).toBe('edit')
+    expect(inProc.map.get('Ctrl+K')).toMatch(/^ps:/)
+    expect(inProc.titles.get('Ctrl+K')).toBe('Kill')
+    expect(keymapFor(km, fs('C:\\')).map.get('Ctrl+K')).toBeUndefined()
+  })
+
+  it('removes a key only within its own scope', () => {
+    const km = keymapFromDef([
+      { chord: 'F8', action: 'delete' },
+      { chord: 'F8', script: 'kill', scope: sc(['PcScript']) },
+      { chord: 'F8', remove: true },
+    ])
+    expect(keymapFor(km, fs('C:\\')).map.get('F8')).toBeUndefined()
+    expect(keymapFor(km, { provider: 'PcScript', path: 'Proc:\\' }).map.get('F8')).toMatch(/^ps:/)
+    const km2 = keymapFromDef([
+      { chord: 'F8', action: 'delete' },
+      { chord: 'F8', script: 'kill', scope: sc(['PcScript']) },
+      { chord: 'F8', remove: true, scope: sc(['pcscript']) },
+    ])
+    expect(keymapFor(km2, { provider: 'PcScript', path: 'Proc:\\' }).map.get('F8')).toBe('delete')
+  })
+
+  it('picks the scoped command of a name where it applies, else the unscoped one', () => {
+    const cmds: PcCommand[] = [
+      { name: 'open', script: 'a' },
+      { name: 'Open', script: 'b', scope: sc(['Registry']) },
+      { name: 'only-reg', script: 'c', scope: sc(['Registry']) },
+    ]
+    expect(commandFor(cmds, 'open', reg)?.script).toBe('b')
+    expect(commandFor(cmds, 'open', fs('C:\\'))?.script).toBe('a')
+    expect(commandFor(cmds, 'only-reg', fs('C:\\'))).toBeUndefined()
+    expect(commandsFor(cmds, reg).map((c) => c.script)).toEqual(['b', 'c'])
+    expect(commandsFor(cmds, fs('C:\\')).map((c) => c.script)).toEqual(['a'])
+  })
+
+  it('shows scoped menu entries only where they apply, in place of an unscoped entry of that title', () => {
+    const file: Entry = { n: 'a.txt', d: false, s: 1, m: 0, a: '' }
+    const defs: PcMenuItem[] = [
+      { title: 'Open', action: 'open' },
+      { separator: true },
+      { title: 'Kill', script: 'k', scope: sc(['PcScript']) },
+      { title: 'open', script: 'o', scope: sc(['PcScript']) },
+    ]
+    expect(menuFor(defs, [file], fs('C:\\')).map((m) => m.title)).toEqual(['Open'])
+    expect(menuFor(defs, [file]).map((m) => m.title)).toEqual(['Open'])
+    expect(menuFor(defs, [file], { provider: 'PcScript', path: 'Proc:\\' }).map((m) => m.title ?? '-')).toEqual(['Kill', 'open'])
+  })
+})
 
 describe('plugin drives in the renderer', () => {
   const drive = (name: string, provider: string, extra: Partial<DriveInfo> = {}): DriveInfo => ({
