@@ -1702,6 +1702,45 @@ describe('plugins', () => {
   })
 
   // docs/plugins.md walks through this plugin: it must load cleanly and do what the text says.
+  describe('scoped keys', () => {
+    it('sends -Provider and -Path as a scope; replaces and removes only within the same scope', async () => {
+      const dir = makePlugin(userDir, 'Scoped', {}, [
+        "Set-PcKey F4 view -Provider Registry -Title Look",
+        "Set-PcKey F4 view -Provider registry -Title Look2",
+        "Set-PcKey F4 edit -Path 'C:\\x\\*'",
+        "Remove-PcKey F4 -Path 'C:\\x\\*'",
+        'Add-PcCommand scoped-cmd { 1 }',
+        'Add-PcCommand scoped-cmd { 2 } -Provider PcScript -Path Demo:\\',
+        "Add-PcMenuItem 'Open' view -Provider Registry",
+        "Add-PcMenuItem 'Scoped only' view -Path 'Demo:\\'",
+        "Remove-PcMenuItem 'Scoped only' -Path 'demo:\\'",
+      ])
+      try {
+        const { def } = await reload()
+        expect(def.errors.filter((e) => e.includes('Scoped'))).toEqual([])
+        const f4 = def.keys.filter((k) => k.chord === 'F4' && k.scope)
+        // Keys are sent in order, scoped like unscoped: the app lets a later key of the same chord and scope win.
+        expect(f4).toEqual([
+          expect.objectContaining({ action: 'view', title: 'Look', scope: { provider: ['Registry'], path: [] } }),
+          expect.objectContaining({ action: 'view', title: 'Look2', scope: { provider: ['registry'], path: [] } }),
+          expect.objectContaining({ action: 'edit', scope: { provider: [], path: ['C:\\x\\*'] } }),
+          expect.objectContaining({ remove: true, scope: { provider: [], path: ['C:\\x\\*'] } }),
+        ])
+        const cmds = def.commands.filter((c) => c.name === 'scoped-cmd')
+        expect(cmds.map((c) => [c.script, c.scope ?? null])).toEqual([
+          ['1', null],
+          ['2', { provider: ['PcScript'], path: ['Demo:\\'] }],
+        ])
+        const open = def.menu.filter((m) => m.title === 'Open')
+        expect(open.map((m) => m.scope ?? null)).toEqual([null, { provider: ['Registry'], path: [] }])
+        expect(def.menu.some((m) => m.title === 'Scoped only')).toBe(false)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 30000)
+  })
+
   describe('documented sample plugin', () => {
     const sample = resolve(__dirname, '../../docs/plugin-sample/Checksums')
 

@@ -161,10 +161,21 @@ export interface PcBinding {
   terminal?: boolean
 }
 
+/**
+ * -Provider / -Path of a key, command or menu entry: it applies only where the active panel (or the list
+ * popup) has one of the providers and a folder matching one of the path wildcards (or below it). An empty
+ * list does not restrict.
+ */
+export interface PcScope {
+  provider: string[]
+  path: string[]
+}
+
 export interface PcKey extends PcBinding {
   chord: string
   /** Remove-PcKey: unbinds the chord (a default binding, usually). */
   remove?: boolean
+  scope?: PcScope
 }
 
 /** Add-PcCommand (script) or Add-PcPrompt (prompt). */
@@ -176,6 +187,7 @@ export interface PcCommand {
   edit?: boolean
   silent?: boolean
   terminal?: boolean
+  scope?: PcScope
 }
 
 export interface PcMenuItem extends PcBinding {
@@ -183,6 +195,7 @@ export interface PcMenuItem extends PcBinding {
   /** Lower-case extensions without dot; [] = any. */
   ext?: string[]
   target?: 'all' | 'file' | 'dir'
+  scope?: PcScope
 }
 
 /** Add-PcToolbarItem: a button in the title bar's toolbar. */
