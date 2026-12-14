@@ -57,7 +57,12 @@ internal sealed class Lister : IDisposable
 
     private readonly InitialSessionState _iss;
     private readonly object _poolLock = new();
-    private Pool _current;
+    private readonly object _openLock = new();
+    /// <summary>Null until the plugins are known (<see cref="Ready"/>): the first pool loads them.</summary>
+    private Pool? _current;
+    private readonly ManualResetEventSlim _ready = new(false);
+    /// <summary>How long a request waits for the plugins before a pool opens without them (init.ps1 failed early).</summary>
+    private static readonly TimeSpan WaitForPlugins = TimeSpan.FromSeconds(15);
 
     /// <summary>A runspace pool and the number of requests using it, so a replaced pool closes once they end.</summary>
     private sealed class Pool(RunspacePool runspaces)
@@ -82,7 +87,27 @@ internal sealed class Lister : IDisposable
         var pool = Path.Combine(Path.GetDirectoryName(typeof(Lister).Assembly.Location)!, "pool.ps1");
         if (File.Exists(pool)) iss.StartupScripts.Add(pool);
         _iss = iss;
-        _current = Open();
+    }
+
+    /// <summary>
+    /// The plugins are known (Plugins.Publish, nothing changed): opens the first pool if there is none, and lets
+    /// the requests waiting for it go. Requests before this wait, so a panel restored to a plugin drive lists.
+    /// </summary>
+    public void Ready()
+    {
+        EnsurePool();
+        _ready.Set();
+    }
+
+    private void EnsurePool()
+    {
+        lock (_poolLock) if (_current is not null) return;
+        lock (_openLock)
+        {
+            lock (_poolLock) if (_current is not null) return;
+            var p = Open();
+            lock (_poolLock) _current = p;
+        }
     }
 
     private Pool Open()
@@ -100,25 +125,43 @@ internal sealed class Lister : IDisposable
     /// </summary>
     public void Reload()
     {
-        var fresh = Open();
-        Pool old;
-        lock (_poolLock)
+        Pool? old;
+        lock (_openLock)
         {
-            old = _current;
-            _current = fresh;
-            old.Retired = true;
-            if (old.Users > 0) return;
+            var fresh = Open();
+            lock (_poolLock)
+            {
+                old = _current;
+                _current = fresh;
+                if (old is not null)
+                {
+                    old.Retired = true;
+                    if (old.Users > 0) old = null;
+                }
+            }
         }
-        old.Runspaces.Dispose();
+        _ready.Set();
+        old?.Runspaces.Dispose();
     }
 
-    /// <summary>The current pool, counted as in use until the returned scope is disposed.</summary>
+    /// <summary>
+    /// The current pool, counted as in use until the returned scope is disposed. Waits for the plugins first
+    /// (see <see cref="Ready"/>); a replaced pool goes on serving until its successor is installed.
+    /// </summary>
     private Lease Take()
     {
-        lock (_poolLock)
+        _ready.Wait(WaitForPlugins);
+        for (;;)
         {
-            _current.Users++;
-            return new Lease(this, _current);
+            lock (_poolLock)
+            {
+                if (_current is { } p)
+                {
+                    p.Users++;
+                    return new Lease(this, p);
+                }
+            }
+            EnsurePool();
         }
     }
 
@@ -342,7 +385,7 @@ internal sealed class Lister : IDisposable
 
     public void Dispose()
     {
-        lock (_poolLock) _current.Runspaces.Dispose();
+        lock (_poolLock) _current?.Runspaces.Dispose();
     }
 }
 

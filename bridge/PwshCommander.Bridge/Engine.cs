@@ -375,6 +375,13 @@ public static class Engine
     /// The plugins changed: the listing pool is replaced by one whose runspaces load them. Off the pipeline thread,
     /// so opening the new pool does not hold up the prompt.
     /// </summary>
+    /// <summary>The plugins are published and unchanged: the listing pool may open (off the pipeline thread).</summary>
+    internal static void ListerReady() => ThreadPool.QueueUserWorkItem(_ =>
+    {
+        try { _lister?.Ready(); }
+        catch (Exception ex) { _pipe?.TrySend(new { t = "log", level = "error", message = "Opening the listing pool failed: " + ex.Message }); }
+    });
+
     internal static void ReloadLister() => ThreadPool.QueueUserWorkItem(_ =>
     {
         try { _lister?.Reload(); }

@@ -1400,6 +1400,21 @@ describe('plugins', () => {
       : []
 
   describe('listing pool', () => {
+    it('lists a plugin drive asked for right after start (a panel restored to it)', async () => {
+      const shipped = join(root, 'early-shipped')
+      makePlugin(shipped, 'Early', {}, ["Register-PcDrive Early -List { param($Path) [pscustomobject]@{ Name = 'one' } }"])
+      const e = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30, shippedPluginsPath: shipped, pluginsPath: join(root, 'early-none') })
+      try {
+        const hello = waitFor(e, 'hello', 30000)
+        await e.start()
+        await hello
+        const listing = (await e.request('list', { path: 'Early:\\' })) as Listing
+        expect(listing.items.map((i) => i.n)).toEqual(['one'])
+      } finally {
+        e.dispose()
+      }
+    }, 40000)
+
     it('loads plugins in pool runspaces', async () => {
       // The pool is replaced in the background after the plugins load: wait for its runspace.
       const here = (): string[][] =>

@@ -83,6 +83,8 @@ public static class Plugins
             if (AdminClient.Running) AdminClient.Stop();
             Engine.ReloadLister();
         }
+        // The first pool opens once the plugins are known (and listings wait for it).
+        else Engine.ListerReady();
         Engine.SendPlugins(list);
     }
 
