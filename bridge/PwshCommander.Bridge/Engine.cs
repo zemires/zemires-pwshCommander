@@ -140,6 +140,13 @@ public static class Engine
             var script = Str(m, "script");
             return Background(() => AgentOps.CheckScript(script));
         },
+        // Show-PcDialog: the preview in the background lane, and Cancel. OK is a main-lane request (HandleRequest).
+        ["dialogPreview"] = m =>
+        {
+            var args = m.Clone();
+            return Background(() => Dialogs.Preview(_lister!, args));
+        },
+        ["dialogClose"] = m => Task.FromResult<object?>(Dialogs.Close(Str(m, "dialog"))),
     };
 
     /// <summary>Requests for the main runspace: queued for the pipeline thread, which replies (init.ps1, EnterReadLine).</summary>
@@ -160,6 +167,25 @@ public static class Engine
         catch (Exception ex)
         {
             Reply(id, false, null, ex.Message);
+            return;
+        }
+
+        // OK of a Show-PcDialog: its -Command builds the text in the background lane; the text is then typed like a
+        // `run` request with this id, so the reply comes with the next prompt.
+        if (op == "dialogOk")
+        {
+            var args = m.Clone();
+            Task.Run(() =>
+            {
+                string text;
+                try { text = Dialogs.Command(_lister!, args); }
+                catch (Exception ex)
+                {
+                    Reply(id, false, null, ErrorMessage(ex.InnerException ?? ex));
+                    return;
+                }
+                Enqueue(new MainRequest { Id = id, Kind = "typed", Script = text });
+            });
             return;
         }
 

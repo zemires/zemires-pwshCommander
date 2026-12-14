@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, DriveInfo, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
+import type { BridgeEvent, DialogEvent, DriveInfo, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
 import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
 import * as ps from '../renderer/src/lib/ps'
 import { toolbarIconError } from '../renderer/src/lib/toolbar'
@@ -1826,6 +1826,117 @@ describe('plugins', () => {
         rmSync(dir, { recursive: true, force: true })
         await reload()
       }
+    }, 30000)
+  })
+
+  describe('dialogs', () => {
+    let dlgDir: string
+    /** Runs Show-PcDialog (silently) and resolves with the dialog event it sends. */
+    async function show(script: string): Promise<DialogEvent> {
+      const ev = waitFor(s, 'dialog')
+      await s.request('run', { kind: 'silent', script })
+      return ev
+    }
+    const fieldsAB = "@{Name='A'},@{Name='Suffix';Default='!'}"
+
+    beforeAll(async () => {
+      dlgDir = makePlugin(userDir, 'Dlg', {}, [
+        // Used by previews and commands: they run in the pool, which loads the plugin too.
+        "function Get-PcDlgRows($Values, $Items) { foreach ($i in $Items) { [pscustomobject]@{ Old = \"$i\"; New = \"$i\".ToUpper() + $Values.Suffix } } }",
+      ])
+      await reload()
+      // The pool is replaced in the background: wait until it has the plugin's function.
+      for (let i = 0; i < 100; i++) {
+        const d = await show(`Show-PcDialog -Title W -Fields @{Name='A'} -Preview { Get-Command Get-PcDlgRows } -Command { 'x' }`)
+        try {
+          await s.request('dialogPreview', { dialog: d.id, values: { A: '' } })
+          await s.request('dialogClose', { dialog: d.id })
+          break
+        } catch {
+          await s.request('dialogClose', { dialog: d.id })
+          await new Promise((r) => setTimeout(r, 100))
+        }
+      }
+    }, 60000)
+
+    afterAll(async () => {
+      rmSync(dlgDir, { recursive: true, force: true })
+      await reload()
+    })
+
+    it('sends the form and returns at once', async () => {
+      const d = await show(
+        "Show-PcDialog -Title 'T' -Fields @{Name='A'},@{Name='B';Type='bool';Default=$true},@{Name='C';Type='Choice';Options='x','y'},@{Name='N';Type='number';Min=1;Max=9;Default=3},@{Name='P';Type='Path';Folder=$true;Label='&Folder'},@{Name='M';Type='Multiline'} -Command { 'x' } -Items 'one'",
+      )
+      expect(d).toMatchObject({ title: 'T', preview: false, job: false, ok: 'OK' })
+      expect(d.id).toMatch(/\S/)
+      expect(d.fields).toEqual([
+        { name: 'A', label: 'A', type: 'text', default: '' },
+        { name: 'B', label: 'B', type: 'bool', default: true },
+        { name: 'C', label: 'C', type: 'choice', default: 'x', options: ['x', 'y'] },
+        { name: 'N', label: 'N', type: 'number', default: 3, min: 1, max: 9 },
+        { name: 'P', label: '&Folder', type: 'path', default: '', folder: true },
+        { name: 'M', label: 'M', type: 'multiline', default: '' },
+      ])
+      const job = await show(`Show-PcDialog -Title J -Fields @{Name='A'} -Preview { 1 } -Command { 'x' } -Job -OkLabel 'Rename'`)
+      expect(job).toMatchObject({ preview: true, job: true, ok: 'Rename' })
+      await s.request('dialogClose', { dialog: d.id })
+      await s.request('dialogClose', { dialog: job.id })
+    }, 30000)
+
+    it('refuses bad fields', async () => {
+      const err = (fields: string): Promise<string> =>
+        evaluate(`try { Show-PcDialog -Title T -Fields ${fields} -Command { 'x' }; 'none' } catch { $_.Exception.Message }`)
+      expect(await err("@{Label='x'}")).toMatch(/Name/)
+      expect(await err("@{Name='A'},@{Name='a'}")).toMatch(/'a'.*twice|twice.*'a'/i)
+      expect(await err("@{Name='A';Type='Slider'}")).toMatch(/'A'.*Slider|Slider.*'A'/)
+      expect(await err("@{Name='A';Type='Choice'}")).toMatch(/'A'.*Options/)
+    }, 30000)
+
+    it('previews in the pool with plugin functions, values and items', async () => {
+      const d = await show(`Show-PcDialog -Title P -Fields ${fieldsAB} -Preview { param($Values, $Items) Get-PcDlgRows $Values $Items } -Command { 'x' } -Items 'ab','cd'`)
+      try {
+        expect(await s.request('dialogPreview', { dialog: d.id, values: { A: '', Suffix: '?' } })).toEqual({
+          columns: ['Old', 'New'],
+          rows: [
+            ['ab', 'AB?'],
+            ['cd', 'CD?'],
+          ],
+          more: false,
+        })
+        // The main session's variables are not there: only the plugin's functions and the parameters.
+        const strings = await show(`$global:pcDlgSecret = 'main'; Show-PcDialog -Title S -Fields @{Name='A'} -Preview { param($Values) "v=$($Values.a)"; "secret=$global:pcDlgSecret"; $Values.GetType().Name } -Command { 'x' }`)
+        expect(await s.request('dialogPreview', { dialog: strings.id, values: { A: 'z' } })).toEqual({ columns: ['Value'], rows: [['v=z'], ['secret='], ['Hashtable']], more: false })
+        const many = await show(`Show-PcDialog -Title M -Fields @{Name='A'} -Preview { 1..250 } -Command { 'x' }`)
+        const r = await s.request('dialogPreview', { dialog: many.id, values: { A: '' } })
+        expect(r.rows).toHaveLength(200)
+        expect(r.more).toBe(true)
+        const bad = await show(`Show-PcDialog -Title B -Fields @{Name='A'} -Preview { throw 'no preview here' } -Command { 'x' }`)
+        await expect(s.request('dialogPreview', { dialog: bad.id, values: { A: '' } })).rejects.toThrow(/no preview here/)
+        for (const x of [strings, many, bad]) await s.request('dialogClose', { dialog: x.id })
+      } finally {
+        await s.request('dialogClose', { dialog: d.id })
+      }
+    }, 60000)
+
+    it('types the command on OK, with the values typed per field', async () => {
+      const out = join(root, 'dlg-ok.txt')
+      const d = await show(
+        `Show-PcDialog -Title O -Fields @{Name='A'},@{Name='B';Type='Bool'},@{Name='N';Type='Number'} -Command { param($Values, $Items, $AsJob) "Set-Content -LiteralPath ${q(out)} -Value '$($Values.A) $($Values.B.GetType().Name) $($Values.N.GetType().Name) $AsJob'" } -Job`,
+      )
+      const reply = await s.request('dialogOk', { dialog: d.id, values: { A: 'hello', B: true, N: 2 }, asJob: true })
+      expect(reply?.success).toBe(true)
+      expect(readFileSync(out, 'utf8').trim()).toBe('hello Boolean Double True')
+      expect(await evaluate('(Get-History -Count 1).CommandLine')).toContain('Set-Content -LiteralPath')
+      await expect(s.request('dialogPreview', { dialog: d.id, values: { A: '' } })).rejects.toThrow(/no dialog/i)
+      const empty = await show(`Show-PcDialog -Title E -Fields @{Name='A'} -Command { }`)
+      await expect(s.request('dialogOk', { dialog: empty.id, values: { A: '' } })).rejects.toThrow(/empty/)
+    }, 60000)
+
+    it('forgets a closed dialog', async () => {
+      const d = await show(`Show-PcDialog -Title C -Fields @{Name='A'} -Preview { 1 } -Command { 'x' }`)
+      await s.request('dialogClose', { dialog: d.id })
+      await expect(s.request('dialogPreview', { dialog: d.id, values: { A: '' } })).rejects.toThrow(/no dialog/i)
     }, 30000)
   })
 

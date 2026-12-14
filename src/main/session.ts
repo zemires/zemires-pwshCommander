@@ -41,6 +41,7 @@ export const DEFAULT_REQUEST_TIMEOUT = 30_000
  */
 export const REQUEST_TIMEOUTS: Partial<Record<BridgeOp, number | null>> = {
   run: null,
+  dialogOk: null,
   cd: null,
   shellMenu: null,
   // A Network: listing waits for the first scan (up to 60 s); shares and zips on slow links.

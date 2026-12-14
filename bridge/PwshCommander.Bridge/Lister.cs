@@ -192,7 +192,7 @@ internal sealed class Lister : IDisposable
     /// Runs whatever <paramref name="build"/> adds, in the pool; throws the first error when there is no output.
     /// Past <paramref name="timeout"/> the pipeline is stopped, so it gives its runspace back to the listings.
     /// </summary>
-    internal Collection<PSObject> Invoke(Action<PowerShell> build, TimeSpan timeout)
+    internal Collection<PSObject> Invoke(Action<PowerShell> build, TimeSpan timeout, string? stopped = null)
     {
         using var lease = Take();
         using var ps = PowerShell.Create();
@@ -203,7 +203,7 @@ internal sealed class Lister : IDisposable
         if (!run.AsyncWaitHandle.WaitOne(timeout))
         {
             ps.Stop();
-            throw new TimeoutException($"The search was stopped after {timeout.TotalSeconds:0.#} s: narrow it (folders, names, depth).");
+            throw new TimeoutException(stopped ?? $"The search was stopped after {timeout.TotalSeconds:0.#} s: narrow it (folders, names, depth).");
         }
         ps.EndInvoke(run);
         var result = new Collection<PSObject>(output.ToList());

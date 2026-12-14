@@ -286,6 +286,56 @@ export interface BridgeOps {
    * findings: errors block the script, warnings show on its card.
    */
   checkScript: { args: { script: string }; reply: { errors: ScriptIssue[]; warnings: ScriptIssue[]; analyzer: boolean; tags: string[] } }
+  /** A Show-PcDialog preview (dialog: the event's id; not id, which is the request's): its -Preview runs in the background lane with the values (stopped after 10 s). */
+  dialogPreview: { args: { dialog: string; values: PcDialogValues }; reply: DialogPreview }
+  /**
+   * OK: the dialog's -Command builds the text in the background lane, which is then typed in the session like
+   * `run` (the reply comes with the next prompt). The dialog is gone afterwards.
+   */
+  dialogOk: { args: { dialog: string; values: PcDialogValues; asJob?: boolean }; reply: { success?: boolean; denied?: boolean } | null }
+  /** The dialog was cancelled: forget it. */
+  dialogClose: { args: { dialog: string }; reply: Record<string, never> }
+}
+
+export type PcDialogFieldType = 'text' | 'bool' | 'choice' | 'number' | 'path' | 'multiline'
+
+/** A Show-PcDialog field, normalized by the bridge (label defaults to the name, type to text). */
+export interface PcDialogField {
+  name: string
+  label: string
+  type: PcDialogFieldType
+  default: string | number | boolean | null
+  /** Choice: the options, in order. */
+  options?: string[]
+  /** Number: bounds. */
+  min?: number
+  max?: number
+  /** Path: browse for a folder instead of a file. */
+  folder?: boolean
+}
+
+/** A dialog's values by field name: text, path, multiline and choice as strings, bool, number. */
+export type PcDialogValues = Record<string, string | number | boolean>
+
+/** A preview's rows as text: at most 200 rows (more = there were more) and 8 columns. */
+export interface DialogPreview {
+  columns: string[]
+  rows: string[][]
+  more: boolean
+}
+
+/** A plugin's form (Show-PcDialog): the app shows it; preview, OK and close go back to the session that sent it. */
+export interface DialogEvent {
+  t: 'dialog'
+  id: string
+  title: string
+  fields: PcDialogField[]
+  /** It has a -Preview. */
+  preview: boolean
+  /** Shift+Enter runs it as a job (-Job). */
+  job: boolean
+  /** The OK button's label. */
+  ok: string
 }
 
 /** A parse error or analyzer finding; line and column count from 1. */
@@ -396,6 +446,7 @@ export type BridgeEvent =
   | { t: 'log'; level: string; message: string }
   /** A network scan (NetworkProvider) found other computers than before: panels on Network:\ reload. */
   | { t: 'network' }
+  | DialogEvent
   /** An operation waits for "overwrite this existing item?". */
   | OverwriteEvent
   /** The question was withdrawn (the command was stopped): close its dialog. */
