@@ -1375,6 +1375,8 @@ describe('plugins', () => {
     makePlugin(userDir, 'Broken', {}, ['function Get-PcBroken { 1 }', "throw 'boom'", 'Set-PcKey Ctrl+Banana copy', 'Add-PcCommand afterBoom { 1 }'])
     process.env.PWSHCMD_SHIPPED_PLUGINS = shippedDir
     process.env.PWSHCMD_PLUGINS = userDir
+    // Invoke-PcAdmin starts its helper without a UAC prompt.
+    process.env.PWSHCMD_ADMIN_NOELEVATE = '1'
     s = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30 })
     s.on('data', (d: string) => (out += d))
     s.on('event', (e: BridgeEvent) => {
@@ -1431,6 +1433,35 @@ describe('plugins', () => {
       await reload()
       expect((await listing).items.length).toBe(4000)
       expect((await s.request('list', { path: root })).items.length).toBeGreaterThan(0)
+    }, 60000)
+  })
+
+  describe('administrator helper', () => {
+    it('loads plugins in the admin helper', async () => {
+      const before = probeLoads().length
+      const r = await s.request('run', { kind: 'typed', script: 'Invoke-PcAdmin { Get-Command Get-PcSample -ErrorAction Stop | Out-Null; "admin-ok" }' })
+      expect(r?.success).toBe(true)
+      const added = probeLoads().slice(before).map((l) => Number(l.split(' ')[0]))
+      expect(added.some((pid) => pid !== sessionPid)).toBe(true)
+      await s.request('run', { kind: 'typed', script: 'Stop-PcAdmin' })
+    }, 60000)
+
+    it('a reload that changes the loaded plugins ends the helper; one that does not keeps it', async () => {
+      const started = waitFor(s, 'admin', 30000)
+      expect((await s.request('run', { kind: 'typed', script: 'Invoke-PcAdmin { 1 }' }))?.success).toBe(true)
+      expect((await started).running).toBe(true)
+      let ended = false
+      const on = (e: BridgeEvent): void => {
+        if (e.t === 'admin' && !e.running) ended = true
+      }
+      s.on('event', on)
+      await reload()
+      expect(ended).toBe(false)
+      const stop = waitFor(s, 'admin')
+      await reload(['Probe'])
+      expect((await stop).running).toBe(false)
+      s.off('event', on)
+      await reload()
     }, 60000)
   })
 

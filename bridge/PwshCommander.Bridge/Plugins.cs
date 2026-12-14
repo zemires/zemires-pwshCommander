@@ -66,13 +66,40 @@ public static class Plugins
     /// <summary>Called by the main session after it discovered the plugins it loads.</summary>
     public static void Publish(PluginInfo[] list, string? shippedDir, string? userDir, string[]? disabled, string? appVersion)
     {
+        bool changed;
         lock (Lock)
         {
+            changed = !Loaded(_current).SequenceEqual(Loaded(list));
             _current = list;
             _options = (shippedDir, userDir, disabled ?? [], appVersion);
         }
+        // A running administrator helper keeps the plugins it started with: end it when they change, so the next
+        // Invoke-PcAdmin starts one with the new set.
+        if (changed && AdminClient.Running) AdminClient.Stop();
         Engine.ReloadLister();
         Engine.SendPlugins(list);
+    }
+
+    private static IEnumerable<string> Loaded(PluginInfo[] list) =>
+        list.Where(p => p.Status == "ok").Select(p => p.Dir.ToLowerInvariant() + "|" + p.Version);
+
+    /// <summary>
+    /// PowerShell for the administrator helper's start: the DSL, the loader and the plugins of the folders and
+    /// disabled list the main session used last (the helper is another process, so it discovers them itself).
+    /// </summary>
+    public static string AdminBootstrap()
+    {
+        var o = Options;
+        var dir = Path.GetDirectoryName(typeof(Plugins).Assembly.Location)!;
+        string Lit(string? s) => s is null ? "$null" : Engine.Quote(s);
+        var disabled = string.Join(", ", o.Disabled.Select(Engine.Quote));
+        return $". {Engine.Quote(Path.Combine(dir, "dsl.ps1"))}; . {Engine.Quote(Path.Combine(dir, "plugins.ps1"))}; Reset-PcKeys; " +
+               $"try {{ Import-PcPlugins ([PwshCommander.Bridge.Plugins]::Discover({Lit(o.Shipped)}, {Lit(o.User)}, @({disabled}), {Lit(o.AppVersion)})) }} catch {{ }}";
+    }
+
+    private static (string? Shipped, string? User, string[] Disabled, string? AppVersion) Options
+    {
+        get { lock (Lock) return _options; }
     }
 
     private static List<PluginInfo> Scan(string? root, string source, HashSet<string> off, Version? app)

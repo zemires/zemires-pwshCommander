@@ -63,7 +63,8 @@ internal static class AdminClient
             {
                 var dll = typeof(AdminClient).Assembly.Location;
                 var helpers = Path.Combine(Path.GetDirectoryName(dll)!, "helpers.ps1");
-                var script = $"Import-Module {Engine.Quote(dll)}; . {Engine.Quote(helpers)}; [PwshCommander.Bridge.AdminHost]::Serve({Engine.Quote(name)}, {Environment.ProcessId}, $ExecutionContext.SessionState, $Host)";
+                // Plugins load too (minus disabledPlugins), so plugin functions work elevated.
+                var script = $"Import-Module {Engine.Quote(dll)}; . {Engine.Quote(helpers)}; {Plugins.AdminBootstrap()}; [PwshCommander.Bridge.AdminHost]::Serve({Engine.Quote(name)}, {Environment.ProcessId}, $ExecutionContext.SessionState, $Host)";
                 var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
                 // Tests run the same path without a UAC prompt.
                 var elevate = Environment.GetEnvironmentVariable("PWSHCMD_ADMIN_NOELEVATE") != "1";
