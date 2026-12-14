@@ -16,7 +16,8 @@ takes PowerShell.
 - [Sample: the GitStatus column](#sample-the-gitstatus-column)
 - [Problems and troubleshooting](#problems-and-troubleshooting)
 - [Security](#security)
-- [Coming in later versions](#coming-in-later-versions)
+- [Sharing a plugin](#sharing-a-plugin)
+- [ApiVersion 1](#apiversion-1)
 
 ## Quick start
 
@@ -400,7 +401,7 @@ Show-PcDialog -Title 'Rename with pattern' -OkLabel 'Rename' -Fields @(
 ```powershell
 $found | Show-PcList -Title 'Large logs' -Actions @(
     @{ Key = 'Del'; Title = 'Recycle'; Command = { Remove-ItemToRecycleBin -LiteralPath $selPaths }; Drop = $true }
-    @{ Key = 'Ctrl+K'; Title = 'Compress'; Command = { Compress-PcArchive -LiteralPath $selPaths -Destination logs.zip } }
+    @{ Key = 'Ctrl+K'; Title = 'Compress'; Command = { Compress-PcArchive -LiteralPath $selPaths -DestinationPath logs.zip } }
     @{ Key = 'F2'; Title = 'Select all'; Command = 'selectAll' }
 )
 ```
@@ -479,9 +480,9 @@ Path         : C:\Users\me\src\Checksums
 Status       : ok
 Problems     : {}
 Keys         : {Ctrl+Shift+H}
-Commands     : {checksums, verifyChecksums}
-MenuItems    : {Checksums…}
-ToolbarItems : {}
+Commands     : {checksums-show, checksums-copy, checksums-verify}
+MenuItems    : {Checksum (SHA256), Verify checksums}
+ToolbarItems : {Checksums}
 Drives       : {}
 Columns      : {}
 ```
@@ -492,9 +493,12 @@ Columns      : {}
   the app would skip gets `Status` `skipped` and the reason as its one problem. Disabled plugins are not checked
   for, since the folder is not in a plugins folder.
 - Then its assemblies and entry script load, statement by statement, in a runspace of its own: a clean one, like a
-  listing runspace (the bridge's cmdlets, no profile, none of your session's functions, no other plugin). Every
-  problem the app would report is in `Problems`, with its file and line, and each is also written as a warning.
-- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives` and `Columns` list what it adds. Nothing reaches the
+  listing runspace (the bridge's cmdlets, no profile, none of your session's functions, no other plugin), after the
+  app's default key mappings, so `-Before`/`-After` can name a default entry (your own keys.ps1 is not loaded).
+  Every problem the app would report is in `Problems`, with its file and line, and each is also written as a
+  warning.
+- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives` and `Columns` list what it adds or replaces (removals are
+  not listed). Nothing reaches the
   app: drives exist only in that runspace, columns are only listed, and an event the plugin sends while loading (a
   `New-PcSession` or `Show-PcList` at the top level) is a problem instead.
 - A folder without `plugin.psd1` is an error.
@@ -616,6 +620,9 @@ problem, and the first one flashes in the status bar. They name the plugin, its 
 After you edit a plugin's files, run **Reload plugins**. The listing pool and the administrator helper pick up the
 change too.
 
+To see every problem at once, without reloading the app, run
+[`Test-PcPlugin <folder>`](#checking-a-plugin-test-pcplugin) in its terminal.
+
 ## Security
 
 A plugin is PowerShell code that runs with your rights, and elevated in the administrator helper when you use
@@ -624,8 +631,32 @@ loading a plugin. It does refuse plugins with downloaded files until you unblock
 working just by being unpacked from a download. PowerShell's execution policy does not apply to plugins (or to
 keys.ps1).
 
-## Coming in later versions
+## Sharing a plugin
 
-These are planned for ApiVersion 1 and are not available yet:
+1. Check it: `Test-PcPlugin <folder>` reports no problems.
+2. Raise `Version` in `plugin.psd1` for every release, and set `MinAppVersion` to the oldest pwshCommander you tested
+   it with: an older app skips it with a message instead of failing halfway.
+3. Zip the folder itself (`Compress-PcArchive -LiteralPath .\MyPlugin -DestinationPath MyPlugin.zip`), so the zip
+   holds `MyPlugin\plugin.psd1`.
+4. Whoever installs it extracts the zip into `%APPDATA%\pwshCommander\plugins\` (command palette → "Open plugins
+   folder"), reads it, and unblocks it: a downloaded zip passes its Mark of the Web to the files in it, and the app
+   skips a plugin with such files (see [Security](#security)):
+   `Get-ChildItem -LiteralPath "$env:APPDATA\pwshCommander\plugins\MyPlugin" -Recurse | Unblock-File`.
+   Then **Reload plugins**.
+5. To replace a shipped plugin, give yours the same `Name`: it loads instead, and Settings → Plugins shows the
+   shipped one as replaced.
 
-- `Test-PcPlugin <path>`: loads a plugin in a clean runspace and reports its problems (#23).
+## ApiVersion 1
+
+Everything in the [API reference](#api-reference-apiversion-1) is ApiVersion 1 and frozen: the functions and cmdlets
+with their parameters, the selection variables, the UI action ids, `$PcPlugin`, the manifest's fields and the loading
+rules. Names starting with `__pc` are not part of it.
+
+- Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
+  working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
+  `MinAppVersion` to the app that brought it.
+- A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
+  with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
+  half-working.
+- Tests in the app's repository keep this reference equal to what a session has: every public command and every
+  UI action id is documented here, and no undocumented one exists.
