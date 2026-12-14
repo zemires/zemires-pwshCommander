@@ -384,6 +384,17 @@ html, body, #root {
 /* z-index 0: its own stacking context, so xterm's layers (z-index up to 11) stay under the "+". */
 .terminal-xterm { position: absolute; inset: 6px 4px 4px 10px; z-index: 0; }
 .terminal-xterm.is-hidden { visibility: hidden; }
+/* Files dragged over the terminal: their paths go on the command line. Over the canvas, never in the way. */
+.terminal-xterm.is-drop-target::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  z-index: 5;
+  pointer-events: none;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: rgba(0, 182, 241, 0.05);
+}
 
 /* "+": floating top right with one session, at the end of the tab bar with more. */
 .term-new {
