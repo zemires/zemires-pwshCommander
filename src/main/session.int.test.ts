@@ -1561,8 +1561,24 @@ describe('plugins', () => {
     }
     let demoDir = ''
 
+    /** Format data the plugin ships for its items: a table with a computed column. */
+    const demoFormat = `<?xml version="1.0" encoding="utf-8"?>
+<Configuration><ViewDefinitions><View>
+  <Name>Demo.Item</Name>
+  <ViewSelectedBy><TypeName>Demo.Item</TypeName></ViewSelectedBy>
+  <TableControl>
+    <TableHeaders><TableColumnHeader><Label>Name</Label><Width>20</Width></TableColumnHeader><TableColumnHeader><Label>Kind</Label><Width>8</Width></TableColumnHeader></TableHeaders>
+    <TableRowEntries><TableRowEntry><TableColumnItems>
+      <TableColumnItem><PropertyName>Name</PropertyName></TableColumnItem>
+      <TableColumnItem><ScriptBlock>if ($_.IsContainer) { 'folder' } else { 'file' }</ScriptBlock></TableColumnItem>
+    </TableColumnItems></TableRowEntry></TableRowEntries>
+  </TableControl>
+</View></ViewDefinitions></Configuration>
+`
+
     beforeAll(async () => {
-      demoDir = makePlugin(userDir, 'DemoDrive', {}, demoEntry)
+      demoDir = makePlugin(userDir, 'DemoDrive', {}, [...demoEntry, "Update-FormatData -AppendPath (Join-Path $PcPlugin.Dir 'Demo.format.ps1xml')"])
+      writeFileSync(join(demoDir, 'Demo.format.ps1xml'), demoFormat)
       const { def } = await reload()
       expect(def.errors.filter((e) => e.includes('DemoDrive'))).toEqual([])
       // The listing pool is replaced in the background after a reload: wait until it has the drive.
@@ -1584,6 +1600,40 @@ describe('plugins', () => {
       expect(await evaluate("(Get-Item -LiteralPath Demo:\\sub\\leaf.txt).Length; (Get-Item Demo:\\sub).PSIsContainer; Test-Path Demo:\\nope")).toBe('42\r\nTrue\r\nFalse')
       await s.request('run', { kind: 'silent', script: 'Set-Location -LiteralPath $HOME' })
     })
+
+    it("shows the plugin's format data in the format view", async () => {
+      const l = (await s.request('list', { path: 'Demo:\\', format: true })) as Listing
+      expect(l.format?.columns.map((c) => c.label)).toEqual(['Name', 'Kind'])
+      expect(l.items.map((i) => [i.n, i.f?.[1]])).toEqual([
+        ['sub', 'folder'],
+        ['top.txt', 'file'],
+        ["odd [1]'s.txt", 'file'],
+      ])
+    })
+
+    it('selects drive items with Select-PcItem and lists them with Show-PcList', async () => {
+      s.setSelection(
+        { dir: 'Demo:\\', provider: 'PcScript', selected: [], cursor: null },
+        { dir: root, provider: 'FileSystem', selected: [], cursor: null },
+      )
+      let sel = waitFor(s, 'select')
+      await s.request('run', { kind: 'typed', script: "Get-ChildItem Demo:\\ | Where-Object Name -like '*.txt' | Select-PcItem" })
+      expect(await sel).toMatchObject({ side: 'active', dir: null, names: ['top.txt', "odd [1]'s.txt"] })
+      // Items of another folder of the drive: the panel goes there first.
+      sel = waitFor(s, 'select')
+      await s.request('run', { kind: 'typed', script: 'Get-ChildItem Demo:\\sub | Select-PcItem' })
+      expect(await sel).toMatchObject({ dir: 'Demo:\\sub', names: ['leaf.txt', 'deeper'] })
+
+      const shown = waitFor(s, 'list')
+      await s.request('run', { kind: 'typed', script: 'Get-ChildItem Demo:\\sub | Show-PcList -Title Demo' })
+      const l = await shown
+      expect(l.provider).toBe('PcScript')
+      expect(l.items.map((i) => [i.n, i.p])).toEqual([
+        ['leaf.txt', 'Demo:\\sub\\leaf.txt'],
+        ['deeper', 'Demo:\\sub\\deeper'],
+      ])
+      expect(l.format?.columns.map((c) => c.label)).toEqual(['Name', 'Kind'])
+    }, 30000)
 
     it('is in the drive menu with its description and icon', async () => {
       const drives = (await s.request('drives', {})) as DriveInfo[]
@@ -1677,6 +1727,46 @@ describe('plugins', () => {
         writeFileSync(join(copy, 'settings.psd1'), "@{ Algorithm = 'MD5' }")
         await reload()
         expect(await evaluate(`(Get-PcChecksum -Path ${q(file)}).Algorithm`)).toBe('MD5')
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+
+    it('Bookmarks: a drive the panels list, with new, rename, delete and copy', async () => {
+      const copy = join(userDir, 'Bookmarks')
+      cpSync(resolve(__dirname, '../../docs/plugin-sample/Bookmarks'), copy, { recursive: true })
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'Bookmarks')).toMatchObject({ status: 'ok' })
+        expect(def.errors.filter((e) => e.includes('Bookmarks'))).toEqual([])
+        // The pool is replaced in the background: wait until it has the drive.
+        let root1: Listing | null = null
+        for (let i = 0; i < 50 && !root1; i++) {
+          root1 = await s.request('list', { path: 'Bookmarks:\\' }).then((l) => l as Listing, () => null)
+          if (!root1) await new Promise((r) => setTimeout(r, 200))
+        }
+        // Without a bookmarks.json it shows its starter bookmarks.
+        expect(root1?.items.map((i) => [i.n, i.d])).toEqual([
+          ['PowerShell', true],
+          ['pwshCommander', false],
+        ])
+        expect(root1?.pcDrive).toMatchObject({ name: 'Bookmarks', ops: ['remove', 'rename', 'newItem', 'copy'] })
+
+        // Changes are typed like the panels type them, and saved to bookmarks.json, which every runspace reads.
+        await s.request('run', { kind: 'silent', script: 'New-Item -ItemType Directory -Path Bookmarks:\\Work | Out-Null' })
+        await s.request('run', { kind: 'silent', script: "New-Item -Path Bookmarks:\\Work\\Docs -Value 'https://learn.microsoft.com' | Out-Null" })
+        await s.request('run', { kind: 'silent', script: 'Rename-Item -LiteralPath Bookmarks:\\Work -NewName Job' })
+        await s.request('run', { kind: 'silent', script: 'Remove-Item -LiteralPath Bookmarks:\\pwshCommander -Force' })
+        const job = (await s.request('list', { path: 'Bookmarks:\\Job' })) as Listing
+        expect(job.items.map((i) => i.n)).toEqual(['Docs'])
+        expect(((await s.request('list', { path: 'Bookmarks:\\' })) as Listing).items.map((i) => i.n)).toEqual(['Job', 'PowerShell'])
+
+        // F5 to a folder on disk: an Internet shortcut per bookmark.
+        const out = join(root, 'bm-out')
+        mkdirSync(out, { recursive: true })
+        await s.request('run', { kind: 'silent', script: `Copy-PcDriveItem -LiteralPath Bookmarks:\\Job\\Docs -Destination ${q(out)}` })
+        expect(readFileSync(join(out, 'Docs.url'), 'utf8')).toContain('URL=https://learn.microsoft.com')
       } finally {
         rmSync(copy, { recursive: true, force: true })
         await reload()

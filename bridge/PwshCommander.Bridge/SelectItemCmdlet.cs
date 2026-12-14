@@ -15,7 +15,9 @@ public sealed class SelectPcItemCommand : PSCmdlet
 {
     [Parameter(Position = 0, ValueFromPipeline = true)]
     [AllowNull, AllowEmptyCollection]
-    public object[]? InputObject { get; set; }
+    // PSObject, not object: binding to object[] unwraps each item, and a PSCustomObject (a plugin drive's
+    // items) keeps its notes, PSPath included, only on its wrapper.
+    public PSObject[]? InputObject { get; set; }
 
     /// <summary>Select in the inactive panel instead of the active one.</summary>
     [Parameter]

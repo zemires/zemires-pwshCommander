@@ -1,7 +1,7 @@
 # Writing pwshCommander plugins
 
-A plugin adds keys, commands, context menu entries and toolbar buttons to pwshCommander, together with the
-PowerShell functions behind them. It is a folder holding a manifest and a PowerShell script, so writing one only
+A plugin adds keys, commands, context menu entries, toolbar buttons and drives to pwshCommander, together with
+the PowerShell functions behind them. It is a folder holding a manifest and a PowerShell script, so writing one only
 takes PowerShell.
 
 - [Quick start](#quick-start)
@@ -9,6 +9,7 @@ takes PowerShell.
 - [How a plugin is loaded](#how-a-plugin-is-loaded)
 - [API reference (ApiVersion 1)](#api-reference-apiversion-1)
 - [Sample: the Checksums plugin](#sample-the-checksums-plugin)
+- [Sample: the Bookmarks drive](#sample-the-bookmarks-drive)
 - [Problems and troubleshooting](#problems-and-troubleshooting)
 - [Security](#security)
 - [Coming in later versions](#coming-in-later-versions)
@@ -237,6 +238,7 @@ them:
 | `Copy-PcItem`, `Move-PcItem` `[-LiteralPath] <string[]> [-Destination] <string> [-Force]` | Copy and move files with the app's overwrite questions. Without `-Force`, an existing target is asked about in the app. |
 | `Compress-PcArchive [-LiteralPath] [-DestinationPath] [-Force]`, `Expand-PcArchive [-LiteralPath] [-DestinationPath] [-Force]` | Zip and unzip. |
 | `Copy-PcArchiveItem`, `Move-PcArchiveItem`, `Remove-PcArchiveItem`, `Rename-PcArchiveItem`, `New-PcArchiveFolder`, `Invoke-PcArchiveItem` | Work inside zip archives, with paths such as `C:\a.zip\dir\file.txt`. |
+| `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
 | `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]` | Runs an operation as a background job in the jobs dropdown. |
 | `Remove-ItemToRecycleBin [-LiteralPath] <string[]>` | Deletes to the Recycle Bin. |
@@ -244,11 +246,61 @@ them:
 
 `Get-Command <name> -Syntax` lists each one's parameters in the terminal.
 
+### Drives: `Register-PcDrive`
+
+A plugin can add a drive whose folders it lists itself: a tree of anything (bookmarks, a web API, database
+tables, cloud storage). It is an ordinary PowerShell drive (provider `PcScript`), so `cd Name:\`, `gci`,
+`Get-Item`, `Test-Path`, `Remove-Item`, `Rename-Item` and `New-Item` work in the terminal. The panels list it
+like any other drive, and it shows in the drive menu (Alt+F1/Alt+F2) after the disks.
+
+```
+Register-PcDrive [-Name] <string> -List <scriptblock> [-Item <scriptblock>] [-Remove <scriptblock>]
+                 [-Rename <scriptblock>] [-NewItem <scriptblock>] [-Copy <scriptblock>]
+                 [-Description <string>] [-Icon <string>] [-Refresh <interval>]
+```
+
+Paths reach the scriptblocks relative to the drive's root, without the drive: `''` is the root, `Work\Docs` is
+`Name:\Work\Docs`.
+
+| Parameter | Called as | Does |
+| --- | --- | --- |
+| `-List` | `param($Path)` | Returns the items of the folder `$Path`. Required. |
+| `-Item` | `param($Path)` | Returns the one item at `$Path`. Optional: without it, the parent folder is listed and the item found by name. Give it when listing is slow. |
+| `-Remove` | `param($Path)` | Deletes the item and anything in it. F8, `Remove-Item`. |
+| `-Rename` | `param($Path, $NewName)` | Renames the item. Shift+F6, `Rename-Item`. |
+| `-NewItem` | `param($Path, $ItemType, $Value)` | Creates the item. F7 creates folders (`$ItemType` = `Directory`); `New-Item -Path X:\a -Value …` passes `$Value`. |
+| `-Copy` | `param($Path, $Destination)` | Copies the item out. F5 and `Copy-PcDriveItem`. `$Destination` is a full path: a folder on disk (`C:\dir`), a path on a plugin drive (`Name:\dir`), or what was typed. |
+
+- **Items** are objects with a `Name` (no `\`) and `IsContainer` (or `PSIsContainer`) `$true` for folders.
+  `Length` (bytes) and `LastWriteTime` (a DateTime) fill the Size and Date columns. Any other properties are
+  yours: `$cur`, `Get-Item` and `Show-PcList` hand the objects back as they are.
+- **Format view:** give the items a type name (`PSTypeName = 'MyPlugin.Item'`) and ship a `.format.ps1xml` with a
+  table view for it, loaded with `Update-FormatData -AppendPath (Join-Path $PcPlugin.Dir 'MyPlugin.format.ps1xml')`
+  in the entry script. The panel's format view (the table button) then shows its columns.
+- **Missing operations:** an operation the plugin gives no scriptblock for says so, in the panel and in the
+  terminal. F6 (move) and F4 (edit) never work on a plugin drive, nor does copying into one from another panel;
+  pack, find and the clipboard work on disk only.
+- **Errors:** what a scriptblock throws is the operation's error. A failing `-List` is the panel's error.
+- **`-Refresh`** re-lists a panel showing the drive at that interval, keeping cursor and selection: seconds
+  (`5`), a TimeSpan, or `'500ms'`, `'2s'`, `'1m'`. At least 0.5 s. Without it, the panel lists when it opens a
+  folder, at the next prompt and on Ctrl+R.
+- **`-Icon`** is a toolbar icon name or a glyph, shown in the drive menu; `-Description` labels it there.
+- **Where it runs:** the scriptblocks run in the runspace that is asked: the listing pool for the panels, the
+  terminal for typed commands. Each loaded the plugin, so its functions and `$script:` variables are there, but
+  **state is not shared between them**. Keep the data where all can read it (a file, a service), as the Bookmarks
+  sample does, or make it derivable.
+- **Name:** letters, digits and `_`, starting with a letter; registering a name again (a reload) updates that
+  drive. A name already used by another provider's drive is an error. A drive no plugin registers any more is
+  removed on reload.
+
+`Copy-PcDriveItem [-LiteralPath] <string[]> [-Destination] <string>` runs a plugin drive's `-Copy` (Copy-Item cannot
+copy out of a provider into the file system).
+
 ### What is private
 
 Names starting with `__pc` (variables and functions) and the helper functions the DSL uses internally
 (`ConvertTo-PcBinding`, `Test-PcChord`, `Find-PcIndex`, `Add-PcListEntry`, `Reset-PcKeys`, `Invoke-PcStatements`,
-`Import-PcPlugins`, `Find-PcUnsafeStatement`) may change without notice. Do not call them.
+`Import-PcPlugins`, `Import-PcPluginList`, `Find-PcUnsafeStatement`) may change without notice. Do not call them.
 
 ## Sample: the Checksums plugin
 
@@ -277,6 +329,27 @@ How it is built:
   into the terminal (its output is the point). `checksums-copy` is `-Silent`: it only reports a line.
 - **Keys, menu and toolbar** name the commands, so each command is written once.
 - **Nothing runs at load** except reading the settings file: no output, no files written.
+
+## Sample: the Bookmarks drive
+
+[`docs/plugin-sample/Bookmarks`](plugin-sample/Bookmarks) adds `Bookmarks:\`, web bookmarks in folders, with all
+five drive scriptblocks. It is tested like Checksums. After copying it into your plugins folder, open it from the
+drive menu.
+
+- **F7** makes a folder; a bookmark is made in the terminal: `New-Item -Path Bookmarks:\Docs -Value https://…`.
+- **Shift+F6** renames, **F8** deletes (a folder with what is in it), **F5** to a folder on disk writes an
+  Internet shortcut (`.url`) per bookmark, **F3** shows a bookmark's properties, its URL among them.
+- The command **Open bookmarks** (`bookmarks-open`) opens the selected bookmarks in the browser.
+
+How it is built:
+
+- **The data is a file**, `bookmarks.json` in the plugin's folder, read on every call. The listing pool and the
+  terminal each run the scriptblocks in their own runspace, so in-memory state would differ between them; the
+  file is the one copy. Until it exists, two starter bookmarks show.
+- **Small functions** do the work (`Get-PcBookmarkData`, `Save-PcBookmarkData`…); the scriptblocks only call them.
+- **The items** carry a type name, `Name`, `IsContainer` and their own `Url`.
+- **Errors are thrown** (a bookmark without a URL, a name that exists, a destination that is not a folder on disk),
+  so the panel and the terminal show the message.
 
 ## Problems and troubleshooting
 
@@ -317,7 +390,6 @@ keys.ps1).
 
 These are planned for ApiVersion 1 and are not available yet:
 
-- `Register-PcDrive`: a folder tree implemented in PowerShell, shown in the panels like a drive (#19).
 - Keys, menu entries and commands for one provider or path only (#20).
 - `Show-PcDialog`: dialogs declared in PowerShell (#21).
 - `Show-PcList -Actions`, `New-PcSession`, `Register-PcColumn` (#22).

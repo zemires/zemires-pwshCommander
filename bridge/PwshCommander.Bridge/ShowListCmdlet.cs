@@ -17,7 +17,9 @@ public sealed class ShowPcListCommand : PSCmdlet
 
     [Parameter(Position = 0, ValueFromPipeline = true)]
     [AllowNull, AllowEmptyCollection]
-    public object[]? InputObject { get; set; }
+    // PSObject, not object: binding to object[] unwraps each item, and a PSCustomObject (a plugin drive's
+    // items) keeps its notes, PSPath included, only on its wrapper.
+    public PSObject[]? InputObject { get; set; }
 
     /// <summary>The popup's title.</summary>
     [Parameter]
@@ -113,6 +115,8 @@ public sealed class ShowPcListCommand : PSCmdlet
         if (o.Properties["PSPath"]?.Value is string ps)
         {
             if (provider == "FileSystem") return ps[(ps.IndexOf("::", StringComparison.Ordinal) + 2)..];
+            // A plugin drive's item as the panels show it: Demo:\sub\file.
+            if (provider == ScriptDriveProvider.ProviderName) return Paths.Plain(ps);
             return ps;
         }
         return "";
