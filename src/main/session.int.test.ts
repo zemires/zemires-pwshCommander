@@ -1371,6 +1371,7 @@ describe('plugins', () => {
     userDir = join(root, 'user')
     makePlugin(shippedDir, 'Sample', {}, ["function Get-PcSample { 'shipped' }", 'Add-PcCommand sample { Get-PcSample }'])
     makePlugin(shippedDir, 'Rooted', {}, ['$script:pcRootedDir = $PcPlugin.Dir', 'function Get-PcRooted { $pcRootedDir }'])
+    makePlugin(shippedDir, 'Probe', {}, ['Add-Content -LiteralPath (Join-Path $PcPlugin.Dir loads.txt) "$PID $([runspace]::DefaultRunspace.InstanceId)"'])
     makePlugin(userDir, 'Broken', {}, ['function Get-PcBroken { 1 }', "throw 'boom'", 'Set-PcKey Ctrl+Banana copy', 'Add-PcCommand afterBoom { 1 }'])
     process.env.PWSHCMD_SHIPPED_PLUGINS = shippedDir
     process.env.PWSHCMD_PLUGINS = userDir
@@ -1385,16 +1386,59 @@ describe('plugins', () => {
     await s.start()
     delete process.env.PWSHCMD_SHIPPED_PLUGINS
     delete process.env.PWSHCMD_PLUGINS
-    await hello.catch((e: Error) => {
-      throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
-    })
+    sessionPid = (
+      await hello.catch((e: Error) => {
+        throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
+      })
+    ).pid
     await keys
   }, 40000)
+
+  let sessionPid = 0
+  /** Lines "<pid> <runspace id>" the Probe plugin wrote, one per place that loaded it. */
+  const probeLoads = (): string[] =>
+    existsSync(join(shippedDir, 'Probe', 'loads.txt'))
+      ? readFileSync(join(shippedDir, 'Probe', 'loads.txt'), 'utf8').split(/\r?\n/).filter(Boolean)
+      : []
+
+  describe('listing pool', () => {
+    it('loads plugins in pool runspaces', async () => {
+      // The pool is replaced in the background after the plugins load: wait for its runspace.
+      const here = (): string[][] =>
+        probeLoads()
+          .map((l) => l.split(' '))
+          .filter(([pid]) => Number(pid) === sessionPid)
+      for (let i = 0; i < 50 && here().length < 2; i++) {
+        await s.request('list', { path: root })
+        await new Promise((r) => setTimeout(r, 200))
+      }
+      const loads = here()
+      // The main session and at least one pool runspace, each with its own runspace.
+      expect(loads.length).toBeGreaterThanOrEqual(2)
+      expect(new Set(loads.map(([, id]) => id)).size).toBeGreaterThanOrEqual(2)
+    }, 20000)
+
+    it('pool keeps listing with a broken plugin', async () => {
+      const l = await s.request('list', { path: shippedDir })
+      expect(l.items.map((i) => i.n)).toEqual(expect.arrayContaining(['Probe', 'Rooted', 'Sample']))
+    })
+
+    it('reload during a listing', async () => {
+      const big = join(root, 'big')
+      mkdirSync(big)
+      for (let i = 0; i < 4000; i++) writeFileSync(join(big, `f${i}.txt`), 'x')
+      const listing = s.request('list', { path: big, format: true })
+      await reload()
+      expect((await listing).items.length).toBe(4000)
+      expect((await s.request('list', { path: root })).items.length).toBeGreaterThan(0)
+    }, 60000)
+  })
 
   describe('main session', () => {
     it('loads plugins in the main session after keys.ps1', async () => {
       expect(startupPlugins?.map((p) => [p.name, p.source, p.status])).toEqual([
         ['Broken', 'user', 'ok'],
+        ['Probe', 'shipped', 'ok'],
         ['Rooted', 'shipped', 'ok'],
         ['Sample', 'shipped', 'ok'],
       ])

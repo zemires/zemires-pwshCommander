@@ -31,6 +31,7 @@
     <None Update="helpers.ps1" CopyToOutputDirectory="PreserveNewest" />
     <None Update="dsl.ps1" CopyToOutputDirectory="PreserveNewest" />
     <None Update="plugins.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="pool.ps1" CopyToOutputDirectory="PreserveNewest" />
     <!-- UseWPF leaves System.IO out of the implicit usings. -->
     <Using Include="System.IO" />
   </ItemGroup>

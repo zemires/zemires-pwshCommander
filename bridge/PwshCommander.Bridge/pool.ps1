@@ -1,0 +1,12 @@
+# pwshCommander: startup script of every listing runspace (Lister.cs). Loads the key-mapping DSL and the
+# plugins the main session loaded, so plugin functions (and the drives plugins register) work in listings.
+# Must never throw: a failing startup script would keep the runspace from opening, and listings would fail.
+# Errors are dropped here; the main session reports the same ones.
+try {
+    . (Join-Path $PSScriptRoot 'dsl.ps1')
+    . (Join-Path $PSScriptRoot 'plugins.ps1')
+    Reset-PcKeys
+    Import-PcPlugins ([PwshCommander.Bridge.Plugins]::Current)
+}
+catch { }
+$Error.Clear()

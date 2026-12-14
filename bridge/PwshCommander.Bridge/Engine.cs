@@ -371,6 +371,16 @@ public static class Engine
         _pipe?.TrySend(new { t = "keys", def = doc.RootElement.Clone() });
     }
 
+    /// <summary>
+    /// The plugins changed: the listing pool is replaced by one whose runspaces load them. Off the pipeline thread,
+    /// so opening the new pool does not hold up the prompt.
+    /// </summary>
+    internal static void ReloadLister() => ThreadPool.QueueUserWorkItem(_ =>
+    {
+        try { _lister?.Reload(); }
+        catch (Exception ex) { _pipe?.TrySend(new { t = "log", level = "error", message = "Reloading the listing pool failed: " + ex.Message }); }
+    });
+
     /// <summary>The plugins found and which loaded (Plugins.Publish).</summary>
     internal static void SendPlugins(PluginInfo[] plugins) =>
         _pipe?.TrySend(new

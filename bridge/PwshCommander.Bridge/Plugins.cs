@@ -71,6 +71,7 @@ public static class Plugins
             _current = list;
             _options = (shippedDir, userDir, disabled ?? [], appVersion);
         }
+        Engine.ReloadLister();
         Engine.SendPlugins(list);
     }
 

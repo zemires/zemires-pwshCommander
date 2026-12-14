@@ -13,8 +13,6 @@ namespace PwshCommander.Bridge;
 /// </summary>
 internal sealed class Lister : IDisposable
 {
-    private readonly RunspacePool _pool;
-
     private const string ListScript = """
         param($p)
         # A bare server (\\server) is its folder on the Network drive: its shares.
@@ -54,6 +52,18 @@ internal sealed class Lister : IDisposable
             }
         """;
 
+    private readonly InitialSessionState _iss;
+    private readonly object _poolLock = new();
+    private Pool _current;
+
+    /// <summary>A runspace pool and the number of requests using it, so a replaced pool closes once they end.</summary>
+    private sealed class Pool(RunspacePool runspaces)
+    {
+        public readonly RunspacePool Runspaces = runspaces;
+        public int Users;
+        public bool Retired;
+    }
+
     public Lister()
     {
         var iss = InitialSessionState.CreateDefault2();
@@ -63,10 +73,60 @@ internal sealed class Lister : IDisposable
         iss.Providers.Add(new SessionStateProviderEntry(NetworkProvider.ProviderName, typeof(NetworkProvider), null));
         // The module's cmdlets (Find-PcItem for the agent's find, and their syntax and help).
         foreach (var (name, type) in AgentOps.Cmdlets()) iss.Commands.Add(new SessionStateCmdletEntry(name, type, null));
-        _pool = RunspaceFactory.CreateRunspacePool(iss);
-        _pool.SetMinRunspaces(1);
-        _pool.SetMaxRunspaces(4);
-        _pool.Open();
+        // Each runspace loads the plugins the main session loaded (Plugins.Current): pool.ps1 never throws.
+        var pool = Path.Combine(Path.GetDirectoryName(typeof(Lister).Assembly.Location)!, "pool.ps1");
+        if (File.Exists(pool)) iss.StartupScripts.Add(pool);
+        _iss = iss;
+        _current = Open();
+    }
+
+    private Pool Open()
+    {
+        var p = RunspaceFactory.CreateRunspacePool(_iss);
+        p.SetMinRunspaces(1);
+        p.SetMaxRunspaces(4);
+        p.Open();
+        return new Pool(p);
+    }
+
+    /// <summary>
+    /// A new pool, whose runspaces load the plugins as they are now. Requests already running finish in the old
+    /// pool, which closes after the last of them.
+    /// </summary>
+    public void Reload()
+    {
+        var fresh = Open();
+        Pool old;
+        lock (_poolLock)
+        {
+            old = _current;
+            _current = fresh;
+            old.Retired = true;
+            if (old.Users > 0) return;
+        }
+        old.Runspaces.Dispose();
+    }
+
+    /// <summary>The current pool, counted as in use until the returned scope is disposed.</summary>
+    private Lease Take()
+    {
+        lock (_poolLock)
+        {
+            _current.Users++;
+            return new Lease(this, _current);
+        }
+    }
+
+    private readonly struct Lease(Lister owner, Pool pool) : IDisposable
+    {
+        public RunspacePool Runspaces => pool.Runspaces;
+
+        public void Dispose()
+        {
+            bool close;
+            lock (owner._poolLock) close = --pool.Users == 0 && pool.Retired;
+            if (close) pool.Runspaces.Dispose();
+        }
     }
 
     public void WarmUp()
@@ -80,8 +140,9 @@ internal sealed class Lister : IDisposable
     /// </summary>
     internal Collection<PSObject> Invoke(Action<PowerShell> build, TimeSpan timeout)
     {
+        using var lease = Take();
         using var ps = PowerShell.Create();
-        ps.RunspacePool = _pool;
+        ps.RunspacePool = lease.Runspaces;
         build(ps);
         var output = new PSDataCollection<PSObject>();
         var run = ps.BeginInvoke<PSObject, PSObject>(null, output);
@@ -99,8 +160,9 @@ internal sealed class Lister : IDisposable
 
     private Collection<PSObject> Run(string script, params object[] args)
     {
+        using var lease = Take();
         using var ps = PowerShell.Create();
-        ps.RunspacePool = _pool;
+        ps.RunspacePool = lease.Runspaces;
         ps.AddScript(script);
         foreach (var a in args) ps.AddArgument(a);
         var result = ps.Invoke();
@@ -259,7 +321,10 @@ internal sealed class Lister : IDisposable
         return new { size, files, dirs };
     }
 
-    public void Dispose() => _pool.Dispose();
+    public void Dispose()
+    {
+        lock (_poolLock) _current.Runspaces.Dispose();
+    }
 }
 
 /// <summary>A panel item. <c>f</c>: its cells in the PowerShell format view, only when that view was asked for.</summary>
