@@ -267,10 +267,11 @@ $global:__pcLoadKeys = {
         else { . $__pcRunStatements $__pcFile.path $__pcLeaf $true }
     }
     # Then the plugins (shipped, then the user's), which may add keys, commands and menu entries too.
+    # The session's other drives (profile, startup.ps1) are not for plugins: the listing pool lacks them. Set
+    # before Discover/Publish, which may start loading the plugins into a new listing pool at once.
+    [PwshCommander.Bridge.ScriptDriveProvider]::ReserveNames(@(Get-PSDrive | Where-Object { $_.Provider.Name -ne 'PcScript' } | ForEach-Object Name))
     $__pcPlugins = [PwshCommander.Bridge.Plugins]::Discover($__pcShippedPluginsPath, $__pcPluginsPath, @($__pcDisabledPlugins), $env:PWSHCMD_VERSION)
     [PwshCommander.Bridge.Plugins]::Publish($__pcPlugins, $__pcShippedPluginsPath, $__pcPluginsPath, @($__pcDisabledPlugins), $env:PWSHCMD_VERSION)
-    # The session's other drives (profile, startup.ps1) are not for plugins: the listing pool lacks them.
-    [PwshCommander.Bridge.ScriptDriveProvider]::ReserveNames(@(Get-PSDrive | Where-Object { $_.Provider.Name -ne 'PcScript' } | ForEach-Object Name))
     Import-PcPlugins $__pcPlugins
     Get-Variable -Scope 0 -Name '__pc*' |
         Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys', '__pcRunStatements', '__pcShippedPluginsPath', '__pcPluginsPath', '__pcDisabledPlugins' |

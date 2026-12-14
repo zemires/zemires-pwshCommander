@@ -944,6 +944,10 @@ describe('scoped keys, commands and menu entries', () => {
     expect(scopeMatches(sc([], ['Bookmarks:\\']), { provider: 'PcScript', path: 'Bookmarks:\\' })).toBe(true)
     expect(scopeMatches(sc([], ['C:\\x\\*']), fs('C:\\x\\y\\z'))).toBe(true)
     expect(scopeMatches(sc([], ['C:\\x\\*']), fs('C:\\x'))).toBe(false)
+    // A drive's root matches "Name:\*", as 'C:\' -like 'C:\*' does in PowerShell.
+    expect(scopeMatches(sc([], ['C:\\*']), fs('C:\\'))).toBe(true)
+    expect(scopeMatches(sc([], ['Proc:\\*']), { provider: 'PcScript', path: 'Proc:\\' })).toBe(true)
+    expect(scopeMatches(sc([], ['\\\\srv\\share\\*']), fs('\\\\srv\\share'))).toBe(true)
     expect(scopeMatches(sc([], ['C:/a[1]/?']), fs('C:\\a[1]\\b\\c'))).toBe(true)
     expect(scopeMatches(sc([], ['C:\\']), fs('C:\\a'))).toBe(true)
     expect(scopeMatches(sc([], ['\\\\srv\\share']), fs('\\\\srv\\share\\d'))).toBe(true)
@@ -962,6 +966,15 @@ describe('scoped keys, commands and menu entries', () => {
     expect(keyContextOf({ active: 'left', left, right, list: { ...list, cursor: 0 } })).toEqual({ provider: 'PcScript', path: 'Demo:\\' })
     expect(keyContextOf({ active: 'left', left, right, list: { provider: '', cursor: 0, items: [] } })).toEqual({ provider: '', path: '' })
     expect(keyContextOf({ active: 'left', left, right, list: { provider: 'FileSystem', cursor: 0, items: [{ p: 'C:\\x.txt' }] } }).path).toBe('C:\\')
+    // Items of other providers carry their PSPath: the context is the drive-qualified folder, as in a panel.
+    const regItem = (p: string): KeyContext => keyContextOf({ active: 'left', left, right, list: { provider: 'Registry', cursor: 0, items: [{ p }] } })
+    expect(regItem('Microsoft.PowerShell.Core\\Registry::HKEY_CURRENT_USER\\Software\\X')).toEqual({ provider: 'Registry', path: 'HKCU:\\Software' })
+    expect(regItem('Microsoft.PowerShell.Core\\Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\X').path).toBe('HKLM:\\SOFTWARE')
+    expect(regItem('Microsoft.PowerShell.Core\\Registry::HKEY_CLASSES_ROOT\\.txt').path).toBe('Registry::HKEY_CLASSES_ROOT')
+    const one = (provider: string, p: string): string => keyContextOf({ active: 'left', left, right, list: { provider, cursor: 0, items: [{ p }] } }).path
+    expect(one('Certificate', 'Microsoft.PowerShell.Security\\Certificate::CurrentUser\\My\\ABC')).toBe('Cert:\\CurrentUser\\My')
+    expect(one('Environment', 'Microsoft.PowerShell.Core\\Environment::Path')).toBe('Env:\\')
+    expect(scopeMatches(sc([], ['HKCU:\\Software']), regItem('Microsoft.PowerShell.Core\\Registry::HKEY_CURRENT_USER\\Software\\X\\Y'))).toBe(true)
   })
 
   it('compares scopes case-insensitively and in any order', () => {

@@ -1804,6 +1804,29 @@ describe('plugins', () => {
         await reload()
       }
     }, 30000)
+
+    it('refuses an empty -Provider or -Path instead of applying the entry everywhere', async () => {
+      const dir = makePlugin(userDir, 'EmptyScope', {}, [
+        'Set-PcKey F9 view -Path $env:PWSHCMD_NO_SUCH_VARIABLE',
+        "Add-PcMenuItem 'Empty scope' view -Provider ''",
+        "Add-PcCommand empty-scope { 1 } -Path ''",
+        "Remove-PcKey F3 -Path ''",
+      ])
+      try {
+        const { def } = await reload()
+        const errors = def.errors.filter((e) => e.includes('EmptyScope'))
+        expect(errors).toHaveLength(4)
+        expect(errors.filter((e) => /-Path is empty/.test(e))).toHaveLength(3)
+        expect(errors.filter((e) => /-Provider is empty/.test(e))).toHaveLength(1)
+        expect(def.keys.some((k) => k.chord === 'F9')).toBe(false)
+        expect(def.keys.some((k) => k.chord === 'F3' && k.remove)).toBe(false)
+        expect(def.menu.some((m) => m.title === 'Empty scope')).toBe(false)
+        expect(def.commands.some((c) => c.name === 'empty-scope')).toBe(false)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 30000)
   })
 
   describe('documented sample plugin', () => {

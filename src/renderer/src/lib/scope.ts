@@ -20,7 +20,7 @@ interface ContextSource {
  */
 export function keyContextOf(s: ContextSource): KeyContext {
   if (s.list) {
-    const p = s.list.items[s.list.cursor]?.p ?? ''
+    const p = plainPath(s.list.items[s.list.cursor]?.p ?? '')
     const i = p.replace(/\//g, '\\').lastIndexOf('\\')
     // The folder of C:\x.txt or Demo:\a is the drive's root, written with its separator.
     const dir = i < 0 ? '' : p.slice(0, i).endsWith(':') ? p.slice(0, i + 1) : p.slice(0, i)
@@ -28,6 +28,31 @@ export function keyContextOf(s: ContextSource): KeyContext {
   }
   const p = s[s.active]
   return { provider: p.provider, path: p.path }
+}
+
+/** Drives a PSPath's provider root goes by in a panel (Registry::HKEY_CURRENT_USER\x → HKCU:\x). */
+const PROVIDER_DRIVES: Record<string, (rest: string) => string | null> = {
+  registry: (rest) => {
+    const m = /^(HKEY_CURRENT_USER|HKEY_LOCAL_MACHINE)(\\.*)?$/i.exec(rest)
+    if (!m) return null
+    return `${m[1].toUpperCase() === 'HKEY_CURRENT_USER' ? 'HKCU:' : 'HKLM:'}${m[2] ?? '\\'}`
+  },
+  certificate: (rest) => `Cert:\\${rest}`,
+  environment: (rest) => `Env:\\${rest}`,
+  alias: (rest) => `Alias:\\${rest}`,
+  function: (rest) => `Function:\\${rest}`,
+  variable: (rest) => `Variable:\\${rest}`,
+}
+
+/**
+ * A list item's path as a panel shows it: Show-PcList gives items of providers other than FileSystem, Archive
+ * and plugin drives their PSPath (Microsoft.PowerShell.Core\Registry::HKEY_CURRENT_USER\x).
+ */
+function plainPath(p: string): string {
+  const m = /^(?:[\w.]+\\)?(\w+)::(.*)$/.exec(p)
+  if (!m) return p
+  const rest = m[2].replace(/^\\+/, '')
+  return PROVIDER_DRIVES[m[1].toLowerCase()]?.(rest) ?? `${m[1]}::${rest}`
 }
 
 /** The context as a string, for memoizing and subscribing. */
@@ -65,6 +90,9 @@ export function scopeMatches(scope: PcScope | null | undefined, ctx: KeyContext)
   if (scope.provider.length > 0 && !scope.provider.some((p) => p.toLowerCase() === ctx.provider.toLowerCase())) return false
   if (scope.path.length > 0) {
     const folders = selfAndAbove(ctx.path)
+    // A root also as "C:\", "Name:\" or "\\srv\share\", so "C:\*" matches it, as 'C:\' -like 'C:\*' does.
+    const root = folders[folders.length - 1]
+    if (root && !root.endsWith('\\')) folders.push(`${root}\\`)
     if (!scope.path.some((pat) => folders.some((f) => wildcard(pat).test(f)))) return false
   }
   return true

@@ -41,9 +41,13 @@ function global:ConvertTo-PcBinding($Do, [string]$What, [string]$Prompt, [switch
 }
 
 # -Provider / -Path of a key, command or menu entry: @{ provider = @(…); path = @(…) }, or $null (everywhere).
-function global:ConvertTo-PcScope([string[]]$Provider, [string[]]$Path) {
+# $Bound is the caller's $PSBoundParameters: a parameter given with nothing in it (-Path $env:Unset) is an
+# error, so the entry is not added at all instead of applying everywhere.
+function global:ConvertTo-PcScope([string[]]$Provider, [string[]]$Path, $Bound) {
     $p = @(foreach ($x in @($Provider)) { if ($x -and $x.Trim()) { $x.Trim() } })
     $q = @(foreach ($x in @($Path)) { if ($x -and $x.Trim()) { $x.Trim() } })
+    if ($Bound -and $Bound.ContainsKey('Provider') -and $p.Count -eq 0) { throw '-Provider is empty: give a provider name, or leave -Provider out.' }
+    if ($Bound -and $Bound.ContainsKey('Path') -and $q.Count -eq 0) { throw '-Path is empty: give a folder or wildcard, or leave -Path out.' }
     if ($p.Count -eq 0 -and $q.Count -eq 0) { return $null }
     @{ provider = $p; path = $q }
 }
@@ -80,7 +84,7 @@ function global:Set-PcKey {
     $b = ConvertTo-PcBinding $Do "Set-PcKey $Chord" $Prompt -Edit:$Edit -HasPrompt:$PSBoundParameters.ContainsKey('Prompt')
     if (-not $b) { return }
     $b.chord = $Chord; $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
-    $s = ConvertTo-PcScope $Provider $Path
+    $s = ConvertTo-PcScope $Provider $Path $PSBoundParameters
     if ($s) { $b.scope = $s }
     $__pcKeys.keys.Add($b)
 }
@@ -100,7 +104,7 @@ function global:Remove-PcKey {
     param([Parameter(Mandatory, Position = 0)][string[]]$Chord, [string[]]$Provider, [string[]]$Path)
     # Sent as an entry, so the app applies it in order and compares chords in its normalized form; with
     # -Provider / -Path it unbinds only the key of that scope.
-    $s = ConvertTo-PcScope $Provider $Path
+    $s = ConvertTo-PcScope $Provider $Path $PSBoundParameters
     foreach ($c in $Chord) {
         if (-not (Test-PcChord $c 'Remove-PcKey')) { continue }
         $r = @{ chord = $c; remove = $true }
@@ -125,7 +129,7 @@ function global:Add-PcCommand {
         [string[]]$Path
     )
     $c = @{ name = $Name; title = $Title; script = $Script.ToString().Trim(); silent = [bool]$Silent; terminal = [bool]$Terminal }
-    $s = ConvertTo-PcScope $Provider $Path
+    $s = ConvertTo-PcScope $Provider $Path $PSBoundParameters
     if ($s) { $c.scope = $s }
     $i = Find-PcIndex $__pcKeys.commands 'name' $Name (Get-PcScopeKey $s)
     if ($i -ge 0) { $__pcKeys.commands[$i] = $c } else { $__pcKeys.commands.Add($c) }
@@ -137,7 +141,7 @@ Removes named commands, for example ones the default keys.ps1 defines.
 #>
 function global:Remove-PcCommand {
     param([Parameter(Mandatory, Position = 0)][string[]]$Name, [string[]]$Provider, [string[]]$Path)
-    $k = Get-PcScopeKey (ConvertTo-PcScope $Provider $Path)
+    $k = Get-PcScopeKey (ConvertTo-PcScope $Provider $Path $PSBoundParameters)
     foreach ($n in $Name) {
         $i = Find-PcIndex $__pcKeys.commands 'name' $n $k
         if ($i -ge 0) { $__pcKeys.commands.RemoveAt($i) } else { $__pcKeys.errors.Add("Remove-PcCommand: no command '$n'.") }
@@ -162,7 +166,7 @@ function global:Add-PcPrompt {
     $c = ConvertTo-PcBinding $null "Add-PcPrompt $Name" $Prompt -Edit:$Edit -HasPrompt
     if (-not $c) { return }
     $c.name = $Name; $c.title = $Title
-    $s = ConvertTo-PcScope $Provider $Path
+    $s = ConvertTo-PcScope $Provider $Path $PSBoundParameters
     if ($s) { $c.scope = $s }
     $i = Find-PcIndex $__pcKeys.commands 'name' $Name (Get-PcScopeKey $s)
     if ($i -ge 0) { $__pcKeys.commands[$i] = $c } else { $__pcKeys.commands.Add($c) }
@@ -215,7 +219,7 @@ function global:Add-PcMenuItem {
         $b.ext = @(foreach ($x in @($Extension)) { if ($x) { $x.TrimStart('.').ToLowerInvariant() } })
         $b.target = if ($Directory) { 'dir' } elseif ($File -or $b.ext.Count) { 'file' } else { 'all' }
     }
-    $s = ConvertTo-PcScope $Provider $Path
+    $s = ConvertTo-PcScope $Provider $Path $PSBoundParameters
     if ($s) { $b.scope = $s }
     Add-PcListEntry $__pcKeys.menu $b $(if ($Separator) { $null } else { $Title }) $Before $After $what 'menu entry'
 }
@@ -289,7 +293,7 @@ Removes right-click menu entries by title, for example ones the default keys.ps1
 #>
 function global:Remove-PcMenuItem {
     param([Parameter(Mandatory, Position = 0)][string[]]$Title, [string[]]$Provider, [string[]]$Path)
-    $k = Get-PcScopeKey (ConvertTo-PcScope $Provider $Path)
+    $k = Get-PcScopeKey (ConvertTo-PcScope $Provider $Path $PSBoundParameters)
     foreach ($t in $Title) {
         $i = Find-PcIndex $__pcKeys.menu 'title' $t $k
         if ($i -ge 0) { $__pcKeys.menu.RemoveAt($i) } else { $__pcKeys.errors.Add("Remove-PcMenuItem: no menu entry '$t'.") }

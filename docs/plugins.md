@@ -202,7 +202,7 @@ Keys, commands, agent prompts and menu entries can be limited to some panels:
 
 ```powershell
 Set-PcKey F8 proc-kill -Provider PcScript -Path 'Proc:\' -Title 'Kill'      # in the Proc: drive only
-Add-PcMenuItem 'Free up space' { $selPaths | ForEach-Object { attrib +U -P $_ } } -Path "$env:OneDrive"  # OneDrive and below
+if ($env:OneDrive) { Add-PcMenuItem 'Free up space' { $selPaths | ForEach-Object { attrib +U -P $_ } } -Path $env:OneDrive }
 Add-PcCommand reg-export { reg export … } -Provider Registry                 # in registry panels only
 ```
 
@@ -210,7 +210,9 @@ Add-PcCommand reg-export { reg export … } -Provider Registry                 #
   `Archive` (inside a zip), `Network`, `PcScript` (plugin drives), … Several names: any of them.
 - **`-Path`** is a wildcard (`*`, `?`, case-insensitive, `/` or `\`) matched against the panel's folder **or
   any folder above it**: `-Path 'C:\Users\me\OneDrive'` covers that folder and everything below it,
-  `-Path 'Bookmarks:\'` a whole drive, `-Path '*\node_modules'` every such folder. Several: any of them.
+  `-Path 'Bookmarks:\'` (or `'Bookmarks:\*'`) a whole drive, `-Path '*\node_modules'` every such folder.
+  Several: any of them. Only `*` and `?` are wildcards: `[` and `]` match themselves. Registry paths are written
+  `HKCU:\…` / `HKLM:\…`. An empty `-Provider` or `-Path` (an unset variable) is an error and the entry is not added.
 - With both, both must match. In the list popup (`Show-PcList`, Alt+F7 results) the list's provider and the
   folder of the item under the cursor count; while the terminal or the agent pane has the focus, the active
   panel's.
