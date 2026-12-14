@@ -1300,3 +1300,141 @@ describe('PwshSession + bridge', () => {
     })
   })
 })
+
+// Plugin packages: a session of its own, started with shipped and user plugin folders.
+describe('plugins', () => {
+  let s: PwshSession
+  let root: string
+  let out = ''
+  let n = 0
+
+  /** Writes <root>/<folder>/plugin.psd1 and the entry script; returns the plugin folder. */
+  function makePlugin(parent: string, folder: string, manifest: Record<string, string>, entry: string[] = []): string {
+    const d = join(parent, folder)
+    mkdirSync(d, { recursive: true })
+    const m = { EntryScript: 'entry.ps1', ApiVersion: '1.0', Version: '1.0.0', Name: folder, ...manifest }
+    const body = Object.entries(m)
+      .map(([k, v]) => `  ${k} = ${q(v)}`)
+      .join('\r\n')
+    writeFileSync(join(d, 'plugin.psd1'), `@{\r\n${body}\r\n}\r\n`)
+    if (m.EntryScript === 'entry.ps1') writeFileSync(join(d, 'entry.ps1'), entry.join('\r\n'))
+    return d
+  }
+
+  interface Discovered {
+    Name: string
+    Version: string
+    Dir: string
+    EntryScript: string
+    Source: string
+    Status: string
+    Message: string | null
+  }
+
+  /** Plugins.Discover run in the session, its result read back as JSON. */
+  async function discover(shipped: string | null, user: string | null, disabled: string[] = [], app = '1.2.0'): Promise<Discovered[]> {
+    const file = join(root, `discover-${++n}.json`)
+    const arg = (v: string | null): string => (v === null ? '$null' : q(v))
+    const script = `ConvertTo-Json -Depth 4 -InputObject @([PwshCommander.Bridge.Plugins]::Discover(${arg(shipped)}, ${arg(user)}, @(${disabled.map(q).join(', ')}), ${q(app)})) | Set-Content -LiteralPath ${q(file)}`
+    await s.request('run', { kind: 'silent', script })
+    return JSON.parse(readFileSync(file, 'utf8')) as Discovered[]
+  }
+
+  const fresh = (): { shipped: string; user: string } => {
+    const d = join(root, `case-${++n}`)
+    return { shipped: join(d, 'shipped'), user: join(d, 'user') }
+  }
+
+  beforeAll(async () => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'pwshcmd-plugins-')))
+    s = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30 })
+    s.on('data', (d: string) => (out += d))
+    const hello = waitFor(s, 'hello', 30000)
+    await s.start()
+    await hello.catch((e: Error) => {
+      throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
+    })
+  }, 40000)
+
+  afterAll(() => s?.dispose())
+
+  describe('discovery', () => {
+    it('discovers shipped and user plugins, user overrides by name', async () => {
+      const { shipped, user } = fresh()
+      makePlugin(shipped, 'Sample', { Version: '1.0.0', Author: 'zemires', Description: 'A sample' })
+      makePlugin(shipped, 'Other', {})
+      makePlugin(user, 'sample', { Name: 'sample', Version: '2.0.0' })
+      const r = await discover(shipped, user)
+      expect(r.map((p) => [p.Name, p.Source, p.Status])).toEqual([
+        ['Other', 'shipped', 'ok'],
+        ['Sample', 'shipped', 'overridden'],
+        ['sample', 'user', 'ok'],
+      ])
+      const u = r.find((p) => p.Source === 'user')!
+      expect(u.Version).toBe('2.0.0')
+      expect(u.Dir).toBe(join(user, 'sample'))
+      expect(u.EntryScript).toBe(join(user, 'sample', 'entry.ps1'))
+    })
+
+    it('skips a plugin with a Mark of the Web', async () => {
+      const { user } = fresh()
+      const d = makePlugin(user, 'Downloaded', {}, ["'hi'"])
+      writeFileSync(join(d, 'entry.ps1') + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n')
+      const [p] = await discover(null, user)
+      expect(p.Status).toBe('skipped')
+      expect(p.Message).toContain('Unblock-File')
+      expect(p.Message).toContain(d)
+    })
+
+    it('skips an incompatible ApiVersion', async () => {
+      const { user } = fresh()
+      makePlugin(user, 'Future', { ApiVersion: '2.0' })
+      const [p] = await discover(null, user)
+      expect(p.Status).toBe('skipped')
+      expect(p.Message).toBe('needs plugin API 2; this app has 1.')
+    })
+
+    it('skips MinAppVersion above the app; dev builds skip the check', async () => {
+      const { user } = fresh()
+      makePlugin(user, 'New', { MinAppVersion: '9.0.0' })
+      expect((await discover(null, user, [], '1.2.0'))[0]).toMatchObject({ Status: 'skipped', Message: 'needs pwshCommander 9.0.0 or later.' })
+      expect((await discover(null, user, [], '0.0.0-dev'))[0].Status).toBe('ok')
+      expect((await discover(null, user, [], ''))[0].Status).toBe('ok')
+      expect((await discover(null, user, [], '9.1.0-beta.1'))[0].Status).toBe('ok')
+    })
+
+    it('skips bad manifests, ignores folders without one', async () => {
+      const { user } = fresh()
+      mkdirSync(join(user, 'NoManifest'), { recursive: true })
+      const broken = join(user, 'Broken')
+      mkdirSync(broken)
+      writeFileSync(join(broken, 'plugin.psd1'), '@{ Name = ')
+      makePlugin(user, 'NoEntry', { EntryScript: 'missing.ps1' })
+      makePlugin(user, 'BadName', { Name: "bad name'" })
+      makePlugin(user, 'NoApi', { ApiVersion: '' })
+      const r = await discover(null, user)
+      expect(r.map((p) => p.Dir).sort()).toEqual(['BadName', 'Broken', 'NoApi', 'NoEntry'].map((f) => join(user, f)))
+      for (const p of r) expect(p.Status).toBe('skipped')
+      const by = (f: string): Discovered => r.find((p) => p.Dir === join(user, f))!
+      expect(by('Broken').Message).toMatch(/plugin\.psd1/)
+      expect(by('NoEntry').Message).toMatch(/missing\.ps1/)
+      expect(by('BadName').Message).toMatch(/Name/)
+      expect(by('NoApi').Message).toMatch(/ApiVersion/)
+    })
+
+    it('marks disabled plugins, case-insensitive', async () => {
+      const { shipped } = fresh()
+      makePlugin(shipped, 'Other', {})
+      makePlugin(shipped, 'Kept', {})
+      const r = await discover(shipped, null, ['OTHER'])
+      expect(r.map((p) => [p.Name, p.Status])).toEqual([
+        ['Kept', 'ok'],
+        ['Other', 'disabled'],
+      ])
+    })
+
+    it('missing folders give no plugins', async () => {
+      expect(await discover(join(root, 'nope1'), join(root, 'nope2'))).toEqual([])
+    })
+  })
+})
