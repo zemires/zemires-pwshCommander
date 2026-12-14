@@ -46,6 +46,17 @@ public sealed class ScriptDriveProvider : NavigationCmdletProvider
 {
     public const string ProviderName = "PcScript";
 
+    private static volatile HashSet<string> _reserved = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The main session's drives of other providers, set before it loads the plugins (init.ps1). Register-PcDrive
+    /// refuses these names in every runspace of the process, so the listing pool never shows a plugin drive where
+    /// the session has another drive of that name.
+    /// </summary>
+    public static void ReserveNames(string[] names) => _reserved = new HashSet<string>(names ?? [], StringComparer.OrdinalIgnoreCase);
+
+    internal static bool IsReserved(string name) => _reserved.Contains(name);
+
     // ---- paths ----
 
     /// <summary>The drive a provider path is on and the path inside it ('' = the root, else a\b).</summary>
@@ -155,27 +166,54 @@ public sealed class ScriptDriveProvider : NavigationCmdletProvider
         catch (Exception ex) { WriteError(Failed(ex, "PcDriveItem", path)); }
     }
 
-    protected override void GetChildItems(string path, bool recurse) => Walk(path, recurse, names: false);
+    /// <summary>
+    /// How deep -Recurse goes at most. A -List that ignores $Path (or a tree with cycles) would otherwise recurse
+    /// until the stack overflows, which ends pwsh.
+    /// </summary>
+    internal const int MaxDepth = 64;
 
-    protected override void GetChildNames(string path, ReturnContainers returnContainers) => Walk(path, false, names: true);
+    protected override void GetChildItems(string path, bool recurse) => Walk(path, recurse ? MaxDepth : 0, names: false);
 
-    private void Walk(string path, bool recurse, bool names)
+    protected override void GetChildItems(string path, bool recurse, uint depth) =>
+        Walk(path, recurse ? (int)Math.Min(depth, MaxDepth) : 0, names: false);
+
+    protected override void GetChildNames(string path, ReturnContainers returnContainers) => Walk(path, 0, names: true);
+
+    /// <summary>Lists a folder, and with levels &gt; 0 its subfolders that many levels down, without recursion.</summary>
+    private void Walk(string path, int levels, bool names)
     {
-        var (d, rel) = Resolve(path);
+        var (d, root) = Resolve(path);
         if (d is null) { WriteError(NotFound(path)); return; }
-        List<(string Name, PSObject Item)> children;
-        try { children = Children(d, rel).ToList(); }
-        catch (Exception ex) { WriteError(Failed(ex, "PcDriveList", path)); return; }
-        foreach (var (name, item) in children)
+        var stack = new Stack<(string Rel, int Level)>();
+        stack.Push((root, 0));
+        var capped = false;
+        while (stack.Count > 0)
         {
-            if (Stopping) return;
-            var childRel = rel.Length == 0 ? name : rel + "\\" + name;
-            var container = IsContainer(item);
-            WriteItemObject(names ? name : item, Full(d, childRel), container);
-            if (recurse && container) Walk(Full(d, childRel), true, names);
+            var (rel, level) = stack.Pop();
+            List<(string Name, PSObject Item)> children;
+            try { children = Children(d, rel).ToList(); }
+            catch (Exception ex) { WriteError(Failed(ex, "PcDriveList", Full(d, rel))); continue; }
+            var below = new List<string>();
+            foreach (var (name, item) in children)
+            {
+                if (Stopping) return;
+                var childRel = rel.Length == 0 ? name : rel + "\\" + name;
+                var container = IsContainer(item);
+                WriteItemObject(names ? name : item, Full(d, childRel), container);
+                if (!container) continue;
+                if (level < levels) below.Add(childRel);
+                else if (levels == MaxDepth && !capped)
+                {
+                    capped = true;
+                    WriteError(new ErrorRecord(new InvalidOperationException(
+                            $"{d.Name}: stopped listing below {MaxDepth} levels of folders ({d.Name}:\\{childRel}); the drive's -List may not use its $Path."),
+                        "PcDriveTooDeep", ErrorCategory.LimitsExceeded, Full(d, childRel)));
+                }
+            }
+            // Depth first, in listing order.
+            for (var i = below.Count - 1; i >= 0; i--) stack.Push((below[i], level + 1));
         }
     }
-
     // ---- operations: Remove-Item, Rename-Item, New-Item, Copy-Item within the provider ----
 
     /// <summary>Runs one of the drive's operation scriptblocks; a missing one is an error naming the parameter.</summary>
@@ -184,6 +222,13 @@ public sealed class ScriptDriveProvider : NavigationCmdletProvider
         var (d, rel) = Resolve(path);
         if (d is null) { WriteError(NotFound(path)); return; }
         if (pick(d) is not { } sb) { WriteError(Missing(d, verb, param)); return; }
+        // The root is the whole drive: a plugin matching paths by prefix would remove or rename everything.
+        if (rel.Length == 0 && param is "Remove" or "Rename")
+        {
+            WriteError(new ErrorRecord(new InvalidOperationException($"{d.Name}: the root of a plugin drive cannot be {(param == "Remove" ? "removed" : "renamed")}."),
+                "PcDriveRoot", ErrorCategory.InvalidOperation, path));
+            return;
+        }
         if (!ShouldProcess(d.Name + ":\\" + rel, action)) return;
         try { Run(sb, args(d, rel)); }
         catch (Exception ex) { WriteError(Failed(ex, "PcDrive" + param, path)); }
@@ -327,6 +372,15 @@ public sealed class RegisterDriveCmdlet : PSCmdlet
         catch (System.Management.Automation.DriveNotFoundException) { }
         catch (ProviderNotFoundException) { }
 
+        // A drive of another provider in the user's session (profile, startup.ps1): the listing pool and the
+        // admin helper have none, and must not show the plugin's drive under a name the session uses otherwise.
+        if (existing is null && ScriptDriveProvider.IsReserved(Name))
+        {
+            ThrowTerminatingError(new ErrorRecord(
+                new InvalidOperationException($"A drive named {Name}: exists already in the session."),
+                "PcDriveExists", ErrorCategory.ResourceExists, Name));
+            return;
+        }
         PcDriveInfo drive;
         if (existing is PcDriveInfo d) drive = d;
         else if (existing is not null)

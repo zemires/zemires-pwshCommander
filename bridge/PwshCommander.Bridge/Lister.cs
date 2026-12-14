@@ -126,22 +126,26 @@ internal sealed class Lister : IDisposable
     /// </summary>
     public void Reload()
     {
-        Pool? old;
-        lock (_openLock)
+        Pool? old = null;
+        // Whatever happens, requests waiting for the plugins go on (with the pool there is, or a new one).
+        try
         {
-            var fresh = Open();
-            lock (_poolLock)
+            lock (_openLock)
             {
-                old = _current;
-                _current = fresh;
-                if (old is not null)
+                var fresh = Open();
+                lock (_poolLock)
                 {
-                    old.Retired = true;
-                    if (old.Users > 0) old = null;
+                    old = _current;
+                    _current = fresh;
+                    if (old is not null)
+                    {
+                        old.Retired = true;
+                        if (old.Users > 0) old = null;
+                    }
                 }
             }
         }
-        _ready.Set();
+        finally { _ready.Set(); }
         old?.Runspaces.Dispose();
     }
 
@@ -151,7 +155,8 @@ internal sealed class Lister : IDisposable
     /// </summary>
     private Lease Take()
     {
-        _ready.Wait(WaitForPlugins);
+        // The plugins never arrived (init.ps1 stopped early, Ctrl+C in startup.ps1): stop waiting for them, once.
+        if (!_ready.IsSet && !_ready.Wait(WaitForPlugins)) _ready.Set();
         for (;;)
         {
             lock (_poolLock)

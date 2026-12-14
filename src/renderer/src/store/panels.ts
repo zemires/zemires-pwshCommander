@@ -172,11 +172,11 @@ export function scheduleDriveRefresh(this: Store, side: Side): void {
   this.driveTimers[side] = setTimeout(() => {
     this.driveTimers[side] = null
     if (this.state[side].renaming) return this.scheduleDriveRefresh(side)
-    void this.reload(side)
+    void this.reload(side, { keepOnError: true })
   }, ms)
 }
 /** Re-list keeping cursor and selection by name. Falls back to the nearest existing parent. */
-export async function reload(this: Store, side: Side): Promise<void> {
+export async function reload(this: Store, side: Side, opts: { keepOnError?: boolean } = {}): Promise<void> {
   const p = this.state[side]
   // A listing on its way is newer anyway; re-listing the old folder would cancel it (Select-PcItem's
   // go-to-folder races the prompt's reload).
@@ -206,8 +206,13 @@ export async function reload(this: Store, side: Side): Promise<void> {
       format: l.format ?? null,
     })
     this.scheduleDriveRefresh(side)
-  } catch {
+  } catch (err) {
     if (token !== this.loadToken[side]) return
+    // A plugin drive's refresh tick: a passing failure (a network blip) must not move the panel.
+    if (opts.keepOnError) {
+      this.flash((err as Error).message)
+      return this.scheduleDriveRefresh(side)
+    }
     if (p.parent) void this.load(side, p.parent, { cd: side === this.state.active })
   }
 }

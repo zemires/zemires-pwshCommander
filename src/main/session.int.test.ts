@@ -1415,6 +1415,26 @@ describe('plugins', () => {
       }
     }, 40000)
 
+    it('lists without waiting once the plugins never arrived (init.ps1 stopped before loading them)', async () => {
+      // A copy of the bridge whose init.ps1 fails where startup.ps1 would, before the plugins are published.
+      const broken = join(root, 'bridge-broken')
+      cpSync(bridgeDir, broken, { recursive: true })
+      const init = join(broken, 'init.ps1')
+      writeFileSync(init, readFileSync(init, 'utf8').replace('. $__pcLoadKeys\r\n', "throw 'startup.ps1 failed'\r\n").replace('. $__pcLoadKeys\n', "throw 'startup.ps1 failed'\n"))
+      const e = new PwshSession({ bridgeDir: broken, cwd: root, cols: 120, rows: 30, shippedPluginsPath: join(root, 'none-s'), pluginsPath: join(root, 'none-u') })
+      try {
+        const hello = waitFor(e, 'hello', 30000)
+        await e.start()
+        await hello
+        await e.request('list', { path: root }) // waits for the plugins, at most 15 s
+        const t = Date.now()
+        await e.request('list', { path: root })
+        expect(Date.now() - t).toBeLessThan(5000)
+      } finally {
+        e.dispose()
+      }
+    }, 60000)
+
     it('loads plugins in pool runspaces', async () => {
       // The pool is replaced in the background after the plugins load: wait for its runspace.
       const here = (): string[][] =>
@@ -1634,6 +1654,51 @@ describe('plugins', () => {
       ])
       expect(l.format?.columns.map((c) => c.label)).toEqual(['Name', 'Kind'])
     }, 30000)
+
+    it('refuses to remove or rename the drive root, and stops recursing a tree without end', async () => {
+      await log()
+      const err = (cmd: string): Promise<string> => evaluate(`try { ${cmd} -ErrorAction Stop | Out-Null; 'no error' } catch { $_.Exception.Message }`)
+      expect(await err('Remove-Item -LiteralPath Demo:\\ -Recurse -Force')).toMatch(/root/i)
+      expect(await err('Rename-Item -LiteralPath Demo:\\ -NewName x')).toMatch(/root/i)
+      expect(await log()).toBe('')
+      // A -List that ignores $Path: every folder holds itself.
+      await s.request('run', { kind: 'silent', script: "Register-PcDrive Loop -List { [pscustomobject]@{ Name = 'again'; IsContainer = $true } }" })
+      const out = await evaluate("$n = @(Get-ChildItem Loop:\\ -Recurse -ErrorAction SilentlyContinue -ErrorVariable e).Count; \"$n $($e.Count -gt 0)\"; Remove-PSDrive Loop")
+      const [n, warned] = out.split(' ')
+      expect(Number(n)).toBeGreaterThan(10)
+      // At most 64 levels below the folder, like -Depth 64: 65 levels listed.
+      expect(Number(n)).toBeLessThanOrEqual(65)
+      expect(warned).toBe('True')
+      expect(await evaluate("@(Get-ChildItem Demo:\\ -Recurse -Depth 0).Count")).toBe('3')
+    }, 30000)
+
+    it("is not offered where the session has another provider's drive of that name", async () => {
+      // The user's session (a profile, startup.ps1) has a drive Clash: the listing pool, without a profile, must
+      // not show the plugin's Clash: in its place, or the panel and the typed commands would disagree.
+      const clashDir = join(root, 'clash')
+      mkdirSync(clashDir, { recursive: true })
+      writeFileSync(join(clashDir, 'real.txt'), 'x')
+      await s.request('run', { kind: 'silent', script: `New-PSDrive Clash FileSystem ${q(clashDir)} -Scope Global | Out-Null` })
+      const plugin = makePlugin(userDir, 'ClashDrive', {}, ["Register-PcDrive Clash -List { [pscustomobject]@{ Name = 'fake.txt' } }"])
+      try {
+        const { def } = await reload()
+        expect(def.errors.some((e) => e.includes('ClashDrive') && /exists already/.test(e))).toBe(true)
+        // Give the pool time to be replaced, then compare.
+        await new Promise((r) => setTimeout(r, 1500))
+        for (let i = 0; i < 5; i++) {
+          const drives = (await s.request('drives', {})) as DriveInfo[]
+          expect(drives.find((d) => d.name === 'Clash')?.provider ?? 'FileSystem').not.toBe('PcScript')
+          const l = await s.request('list', { path: 'Clash:\\' }).then((x) => x as Listing, () => null)
+          expect(l?.pcDrive ?? null).toBeNull()
+          expect(l?.items.map((x) => x.n) ?? []).not.toContain('fake.txt')
+          await new Promise((r) => setTimeout(r, 300))
+        }
+      } finally {
+        rmSync(plugin, { recursive: true, force: true })
+        await s.request('run', { kind: 'silent', script: 'Remove-PSDrive Clash -Scope Global' })
+        await reload()
+      }
+    }, 40000)
 
     it('is in the drive menu with its description and icon', async () => {
       const drives = (await s.request('drives', {})) as DriveInfo[]
