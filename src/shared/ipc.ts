@@ -19,6 +19,7 @@ export const IPC = {
   saveConfig: 'config:save',
   icons: 'icons:get',
   openKeys: 'keys:open',
+  openPlugins: 'plugins:open',
   shellMenu: 'shell:menu',
   startDrag: 'shell:startDrag',
   overwriteAnswer: 'bridge:overwriteAnswer',
@@ -170,6 +171,8 @@ export interface PcApi {
   icons(requests: IconRequest[]): Promise<Record<string, string>>
   /** Open %APPDATA%\pwshCommander\keys.ps1 in the default editor. */
   openKeys(): Promise<void>
+  /** Opens the user's plugins folder in Explorer, creating it first. */
+  openPlugins(): Promise<void>
   /**
    * Show the Windows (Explorer) context menu for file-system paths at a point in the window (CSS px,
    * client coordinates). Resolves with the chosen verb (null if dismissed); "rename" is left to the app.

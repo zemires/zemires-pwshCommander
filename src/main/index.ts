@@ -165,6 +165,9 @@ function createSession(cols: number, rows: number, cwd: string): number {
     keysPath,
     keysMigrated: files.takeKeysMigrated(),
     appVersion: app.getVersion(),
+    pluginsPath: files.pluginsDir,
+    shippedPluginsPath: join(resourcesDir(), 'plugins'),
+    disabledPlugins: files.loadConfig().disabledPlugins,
   })
   sessions.set(id, s)
   if (!sessions.has(activeId)) activeId = id
@@ -309,6 +312,11 @@ handle(IPC.openConfig, noArgs, async () => {
 
 handle(IPC.openKeys, noArgs, async () => {
   await shell.openPath(files.ensureKeysFile())
+})
+
+handle(IPC.openPlugins, noArgs, async () => {
+  mkdirSync(files.pluginsDir, { recursive: true })
+  await shell.openPath(files.pluginsDir)
 })
 
 // ---- Agent (src/main/agent): network and keys stay in main; tools run in the renderer. ----

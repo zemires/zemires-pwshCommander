@@ -30,6 +30,7 @@ const api: PcApi = {
   openUrl: (url) => ipcRenderer.invoke(IPC.openUrl, url),
   icons: (requests) => ipcRenderer.invoke(IPC.icons, requests),
   openKeys: () => ipcRenderer.invoke(IPC.openKeys),
+  openPlugins: () => ipcRenderer.invoke(IPC.openPlugins),
   shellMenu: (paths, x, y, extended, verb) => ipcRenderer.invoke(IPC.shellMenu, paths, x, y, extended, verb),
   startDrag: (paths) => ipcRenderer.send(IPC.startDrag, paths),
   overwriteAnswer: (id, ask, answer) => ipcRenderer.invoke(IPC.overwriteAnswer, id, ask, answer),

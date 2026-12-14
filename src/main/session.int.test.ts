@@ -1373,11 +1373,9 @@ describe('plugins', () => {
     makePlugin(shippedDir, 'Rooted', {}, ['$script:pcRootedDir = $PcPlugin.Dir', 'function Get-PcRooted { $pcRootedDir }'])
     makePlugin(shippedDir, 'Probe', {}, ['Add-Content -LiteralPath (Join-Path $PcPlugin.Dir loads.txt) "$PID $([runspace]::DefaultRunspace.InstanceId)"'])
     makePlugin(userDir, 'Broken', {}, ['function Get-PcBroken { 1 }', "throw 'boom'", 'Set-PcKey Ctrl+Banana copy', 'Add-PcCommand afterBoom { 1 }'])
-    process.env.PWSHCMD_SHIPPED_PLUGINS = shippedDir
-    process.env.PWSHCMD_PLUGINS = userDir
     // Invoke-PcAdmin starts its helper without a UAC prompt.
     process.env.PWSHCMD_ADMIN_NOELEVATE = '1'
-    s = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30 })
+    s = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30, shippedPluginsPath: shippedDir, pluginsPath: userDir })
     s.on('data', (d: string) => (out += d))
     s.on('event', (e: BridgeEvent) => {
       if (e.t === 'keys' && !startupKeys) startupKeys = e.def
@@ -1386,8 +1384,6 @@ describe('plugins', () => {
     const hello = waitFor(s, 'hello', 30000)
     const keys = waitFor(s, 'keys', 30000)
     await s.start()
-    delete process.env.PWSHCMD_SHIPPED_PLUGINS
-    delete process.env.PWSHCMD_PLUGINS
     sessionPid = (
       await hello.catch((e: Error) => {
         throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
@@ -1434,6 +1430,41 @@ describe('plugins', () => {
       expect((await listing).items.length).toBe(4000)
       expect((await s.request('list', { path: root })).items.length).toBeGreaterThan(0)
     }, 60000)
+  })
+
+  describe('session options', () => {
+    it('no plugins, no errors', async () => {
+      const t = new PwshSession({
+        bridgeDir,
+        cwd: root,
+        cols: 100,
+        rows: 20,
+        shippedPluginsPath: join(root, 'none-shipped'),
+        pluginsPath: join(root, 'none-user'),
+      })
+      const plugins = waitFor(t, 'plugins', 30000)
+      const keys = waitFor(t, 'keys', 30000)
+      await t.start()
+      try {
+        expect((await plugins).plugins).toEqual([])
+        expect((await keys).def.errors).toEqual([])
+      } finally {
+        t.dispose()
+      }
+    }, 40000)
+
+    it('disabledPlugins reach the session', async () => {
+      const t = new PwshSession({ bridgeDir, cwd: root, cols: 100, rows: 20, shippedPluginsPath: shippedDir, disabledPlugins: ['Sample', "it's"] })
+      const plugins = waitFor(t, 'plugins', 30000)
+      await t.start()
+      try {
+        const list = (await plugins).plugins
+        expect(list.find((p) => p.name === 'Sample')?.status).toBe('disabled')
+        expect(list.find((p) => p.name === 'Rooted')?.status).toBe('ok')
+      } finally {
+        t.dispose()
+      }
+    }, 40000)
   })
 
   describe('administrator helper', () => {

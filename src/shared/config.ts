@@ -29,6 +29,8 @@ export interface Config {
   terminalLineHeight: number
   /** Ctrl+D directory hotlist */
   hotlist: string[]
+  /** Names of plugins not to load (Settings → Plugins). */
+  disabledPlugins: string[]
   /** Agent providers and model (API keys are in secrets.json, encrypted). */
   agent: AgentConfig
   /** Where the agent pane sits next to the terminal. */
@@ -68,6 +70,7 @@ export const DEFAULT_CONFIG: Config = {
   terminalFontSize: 13,
   terminalLineHeight: 1,
   hotlist: [],
+  disabledPlugins: [],
   agent: DEFAULT_AGENT,
   agentDock: 'right',
   agentSize: 0.35,
@@ -97,6 +100,7 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     terminalFontSize: clamp(user.terminalFontSize ?? user.fontSize, LIMITS.terminalFontSize, DEFAULT_CONFIG.terminalFontSize),
     terminalLineHeight: clamp(user.terminalLineHeight, LIMITS.terminalLineHeight, DEFAULT_CONFIG.terminalLineHeight),
     hotlist: Array.isArray(user.hotlist) ? user.hotlist : DEFAULT_CONFIG.hotlist,
+    disabledPlugins: Array.isArray(user.disabledPlugins) ? user.disabledPlugins.filter((n): n is string => typeof n === 'string') : [],
     deleteToRecycleBin: typeof user.deleteToRecycleBin === 'boolean' ? user.deleteToRecycleBin : DEFAULT_CONFIG.deleteToRecycleBin,
     agent: parseAgentConfig(user.agent),
     agentDock: parseDock(user.agentDock),

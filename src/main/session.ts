@@ -18,6 +18,12 @@ export interface SessionOptions {
   keysMigrated?: string
   /** App version, shown in the terminal's first line. */
   appVersion?: string
+  /** The user's plugins folder (%APPDATA%\pwshCommander\plugins). Default: none. */
+  pluginsPath?: string
+  /** The shipped plugins folder. Default: `plugins` next to the bridge folder. */
+  shippedPluginsPath?: string
+  /** Plugin names not to load (config.disabledPlugins). */
+  disabledPlugins?: string[]
 }
 
 interface Pending {
@@ -91,6 +97,10 @@ export class PwshSession extends EventEmitter {
           PWSHCMD_KEYS: this.opts.keysPath ?? '',
           PWSHCMD_KEYS_MIGRATED: this.opts.keysMigrated ?? '',
           PWSHCMD_VERSION: this.opts.appVersion ?? '',
+          PWSHCMD_PLUGINS: this.opts.pluginsPath ?? '',
+          PWSHCMD_SHIPPED_PLUGINS: this.opts.shippedPluginsPath ?? '',
+          // Plugin names are letters, digits, '.', '_' and '-' (Plugins.cs), so '|' never occurs in one.
+          PWSHCMD_DISABLED_PLUGINS: (this.opts.disabledPlugins ?? []).join('|'),
           TERM_PROGRAM: 'pwshCommander',
         } as Record<string, string>,
         useConptyDll: true,

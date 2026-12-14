@@ -907,3 +907,11 @@ describe('problemsFlash', () => {
     expect(problemsFlash(['keys.ps1 (default): bad (line 3)'])).toBe('keys.ps1 (default): bad (line 3)')
   })
 })
+
+describe('mergeConfig disabledPlugins', () => {
+  it('keeps disabledPlugins strings only', () => {
+    expect(mergeConfig(null).disabledPlugins).toEqual([])
+    expect(mergeConfig({ disabledPlugins: ['a', 3, null, 'b'] as unknown as string[] }).disabledPlugins).toEqual(['a', 'b'])
+    expect(mergeConfig({ disabledPlugins: 'a' as unknown as string[] }).disabledPlugins).toEqual([])
+  })
+})

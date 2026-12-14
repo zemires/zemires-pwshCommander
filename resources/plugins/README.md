@@ -1,0 +1,7 @@
+# Shipped plugins
+
+Each folder here is a pwshCommander plugin: a `plugin.psd1` manifest and its entry script. The app ships this
+folder as the extra resource `plugins` and replaces it on update.
+
+Your own plugins go in `%APPDATA%\pwshCommander\plugins\` (Settings → Plugins → Open plugins folder). A plugin
+there with the same `Name` as one here replaces it.
