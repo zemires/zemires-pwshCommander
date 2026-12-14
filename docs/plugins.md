@@ -431,6 +431,8 @@ New-PcSession -Command "ssh $server" -Path C:\work
 - `-Title` labels the tab instead of its folder. `-Path` is the folder it starts in; without it, the folder of the
   session that ran `New-PcSession` when that is on disk, else your home folder.
 - The tab stays open when the command ends (an ended `ssh` leaves you at the prompt); `exit` closes it.
+- Call it from a command, key or dialog. In the listing runspaces (a plugin's top level loads there too, and so do
+  columns and drives) it is an error, since each would open a tab.
 - Quote values you put in the command text with `[PwshCommander.Bridge.Engine]::Quote()`, as in dialogs.
 
 ### Columns: `Register-PcColumn`
@@ -453,7 +455,9 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
   `$script:` state there, never the user's session. Registering in those runspaces is ignored: only the main
   session's registrations count.
 - **It must be cheap.** A listing computes at most 3 plugin columns (the first registered), for at most 2000 items,
-  and stops them after 2 seconds; the rest of the cells stay empty and the header's tooltip says so. The listing
+  and stops them after 2 seconds; the rest of the cells stay empty and the header's tooltip says so. A value that
+  cannot be stopped (a .NET call waiting on a slow share) keeps its runspace until it returns, and that folder gets
+  no new column values meanwhile. The listing
   waits for them, so slow work (a process per item, the network) belongs in a cache: one lookup per folder, as the
   GitStatus sample does.
 - A value that throws leaves its cell empty; the header is struck through and its tooltip shows the first error.

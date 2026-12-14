@@ -24,6 +24,11 @@ public sealed class NewSessionCmdlet : PSCmdlet
 
     protected override void EndProcessing()
     {
+        // Listing runspaces load the plugins too: there it would open a tab per runspace, or one per listing.
+        if (LanguagePrimitives.IsTrue(SessionState.PSVariable.GetValue("__pcPool")))
+            ThrowTerminatingError(new ErrorRecord(new InvalidOperationException(
+                "New-PcSession is not available in listing runspaces (a plugin's top level, a column or a drive): call it from a command."),
+                "PcSessionInPool", ErrorCategory.InvalidOperation, null));
         if (string.IsNullOrWhiteSpace(Command))
             ThrowTerminatingError(new ErrorRecord(new ArgumentException("New-PcSession: -Command is empty."), "PcSessionCommand", ErrorCategory.InvalidArgument, null));
         string cwd;

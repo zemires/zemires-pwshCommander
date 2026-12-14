@@ -153,6 +153,17 @@ internal sealed class Lister : IDisposable
     }
 
     /// <summary>
+    /// Like <see cref="Take"/>, but waits for the plugins at most <paramref name="wait"/>: false when they are
+    /// still loading (a reload in progress).
+    /// </summary>
+    private bool TryTake(TimeSpan wait, out Lease lease)
+    {
+        lease = default;
+        if (!_ready.IsSet && !_ready.Wait(wait)) return false;
+        lease = Take();
+        return true;
+    }
+    /// <summary>
     /// The current pool, counted as in use until the returned scope is disposed. Waits for the plugins first
     /// (see <see cref="Ready"/>); a replaced pool goes on serving until its successor is installed.
     /// </summary>
@@ -268,7 +279,7 @@ internal sealed class Lister : IDisposable
         List<object>? columns = null;
         var cut = false;
         var defs = format || entries.Count == 0 ? [] : PcColumns.For(provider, listPath);
-        if (defs.Count > 0) (columns, cut) = Columns(defs, entries, mapped);
+        if (defs.Count > 0) (columns, cut) = Columns(provider + "|" + listPath, defs, entries, mapped);
         return new
         {
             path = listPath,
@@ -287,51 +298,101 @@ internal sealed class Lister : IDisposable
     /// Computes the plugin columns' cells in the pool, within <see cref="PcColumns.Budget"/> and for at most
     /// <see cref="PcColumns.MaxItems"/> items; every entry gets a cell per column ('' where none was computed).
     /// </summary>
-    private (List<object> columns, bool cut) Columns(IReadOnlyList<PcColumnDef> defs, List<Entry> entries, List<PSObject> items)
+    private (List<object> columns, bool cut) Columns(string key, IReadOnlyList<PcColumnDef> defs, List<Entry> entries, List<PSObject> items)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var cells = new string[entries.Count][];
         var errors = new string?[defs.Count];
         var cut = entries.Count > PcColumns.MaxItems;
+        // Rows that arrive after the listing returned (a stopping pipeline) are dropped.
+        var done = false;
         var output = new PSDataCollection<PSObject>();
         output.DataAdded += (_, a) =>
         {
             var o = output[a.Index];
-            if (o.Properties["I"]?.Value is int i && i >= 0 && i < cells.Length && o.Properties["V"]?.Value is { } v)
+            lock (cells)
             {
-                var vals = (v is PSObject pv ? pv.BaseObject : v) as object?[] ?? [];
-                cells[i] = defs.Select((_, c) => c < vals.Length ? PcColumns.Cell(vals[c]) : "").ToArray();
+                if (done) return;
+                if (o.Properties["I"]?.Value is int i && i >= 0 && i < cells.Length && o.Properties["V"]?.Value is { } v)
+                {
+                    var vals = (v is PSObject pv ? pv.BaseObject : v) as object?[] ?? [];
+                    cells[i] = defs.Select((_, c) => c < vals.Length ? PcColumns.Cell(vals[c]) : "").ToArray();
+                }
+                else if (o.Properties["C"]?.Value is int c && c >= 0 && c < errors.Length)
+                    errors[c] = PcColumns.Cell(o.Properties["E"]?.Value);
             }
-            else if (o.Properties["C"]?.Value is int c && c >= 0 && c < errors.Length)
-                errors[c] = PcColumns.Cell(o.Properties["E"]?.Value);
         };
-        try
+        // A folder whose previous run still blocks (a value PowerShell cannot stop) gets no second one, so such
+        // values cannot take every runspace of the pool.
+        if (!ColumnRuns.TryAdd(key, 0)) cut = true;
+        else
         {
-            using var lease = Take();
-            using var ps = PowerShell.Create();
-            ps.RunspacePool = lease.Runspaces;
-            ps.AddScript(PcColumns.Script).AddArgument(items.ToArray()).AddArgument(defs.Select(d => d.Script).ToArray()).AddArgument(PcColumns.MaxItems);
-            var run = ps.BeginInvoke<PSObject, PSObject>(null, output);
-            if (!run.AsyncWaitHandle.WaitOne(PcColumns.Budget))
+            PowerShell? ps = null;
+            Lease? lease = null;
+            var handedOff = false;
+            try
             {
-                cut = true;
-                ps.Stop();
+                // The wait for the pool (a reload in progress) counts against the budget too.
+                if (TryTake(PcColumns.Budget, out var l))
+                {
+                    lease = l;
+                    ps = PowerShell.Create();
+                    ps.RunspacePool = l.Runspaces;
+                    ps.AddScript(PcColumns.Script).AddArgument(items.ToArray()).AddArgument(defs.Select(d => d.Script).ToArray()).AddArgument(PcColumns.MaxItems);
+                    var run = ps.BeginInvoke<PSObject, PSObject>(null, output);
+                    var left = PcColumns.Budget - clock.Elapsed;
+                    if (!run.AsyncWaitHandle.WaitOne(left > TimeSpan.Zero ? left : TimeSpan.Zero))
+                    {
+                        cut = true;
+                        // Stop without waiting: a blocking .NET call ends when it ends. The runspace (and the folder's
+                        // slot) is given back then.
+                        var (p, held) = (ps, l);
+                        p.BeginStop(_ =>
+                        {
+                            try { p.Dispose(); } catch { /* stopping */ }
+                            held.Dispose();
+                            ColumnRuns.TryRemove(key, out byte _);
+                        }, null);
+                        handedOff = true;
+                    }
+                    else ps.EndInvoke(run);
+                }
+                else cut = true;
             }
-            else ps.EndInvoke(run);
+            catch (Exception ex)
+            {
+                // The columns failed as a whole: the listing still comes back, with their message.
+                lock (cells) for (var c = 0; c < errors.Length; c++) errors[c] ??= ex.Message;
+            }
+            finally
+            {
+                if (!handedOff)
+                {
+                    ps?.Dispose();
+                    lease?.Dispose();
+                    ColumnRuns.TryRemove(key, out _);
+                }
+            }
         }
-        catch (Exception ex)
+        string[][] got;
+        string?[] errs;
+        lock (cells)
         {
-            // The columns failed as a whole: the listing still comes back, with their message.
-            for (var c = 0; c < errors.Length; c++) errors[c] ??= ex.Message;
+            done = true;
+            got = (string[][])cells.Clone();
+            errs = (string?[])errors.Clone();
         }
         var empty = new string[defs.Count];
         Array.Fill(empty, "");
-        for (var i = 0; i < entries.Count; i++) entries[i] = entries[i] with { c = cells[i] ?? empty };
-        var columns = defs.Select((d, c) => errors[c] is { } e
+        for (var i = 0; i < entries.Count; i++) entries[i] = entries[i] with { c = got[i] ?? empty };
+        var columns = defs.Select((d, c) => errs[c] is { } e
             ? (object)new { name = d.Name, width = d.Width, align = d.Align, error = e }
             : new { name = d.Name, width = d.Width, align = d.Align }).ToList();
-        return (columns, cut || cells.Any(x => x is null));
+        return (columns, cut || got.Any(x => x is null));
     }
 
+    /// <summary>Folders (provider|path) whose plugin columns are being computed.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> ColumnRuns = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Pipeline output arrives wrapped in PSObject; unwrap before casting.</summary>
     private static string? Str(object? o) => (o is PSObject p ? p.BaseObject : o) as string;
 

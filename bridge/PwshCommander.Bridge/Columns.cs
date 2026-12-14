@@ -81,7 +81,8 @@ public static class PcColumns
         while (p.Length > 0)
         {
             var trimmed = p.TrimEnd('\\', '/');
-            if (trimmed.Length == 0 || trimmed.EndsWith(':')) { list.Add(trimmed.Length == 0 ? p : trimmed + "\\"); break; }
+            // A drive's root as `C:` (patterns lose their trailing separator too, so -Path 'C:\' matches it).
+            if (trimmed.Length == 0 || trimmed.EndsWith(':')) { list.Add(trimmed.Length == 0 ? p : trimmed); break; }
             list.Add(trimmed);
             var cut = trimmed.LastIndexOfAny(['\\', '/']);
             if (cut < 0) break;

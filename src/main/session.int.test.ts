@@ -1851,11 +1851,18 @@ describe('plugins', () => {
       writeFileSync(join(cols, 'ab.txt'), 'x')
       writeFileSync(join(cols, 'c.txt'), 'x')
       for (let i = 0; i < 80; i++) writeFileSync(join(slow, `f${i}.txt`), 'x')
+      mkdirSync(join(root, 'block'), { recursive: true })
+      writeFileSync(join(root, 'block', 'b.txt'), 'x')
+      mkdirSync(join(root, 'tabcol'), { recursive: true })
+      writeFileSync(join(root, 'tabcol', 't.txt'), 'x')
       colPlugin = makePlugin(userDir, 'Col', {}, [
         'function Get-PcColLen($Item) { "$($Item.Name.Length * 2)" }',
         `Register-PcColumn -Name Len2 -Provider FileSystem -Path ${q(join(root, 'cols*'))} -Width 6 -Align Right -Value { param($Item) Get-PcColLen $Item }`,
         `Register-PcColumn -Name Bad -Provider FileSystem -Path ${q(join(root, 'cols*'))} -Value { param($Item) throw 'colfail' }`,
         `Register-PcColumn -Name Slow -Provider FileSystem -Path ${q(join(root, 'slow*'))} -Value { param($Item) Start-Sleep -Milliseconds 50; 'z' }`,
+        // A .NET call that PowerShell cannot stop (a slow share, DNS).
+        `Register-PcColumn -Name Block -Provider FileSystem -Path ${q(join(root, 'block*'))} -Value { param($Item) [Threading.Thread]::Sleep(8000); 'b' }`,
+        `Register-PcColumn -Name Tab -Provider FileSystem -Path ${q(join(root, 'tabcol*'))} -Value { param($Item) New-PcSession 'Get-Date'; 't' }`,
       ])
       const { def } = await reload()
       expect(def.errors.filter((e) => e.includes('Col'))).toEqual([])
@@ -1892,6 +1899,48 @@ describe('plugins', () => {
       expect(cells).toContain('z')
       expect(cells).toContain('')
       expect(cells.every((c) => c === 'z' || c === '')).toBe(true)
+    }, 30000)
+
+    it('returns at the budget even when a value blocks, without tying up the pool', async () => {
+      const block = join(root, 'block')
+      let started = Date.now()
+      const l = await s.request('list', { path: block })
+      expect(Date.now() - started).toBeLessThan(4000)
+      expect(l.columnsCut).toBe(true)
+      expect(l.items[0].c).toEqual([''])
+      // Listing it again while the first value still blocks does not start another one.
+      started = Date.now()
+      await Promise.all([1, 2, 3, 4].map(() => s.request('list', { path: block })))
+      expect(Date.now() - started).toBeLessThan(4000)
+      // The pool still lists other folders at once.
+      started = Date.now()
+      await s.request('list', { path: cols })
+      expect(Date.now() - started).toBeLessThan(4000)
+    }, 30000)
+
+    it('refuses New-PcSession in listing runspaces', async () => {
+      let opened = false
+      const on = (e: BridgeEvent): void => void (e.t === 'newSession' && (opened = true))
+      s.on('event', on)
+      try {
+        const l = await s.request('list', { path: join(root, 'tabcol') })
+        expect(l.columns?.[0].error).toMatch(/listing runspaces/)
+        await new Promise((r) => setTimeout(r, 1000))
+        expect(opened).toBe(false)
+      } finally {
+        s.off('event', on)
+      }
+    }, 30000)
+
+    it('matches a drive root as -Path', async () => {
+      const driveRoot = resolve(root).slice(0, 3) // C:\
+      await s.request('run', { kind: 'silent', script: `Register-PcColumn -Name RootCol -Provider FileSystem -Path ${q(driveRoot)} -Value { 'r' }` })
+      try {
+        const l = await s.request('list', { path: root })
+        expect(l.columns?.map((c) => c.name)).toContain('RootCol')
+      } finally {
+        await reload()
+      }
     }, 30000)
 
     it('is not registered by listing runspaces', async () => {
