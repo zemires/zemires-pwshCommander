@@ -247,7 +247,7 @@ export interface BridgeOps {
   /** Recursive size of a folder (no junctions followed, unreadable parts skipped). */
   dirSize: { args: { path: string }; reply: { size: number; files: number; dirs: number } }
   /** Typed: replies at the next prompt; denied = the command failed with "access denied" (offer admin). */
-  run: { args: { script: string; kind: RunKind }; reply: { success?: boolean; denied?: boolean } | null }
+  run: { args: { script: string; kind: RunKind }; reply: { success?: boolean; denied?: boolean; command?: string | null } | null }
   cd: { args: { path: string }; reply: { superseded?: boolean } | null }
   /** Shell icons as PNG data URLs keyed like the requests ("" = none). */
   icons: { args: { items: IconRequest[] }; reply: Record<string, string> }
@@ -292,7 +292,7 @@ export interface BridgeOps {
    * OK: the dialog's -Command builds the text in the background lane, which is then typed in the session like
    * `run` (the reply comes with the next prompt). The dialog is gone afterwards.
    */
-  dialogOk: { args: { dialog: string; values: PcDialogValues; asJob?: boolean }; reply: { success?: boolean; denied?: boolean } | null }
+  dialogOk: { args: { dialog: string; values: PcDialogValues; asJob?: boolean }; reply: { success?: boolean; denied?: boolean; command?: string | null } | null }
   /** The dialog was cancelled: forget it. */
   dialogClose: { args: { dialog: string }; reply: Record<string, never> }
 }

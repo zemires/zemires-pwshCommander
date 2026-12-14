@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DialogPreview, PcDialogField, PcDialogValues } from '@shared/protocol'
 import { store, type Dialog } from './store'
 import { Mn, accelOf, handleAccel } from './Accel'
-import { formKey, initialValues, numberValue } from './lib/form'
+import { PreviewGate, formKey, initialValues, invalidNumber, numberValue } from './lib/form'
 
 /** How long typing must pause before the preview runs again. */
 const PREVIEW_DELAY = 300
@@ -16,46 +16,59 @@ const PREVIEW_DELAY = 300
 export function FormDialog({ d }: { d: Extract<Dialog, { kind: 'form' }> }): React.JSX.Element {
   const a = d.form
   const e = a.e
-  const [values, setValues] = useState<PcDialogValues>(() => initialValues(e.fields))
+  // A form another dialog covered comes back with what it had (`a.values`).
+  const [values, setValues] = useState<PcDialogValues>(() => initialValues(e.fields, a.values))
   const [numbers, setNumbers] = useState<Record<string, string>>(() =>
-    Object.fromEntries(e.fields.filter((f) => f.type === 'number').map((f) => [f.name, String(initialValues([f])[f.name])])),
+    Object.fromEntries(e.fields.filter((f) => f.type === 'number').map((f) => [f.name, String(initialValues([f], a.values)[f.name])])),
   )
   const [preview, setPreview] = useState<DialogPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const seq = useRef(0)
   const root = useRef<HTMLFormElement>(null)
   const key = useMemo(() => JSON.stringify(values), [values])
+  // One preview at a time (each holds a listing runspace); the newest values run next. Nothing after closing.
+  const gate = useMemo(
+    () =>
+      new PreviewGate<PcDialogValues>((v) => {
+        setBusy(true)
+        return store
+          .formPreview(a, v)
+          .then((p) => {
+            setPreview(p)
+            setError(null)
+          })
+          .catch((err: Error) => setError(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')))
+          .finally(() => setBusy(false))
+      }),
+    [a],
+  )
 
   useEffect(() => {
     root.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus()
-  }, [])
+    return () => gate.stop()
+  }, [gate])
 
   useEffect(() => {
+    store.keepFormValues(a, values)
     if (!e.preview) return
-    const n = ++seq.current
-    const t = setTimeout(() => {
-      setBusy(true)
-      store
-        .formPreview(a, values)
-        .then((p) => {
-          if (n !== seq.current) return
-          setPreview(p)
-          setError(null)
-        })
-        .catch((err: Error) => {
-          if (n !== seq.current) return
-          setError(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
-        })
-        .finally(() => n === seq.current && setBusy(false))
-    }, PREVIEW_DELAY)
+    const t = setTimeout(() => gate.request(values), PREVIEW_DELAY)
     return () => clearTimeout(t)
-    // `key` stands for values; `a` and `e` do not change while the dialog is open.
+    // `key` stands for values; `a`, `e` and `gate` do not change while the dialog is open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
   const set = (name: string, v: string | number | boolean): void => setValues((x) => ({ ...x, [name]: v }))
-  const ok = (asJob: boolean): void => store.formOk(a, values, asJob)
+  const ok = (asJob: boolean): void => {
+    // A number that is not one (or out of range) would be sent as its last valid value: say so and stay.
+    const bad = invalidNumber(e.fields, numbers)
+    if (bad) {
+      const range = bad.min !== undefined || bad.max !== undefined ? ` from ${bad.min ?? '…'} to ${bad.max ?? '…'}` : ''
+      store.flash(`${bad.label.replace(/&(.)/g, '$1')}: enter a number${range}.`)
+      root.current?.querySelector<HTMLElement>(`[data-field="${CSS.escape(bad.name)}"]`)?.focus()
+      return
+    }
+    store.formOk(a, values, asJob)
+  }
   const cancel = (): void => store.formCancel(a)
   const typeOf = (el: EventTarget | null): PcDialogField['type'] | null => {
     const name = el instanceof HTMLElement ? el.dataset.field : undefined

@@ -45,9 +45,12 @@ function Show-PcRenamer {
         param($Values, $Items)
         $renames = @(Get-PcRenamerPlan $Values $Items | Where-Object { $_.Name -cne $_.'New name' })
         if ($renames.Count -eq 0) { throw 'Nothing to rename: the new names are the same as the old ones.' }
-        # One line, one history entry: Rename-Item for each name that changes.
+        # One line, one history entry: Rename-Item for each name that changes. Names are quoted with the app's
+        # Quote, which also doubles the typographic quotes (‘ ’ ‚ ‛) PowerShell reads as quotes: a file name or a
+        # Replace text cannot end the string and add a command.
+        $q = { param($s) [PwshCommander.Bridge.Engine]::Quote($s) }
         ($renames | ForEach-Object {
-            "Rename-Item -LiteralPath '$($_.Path -replace "'", "''")' -NewName '$($_.'New name' -replace "'", "''")'"
+            "Rename-Item -LiteralPath $(& $q $_.Path) -NewName $(& $q $_.'New name')"
         }) -join '; '
     }
 }

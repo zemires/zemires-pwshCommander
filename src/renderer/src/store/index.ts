@@ -121,6 +121,7 @@ export class Store extends StoreCore {
   formPreview = forms.formPreview
   formOk = forms.formOk
   formCancel = forms.formCancel
+  keepFormValues = forms.keepFormValues
   browsePath = forms.browsePath
   dropOverwriteAsks = operations.dropOverwriteAsks
   answerOverwrite = operations.answerOverwrite

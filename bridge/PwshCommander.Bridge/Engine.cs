@@ -307,7 +307,9 @@ public static class Engine
             _pendingTypedId = null;
             var denied = Denied(errors, _errorMarker);
             _errorMarker = null;
-            Reply(id, true, new { success = lastRunStatus, denied }, null);
+            // With "access denied", the typed line too: a dialog's OK did not get it from the app, and its
+            // retry as administrator needs it.
+            Reply(id, true, new { success = lastRunStatus, denied, command = denied ? h?.CommandLine : null }, null);
         }
         _inReadLine = true;
         Progress.Clear();

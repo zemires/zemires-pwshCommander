@@ -1,4 +1,4 @@
-import type { DialogEvent, Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcDriveInfo, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
+import type { DialogEvent, Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -109,6 +109,8 @@ export type Dialog =
 export interface FormAsk {
   session: number
   e: DialogEvent
+  /** What the form shows now, kept so it comes back with them when another dialog covered it. */
+  values?: PcDialogValues
 }
 
 /** An overwrite question and the session (terminal tab) whose command or job asks it. */

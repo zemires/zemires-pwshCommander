@@ -1,6 +1,7 @@
 // Plugin forms (Show-PcDialog). The bridge keeps the dialog; the app shows it once no other dialog is open and
 // sends its preview, OK and close to the session that showed it (IPC.dialogRequest), which may not be the active one.
 import type { DialogPreview, PcDialogValues } from '@shared/protocol'
+import * as ps from '../lib/ps'
 import type { Store } from './index'
 import type { FormAsk } from './types'
 
@@ -35,11 +36,20 @@ export function formOk(this: Store, a: FormAsk, values: PcDialogValues, asJob: b
   done(this, a)
   window.pc
     .dialogRequest(a.session, 'dialogOk', { dialog: a.e.id, values, asJob })
+    .then((r) => {
+      // Like any typed command: "access denied" offers to run it again as administrator (in the active session).
+      if (r?.denied && r.command && a.session === this.state.activeSession && !ps.isAdminCmd(r.command)) void this.offerAdmin(r.command)
+    })
     .catch((e: Error) => {
       this.flash(e.message)
       // The bridge keeps a dialog whose command failed: forget it.
       void window.pc.dialogRequest(a.session, 'dialogClose', { dialog: a.e.id }).catch(() => undefined)
     })
+}
+
+/** What a form shows now: another dialog may cover it (it leaves the screen), and it comes back with them. */
+export function keepFormValues(this: Store, a: FormAsk, values: PcDialogValues): void {
+  a.values = values
 }
 
 export function formCancel(this: Store, a: FormAsk): void {

@@ -62,6 +62,7 @@ export function App(): React.JSX.Element {
   const jobsOpen = useStore((s) => s.jobsOpen)
   const menuOpen = useStore((s) => s.contextMenu !== null)
   const listOpen = useStore((s) => s.list !== null)
+  const dialogOpen = useStore((s) => s.dialog !== null)
   // The F-key bar follows the active panel (or list popup): scoped keys and their titles.
   useStore((s) => contextKey(keyContextOf(s)))
   const keyTitles = store.keyTitles
@@ -152,11 +153,11 @@ export function App(): React.JSX.Element {
     document.title = title
   }, [title])
 
-  // Panels own keyboard focus whenever the terminal does not (and the jobs dropdown, the item menu and
-  // the list popup are closed).
+  // Panels own keyboard focus whenever the terminal does not (and no dialog, jobs dropdown, item menu or list
+  // popup is open: a prompt returning focus to the panels must not take the keyboard from a plugin's form).
   useEffect(() => {
-    if (focus === 'panel' && !jobsOpen && !menuOpen && !listOpen) panelsRef.current?.focus()
-  }, [focus, jobsOpen, menuOpen, listOpen])
+    if (focus === 'panel' && !dialogOpen && !jobsOpen && !menuOpen && !listOpen) panelsRef.current?.focus()
+  }, [focus, dialogOpen, jobsOpen, menuOpen, listOpen])
 
   const startDrag = (e: React.MouseEvent): void => {
     e.preventDefault()

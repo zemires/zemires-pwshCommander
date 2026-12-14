@@ -343,7 +343,8 @@ Show-PcDialog -Title 'Rename with pattern' -OkLabel 'Rename' -Fields @(
     Get-MyPlan $Values $Items | Select-Object Name, 'New name'      # rows shown as a table
 } -Command {
     param($Values, $Items, $AsJob)
-    "Rename-Item -LiteralPath '…' -NewName '…'"                     # typed in the terminal on OK
+    $q = { param($s) [PwshCommander.Bridge.Engine]::Quote($s) }      # see "Quote every value" below
+    "Rename-Item -LiteralPath $(& $q $Items[0].FullName) -NewName $(& $q $Values.Find)"   # typed on OK
 }
 ```
 
@@ -370,7 +371,10 @@ Show-PcDialog -Title 'Rename with pattern' -OkLabel 'Rename' -Fields @(
 - **`-Command`** runs on OK (Enter) and returns the command text: one string, or several lines that are typed
   together. A thrown error, or no text at all, is shown as a message and nothing is typed. With `-Job`, the
   dialog also offers **As job** (Shift+Enter), and `$AsJob` is `$true` then: return a `Start-PcJob …` or
-  `Start-ThreadJob { … }` command for it.
+  `Start-ThreadJob { … }` command for it. `-Command` is stopped after 10 seconds too.
+- **Quote every value** you put in the command text, file names included: `[PwshCommander.Bridge.Engine]::Quote($s)`
+  gives a single-quoted literal. Doubling `'` yourself is not enough: PowerShell also takes the typographic quotes
+  ‘ ’ ‚ ‛ as quotes, so a file named `x’; Remove-Item …; ’.txt` would end your string and add a command.
 - **`$Items`** is `-Items`, by default `$sel` when `Show-PcDialog` ran (the selection, or the item under the
   cursor). They reach the scriptblocks as plain objects: files and folders as `FileInfo`/`DirectoryInfo`, a
   `PSCustomObject` as a copy of its properties.
@@ -448,6 +452,7 @@ find and replace, optionally a regular expression, and a case, and shows the old
 - **One function, `Get-PcRenamerPlan`, does the work**: it gives each item's old name, new name and path. The
   preview shows two of those columns; the command turns the changed ones into `Rename-Item` calls joined with
   `;`, so the rename is one line in history.
+- **Every name is quoted** with `[PwshCommander.Bridge.Engine]::Quote()`, so file names with quotes rename safely.
 - **Errors are thrown**: an invalid regular expression shows in the preview; OK with nothing to rename shows a
   message instead of typing an empty command.
 - `Show-PcRenamer -Items (Get-ChildItem *.log)` opens it for other items than the selection.

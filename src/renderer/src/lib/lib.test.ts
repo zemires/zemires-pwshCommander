@@ -42,7 +42,7 @@ import type { PcCommand, PcScope } from '@shared/protocol'
 import { commandFor, commandsFor, type KeyContext, keyContextOf, sameScope, scopeMatches } from './scope'
 import { keymapFor } from './keys'
 import type { PcDialogField, PcDialogFieldType } from '@shared/protocol'
-import { formKey, initialValues, numberValue } from './form'
+import { PreviewGate, formKey, initialValues, invalidNumber, numberValue } from './form'
 import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
 
 describe('drag and drop', () => {
@@ -1070,14 +1070,51 @@ describe('form dialog', () => {
     expect(initialValues([f('bool', { default: 'yes' }), f('number', { default: 'x' })])).toEqual({ bool: false, number: 0 })
   })
 
-  it('reads numbers, clamped to the field bounds', () => {
+  it('keeps the values a form had when it shows again, where they fit their field', () => {
+    const fields = [f('text'), f('bool', { default: true }), f('number', { max: 5 }), f('choice', { options: ['a', 'b'] })]
+    expect(initialValues(fields, { text: 'typed', bool: false, number: 4, choice: 'b' })).toEqual({ text: 'typed', bool: false, number: 4, choice: 'b' })
+    expect(initialValues(fields, { text: 1, bool: 'no', number: 9, choice: 'z' })).toEqual({ text: '', bool: true, number: 0, choice: 'a' })
+  })
+
+  it('reads numbers within the field bounds, with a decimal comma too', () => {
     const n = f('number', { min: 0, max: 10 })
     expect(numberValue('3.5', n)).toBe(3.5)
-    expect(numberValue(' 12 ', n)).toBe(10)
-    expect(numberValue('-1', n)).toBe(0)
+    expect(numberValue(' 1,5 ', n)).toBe(1.5)
+    expect(numberValue('1,000.5', f('number'))).toBeNull()
+    expect(numberValue('12', n)).toBeNull()
+    expect(numberValue('-1', n)).toBeNull()
     expect(numberValue('', n)).toBeNull()
     expect(numberValue('abc', n)).toBeNull()
     expect(numberValue('1e3', f('number'))).toBe(1000)
+  })
+
+  it('finds the first number field whose text is not a valid number', () => {
+    const fields = [f('text'), { ...f('number', { min: 1, max: 3 }), name: 'a' }, { ...f('number'), name: 'b' }]
+    expect(invalidNumber(fields, { a: '2', b: '7' })).toBeNull()
+    expect(invalidNumber(fields, { a: '4', b: 'x' })?.name).toBe('a')
+    expect(invalidNumber(fields, { a: '2', b: '' })?.name).toBe('b')
+  })
+
+  it('runs one preview at a time, then only the newest waiting one', async () => {
+    const ran: number[] = []
+    const ends: (() => void)[] = []
+    const gate = new PreviewGate<number>((v) => {
+      ran.push(v)
+      return new Promise<void>((r) => ends.push(r))
+    })
+    gate.request(1)
+    gate.request(2)
+    gate.request(3)
+    expect(ran).toEqual([1])
+    ends[0]()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(ran).toEqual([1, 3])
+    gate.request(4)
+    gate.stop()
+    ends[1]()
+    await new Promise((r) => setTimeout(r, 0))
+    gate.request(5)
+    expect(ran).toEqual([1, 3])
   })
 
   it('maps Enter, Ctrl+Enter, Shift+Enter and Esc', () => {

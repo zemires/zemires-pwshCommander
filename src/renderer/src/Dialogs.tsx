@@ -35,7 +35,7 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'about' && <About close={close} />}
         {d.kind === 'find' && <FindDialog d={d} close={close} />}
         {d.kind === 'overwrite' && <Overwrite d={d} />}
-        {d.kind === 'form' && <FormDialog d={d} />}
+        {d.kind === 'form' && <FormDialog key={`${d.form.session}:${d.form.e.id}`} d={d} />}
       </div>
     </div>
   )

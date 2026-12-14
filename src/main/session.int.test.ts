@@ -1933,6 +1933,26 @@ describe('plugins', () => {
       await expect(s.request('dialogOk', { dialog: empty.id, values: { A: '' } })).rejects.toThrow(/empty/)
     }, 60000)
 
+    it('shapes preview rows in the pool, where script properties can run', async () => {
+      const d = await show(
+        // Ran: the thread that ran the preview; Read: the thread that read the script property for the cell.
+        `Show-PcDialog -Title SP -Fields @{Name='A'} -Preview { [pscustomobject]@{ N = 'ab'; Ran = [Threading.Thread]::CurrentThread.ManagedThreadId } | Add-Member -MemberType ScriptProperty -Name Read -Value { [Threading.Thread]::CurrentThread.ManagedThreadId } -PassThru } -Command { 'x' }`,
+      )
+      try {
+        const p = await s.request('dialogPreview', { dialog: d.id, values: { A: '' } })
+        expect(p.columns).toEqual(['N', 'Ran', 'Read'])
+        expect(p.rows[0][2]).toBe(p.rows[0][1])
+      } finally {
+        await s.request('dialogClose', { dialog: d.id })
+      }
+    }, 30000)
+
+    it('replies to a denied OK with the command, so the app can offer to retry it as administrator', async () => {
+      const d = await show(`Show-PcDialog -Title D -Fields @{Name='A'} -Command { "throw [UnauthorizedAccessException]::new('pcdlg denied')" }`)
+      const reply = await s.request('dialogOk', { dialog: d.id, values: { A: '' } })
+      expect(reply).toMatchObject({ success: false, denied: true, command: "throw [UnauthorizedAccessException]::new('pcdlg denied')" })
+    }, 30000)
+
     it('forgets a closed dialog', async () => {
       const d = await show(`Show-PcDialog -Title C -Fields @{Name='A'} -Preview { 1 } -Command { 'x' }`)
       await s.request('dialogClose', { dialog: d.id })
@@ -1950,6 +1970,8 @@ describe('plugins', () => {
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, 'a.txt'), '1')
       writeFileSync(join(dir, 'ba.txt'), '2')
+      // A typographic quote is a quote to PowerShell: the command must still name this file, and nothing else.
+      writeFileSync(join(dir, 'it\u2019s a.txt'), '3')
       const show = async (): Promise<DialogEvent> => {
         const ev = waitFor(s, 'dialog')
         await s.request('run', { kind: 'silent', script: `Show-PcRenamer -Items (Get-ChildItem -LiteralPath ${q(dir)} | Sort-Object Name)` })
@@ -1976,13 +1998,14 @@ describe('plugins', () => {
           rows: [
             ['a.txt', 'X.TXT'],
             ['ba.txt', 'BX.TXT'],
+            ['it\u2019s a.txt', 'IT\u2019S X.TXT'],
           ],
           more: false,
         })
         await expect(s.request('dialogPreview', { dialog: d.id, values: { ...values, Regex: true, Find: '(' } })).rejects.toThrow(/regular expression/i)
         const reply = await s.request('dialogOk', { dialog: d.id, values: { ...values, Case: 'Keep' } })
         expect(reply?.success).toBe(true)
-        expect(await evaluate(`(Get-ChildItem -LiteralPath ${q(dir)} | Sort-Object Name).Name -join ','`)).toBe('bx.txt,x.txt')
+        expect(await evaluate(`(Get-ChildItem -LiteralPath ${q(dir)} | Sort-Object Name).Name -join ','`)).toBe('bx.txt,it\u2019s x.txt,x.txt')
         // Nothing to rename: the command says so instead of typing nothing.
         d = await show()
         await expect(s.request('dialogOk', { dialog: d.id, values: { Find: 'zzz', Replace: 'y', Regex: false, Case: 'Keep' } })).rejects.toThrow(/Nothing to rename/)
