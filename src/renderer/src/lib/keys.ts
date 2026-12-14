@@ -231,3 +231,12 @@ export function keyHints(map: Map<string, string>): Map<string, string> {
   for (const [chord, action] of map) if (!hints.has(action)) hints.set(action, chord)
   return hints
 }
+
+/**
+ * The flash for problems of keys.ps1 and plugins: the first one, named by its source (errors from the loader
+ * start with "keys.ps1…" or "plugin …"; the app's own checks are about keys.ps1), and how many more.
+ */
+export function problemsFlash(errors: string[]): string {
+  const first = /^(keys\.ps1\b|plugin )/.test(errors[0]) ? errors[0] : `keys.ps1: ${errors[0]}`
+  return errors.length > 1 ? `${first} (+${errors.length - 1} more, see the terminal)` : first
+}

@@ -3,7 +3,7 @@ import { updateText } from '@shared/update'
 import { startDock } from '../lib/agent'
 import { samePath } from '../lib/entries'
 import { isJobActive } from '../lib/jobs'
-import { defaultKeymap, keymapFromDef } from '../lib/keys'
+import { defaultKeymap, keymapFromDef, problemsFlash } from '../lib/keys'
 import * as ps from '../lib/ps'
 import { toolbarIconError } from '../lib/toolbar'
 import { mirrored, newSessionInfo, other, type SessionInfo } from './types'
@@ -229,10 +229,10 @@ export function onKeys(this: Store, def: PcKeysDef): void {
   }
   if (errors.length > 0) {
     for (const err of errors) console.warn('[keys.ps1]', err)
-    this.flash(`keys.ps1: ${errors[0]}${errors.length > 1 ? ` (+${errors.length - 1} more, see the terminal)` : ''}`)
+    this.flash(problemsFlash(errors))
     // The terminal shows pwsh's own errors already; list ours there too.
     const lines = errors.map((x) => `  ${x}`).join('\n')
-    void this.run(`Write-Warning ${ps.q(`keys.ps1 problems:\n${lines}`)}`, { kind: 'silent' })
+    void this.run(`Write-Warning ${ps.q(`keys.ps1 and plugin problems:\n${lines}`)}`, { kind: 'silent' })
   }
 }
 

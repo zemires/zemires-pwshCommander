@@ -71,6 +71,7 @@ public static class Plugins
             _current = list;
             _options = (shippedDir, userDir, disabled ?? [], appVersion);
         }
+        Engine.SendPlugins(list);
     }
 
     private static List<PluginInfo> Scan(string? root, string source, HashSet<string> off, Version? app)

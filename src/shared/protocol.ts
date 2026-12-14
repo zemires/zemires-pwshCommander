@@ -197,6 +197,21 @@ export interface PcKeysDef {
   errors: string[]
 }
 
+/**
+ * A plugin package found in the shipped or the user's plugins folder (Plugins.cs). ok: loaded; disabled:
+ * config.disabledPlugins; overridden: a user plugin of the same name loads instead; skipped: message says why.
+ */
+export interface PluginInfo {
+  name: string
+  version: string
+  description: string
+  author: string
+  dir: string
+  source: 'shipped' | 'user'
+  status: 'ok' | 'disabled' | 'overridden' | 'skipped'
+  message: string | null
+}
+
 /** Requests the app sends, keyed by op, with their reply payloads. */
 export interface BridgeOps {
   list: { args: { path: string; format?: boolean }; reply: Listing }
@@ -338,6 +353,8 @@ export type BridgeEvent =
   | { t: 'loc'; path: string; provider: string }
   /** keys.ps1 was loaded (at startup and on "Reload key mappings"). */
   | { t: 'keys'; def: PcKeysDef }
+  /** The plugins the session found and which of them loaded (sent before 'keys', at start and on reload). */
+  | { t: 'plugins'; plugins: PluginInfo[] }
   /** PSReadLine's token colours (sent after 'keys'): the app highlights code in them. */
   | { t: 'colors'; colors: PsColors }
   /** The elevated helper of Invoke-PcAdmin started or ended. */

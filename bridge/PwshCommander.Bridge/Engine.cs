@@ -371,6 +371,18 @@ public static class Engine
         _pipe?.TrySend(new { t = "keys", def = doc.RootElement.Clone() });
     }
 
+    /// <summary>The plugins found and which loaded (Plugins.Publish).</summary>
+    internal static void SendPlugins(PluginInfo[] plugins) =>
+        _pipe?.TrySend(new
+        {
+            t = "plugins",
+            plugins = plugins.Select(p => new
+            {
+                name = p.Name, version = p.Version, description = p.Description, author = p.Author,
+                dir = p.Dir, source = p.Source, status = p.Status, message = p.Message,
+            }).ToArray(),
+        });
+
     /// <summary>PSReadLine's token colours (escape sequences by token: command, string…), as JSON; see init.ps1.</summary>
     public static void SendColors(string json)
     {

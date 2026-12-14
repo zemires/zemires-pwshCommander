@@ -896,3 +896,14 @@ describe('folder history (Alt+Left / Alt+Right)', () => {
     })
   })
 })
+
+import { problemsFlash } from './keys'
+
+describe('problemsFlash', () => {
+  it('keeps the source an error names, else says keys.ps1', () => {
+    expect(problemsFlash(['plugin Broken (entry.ps1): boom (line 2)'])).toBe('plugin Broken (entry.ps1): boom (line 2)')
+    expect(problemsFlash(['keys.ps1: oops (line 1)', 'x'])).toBe('keys.ps1: oops (line 1) (+1 more, see the terminal)')
+    expect(problemsFlash(["unknown action 'nope' (F5)"])).toBe("keys.ps1: unknown action 'nope' (F5)")
+    expect(problemsFlash(['keys.ps1 (default): bad (line 3)'])).toBe('keys.ps1 (default): bad (line 3)')
+  })
+})

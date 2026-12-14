@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, JobInfo, OverwriteAnswer, PcKeysDef, ProgressBar, PsColors } from '../shared/protocol'
+import type { BridgeEvent, JobInfo, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
 import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
 import * as ps from '../renderer/src/lib/ps'
 import { toolbarIconError } from '../renderer/src/lib/toolbar'
@@ -625,9 +625,9 @@ describe('PwshSession + bridge', () => {
       )
       const def = await loadKeys(file)
       expect(def.errors).toEqual([
-        "Remove-PcToolbarItem: no toolbar item 'Nope'.",
-        "Add-PcToolbarItem 'Lost': no toolbar item 'Nope' to place it next to.",
-        "Add-PcToolbarItem 'Empty': expected an action name, a { scriptblock } or -Prompt.",
+        "keys.ps1: Remove-PcToolbarItem: no toolbar item 'Nope'. (line 4)",
+        "keys.ps1: Add-PcToolbarItem 'Lost': no toolbar item 'Nope' to place it next to. (line 6)",
+        "keys.ps1: Add-PcToolbarItem 'Empty': expected an action name, a { scriptblock } or -Prompt. (line 7)",
       ])
       const t = def.toolbar!.map((x) => (x.separator ? '-' : x.title))
       expect(t[0]).toBe('Back')
@@ -703,7 +703,7 @@ describe('PwshSession + bridge', () => {
         ].join('\n'),
       )
       const def = await loadKeys(file)
-      expect(def.errors).toEqual(["Remove-PcMenuItem: no menu entry 'Nope'."])
+      expect(def.errors).toEqual(["keys.ps1: Remove-PcMenuItem: no menu entry 'Nope'. (line 7)"])
       const km = keymapFromDef(def.keys)
       expect(km.map.get('F5')).toBe('view')
       expect(km.map.has('F8')).toBe(false)
@@ -731,8 +731,8 @@ describe('PwshSession + bridge', () => {
       )
       const p = await loadKeys(placed)
       expect(p.errors).toEqual([
-        "Add-PcMenuItem 'Lost': no menu entry 'Nope' to place it next to.",
-        "Add-PcMenuItem 'Both': give -Before or -After, not both.",
+        "keys.ps1: Add-PcMenuItem 'Lost': no menu entry 'Nope' to place it next to. (line 5)",
+        "keys.ps1: Add-PcMenuItem 'Both': give -Before or -After, not both. (line 6)",
       ])
       const pt = p.menu.map((m) => (m.separator ? '-' : m.title))
       expect(pt.slice(0, 2)).toEqual(['First', 'Open'])
@@ -765,9 +765,9 @@ describe('PwshSession + bridge', () => {
       )
       const def = await loadKeys(file)
       expect(def.errors).toEqual([
-        'Set-PcKey Ctrl+Alt+X: give an action, a { scriptblock } or -Prompt, not both.',
-        'Set-PcKey Ctrl+Alt+Y: expected an action name, a { scriptblock } or -Prompt.',
-        "Add-PcMenuItem 'Empty': the prompt is empty.",
+        'keys.ps1: Set-PcKey Ctrl+Alt+X: give an action, a { scriptblock } or -Prompt, not both. (line 5)',
+        'keys.ps1: Set-PcKey Ctrl+Alt+Y: expected an action name, a { scriptblock } or -Prompt. (line 6)',
+        "keys.ps1: Add-PcMenuItem 'Empty': the prompt is empty. (line 7)",
       ])
       const added = def.keys.slice(startupKeys!.keys.length)
       expect(added[0]).toMatchObject({ chord: 'Ctrl+Alt+Q', prompt: 'Summarize the selected files', edit: false, title: 'Summarize' })
@@ -1345,16 +1345,83 @@ describe('plugins', () => {
     return { shipped: join(d, 'shipped'), user: join(d, 'user') }
   }
 
+  let shippedDir: string
+  let userDir: string
+  let startupKeys: PcKeysDef | null = null
+  let startupPlugins: PluginInfo[] | null = null
+
+  /** Reloads keys.ps1 and the plugins; resolves with the keys and plugins events it sends. */
+  async function reload(disabled: string[] = []): Promise<{ def: PcKeysDef; plugins: PluginInfo[] }> {
+    const keys = waitFor(s, 'keys')
+    const plugins = waitFor(s, 'plugins')
+    await s.request('run', { kind: 'silent', script: `$global:__pcDisabledPlugins = @(${disabled.map(q).join(', ')}); . $__pcLoadKeys` })
+    return { def: (await keys).def, plugins: (await plugins).plugins }
+  }
+
+  /** Runs PowerShell silently in the session and returns what it wrote, trimmed. */
+  async function evaluate(expr: string): Promise<string> {
+    const file = join(root, `eval-${++n}.txt`)
+    await s.request('run', { kind: 'silent', script: `${expr} | Out-String | Set-Content -LiteralPath ${q(file)}` })
+    return readFileSync(file, 'utf8').trim()
+  }
+
   beforeAll(async () => {
     root = realpathSync.native(mkdtempSync(join(tmpdir(), 'pwshcmd-plugins-')))
+    shippedDir = join(root, 'shipped')
+    userDir = join(root, 'user')
+    makePlugin(shippedDir, 'Sample', {}, ["function Get-PcSample { 'shipped' }", 'Add-PcCommand sample { Get-PcSample }'])
+    makePlugin(shippedDir, 'Rooted', {}, ['$script:pcRootedDir = $PcPlugin.Dir', 'function Get-PcRooted { $pcRootedDir }'])
+    makePlugin(userDir, 'Broken', {}, ['function Get-PcBroken { 1 }', "throw 'boom'", 'Set-PcKey Ctrl+Banana copy', 'Add-PcCommand afterBoom { 1 }'])
+    process.env.PWSHCMD_SHIPPED_PLUGINS = shippedDir
+    process.env.PWSHCMD_PLUGINS = userDir
     s = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30 })
     s.on('data', (d: string) => (out += d))
+    s.on('event', (e: BridgeEvent) => {
+      if (e.t === 'keys' && !startupKeys) startupKeys = e.def
+      if (e.t === 'plugins' && !startupPlugins) startupPlugins = e.plugins
+    })
     const hello = waitFor(s, 'hello', 30000)
+    const keys = waitFor(s, 'keys', 30000)
     await s.start()
+    delete process.env.PWSHCMD_SHIPPED_PLUGINS
+    delete process.env.PWSHCMD_PLUGINS
     await hello.catch((e: Error) => {
       throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
     })
+    await keys
   }, 40000)
+
+  describe('main session', () => {
+    it('loads plugins in the main session after keys.ps1', async () => {
+      expect(startupPlugins?.map((p) => [p.name, p.source, p.status])).toEqual([
+        ['Broken', 'user', 'ok'],
+        ['Rooted', 'shipped', 'ok'],
+        ['Sample', 'shipped', 'ok'],
+      ])
+      expect(startupKeys?.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['zip', 'sample']))
+      expect(await evaluate('Get-PcSample')).toBe('shipped')
+      // A user plugin of the same name replaces the shipped one.
+      makePlugin(userDir, 'Sample', {}, ["function Get-PcSample { 'user' }"])
+      const { plugins } = await reload()
+      expect(plugins.filter((p) => p.name === 'Sample').map((p) => [p.source, p.status])).toEqual([
+        ['shipped', 'overridden'],
+        ['user', 'ok'],
+      ])
+      expect(await evaluate('Get-PcSample')).toBe('user')
+    }, 30000)
+
+    it('reports plugin errors with file and line, other plugins still load', async () => {
+      const errors = startupKeys!.errors.join('\n')
+      expect(errors).toContain('plugin Broken (entry.ps1): boom (line 2)')
+      expect(errors).toMatch(/plugin Broken \(entry\.ps1\): .*Ctrl\+Banana.* \(line 3\)/)
+      expect(startupKeys!.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['afterBoom', 'sample']))
+    })
+
+    it('$PcPlugin is set while the entry runs', async () => {
+      expect(await evaluate('Get-PcRooted')).toBe(join(shippedDir, 'Rooted'))
+      expect(await evaluate('$null -eq $PcPlugin')).toBe('True')
+    })
+  })
 
   afterAll(() => s?.dispose())
 
