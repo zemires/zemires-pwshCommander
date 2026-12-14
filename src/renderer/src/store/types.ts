@@ -171,9 +171,13 @@ export interface SessionInfo {
   lastError: LastError | null
   /** The agent was asked about lastError already (the terminal's chip hides until the next error). */
   errorAsked: boolean
+  /** The plugins this session loaded (its last `plugins` event). */
+  plugins: PluginInfo[]
+  /** keys.ps1 and the plugins were reloaded in another session since this one loaded them: reload on activation. */
+  keysStale: boolean
 }
 
-export type Mirrored = Pick<SessionInfo, 'ready' | 'busy' | 'psVersion' | 'admin' | 'jobs' | 'progress'>
+export type Mirrored = Pick<SessionInfo, 'ready' | 'busy' | 'psVersion' | 'admin' | 'jobs' | 'progress' | 'plugins'>
 
 export const mirrored = (s: Mirrored): Mirrored => ({
   ready: s.ready,
@@ -182,7 +186,15 @@ export const mirrored = (s: Mirrored): Mirrored => ({
   admin: s.admin,
   jobs: s.jobs,
   progress: s.progress,
+  plugins: s.plugins,
 })
+
+/**
+ * After keys.ps1 and the plugins were reloaded in the active session: the others are stale. Only the active session
+ * serves listings and commands, so each one reloads when it becomes active (switchSession).
+ */
+export const keysReloaded = (sessions: SessionInfo[], activeId: number): SessionInfo[] =>
+  sessions.map((s) => ({ ...s, keysStale: s.id !== activeId }))
 
 export const newSessionInfo = (key: number, id: number, location = ''): SessionInfo => ({
   key,
@@ -196,6 +208,8 @@ export const newSessionInfo = (key: number, id: number, location = ''): SessionI
   progress: [],
   lastError: null,
   errorAsked: false,
+  plugins: [],
+  keysStale: false,
 })
 
 /** A Show-PcList popup: items from anywhere, with the panel's commands on their full paths. */

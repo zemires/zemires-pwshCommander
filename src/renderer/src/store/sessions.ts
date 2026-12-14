@@ -6,7 +6,7 @@ import { isJobActive } from '../lib/jobs'
 import { defaultKeymap, keymapFromDef, problemsFlash } from '../lib/keys'
 import * as ps from '../lib/ps'
 import { toolbarIconError } from '../lib/toolbar'
-import { mirrored, newSessionInfo, other, type SessionInfo } from './types'
+import { keysReloaded, mirrored, newSessionInfo, other, type SessionInfo } from './types'
 import type { TerminalReader } from './core'
 import type { Store } from './index'
 
@@ -170,7 +170,7 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       }
       break
     case 'plugins':
-      if (isActive) this.set({ plugins: e.plugins })
+      this.updateSession(id, { plugins: e.plugins })
       break
     case 'colors':
       // Every session sends them with its keys; the active one's count (they share the profile anyway).
@@ -319,12 +319,23 @@ export function switchSession(this: Store, id: number, focusTerminal = true): vo
     this.cmdDirty = false
     this.returnFocusOnPrompt = false
     this.set({ activeSession: id, ...mirrored(s) })
+    // keys.ps1 or the plugins were reloaded (or plugins enabled, disabled) while this session was in the background.
+    if (s.keysStale) this.reloadKeys()
     const loc = this.shells.get(id) || s.location
     if (loc && !samePath(this.panel().path, loc)) void this.load(this.state.active, loc, { cd: false })
     // $sel, $cur… live in each session: the new one gets the current selection.
     this.scheduleSelection()
   }
   if (focusTerminal) this.setFocus('terminal')
+}
+
+/**
+ * Reloads keys.ps1 and the plugins (with config.disabledPlugins) in the active session, and marks the other sessions
+ * to reload when they become active.
+ */
+export function reloadKeys(this: Store): void {
+  this.set({ sessions: keysReloaded(this.state.sessions, this.state.activeSession) })
+  void this.run(ps.loadKeysCmd(this.state.config.disabledPlugins), { kind: 'silent' })
 }
 
 /** The next (1) or previous (-1) session, wrapping around. */

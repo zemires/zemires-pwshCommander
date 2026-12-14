@@ -33,6 +33,7 @@ import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { baseName, parentOf, planDrop } from './drop'
 import { sessionLabel, windowTitle } from './sessions'
+import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
 import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
 
 describe('drag and drop', () => {
@@ -917,6 +918,25 @@ describe('mergeConfig disabledPlugins', () => {
 })
 
 import { loadKeysCmd } from './ps'
+
+describe('sessions and plugin reloads', () => {
+  const plugin = { name: 'P', version: '1', description: '', author: '', dir: 'C:\\p', source: 'user', status: 'ok', message: null } as const
+
+  it('the active session mirrors its own plugins', () => {
+    expect(mirrored({ ...newSessionInfo(1, 1), plugins: [plugin] }).plugins).toEqual([plugin])
+    expect(newSessionInfo(2, 2).plugins).toEqual([])
+  })
+
+  it('a reload in the active session leaves the others to reload when they become active', () => {
+    const sessions = [newSessionInfo(1, 1), newSessionInfo(2, 2), { ...newSessionInfo(3, 3), keysStale: true }]
+    expect(keysReloaded(sessions, 2).map((s) => [s.id, s.keysStale])).toEqual([
+      [1, true],
+      [2, false],
+      [3, true],
+    ])
+    expect(newSessionInfo(4, 4).keysStale).toBe(false)
+  })
+})
 
 describe('loadKeysCmd', () => {
   it('loadKeysCmd quotes disabled names', () => {

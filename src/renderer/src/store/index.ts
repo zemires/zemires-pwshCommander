@@ -46,6 +46,7 @@ export class Store extends StoreCore {
   newSession = sessions.newSession
   switchSession = sessions.switchSession
   cycleSession = sessions.cycleSession
+  reloadKeys = sessions.reloadKeys
   closeSession = sessions.closeSession
   removeSession = sessions.removeSession
   openStart = panels.openStart

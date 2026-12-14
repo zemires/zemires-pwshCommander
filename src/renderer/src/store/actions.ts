@@ -279,8 +279,8 @@ export function createActions(s: Store): Record<string, () => void> {
       else s.flash('The default keys.ps1 has not loaded yet')
     },
     // Both reload keys.ps1 and the plugins, with the disabled plugins of the current config.
-    reloadKeys: () => void s.run(ps.loadKeysCmd(s.state.config.disabledPlugins), { kind: 'silent' }),
-    reloadPlugins: () => void s.run(ps.loadKeysCmd(s.state.config.disabledPlugins), { kind: 'silent' }),
+    reloadKeys: () => s.reloadKeys(),
+    reloadPlugins: () => s.reloadKeys(),
     openPlugins: () => void window.pc.openPlugins(),
     adminRun: () => s.typeToTerminal('Invoke-PcAdmin {  }\x1b[D\x1b[D'),
     stopAdmin: () => void s.run('Stop-PcAdmin'),
