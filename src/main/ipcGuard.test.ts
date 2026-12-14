@@ -24,6 +24,13 @@ describe('IPC sender check', () => {
 })
 
 describe('IPC argument shapes', () => {
+  it('takes an optional start command of at most 32768 characters', () => {
+    expect(v.optCommand(undefined)).toBeUndefined()
+    expect(v.optCommand('Get-Date')).toBe('Get-Date')
+    expect(() => v.optCommand(1)).toThrow()
+    expect(() => v.optCommand('x'.repeat(32769))).toThrow(/too long/)
+  })
+
   it('dialogOp: only the dialog ops, with a dialog id and plain values', () => {
     expect(v.dialogOp('dialogPreview')).toBe('dialogPreview')
     expect(v.dialogOp('dialogOk')).toBe('dialogOk')

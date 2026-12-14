@@ -114,6 +114,11 @@ function boundedStr(v: unknown, max: number, what: string): string {
   return s
 }
 
+/** A new terminal tab's start command (New-PcSession), typed once the session is ready; none when undefined. */
+export function optCommand(v: unknown): string | undefined {
+  return v === undefined || v === null ? undefined : boundedStr(v, 32768, 'The command')
+}
+
 /** The id of a tool call the agent waits on (the model's own id, 1–200 characters). */
 export function callId(v: unknown): string {
   const s = boundedStr(v, 200, 'Call id')

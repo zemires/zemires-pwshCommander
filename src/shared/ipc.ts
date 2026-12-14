@@ -143,8 +143,11 @@ export type { IconRequest } from './protocol'
 export interface PcApi {
   /** Starts the first pwsh session (once per window load; restarts all sessions on a reload). */
   start(cols: number, rows: number): Promise<{ home: string; configPath: string; id: number }>
-  /** Starts another pwsh session in cwd (home when cwd is not an existing folder); resolves with its id. */
-  newSession(cols: number, rows: number, cwd: string): Promise<number>
+  /**
+   * Starts another pwsh session in cwd (home when cwd is not an existing folder); resolves with its id. With command
+   * (New-PcSession), the session types it once it is ready.
+   */
+  newSession(cols: number, rows: number, cwd: string, command?: string): Promise<number>
   /** Ends a session (its pwsh is killed). */
   closeSession(id: number): Promise<void>
   /** The session bridge requests (request, setSelection, icons, shellMenu) go to. */

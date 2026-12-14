@@ -189,6 +189,8 @@ export interface SessionInfo {
   plugins: PluginInfo[]
   /** keys.ps1 and the plugins were reloaded in another session since this one loaded them: reload on activation. */
   keysStale: boolean
+  /** The tab's title (New-PcSession -Title); '' shows its location. */
+  title: string
 }
 
 export type Mirrored = Pick<SessionInfo, 'ready' | 'busy' | 'psVersion' | 'admin' | 'jobs' | 'progress' | 'plugins'>
@@ -210,7 +212,8 @@ export const mirrored = (s: Mirrored): Mirrored => ({
 export const keysReloaded = (sessions: SessionInfo[], activeId: number): SessionInfo[] =>
   sessions.map((s) => ({ ...s, keysStale: s.id !== activeId }))
 
-export const newSessionInfo = (key: number, id: number, location = ''): SessionInfo => ({
+export const newSessionInfo = (key: number, id: number, location = '', title = ''): SessionInfo => ({
+  title,
   key,
   id,
   location,

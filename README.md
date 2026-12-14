@@ -140,7 +140,7 @@ A scriptblock runs in the session as if you had typed it (`-Silent` runs it with
 
 ### Plugins
 
-A plugin packages keys, commands, menu entries, toolbar buttons, drives (`Register-PcDrive`: a folder tree listed by PowerShell, shown in the panels) and dialogs (`Show-PcDialog`: a form with a live preview whose OK types a command) with the PowerShell behind them, as a folder in `%APPDATA%\pwshCommander\plugins\` (command palette → "Open plugins folder"). Settings → Plugins turns each one on or off. [docs/plugins.md](docs/plugins.md) explains how to write one, with the API reference and three complete samples ([Checksums](docs/plugin-sample/Checksums), [Bookmarks](docs/plugin-sample/Bookmarks), [Renamer](docs/plugin-sample/Renamer)).
+A plugin packages keys, commands, menu entries, toolbar buttons, drives (`Register-PcDrive`: a folder tree listed by PowerShell, shown in the panels) and dialogs (`Show-PcDialog`: a form with a live preview whose OK types a command) with the PowerShell behind them, as a folder in `%APPDATA%\pwshCommander\plugins\` (command palette → "Open plugins folder"). Settings → Plugins turns each one on or off. [docs/plugins.md](docs/plugins.md) explains how to write one, with the API reference and complete samples ([Checksums](docs/plugin-sample/Checksums), [Bookmarks](docs/plugin-sample/Bookmarks), [Renamer](docs/plugin-sample/Renamer), [LogTail](docs/plugin-sample/LogTail)).
 
 ## Build from source
 

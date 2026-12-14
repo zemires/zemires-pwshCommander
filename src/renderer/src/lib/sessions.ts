@@ -4,6 +4,11 @@ import { samePath } from './entries'
  * A terminal tab's title: the session's location, with the home folder as "~" and no trailing
  * separator (except on a root). "pwsh" until the session has said where it is.
  */
+/** A terminal tab's label: the title it was opened with (New-PcSession -Title), else its location. */
+export function tabTitle(s: { title?: string; location: string }, home: string): string {
+  return s.title || sessionLabel(s.location, home)
+}
+
 export function sessionLabel(location: string, home: string): string {
   if (!location) return 'pwsh'
   let loc = location

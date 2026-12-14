@@ -7,7 +7,7 @@ import { store } from './store'
 import { useStore } from './useStore'
 import { chord, keyHints, TERMINAL_KEYS } from './lib/keys'
 import { fontStack } from './lib/layout'
-import { sessionLabel } from './lib/sessions'
+import { tabTitle } from './lib/sessions'
 import { TOOLBAR_ICONS } from './lib/toolbar'
 
 // zemires palette for ANSI: warm near-black canvas, cyan stays the brightest accent.
@@ -142,7 +142,7 @@ export function Terminal(): React.JSX.Element {
       {tabs && (
         <div className="term-tabs" role="tablist">
           {sessions.map((s) => {
-            const label = sessionLabel(s.location, store.home)
+            const label = tabTitle(s, store.home)
             const isActive = s.id === activeSession
             return (
               <div

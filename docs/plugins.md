@@ -11,6 +11,7 @@ takes PowerShell.
 - [Sample: the Checksums plugin](#sample-the-checksums-plugin)
 - [Sample: the Bookmarks drive](#sample-the-bookmarks-drive)
 - [Sample: the Renamer dialog](#sample-the-renamer-dialog)
+- [Sample: the LogTail tab](#sample-the-logtail-tab)
 - [Problems and troubleshooting](#problems-and-troubleshooting)
 - [Security](#security)
 - [Coming in later versions](#coming-in-later-versions)
@@ -270,6 +271,7 @@ them:
 | `Copy-PcArchiveItem`, `Move-PcArchiveItem`, `Remove-PcArchiveItem`, `Rename-PcArchiveItem`, `New-PcArchiveFolder`, `Invoke-PcArchiveItem` | Work inside zip archives, with paths such as `C:\a.zip\dir\file.txt`. |
 | `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
 | `Show-PcDialog -Title -Fields [-Preview] -Command [-Items] [-Job] [-OkLabel]` | A form drawn by the app, with a live preview; on OK the command the plugin builds is typed: see Dialogs below. |
+| `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
 | `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]` | Runs an operation as a background job in the jobs dropdown. |
 | `Remove-ItemToRecycleBin [-LiteralPath] <string[]>` | Deletes to the Recycle Bin. |
@@ -387,6 +389,21 @@ Show-PcDialog -Title 'Rename with pattern' -OkLabel 'Rename' -Fields @(
   does not close the dialog. Preview and OK go to the terminal tab that showed it, even when another one is
   active by then.
 
+### Terminal tabs: `New-PcSession`
+
+```powershell
+New-PcSession -Command 'docker logs -f web' -Title 'web logs'
+New-PcSession -Command "ssh $server" -Path C:\work
+```
+
+- A new terminal tab opens and becomes the active one, as with Ctrl+N. Once its session is ready (after the
+  profile and the plugins), it **types the command**: echoed and in that tab's history, as if you typed it.
+  `New-PcSession` returns at once.
+- `-Title` labels the tab instead of its folder. `-Path` is the folder it starts in; without it, the folder of the
+  session that ran `New-PcSession` when that is on disk, else your home folder.
+- The tab stays open when the command ends (an ended `ssh` leaves you at the prompt); `exit` closes it.
+- Quote values you put in the command text with `[PwshCommander.Bridge.Engine]::Quote()`, as in dialogs.
+
 ### What is private
 
 Names starting with `__pc` (variables and functions) and the helper functions the DSL uses internally
@@ -457,6 +474,12 @@ find and replace, optionally a regular expression, and a case, and shows the old
   message instead of typing an empty command.
 - `Show-PcRenamer -Items (Get-ChildItem *.log)` opens it for other items than the selection.
 
+## Sample: the LogTail tab
+
+[`docs/plugin-sample/LogTail`](plugin-sample/LogTail) adds **Follow in a new tab** to the item menu of `.log` and
+`.txt` files: a tab of its own runs `Get-Content -LiteralPath '…' -Wait -Tail 40`, titled `tail <file>`. Ctrl+C
+there stops following. It is one function, `Start-PcLogTail`, which quotes the path and calls `New-PcSession`.
+
 ## Problems and troubleshooting
 
 **Settings → Plugins** shows every plugin found, with its status:
@@ -496,5 +519,5 @@ keys.ps1).
 
 These are planned for ApiVersion 1 and are not available yet:
 
-- `Show-PcList -Actions`, `New-PcSession`, `Register-PcColumn` (#22).
+- `Show-PcList -Actions`, `Register-PcColumn` (#22).
 - `Test-PcPlugin <path>`: loads a plugin in a clean runspace and reports its problems (#23).

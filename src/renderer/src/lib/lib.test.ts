@@ -32,7 +32,7 @@ import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } fro
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { baseName, parentOf, planDrop } from './drop'
-import { sessionLabel, windowTitle } from './sessions'
+import { sessionLabel, tabTitle, windowTitle } from './sessions'
 import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
 import type { DriveInfo } from '@shared/protocol'
 import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from './scriptDrive'
@@ -1200,5 +1200,13 @@ describe('loadKeysCmd', () => {
   it('loadKeysCmd quotes disabled names', () => {
     expect(loadKeysCmd(['a', "b'c"])).toBe("$global:__pcDisabledPlugins = @('a', 'b''c'); . $__pcLoadKeys")
     expect(loadKeysCmd([])).toBe('$global:__pcDisabledPlugins = @(); . $__pcLoadKeys')
+  })
+})
+
+describe('session tabs', () => {
+  it('shows the title a tab was given, else its location', () => {
+    expect(tabTitle({ title: 'Clock', location: 'C:\\x' }, '')).toBe('Clock')
+    expect(tabTitle({ title: '', location: 'C:\\Users\\me' }, 'C:\\Users\\me')).toBe('~')
+    expect(tabTitle({ location: 'C:\\x' }, '')).toBe('C:\\x')
   })
 })

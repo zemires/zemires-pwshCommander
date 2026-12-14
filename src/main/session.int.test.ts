@@ -1829,6 +1829,37 @@ describe('plugins', () => {
     }, 30000)
   })
 
+  describe('terminal tabs', () => {
+    it('New-PcSession sends the command, title and folder', async () => {
+      let ev = waitFor(s, 'newSession')
+      await s.request('run', { kind: 'silent', script: `New-PcSession -Command 'Get-Date' -Title 'Clock' -Path ${q(root)}` })
+      expect(await ev).toEqual({ t: 'newSession', command: 'Get-Date', title: 'Clock', cwd: root })
+      ev = waitFor(s, 'newSession')
+      await s.request('run', { kind: 'silent', script: `Set-Location -LiteralPath ${q(root)}; New-PcSession 'Get-Date'` })
+      expect(await ev).toEqual({ t: 'newSession', command: 'Get-Date', title: '', cwd: root })
+      expect(await evaluate("try { New-PcSession -Command ' ' } catch { $_.Exception.Message }")).toMatch(/Command/)
+    }, 30000)
+
+    it('types the start command after hello', async () => {
+      const out = join(root, 'start-command.txt')
+      const command = `Set-Content -LiteralPath ${q(out)} -Value 'it''s'; 'two' | Add-Content -LiteralPath ${q(out)}`
+      const t = new PwshSession({ bridgeDir, cwd: root, cols: 100, rows: 20, startCommand: command })
+      try {
+        const prompts: string[] = []
+        t.on('event', (e: BridgeEvent) => e.t === 'prompt' && prompts.push(e.location))
+        await t.start()
+        for (let i = 0; i < 300 && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 100))
+        for (let i = 0; i < 50 && prompts.length < 2; i++) await new Promise((r) => setTimeout(r, 100))
+        expect(readFileSync(out, 'utf8').split(/\r?\n/).filter(Boolean)).toEqual(["it's", 'two'])
+        const hist = join(root, 'start-history.txt')
+        await t.request('run', { kind: 'silent', script: `(Get-History -Count 1).CommandLine | Set-Content -LiteralPath ${q(hist)}` })
+        expect(readFileSync(hist, 'utf8').trim()).toBe(command)
+      } finally {
+        t.dispose()
+      }
+    }, 60000)
+  })
+
   describe('dialogs', () => {
     let dlgDir: string
     /** Runs Show-PcDialog (silently) and resolves with the dialog event it sends. */
@@ -2013,6 +2044,26 @@ describe('plugins', () => {
       } finally {
         rmSync(copy, { recursive: true, force: true })
         rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+
+    it('LogTail: follows a file in a new tab', async () => {
+      const copy = join(userDir, 'LogTail')
+      cpSync(resolve(__dirname, '../../docs/plugin-sample/LogTail'), copy, { recursive: true })
+      const log = join(root, "it's app.log")
+      writeFileSync(log, 'line\r\n')
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'LogTail')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('LogTail'))).toEqual([])
+        expect(def.menu.find((m) => m.title === 'Follow in a new tab')).toMatchObject({ ext: ['log', 'txt'], target: 'file' })
+        const ev = waitFor(s, 'newSession')
+        await s.request('run', { kind: 'silent', script: `Start-PcLogTail ${q(log)}` })
+        expect(await ev).toMatchObject({ command: `Get-Content -LiteralPath ${q(log)} -Wait -Tail 40`, title: "tail it's app.log" })
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        rmSync(log, { force: true })
         await reload()
       }
     }, 60000)

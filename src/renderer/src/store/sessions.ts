@@ -179,6 +179,10 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'admin':
       this.updateSession(id, { admin: e.running })
       break
+    case 'newSession':
+      // A plugin's terminal tab (from any session): it opens and becomes active, as Ctrl+N.
+      void this.newSession({ cwd: e.cwd, command: e.command, title: e.title })
+      break
     case 'list':
       this.closeContextMenu()
       // A list from our own search: files viewed from it start with its text in the viewer's find box.
@@ -300,14 +304,18 @@ export function installUpdate(this: Store): void {
 }
 
 /** A new pwsh session in the active panel's folder; it becomes the active one. */
-export async function newSession(this: Store): Promise<void> {
+/**
+ * A new terminal tab (Ctrl+N): in the active panel's folder when it is on disk. New-PcSession passes its folder,
+ * a command the session types once it is ready, and a title for the tab.
+ */
+export async function newSession(this: Store, opts: { cwd?: string; command?: string; title?: string } = {}): Promise<void> {
   if (!this.started) return
   const p = this.panel()
-  const cwd = p.provider === 'FileSystem' ? p.path : p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : ''
+  const cwd = opts.cwd ?? (p.provider === 'FileSystem' ? p.path : p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : '')
   try {
-    const id = await window.pc.newSession(this.termSize.cols, this.termSize.rows, cwd)
+    const id = await window.pc.newSession(this.termSize.cols, this.termSize.rows, cwd, opts.command)
     this.shells.set(id, '')
-    this.set({ sessions: [...this.state.sessions, newSessionInfo(++this.sessionKey, id, p.path)] })
+    this.set({ sessions: [...this.state.sessions, newSessionInfo(++this.sessionKey, id, opts.cwd || p.path, opts.title ?? '')] })
     this.switchSession(id)
   } catch (e) {
     this.flash((e as Error).message)

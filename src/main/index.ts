@@ -154,7 +154,7 @@ function startDir(cwd: string | undefined): string {
   return homedir()
 }
 
-function createSession(cols: number, rows: number, cwd: string): number {
+function createSession(cols: number, rows: number, cwd: string, startCommand?: string): number {
   const id = nextId++
   const keysPath = files.ensureKeysFile()
   const s = new PwshSession({
@@ -168,6 +168,7 @@ function createSession(cols: number, rows: number, cwd: string): number {
     pluginsPath: files.pluginsDir,
     shippedPluginsPath: join(resourcesDir(), 'plugins'),
     disabledPlugins: files.loadConfig().disabledPlugins,
+    startCommand,
   })
   sessions.set(id, s)
   if (!sessions.has(activeId)) activeId = id
@@ -211,8 +212,8 @@ handle(
 )
 handle(
   IPC.sessionNew,
-  ([cols, rows, cwd]) => tuple(v.cells(cols), v.cells(rows), v.str(cwd)),
-  (cols, rows, cwd) => createSession(cols, rows, cwd),
+  ([cols, rows, cwd, command]) => tuple(v.cells(cols), v.cells(rows), v.str(cwd), v.optCommand(command)),
+  (cols, rows, cwd, command) => createSession(cols, rows, cwd, command),
 )
 handle(
   IPC.sessionClose,

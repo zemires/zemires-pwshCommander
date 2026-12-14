@@ -24,6 +24,8 @@ export interface SessionOptions {
   shippedPluginsPath?: string
   /** Plugin names not to load (config.disabledPlugins). */
   disabledPlugins?: string[]
+  /** Typed once the bridge said hello (New-PcSession): echoed and in history, like any command. */
+  startCommand?: string
 }
 
 interface Pending {
@@ -174,8 +176,11 @@ export class PwshSession extends EventEmitter {
         else p.reject(new Error(msg.error ?? 'bridge error'))
       } else {
         if (msg.t === 'hello') {
+          const first = !this.ready
           this.ready = true
           this.emit('ready', msg)
+          // Queued in the main lane: it runs at the first prompt, after the profile and the plugins.
+          if (first && this.opts.startCommand) void this.request('run', { kind: 'typed', script: this.opts.startCommand }).catch(() => undefined)
         }
         this.emit('event', msg)
       }

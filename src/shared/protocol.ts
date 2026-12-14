@@ -418,6 +418,14 @@ export type PsColorToken = 'command' | 'comment' | 'keyword' | 'string' | 'opera
 export type PsColors = Partial<Record<PsColorToken, string>>
 
 /** Unsolicited events from the bridge. */
+/** New-PcSession: open a terminal tab in cwd ('' = home) that types `command` once ready; title replaces its location. */
+export interface NewSessionEvent {
+  t: 'newSession'
+  command: string
+  title: string
+  cwd: string
+}
+
 export type BridgeEvent =
   | { t: 'hello'; pid: number; psVersion: string; location: string }
   /** lastError: the last command's newest error (none when it had none). */
@@ -447,6 +455,7 @@ export type BridgeEvent =
   /** A network scan (NetworkProvider) found other computers than before: panels on Network:\ reload. */
   | { t: 'network' }
   | DialogEvent
+  | NewSessionEvent
   /** An operation waits for "overwrite this existing item?". */
   | OverwriteEvent
   /** The question was withdrawn (the command was stopped): close its dialog. */
