@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Panel } from './Panel'
-import { Terminal } from './Terminal'
+import { THEME, Terminal } from './Terminal'
 import { AgentPane } from './AgentPane'
 import { DialogHost } from './Dialogs'
 import { JobsButton } from './Jobs'
@@ -13,6 +13,7 @@ import { useStore } from './useStore'
 import { altSearchChar, chord, keyHints, printable } from './lib/keys'
 import { fontStack, listMetrics } from './lib/layout'
 import { windowTitle } from './lib/sessions'
+import { ansiVars, psSyntaxCss } from './lib/ansi'
 import icon from './design-system/assets/zemires_icon.svg'
 
 /** Short F-key bar labels of UI actions; others use Set-PcKey -Title, the command title or ACTION_TITLES. */
@@ -65,6 +66,8 @@ export function App(): React.JSX.Element {
   const listFontFamily = useStore((s) => s.config.listFontFamily)
   const listFontSize = useStore((s) => s.config.listFontSize)
   const showIcons = useStore((s) => s.config.showIcons)
+  const syntaxTheme = useStore((s) => s.config.syntaxTheme)
+  const psColors = useStore((s) => s.psColors)
   const title = useStore((s) =>
     windowTitle({
       focus: s.focus,
@@ -83,6 +86,24 @@ export function App(): React.JSX.Element {
     '--list-size': `${m.fontSize}px`,
     '--list-font': fontStack(listFontFamily, 'var(--font-sans)'),
   } as React.CSSProperties
+
+  // Syntax colours of the F3 viewer and the agent pane (app.css `:root[data-syntax]`): the terminal's ANSI
+  // palette as --ansi-N, and for the 'powershell' theme the session's PSReadLine colours as a rule of their own.
+  useEffect(() => {
+    document.documentElement.dataset.syntax = syntaxTheme
+  }, [syntaxTheme])
+  useEffect(() => {
+    for (const [k, v] of Object.entries(ansiVars(THEME))) document.documentElement.style.setProperty(k, v)
+  }, [])
+  useEffect(() => {
+    let el = document.getElementById('ps-syntax') as HTMLStyleElement | null
+    if (!el) {
+      el = document.createElement('style')
+      el.id = 'ps-syntax'
+      document.head.append(el)
+    }
+    el.textContent = psColors ? psSyntaxCss(psColors) : ''
+  }, [psColors])
 
   // One central keymap for the panels. The terminal handles its own keys (see Terminal.tsx).
   useEffect(() => {

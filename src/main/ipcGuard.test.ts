@@ -122,4 +122,9 @@ describe('IPC argument shapes', () => {
     expect(v.configPatch({ toolbarStyle: 'iconText' })).toEqual({ toolbarStyle: 'iconText' })
     expect(() => v.configPatch({ toolbarStyle: 'big' })).toThrow()
   })
+
+  it('accepts only the known syntax themes', () => {
+    expect(v.configPatch({ syntaxTheme: 'vs' })).toEqual({ syntaxTheme: 'vs' })
+    expect(() => v.configPatch({ syntaxTheme: 'monokai' })).toThrow()
+  })
 })

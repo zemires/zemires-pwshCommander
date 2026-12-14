@@ -18,7 +18,6 @@ import {
   toolSummary,
   type ContextInfo,
 } from './agent'
-import { parseInline, parseMarkdown } from './markdown'
 
 describe('reduceAgent', () => {
   it('streams into one entry', () => {
@@ -195,47 +194,6 @@ describe('provider helpers', () => {
   it('makes unique ids', () => {
     expect(newProviderId('ollama', [])).toBe('ollama')
     expect(newProviderId('openai', [p('openai'), p('openai-2')])).toBe('openai-3')
-  })
-})
-
-describe('parseMarkdown', () => {
-  it('splits paragraphs and keeps line breaks inside', () => {
-    expect(parseMarkdown('one\ntwo\n\nthree')).toEqual([
-      { t: 'p', inlines: [{ t: 'text', text: 'one\ntwo' }] },
-      { t: 'p', inlines: [{ t: 'text', text: 'three' }] },
-    ])
-  })
-
-  it('reads fenced code', () => {
-    expect(parseMarkdown('Run:\n```powershell\nGet-ChildItem\n```\ndone')).toEqual([
-      { t: 'p', inlines: [{ t: 'text', text: 'Run:' }] },
-      { t: 'code', lang: 'powershell', text: 'Get-ChildItem' },
-      { t: 'p', inlines: [{ t: 'text', text: 'done' }] },
-    ])
-  })
-
-  it('treats an unclosed fence as code to the end', () => {
-    expect(parseMarkdown('```\nGet-Item a\nGet-Item b')).toEqual([{ t: 'code', lang: '', text: 'Get-Item a\nGet-Item b' }])
-  })
-
-  it('reads lists and headings', () => {
-    expect(parseMarkdown('# Plan\n- a\n- b\n\n1. x\n2. y')).toEqual([
-      { t: 'h', inlines: [{ t: 'text', text: 'Plan' }] },
-      { t: 'list', ordered: false, items: [[{ t: 'text', text: 'a' }], [{ t: 'text', text: 'b' }]] },
-      { t: 'list', ordered: true, items: [[{ t: 'text', text: 'x' }], [{ t: 'text', text: 'y' }]] },
-    ])
-  })
-
-  it('reads inline code and bold', () => {
-    expect(parseInline('Use `$sel` and **never** `-Force`')).toEqual([
-      { t: 'text', text: 'Use ' },
-      { t: 'code', text: '$sel' },
-      { t: 'text', text: ' and ' },
-      { t: 'bold', text: 'never' },
-      { t: 'text', text: ' ' },
-      { t: 'code', text: '-Force' },
-    ])
-    expect(parseInline('a `open')).toEqual([{ t: 'text', text: 'a `open' }])
   })
 })
 

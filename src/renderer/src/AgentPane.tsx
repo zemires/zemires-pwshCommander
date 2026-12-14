@@ -1,11 +1,11 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { store } from './store'
 import { useStore } from './useStore'
 import { chord } from './lib/keys'
 import { fontStack } from './lib/layout'
 import { agentKeyAction, recallHistory, type AgentEntry, type HistoryPos } from './lib/agent'
 import type { Card, CardStatus } from './lib/agentChanges'
-import { parseMarkdown, type Inline } from './lib/markdown'
+import { CodeBlock, InlineCode, Markdown, loadHighlighter } from './AgentMarkdown'
 import { DEFAULT_TERMINAL_FONT, FALLBACK, THEME } from './Terminal'
 
 const noFocus = (e: React.MouseEvent): void => e.preventDefault()
@@ -13,80 +13,6 @@ const noFocus = (e: React.MouseEvent): void => e.preventDefault()
 /** Input history of this app run, newest last (kept while the pane is closed). */
 const history: string[] = []
 const HISTORY_MAX = 50
-
-function Inlines({ items }: { items: Inline[] }): React.JSX.Element {
-  return (
-    <>
-      {items.map((x, i) =>
-        x.t === 'code' ? <code key={i}>{x.text}</code> : x.t === 'bold' ? <strong key={i}>{x.text}</strong> : <span key={i}>{x.text}</span>,
-      )}
-    </>
-  )
-}
-
-/** A fenced block, highlighted lazily (highlight.js escapes the text, as in the F3 viewer). */
-function CodeBlock({ lang, text }: { lang: string; text: string }): React.JSX.Element {
-  const [html, setHtml] = useState<string | null>(null)
-  useEffect(() => {
-    let live = true
-    const ext = !lang || /^(powershell|pwsh|ps1?)$/i.test(lang) ? 'ps1' : lang
-    void import('./lib/highlight').then((m) => live && setHtml(m.highlight(text, `x.${ext}`)?.html ?? null))
-    return () => {
-      live = false
-    }
-  }, [lang, text])
-  return (
-    <div className="agent-code">
-      <button
-        className="agent-code-copy"
-        title="Copy"
-        tabIndex={-1}
-        onMouseDown={noFocus}
-        onClick={() => void navigator.clipboard.writeText(text)}
-      >
-        copy
-      </button>
-      {html !== null ? <pre dangerouslySetInnerHTML={{ __html: html }} /> : <pre>{text}</pre>}
-    </div>
-  )
-}
-
-const Markdown = memo(function Markdown({ text }: { text: string }): React.JSX.Element {
-  return (
-    <>
-      {parseMarkdown(text).map((b, i) => {
-        switch (b.t) {
-          case 'p':
-            return (
-              <p key={i}>
-                <Inlines items={b.inlines} />
-              </p>
-            )
-          case 'h':
-            return (
-              <p key={i} className="agent-h">
-                <Inlines items={b.inlines} />
-              </p>
-            )
-          case 'code':
-            return <CodeBlock key={i} lang={b.lang} text={b.text} />
-          case 'list': {
-            const List = b.ordered ? 'ol' : 'ul'
-            return (
-              <List key={i}>
-                {b.items.map((it, j) => (
-                  <li key={j}>
-                    <Inlines items={it} />
-                  </li>
-                ))}
-              </List>
-            )
-          }
-        }
-      })}
-    </>
-  )
-})
 
 const CARD_STATUS: Partial<Record<CardStatus, string>> = {
   checking: 'checking…',
@@ -158,7 +84,7 @@ function CardView({ callId, card }: { callId: string; card: Card }): React.JSX.E
           {card.save.path}
           {card.runLine && (
             <>
-              , then runs <code>{card.runLine}</code>
+              , then runs <InlineCode text={card.runLine} />
             </>
           )}
         </div>
@@ -394,6 +320,9 @@ export function AgentPane(): React.JSX.Element {
   const waitingCard = agent.entries.findLast((e) => e.card?.status === 'pending')?.callId
   const running = agent.state === 'thinking' || agent.state === 'tool' || agent.state === 'approval'
   const configured = !!provider && !!cfg.model
+
+  // Highlighting is ready before the first reply arrives.
+  useEffect(() => void loadHighlighter(), [])
 
   // A keys.ps1 prompt with -Edit: its text waits in the input, the cursor at its end.
   const draft = useStore((s) => s.agentDraft)

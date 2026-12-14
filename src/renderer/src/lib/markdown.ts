@@ -1,96 +1,31 @@
-// The little Markdown the agent writes: paragraphs, headings, lists, fenced code, `code` and **bold**.
-// Parsed into blocks the pane renders as React elements (never as HTML). Tolerates a reply still being
-// streamed: an open fence is code up to the end.
+// Helpers for the agent's Markdown (rendered by react-markdown with GFM in AgentMarkdown.tsx).
 
-export type Inline = { t: 'text' | 'code' | 'bold'; text: string }
+/** A Verb-Noun command at the start (`Get-ChildItem`, `Set-PcKey`). */
+const VERB_NOUN = /^[A-Z][a-z]+-[A-Z]\w*(\s|$)/
+/** A variable (`$sel`, `${env:x}`, `$(…)`). */
+const VARIABLE = /\$[A-Za-z_{(]/
+/** A pipe between two commands. */
+const PIPE = /\S\s*\|\s*\S/
+/** A named parameter after a command (`gci -Force`). */
+const PARAMETER = /\S\s+-[A-Za-z]{2,}\b/
 
-export type Block =
-  | { t: 'p'; inlines: Inline[] }
-  | { t: 'h'; inlines: Inline[] }
-  | { t: 'code'; lang: string; text: string }
-  | { t: 'list'; ordered: boolean; items: Inline[][] }
-
-export function parseInline(text: string): Inline[] {
-  const out: Inline[] = []
-  const push = (t: Inline['t'], s: string): void => {
-    if (!s) return
-    const last = out.at(-1)
-    if (t === 'text' && last?.t === 'text') last.text += s
-    else out.push({ t, text: s })
-  }
-  let i = 0
-  while (i < text.length) {
-    if (text[i] === '`') {
-      const end = text.indexOf('`', i + 1)
-      if (end > i + 1) {
-        push('code', text.slice(i + 1, end))
-        i = end + 1
-        continue
-      }
-    } else if (text.startsWith('**', i)) {
-      const end = text.indexOf('**', i + 2)
-      if (end > i + 2) {
-        push('bold', text.slice(i + 2, end))
-        i = end + 2
-        continue
-      }
-    }
-    // Plain text up to the next marker.
-    let j = i + 1
-    while (j < text.length && text[j] !== '`' && !text.startsWith('**', j)) j++
-    push('text', text.slice(i, j))
-    i = j
-  }
-  return out
+/**
+ * Whether inline code looks like a PowerShell statement, so it is highlighted as one.
+ * File names, paths and single words stay plain.
+ */
+export function looksLikeStatement(code: string): boolean {
+  const s = code.trim()
+  if (!s || s.includes('\n')) return false
+  return VERB_NOUN.test(s) || VARIABLE.test(s) || PIPE.test(s) || PARAMETER.test(s)
 }
 
-const FENCE = /^\s*```\s*([\w+#.-]*)\s*$/
-const BULLET = /^\s*[-*]\s+(.*)$/
-const NUMBERED = /^\s*\d+[.)]\s+(.*)$/
-const HEADING = /^\s*#{1,6}\s+(.*)$/
+/** Whether a link target may open in the browser (http and https only). */
+export function isWebUrl(url: string | null | undefined): url is string {
+  return !!url && /^https?:\/\/[^\s]+$/i.test(url)
+}
 
-export function parseMarkdown(text: string): Block[] {
-  const lines = text.replace(/\r\n/g, '\n').split('\n')
-  const blocks: Block[] = []
-  let para: string[] = []
-  const flush = (): void => {
-    if (para.length) blocks.push({ t: 'p', inlines: parseInline(para.join('\n')) })
-    para = []
-  }
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    const fence = FENCE.exec(line)
-    if (fence) {
-      flush()
-      const code: string[] = []
-      i++
-      while (i < lines.length && !FENCE.test(lines[i])) code.push(lines[i++])
-      blocks.push({ t: 'code', lang: fence[1], text: code.join('\n') })
-      continue
-    }
-    if (line.trim() === '') {
-      flush()
-      continue
-    }
-    const heading = HEADING.exec(line)
-    if (heading) {
-      flush()
-      blocks.push({ t: 'h', inlines: parseInline(heading[1]) })
-      continue
-    }
-    const bullet = BULLET.exec(line)
-    const numbered = bullet ? null : NUMBERED.exec(line)
-    if (bullet || numbered) {
-      flush()
-      const ordered = !!numbered
-      const last = blocks.at(-1)
-      const item = parseInline((bullet ?? numbered)![1])
-      if (last?.t === 'list' && last.ordered === ordered && i > 0 && lines[i - 1].trim() !== '') last.items.push(item)
-      else blocks.push({ t: 'list', ordered, items: [item] })
-      continue
-    }
-    para.push(line)
-  }
-  flush()
-  return blocks
+/** The fence language of a code element's class (`language-powershell` → `powershell`), or null when there is none. */
+export function fenceLanguage(className: string | undefined): string | null {
+  const m = /(?:^|\s)language-(\S+)/.exec(className ?? '')
+  return m ? m[1] : null
 }

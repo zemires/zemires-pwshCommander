@@ -37,7 +37,17 @@ export interface Config {
   agentSize: number
   /** The title bar's toolbar (keys.ps1 Add-PcToolbarItem): icons, icons and text, text, or hidden. */
   toolbarStyle: ToolbarStyle
+  /** Syntax colours of highlighted code in the F3 viewer and the agent pane. */
+  syntaxTheme: SyntaxTheme
 }
+
+/**
+ * powershell: the session's PSReadLine colours through the terminal's palette, on the window's own background;
+ * vs-dark / vs: Visual Studio Code's dark and light colours, on their own background.
+ */
+export type SyntaxTheme = 'powershell' | 'vs-dark' | 'vs'
+export const SYNTAX_THEMES: readonly SyntaxTheme[] = ['powershell', 'vs-dark', 'vs']
+export const parseSyntaxTheme = (v: unknown): SyntaxTheme => (SYNTAX_THEMES.includes(v as SyntaxTheme) ? (v as SyntaxTheme) : 'powershell')
 
 export type ToolbarStyle = 'icon' | 'iconText' | 'text' | 'hidden'
 export const TOOLBAR_STYLES: readonly ToolbarStyle[] = ['icon', 'iconText', 'text', 'hidden']
@@ -62,6 +72,7 @@ export const DEFAULT_CONFIG: Config = {
   agentDock: 'right',
   agentSize: 0.35,
   toolbarStyle: 'icon',
+  syntaxTheme: 'powershell',
 }
 
 export const LIMITS = {
@@ -91,5 +102,6 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     agentDock: parseDock(user.agentDock),
     agentSize: clamp(user.agentSize, LIMITS.agentSize, DEFAULT_CONFIG.agentSize),
     toolbarStyle: parseToolbarStyle(user.toolbarStyle),
+    syntaxTheme: parseSyntaxTheme(user.syntaxTheme),
   }
 }

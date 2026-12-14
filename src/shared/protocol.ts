@@ -321,6 +321,10 @@ export interface OverwriteEvent {
   job: string | null
 }
 
+/** PSReadLine token colours as escape sequences (`\x1b[93m`), by token. */
+export type PsColorToken = 'command' | 'comment' | 'keyword' | 'string' | 'operator' | 'variable' | 'parameter' | 'type' | 'number' | 'member'
+export type PsColors = Partial<Record<PsColorToken, string>>
+
 /** Unsolicited events from the bridge. */
 export type BridgeEvent =
   | { t: 'hello'; pid: number; psVersion: string; location: string }
@@ -334,6 +338,8 @@ export type BridgeEvent =
   | { t: 'loc'; path: string; provider: string }
   /** keys.ps1 was loaded (at startup and on "Reload key mappings"). */
   | { t: 'keys'; def: PcKeysDef }
+  /** PSReadLine's token colours (sent after 'keys'): the app highlights code in them. */
+  | { t: 'colors'; colors: PsColors }
   /** The elevated helper of Invoke-PcAdmin started or ended. */
   | { t: 'admin'; running: boolean }
   /** Show-PcList: a collection to show as an item list in a popup (Find Files shows $found with it). */

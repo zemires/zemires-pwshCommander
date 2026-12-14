@@ -43,6 +43,7 @@ export class StoreCore {
     jobsOpen: false,
     progress: [],
     keysDef: null,
+    psColors: null,
     keyTitles: new Map(),
     contextMenu: null,
     admin: false,

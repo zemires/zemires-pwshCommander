@@ -488,6 +488,19 @@ function global:Publish-PcKeys {
     [PwshCommander.Bridge.Engine]::SendKeys((ConvertTo-Json $data -Depth 5 -Compress))
 }
 
+# PSReadLine's token colours (escape sequences, e.g. "`e[93m"), so the app highlights code (F3 viewer, agent) in
+# the colours the terminal uses. Sent with the key mappings: after $PROFILE and startup.ps1, and on reload.
+function global:Publish-PcColors {
+    $o = Get-PSReadLineOption -ErrorAction SilentlyContinue
+    if (-not $o) { return }
+    $colors = @{}
+    foreach ($n in 'Command', 'Comment', 'Keyword', 'String', 'Operator', 'Variable', 'Parameter', 'Type', 'Number', 'Member') {
+        $v = $o.("${n}Color")
+        if ($v -is [string] -and $v) { $colors[$n.ToLowerInvariant()] = $v }
+    }
+    [PwshCommander.Bridge.Engine]::SendColors((ConvertTo-Json $colors -Compress))
+}
+
 # Loads (or reloads: the app's "Reload key mappings") the default keys.ps1, then the user's:
 # dot-sourced as `. $__pcLoadKeys`.
 # - Statement by statement, so one bad line (a typo, a throw) is reported with its line number and the
@@ -545,6 +558,7 @@ $global:__pcLoadKeys = {
     Get-Variable -Scope 0 -Name '__pc*' | Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys' |
         Remove-Variable -Scope 0 -ErrorAction SilentlyContinue
     Publish-PcKeys
+    Publish-PcColors
 }
 
 # User extension point: %APPDATA%\pwshCommander\startup.ps1 is dot-sourced here.

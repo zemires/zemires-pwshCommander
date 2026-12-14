@@ -14,6 +14,8 @@ const NOTICES: [string, string][] = [
   ['xterm.js', 'MIT'],
   ['node-pty', 'MIT'],
   ['highlight.js', 'BSD-3-Clause'],
+  ['react-markdown, remark-gfm, unified, micromark and their packages', 'MIT'],
+  ['@ungap/structured-clone', 'ISC'],
   ['electron-updater', 'MIT'],
   ['Stack Sans Text font', 'SIL Open Font License 1.1'],
 ]
