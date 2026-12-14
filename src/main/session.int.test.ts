@@ -1537,7 +1537,13 @@ describe('plugins', () => {
       '  }',
       '}',
       "Register-PcDrive Demo -Description 'Demo drive' -Icon star -Refresh 2s -List { param($Path) Get-DemoChild $Path } -Remove { param($Path) $script:DemoLog.Add(\"remove $Path\") } -Rename { param($Path, $NewName) $script:DemoLog.Add(\"rename $Path $NewName\") }",
+      // A second drive: creates and copies, and its -List throws below 'bad'.
+      "Register-PcDrive Spare -List { param($Path) if ($Path -eq 'bad') { throw 'cannot list bad' }; [pscustomobject]@{ Name = 'a' }; [pscustomobject]@{ Name = 'bad'; IsContainer = $true } } -NewItem { param($Path, $ItemType, $Value) $script:DemoLog.Add(\"new $Path $ItemType\") } -Copy { param($Path, $Destination) $script:DemoLog.Add(\"copy $Path $Destination\") }",
     ]
+    const log = async (): Promise<string> => {
+      const text = await evaluate("$script:DemoLog -join '|'; $script:DemoLog.Clear()")
+      return text
+    }
     let demoDir = ''
 
     beforeAll(async () => {
@@ -1578,6 +1584,34 @@ describe('plugins', () => {
       expect(sub).toMatchObject({ path: 'Demo:\\sub', parent: 'Demo:\\' })
       expect(sub.items.map((e) => e.n)).toEqual(['leaf.txt', 'deeper'])
     }, 30000)
+
+    it('maps Remove-Item, Rename-Item, New-Item and copies to the scriptblocks', async () => {
+      await log()
+      await s.request('run', { kind: 'silent', script: "Remove-Item -LiteralPath \"Demo:\\odd [1]'s.txt\", Demo:\\sub -Recurse -Force" })
+      await s.request('run', { kind: 'silent', script: 'Rename-Item -LiteralPath Demo:\\top.txt -NewName new.txt' })
+      await s.request('run', { kind: 'silent', script: 'New-Item -ItemType Directory -Path Spare:\\made | Out-Null' })
+      await s.request('run', { kind: 'silent', script: 'Copy-PcDriveItem -LiteralPath Spare:\\a -Destination C:\\tmp' })
+      await s.request('run', { kind: 'silent', script: 'Copy-Item -LiteralPath Spare:\\a -Destination Spare:\\b' })
+      expect((await log()).split('|')).toEqual([
+        "remove odd [1]'s.txt",
+        'remove sub',
+        'rename top.txt new.txt',
+        'new made Directory',
+        'copy a C:\\tmp',
+        'copy a Spare:\\b',
+      ])
+    })
+
+    it('says which operation a drive lacks, and reports a failing -List', async () => {
+      const err = (cmd: string): Promise<string> => evaluate(`try { ${cmd} -ErrorAction Stop | Out-Null; 'no error' } catch { $_.Exception.Message }`)
+      expect(await err('New-Item -ItemType Directory -Path Demo:\\x')).toBe('Demo: cannot create items (the plugin gave no -NewItem).')
+      expect(await err('Copy-PcDriveItem -LiteralPath Demo:\\top.txt -Destination C:\\tmp')).toBe('Demo: cannot copy items (the plugin gave no -Copy).')
+      expect(await err('Remove-Item -LiteralPath Spare:\\a -Force')).toBe('Spare: cannot remove items (the plugin gave no -Remove).')
+      expect(await err('Rename-Item -LiteralPath Spare:\\a -NewName z')).toBe('Spare: cannot rename items (the plugin gave no -Rename).')
+      expect(await err('Copy-PcDriveItem -LiteralPath $HOME -Destination C:\\tmp')).toMatch(/not on a plugin drive/)
+      expect(await err('Get-ChildItem Spare:\\bad')).toBe('cannot list bad')
+      await expect(s.request('list', { path: 'Spare:\\bad' })).rejects.toThrow(/cannot list bad/)
+    })
 
     it('keeps the terminal inside the drive across a reload, and drops the drive when the plugin is disabled', async () => {
       await s.request('run', { kind: 'silent', script: 'Set-Location Demo:\\sub' })

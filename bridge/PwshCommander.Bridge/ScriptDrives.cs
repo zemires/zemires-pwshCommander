@@ -176,6 +176,42 @@ public sealed class ScriptDriveProvider : NavigationCmdletProvider
         }
     }
 
+    // ---- operations: Remove-Item, Rename-Item, New-Item, Copy-Item within the provider ----
+
+    /// <summary>Runs one of the drive's operation scriptblocks; a missing one is an error naming the parameter.</summary>
+    private void Operation(string path, Func<PcDriveInfo, ScriptBlock?> pick, string verb, string param, string action, Func<PcDriveInfo, string, object?[]> args)
+    {
+        var (d, rel) = Resolve(path);
+        if (d is null) { WriteError(NotFound(path)); return; }
+        if (pick(d) is not { } sb) { WriteError(Missing(d, verb, param)); return; }
+        if (!ShouldProcess(d.Name + ":\\" + rel, action)) return;
+        try { Run(sb, args(d, rel)); }
+        catch (Exception ex) { WriteError(Failed(ex, "PcDrive" + param, path)); }
+    }
+
+    protected override void RemoveItem(string path, bool recurse) =>
+        Operation(path, d => d.Remove, "remove", "Remove", "Remove", (_, rel) => [rel]);
+
+    protected override void RenameItem(string path, string newName) =>
+        Operation(path, d => d.Rename, "rename", "Rename", $"Rename to {newName}", (_, rel) => [rel, newName]);
+
+    protected override void NewItem(string path, string itemTypeName, object newItemValue) =>
+        Operation(path, d => d.NewItem, "create", "NewItem", "Create", (_, rel) => [rel, itemTypeName, newItemValue]);
+
+    protected override void CopyItem(string path, string copyPath, bool recurse) =>
+        Operation(path, d => d.Copy, "copy", "Copy", $"Copy to {copyPath}", (_, rel) => [rel, DrivePath(copyPath)]);
+
+    /// <summary>A provider path as a drive path: Demo\sub is Demo:\sub.</summary>
+    internal static string DrivePath(string providerPath)
+    {
+        var parts = Split(providerPath);
+        return parts.Length == 0 ? providerPath : parts[0] + ":\\" + string.Join('\\', parts.Skip(1));
+    }
+
+    internal static ErrorRecord Missing(PcDriveInfo d, string verb, string param) =>
+        new(new NotSupportedException($"{d.Name}: cannot {verb} items (the plugin gave no -{param})."),
+            "PcDriveNo" + param, ErrorCategory.NotImplemented, d.Name);
+
     // ---- errors ----
 
     private static ErrorRecord NotFound(string path) =>
@@ -185,6 +221,67 @@ public sealed class ScriptDriveProvider : NavigationCmdletProvider
     {
         var inner = ex is RuntimeException { ErrorRecord: { } er } ? er.Exception : ex is MethodInvocationException { InnerException: { } ie } ? ie : ex;
         return new ErrorRecord(inner, id, ErrorCategory.InvalidOperation, target);
+    }
+}
+
+/// <summary>
+/// <c>Copy-PcDriveItem</c>: copies items of a plugin drive with its <c>-Copy</c> scriptblock (F5). Copy-Item cannot,
+/// since it refuses a destination in another provider. The destination reaches the plugin as a full path:
+/// a file-system path (<c>C:\dir</c>), a plugin drive path (<c>Demo:\dir</c>), or as typed for other providers.
+/// </summary>
+[Cmdlet(VerbsCommon.Copy, "PcDriveItem", SupportsShouldProcess = true)]
+public sealed class CopyDriveItemCmdlet : PSCmdlet
+{
+    [Parameter(Mandatory = true, Position = 0, ValueFromPipelineByPropertyName = true)]
+    [Alias("PSPath", "FullName")]
+    public string[] LiteralPath { get; set; } = [];
+
+    [Parameter(Mandatory = true, Position = 1)]
+    public string Destination { get; set; } = "";
+
+    protected override void ProcessRecord()
+    {
+        var dest = Target();
+        foreach (var p in LiteralPath)
+        {
+            string providerPath;
+            ProviderInfo provider;
+            try { providerPath = SessionState.Path.GetUnresolvedProviderPathFromPSPath(p, out provider, out _); }
+            catch (Exception ex) { WriteError(ScriptDriveProvider.Failed(ex, "PcDriveCopy", p)); continue; }
+            if (provider.Name != ScriptDriveProvider.ProviderName)
+            {
+                WriteError(new ErrorRecord(new ArgumentException($"'{p}' is not on a plugin drive: use Copy-Item or Copy-PcItem."),
+                    "PcDriveCopyNotDrive", ErrorCategory.InvalidArgument, p));
+                continue;
+            }
+            var parts = ScriptDriveProvider.Split(providerPath);
+            PcDriveInfo? d = null;
+            try { d = parts.Length > 0 ? SessionState.Drive.Get(parts[0]) as PcDriveInfo : null; }
+            catch (System.Management.Automation.DriveNotFoundException) { }
+            if (d is null)
+            {
+                WriteError(new ErrorRecord(new ItemNotFoundException($"Cannot find the drive of '{p}'."), "PcDriveCopyNoDrive", ErrorCategory.ObjectNotFound, p));
+                continue;
+            }
+            if (d.Copy is null) { WriteError(ScriptDriveProvider.Missing(d, "copy", "Copy")); continue; }
+            var rel = string.Join('\\', parts.Skip(1));
+            if (!ShouldProcess(d.Name + ":\\" + rel, $"Copy to {dest}")) continue;
+            try { d.Copy.Invoke(rel, dest); }
+            catch (Exception ex) { WriteError(ScriptDriveProvider.Failed(ex, "PcDriveCopy", p)); }
+        }
+    }
+
+    /// <summary>The destination as the plugin gets it: a full file-system or plugin drive path, else as typed.</summary>
+    private string Target()
+    {
+        try
+        {
+            var path = SessionState.Path.GetUnresolvedProviderPathFromPSPath(Destination, out var provider, out _);
+            if (provider.Name == "FileSystem") return path;
+            if (provider.Name == ScriptDriveProvider.ProviderName) return ScriptDriveProvider.DrivePath(path);
+        }
+        catch { /* as typed */ }
+        return Destination;
     }
 }
 

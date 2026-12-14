@@ -30,6 +30,8 @@ internal sealed class Lister : IDisposable
             elseif ($r.Provider.Name -eq 'Network' -and $path -match '^Network:\\[^\\]+\\?$') { 'Network:\' }
             else { Split-Path -Path $path -Parent }
         $items = @(Microsoft.PowerShell.Management\Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue -ErrorVariable gciErr)
+        # A plugin drive whose -List failed: its message, rather than an empty folder.
+        if ($r.Provider.Name -eq 'PcScript' -and $items.Count -eq 0 -and $gciErr.Count -gt 0) { throw $gciErr[0] }
         [pscustomobject]@{
             Path     = $path
             Provider = $r.Provider.Name
