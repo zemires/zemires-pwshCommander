@@ -1,3 +1,4 @@
+import { commandsFor, contextKey, keyContextOf } from './lib/scope'
 import { useEffect, useRef } from 'react'
 import { Panel } from './Panel'
 import { THEME, Terminal } from './Terminal'
@@ -61,7 +62,9 @@ export function App(): React.JSX.Element {
   const jobsOpen = useStore((s) => s.jobsOpen)
   const menuOpen = useStore((s) => s.contextMenu !== null)
   const listOpen = useStore((s) => s.list !== null)
-  const keyTitles = useStore((s) => s.keyTitles)
+  // The F-key bar follows the active panel (or list popup): scoped keys and their titles.
+  useStore((s) => contextKey(keyContextOf(s)))
+  const keyTitles = store.keyTitles
   const keysDef = useStore((s) => s.keysDef)
   const listFontFamily = useStore((s) => s.config.listFontFamily)
   const listFontSize = useStore((s) => s.config.listFontSize)
@@ -278,7 +281,7 @@ export function App(): React.JSX.Element {
       </div>
 
       <nav className="fkeys">
-        {fkeys(keyTitles, keysDef?.commands ?? []).map(([key, label, action]) => (
+        {fkeys(keyTitles, commandsFor(keysDef?.commands ?? [], store.keyContext)).map(([key, label, action]) => (
           <button key={`${key}:${action}`} className="fkey" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => store.dispatch(action)}>
             {key && <kbd>{key}</kbd>}
             {label}

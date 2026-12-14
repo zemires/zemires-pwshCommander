@@ -6,6 +6,7 @@ import { TOOLBAR_STYLES, type ToolbarStyle } from '@shared/config'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { driveOpBlocked } from '../lib/scriptDrive'
+import { commandFor, commandsFor } from '../lib/scope'
 import { type MenuItem, other } from './types'
 import type { Store } from './index'
 
@@ -315,7 +316,7 @@ export function createActions(s: Store): Record<string, () => void> {
       const keyFor = keyHints(s.keymap)
       const scripted = [...s.keymap].filter(([, a]) => a.startsWith('ps:'))
       const items: MenuItem[] = [
-        ...(s.state.keysDef?.commands ?? []).map((c) => ({
+        ...commandsFor(s.state.keysDef?.commands ?? [], s.keyContext).map((c) => ({
           label: c.title || c.name,
           hint: keyFor.get(c.name) ?? (c.prompt ? 'agent prompt' : 'command'),
           run: () => s.runBinding(c),
@@ -369,15 +370,18 @@ export function dispatch(this: Store, action: string): void {
   }
   const fn = (this.actions as Record<string, (() => void) | undefined>)[action]
   if (fn) return fn()
-  const c = this.state.keysDef?.commands.find((x) => x.name === action)
+  const commands = this.state.keysDef?.commands ?? []
+  // A command defined for some panels (-Provider / -Path) runs its version for the active panel.
+  const c = commandFor(commands, action, this.keyContext)
   if (c) this.runBinding(c)
+  else if (commands.some((x) => x.name.toLowerCase() === action.toLowerCase())) this.flash(`${action}: not available here`)
   else this.flash(`Unknown action: ${action}`)
 }
 
 /** Whether an action is a keys.ps1 agent prompt: a -Prompt key ("ps:<n>") or an Add-PcPrompt name. */
 export function isPromptAction(this: Store, action: string): boolean {
   if (action.startsWith('ps:')) return !!this.keyScripts[Number(action.slice(3))]?.prompt
-  return !!this.state.keysDef?.commands.find((c) => c.name === action)?.prompt
+  return !!commandFor(this.state.keysDef?.commands ?? [], action, this.keyContext)?.prompt
 }
 
 /** A keys.ps1 binding: an action, PowerShell (typed in the terminal, or silent), or an agent prompt. */

@@ -7,6 +7,32 @@ export interface KeyContext {
   path: string
 }
 
+interface ContextSource {
+  active: 'left' | 'right'
+  left: { provider: string; path: string }
+  right: { provider: string; path: string }
+  list: { provider: string; cursor: number; items: readonly { p: string }[] } | null
+}
+
+/**
+ * The context keys resolve in: the list popup while it is open (its provider, the folder of its cursor item),
+ * else the active panel, also while the terminal or the agent pane has the focus.
+ */
+export function keyContextOf(s: ContextSource): KeyContext {
+  if (s.list) {
+    const p = s.list.items[s.list.cursor]?.p ?? ''
+    const i = p.replace(/\//g, '\\').lastIndexOf('\\')
+    // The folder of C:\x.txt or Demo:\a is the drive's root, written with its separator.
+    const dir = i < 0 ? '' : p.slice(0, i).endsWith(':') ? p.slice(0, i + 1) : p.slice(0, i)
+    return { provider: s.list.provider, path: dir }
+  }
+  const p = s[s.active]
+  return { provider: p.provider, path: p.path }
+}
+
+/** The context as a string, for memoizing and subscribing. */
+export const contextKey = (c: KeyContext): string => `${c.provider}\u0000${c.path}`
+
 const norm = (p: string): string => {
   const s = p.replace(/\//g, '\\')
   // Keep the root's separator on "C:\" and "Name:\" only as the bare drive, so "C:\" and "C:" compare equal.

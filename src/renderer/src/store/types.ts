@@ -140,7 +140,6 @@ export interface State {
   /** PSReadLine's token colours in the active session (null until it sent them): code highlighting uses them. */
   psColors: PsColors | null
   /** chord → Set-PcKey -Title, for the F-key bar. */
-  keyTitles: ReadonlyMap<string, string>
   /** The open item context menu (right click, Shift+F10). */
   contextMenu: ContextMenuState | null
   /** The elevated helper (Invoke-PcAdmin) is running: commands run as administrator without a UAC prompt. */

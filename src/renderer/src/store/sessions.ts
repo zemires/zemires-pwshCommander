@@ -210,6 +210,7 @@ export function onKeys(this: Store, def: PcKeysDef): void {
     if (action && !known.has(action)) errors.push(`unknown action '${action}' (${where})`)
   }
   for (const [chord, action] of km.map) if (!action.startsWith('ps:')) check(action, chord)
+  for (const k of km.scoped) if (!k.action.startsWith('ps:')) check(k.action, k.chord)
   for (const m of def.menu) check(m.action, `menu '${m.title}'`)
   for (const t of def.toolbar ?? []) {
     check(t.action, `toolbar '${t.title}'`)
@@ -218,16 +219,16 @@ export function onKeys(this: Store, def: PcKeysDef): void {
   }
 
   if (km.map.size > 0) {
-    this.keymap = km.map
+    this.baseKeymap = km
     this.keyScripts = km.scripts
-    this.set({ keysDef: def, keyTitles: km.titles })
+    this.set({ keysDef: def })
   } else if (this.state.keysDef && this.state.keysDef.keys.length > 0) {
     // A reload of a broken file (syntax error): keep the keys that work until it is fixed.
     errors.push('no keys defined, keeping the previous ones')
   } else {
-    this.keymap = defaultKeymap()
+    this.baseKeymap = { map: defaultKeymap(), scripts: [], titles: new Map(), scoped: [], errors: [] }
     this.keyScripts = []
-    this.set({ keysDef: def, keyTitles: new Map() })
+    this.set({ keysDef: def })
     errors.push('no keys defined, using the built-in ones')
   }
   if (errors.length > 0) {

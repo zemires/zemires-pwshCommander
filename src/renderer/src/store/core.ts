@@ -3,7 +3,8 @@ import { DEFAULT_CONFIG } from '@shared/config'
 import type { LastPaths } from '@shared/ipc'
 import { joinPath, samePath, UP } from '../lib/entries'
 import { emptyAgentView, type Focus } from '../lib/agent'
-import { defaultKeymap } from '../lib/keys'
+import { defaultKeymap, type Keymap, keymapFor } from '../lib/keys'
+import { contextKey, type KeyContext, keyContextOf } from '../lib/scope'
 import type { FindOptions } from '../lib/ps'
 import * as ps from '../lib/ps'
 import { type Dialog, emptyPanel, newSessionInfo, other, type OverwriteAsk, type Panel, type Side, type State } from './types'
@@ -45,7 +46,6 @@ export class StoreCore {
     keysDef: null,
     plugins: [],
     psColors: null,
-    keyTitles: new Map(),
     contextMenu: null,
     admin: false,
     update: { status: 'disabled' },
@@ -54,8 +54,34 @@ export class StoreCore {
     activeSession: 0,
   }
   /** chord → UI action id, keys.ps1 command name, or "ps:<n>" (PowerShell from Set-PcKey). */
-  keymap = defaultKeymap()
+  /** All keys keys.ps1 and plugins defined, scoped ones included; `keymap` is the view for the current context. */
+  baseKeymap: Keymap = { map: defaultKeymap(), scripts: [], titles: new Map(), scoped: [], errors: [] }
   keyScripts: PcBinding[] = []
+  private resolved: { km: Keymap; ctx: string; map: Map<string, string>; titles: Map<string, string> } | null = null
+
+  /** Where keys, commands and menu entries resolve: the list popup, else the active panel. */
+  get keyContext(): KeyContext {
+    return keyContextOf(this.state)
+  }
+
+  private resolvedKeys(): { map: Map<string, string>; titles: Map<string, string> } {
+    const ctx = this.keyContext
+    const k = contextKey(ctx)
+    if (!this.resolved || this.resolved.km !== this.baseKeymap || this.resolved.ctx !== k) {
+      this.resolved = { km: this.baseKeymap, ctx: k, ...keymapFor(this.baseKeymap, ctx) }
+    }
+    return this.resolved
+  }
+
+  /** chord → action in the current context (scoped keys of the active panel or list popup on top). */
+  get keymap(): Map<string, string> {
+    return this.resolvedKeys().map
+  }
+
+  /** chord → Set-PcKey -Title in the current context (the F-key bar). */
+  get keyTitles(): ReadonlyMap<string, string> {
+    return this.resolvedKeys().titles
+  }
   /** Rows visible per panel; set by the panel component, used for PageUp/PageDown. */
   pageSize: Record<Side, number> = { left: 20, right: 20 }
   listeners = new Set<() => void>()

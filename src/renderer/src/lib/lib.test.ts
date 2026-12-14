@@ -39,7 +39,7 @@ import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocke
 import { driveCopyCmd } from './ps'
 import { TOOLBAR_ICONS } from './toolbar'
 import type { PcCommand, PcScope } from '@shared/protocol'
-import { commandFor, commandsFor, type KeyContext, sameScope, scopeMatches } from './scope'
+import { commandFor, commandsFor, type KeyContext, keyContextOf, sameScope, scopeMatches } from './scope'
 import { keymapFor } from './keys'
 import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
 
@@ -951,6 +951,17 @@ describe('scoped keys, commands and menu entries', () => {
     // Both given: both must match.
     expect(scopeMatches(sc(['Registry'], ['C:\\']), fs('C:\\a'))).toBe(false)
     expect(scopeMatches(sc(['FileSystem'], ['C:\\']), fs('C:\\a'))).toBe(true)
+  })
+
+  it("takes the context from the active panel, or from the list popup's cursor item", () => {
+    const left = { provider: 'FileSystem', path: 'C:\\a' }
+    const right = { provider: 'Registry', path: 'HKCU:\\Software' }
+    expect(keyContextOf({ active: 'right', left, right, list: null })).toEqual({ provider: 'Registry', path: 'HKCU:\\Software' })
+    const list = { provider: 'PcScript', cursor: 1, items: [{ p: 'Demo:\\a' }, { p: 'Demo:\\sub\\b' }] }
+    expect(keyContextOf({ active: 'left', left, right, list })).toEqual({ provider: 'PcScript', path: 'Demo:\\sub' })
+    expect(keyContextOf({ active: 'left', left, right, list: { ...list, cursor: 0 } })).toEqual({ provider: 'PcScript', path: 'Demo:\\' })
+    expect(keyContextOf({ active: 'left', left, right, list: { provider: '', cursor: 0, items: [] } })).toEqual({ provider: '', path: '' })
+    expect(keyContextOf({ active: 'left', left, right, list: { provider: 'FileSystem', cursor: 0, items: [{ p: 'C:\\x.txt' }] } }).path).toBe('C:\\')
   })
 
   it('compares scopes case-insensitively and in any order', () => {

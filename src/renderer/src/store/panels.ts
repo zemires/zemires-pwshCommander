@@ -468,7 +468,7 @@ export function openContextMenu(this: Store, side: Side, index: number | undefin
   const targets = this.menuTargets(side, index)
   if (!targets || targets.length === 0) return
   const hints = keyHints(this.keymap)
-  const items = menuFor(this.state.keysDef?.menu ?? [], targets).map((m) =>
+  const items = menuFor(this.state.keysDef?.menu ?? [], targets, this.keyContext).map((m) =>
     m.separator
       ? { label: '', separator: true }
       : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => this.runBinding(m) },
