@@ -2,7 +2,7 @@
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -2045,6 +2045,15 @@ describe('plugins', () => {
       expect((await s.request('list', { path: root })).columns ?? null).toBeNull()
     }, 30000)
 
+    it('loads the default key mappings first, and reports only what the plugin adds', async () => {
+      const d = makePlugin(tp, 'Anchored', {}, [
+        "Add-PcMenuItem 'Tp after' { 1 } -After 'Pack…'",
+        "Add-PcCommand tp2 { 1 }",
+        'Remove-PcKey F5',
+      ])
+      expect(await test(d)).toMatchObject({ Problems: [], MenuItems: ['Tp after'], Commands: ['tp2'], Keys: [] })
+    }, 30000)
+
     it('reports problems with their lines', async () => {
       const bad = makePlugin(tp, 'Bad', {}, ['Set-PcKey Ctrl+Banana copy', "throw 'boom'", 'function Get-TpOk { 1 }'])
       const r = await test(bad)
@@ -2270,6 +2279,19 @@ describe('plugins', () => {
 
   describe('documented sample plugin', () => {
     const sample = resolve(__dirname, '../../docs/plugin-sample/Checksums')
+
+    it('every shipped and sample plugin passes Test-PcPlugin', async () => {
+      const folders = [resolve(__dirname, '../../resources/plugins'), resolve(__dirname, '../../docs/plugin-sample')]
+        .flatMap((p) => readdirSync(p, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(p, d.name)))
+        .filter((d) => existsSync(join(d, 'plugin.psd1')))
+      expect(folders.length).toBeGreaterThanOrEqual(6)
+      const json = await evaluate(`@(${folders.map(q).join(', ')} | Test-PcPlugin 3>$null | Select-Object Name, Status, Problems) | ConvertTo-Json -Compress -Depth 3`)
+      const results = JSON.parse(json) as { Name: string; Status: string; Problems: string[] }[]
+      expect(results.map((r) => ({ name: r.Name, status: r.Status, problems: r.Problems }))).toEqual(
+        results.map((r) => ({ name: r.Name, status: 'ok', problems: [] })),
+      )
+      expect(results).toHaveLength(folders.length)
+    }, 60000)
 
     it('Renamer: its dialog previews the new names and renames on OK', async () => {
       const copy = join(userDir, 'Renamer')

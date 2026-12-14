@@ -39,14 +39,29 @@ public sealed class TestPluginCmdlet : PSCmdlet
         . (Join-Path $bridge 'dsl.ps1')
         . (Join-Path $bridge 'plugins.ps1')
         __pcResetKeys
+        # As in the app, plugins load after the default key mappings: -Before/-After may name a default entry.
+        $default = [IO.Path]::GetFullPath((Join-Path $bridge '..\keys.ps1'))
+        if (Test-Path -LiteralPath $default) { . $__pcRunStatements $default 'keys.ps1 (default)' $true }
+        $__pcKeys.errors.Clear()
+        # Only what the plugin adds or replaces is reported: entries the default set did not have as they are.
+        $was = @{}
+        foreach ($list in 'keys', 'commands', 'menu', 'toolbar') {
+            $was[$list] = [Collections.Generic.HashSet[string]]::new([string[]]@($__pcKeys[$list] | ForEach-Object { $_ | ConvertTo-Json -Compress -Depth 5 }))
+        }
         __pcImportPlugins @($info)
         $Error.Clear()
+        function __pcAdded($list, $field) {
+            foreach ($e in $__pcKeys[$list]) {
+                if ($e['separator'] -or $e['remove'] -or $was[$list].Contains(($e | ConvertTo-Json -Compress -Depth 5))) { continue }
+                [string]$e[$field]
+            }
+        }
         [pscustomobject]@{
             Errors   = @($__pcKeys.errors)
-            Keys     = @($__pcKeys.keys | Where-Object { -not $_['remove'] } | ForEach-Object { [string]$_['chord'] })
-            Commands = @($__pcKeys.commands | ForEach-Object { [string]$_.name })
-            Menu     = @($__pcKeys.menu | Where-Object { -not $_['separator'] } | ForEach-Object { [string]$_['title'] })
-            Toolbar  = @($__pcKeys.toolbar | Where-Object { -not $_['separator'] } | ForEach-Object { [string]$_['title'] })
+            Keys     = @(__pcAdded keys chord)
+            Commands = @(__pcAdded commands name)
+            Menu     = @(__pcAdded menu title)
+            Toolbar  = @(__pcAdded toolbar title)
             Drives   = @(Get-PSDrive -PSProvider PcScript -ErrorAction Ignore | ForEach-Object Name)
             Columns  = @($__pcTestColumns)
         }
