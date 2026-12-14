@@ -15,6 +15,18 @@ export interface Entry {
   a: string
   /** Cells in the PowerShell format view (only when the listing asked for `format`), one per FormatColumn. */
   f?: string[]
+  /** Plugin columns' cells (Register-PcColumn), one per `Listing.columns`; '' where none was computed. */
+  c?: string[]
+}
+
+/** A plugin column (Register-PcColumn) of a listing. */
+export interface PluginColumn {
+  name: string
+  /** Width in characters. */
+  width: number
+  align: 'left' | 'right'
+  /** The first error its value gave in this listing. */
+  error?: string
 }
 
 /** A column of the PowerShell format view: a table view header from the type's format data (Get-FormatData). */
@@ -79,6 +91,10 @@ export interface Listing {
   format?: ListFormat | null
   /** A plugin's script drive (Register-PcDrive, provider "PcScript"): what it can do, and how often to re-list. */
   pcDrive?: PcDriveInfo
+  /** Plugin columns of the normal view whose scope covers this folder (none: null). */
+  columns?: PluginColumn[] | null
+  /** Some cells were not computed: too many items, or the columns ran out of time. */
+  columnsCut?: boolean
 }
 
 /** A drive's operations: F8 (remove), Shift+F6 (rename), F7 (newItem), F5 (copy). */

@@ -1,6 +1,7 @@
 // Integration test: real pwsh.exe under ConPTY + the built bridge. Run with `pnpm test:int`
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
+import { execFileSync } from 'node:child_process'
 import { chmodSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -13,6 +14,14 @@ import { toolbarIconError } from '../renderer/src/lib/toolbar'
 import { q } from '../renderer/src/lib/ps'
 
 const bridgeDir = resolve(__dirname, '../../resources/bridge')
+const hasGit = ((): boolean => {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+})()
 
 function waitFor<T extends BridgeEvent['t']>(s: PwshSession, t: T, timeout = 15000): Promise<Extract<BridgeEvent, { t: T }>> {
   return new Promise((res, rej) => {
@@ -1829,6 +1838,74 @@ describe('plugins', () => {
     }, 30000)
   })
 
+  describe('columns', () => {
+    let colPlugin: string
+    let cols: string
+    let slow: string
+
+    beforeAll(async () => {
+      cols = join(root, 'cols')
+      slow = join(root, 'slow')
+      mkdirSync(cols, { recursive: true })
+      mkdirSync(slow, { recursive: true })
+      writeFileSync(join(cols, 'ab.txt'), 'x')
+      writeFileSync(join(cols, 'c.txt'), 'x')
+      for (let i = 0; i < 80; i++) writeFileSync(join(slow, `f${i}.txt`), 'x')
+      colPlugin = makePlugin(userDir, 'Col', {}, [
+        'function Get-PcColLen($Item) { "$($Item.Name.Length * 2)" }',
+        `Register-PcColumn -Name Len2 -Provider FileSystem -Path ${q(join(root, 'cols*'))} -Width 6 -Align Right -Value { param($Item) Get-PcColLen $Item }`,
+        `Register-PcColumn -Name Bad -Provider FileSystem -Path ${q(join(root, 'cols*'))} -Value { param($Item) throw 'colfail' }`,
+        `Register-PcColumn -Name Slow -Provider FileSystem -Path ${q(join(root, 'slow*'))} -Value { param($Item) Start-Sleep -Milliseconds 50; 'z' }`,
+      ])
+      const { def } = await reload()
+      expect(def.errors.filter((e) => e.includes('Col'))).toEqual([])
+    }, 30000)
+
+    afterAll(async () => {
+      rmSync(colPlugin, { recursive: true, force: true })
+      await reload()
+    }, 30000)
+
+    it('adds a column only in its scope', async () => {
+      const l = await s.request('list', { path: cols })
+      expect(l.columns).toEqual([
+        { name: 'Len2', width: 6, align: 'right' },
+        { name: 'Bad', width: 10, align: 'left', error: expect.stringMatching(/colfail/) },
+      ])
+      expect(l.items.find((i) => i.n === 'ab.txt')?.c).toEqual(['12', ''])
+      expect(l.items.find((i) => i.n === 'c.txt')?.c).toEqual(['10', ''])
+      // A sub-folder is in scope too (the folder or any folder above it).
+      mkdirSync(join(cols, 'sub'), { recursive: true })
+      writeFileSync(join(cols, 'sub', 'd.txt'), 'x')
+      expect((await s.request('list', { path: join(cols, 'sub') })).items[0].c).toEqual(['10', ''])
+      const out = await s.request('list', { path: root })
+      expect(out.columns ?? null).toBeNull()
+      expect(out.items.every((i) => i.c === undefined)).toBe(true)
+    }, 30000)
+
+    it('keeps columns within their budget', async () => {
+      const started = Date.now()
+      const l = await s.request('list', { path: slow })
+      expect(Date.now() - started).toBeLessThan(6000)
+      expect(l.columnsCut).toBe(true)
+      const cells = l.items.map((i) => i.c?.[0])
+      expect(cells).toContain('z')
+      expect(cells).toContain('')
+      expect(cells.every((c) => c === 'z' || c === '')).toBe(true)
+    }, 30000)
+
+    it('is not registered by listing runspaces', async () => {
+      // Every pool runspace loads the plugin too; only the main session's registrations count, so a reload
+      // that drops the plugin drops its columns, however many runspaces opened meanwhile.
+      await Promise.all([1, 2, 3, 4].map(() => s.request('list', { path: cols })))
+      rmSync(colPlugin, { recursive: true, force: true })
+      await reload()
+      await Promise.all([1, 2, 3, 4].map(() => s.request('list', { path: slow })))
+      expect((await s.request('list', { path: cols })).columns ?? null).toBeNull()
+      colPlugin = makePlugin(userDir, 'Col', {}, [])
+    }, 60000)
+  })
+
   describe('list actions', () => {
     it('Show-PcList sends its actions', async () => {
       const ev = waitFor(s, 'list')
@@ -2072,6 +2149,40 @@ describe('plugins', () => {
       } finally {
         rmSync(copy, { recursive: true, force: true })
         rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+
+    it.skipIf(!hasGit)("GitStatus: shows each file's git state", async () => {
+      const copy = join(userDir, 'GitStatus')
+      cpSync(resolve(__dirname, '../../docs/plugin-sample/GitStatus'), copy, { recursive: true })
+      const repo = join(root, 'repo')
+      mkdirSync(join(repo, 'sub'), { recursive: true })
+      const git = (...args: string[]): void => void execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'ignore' })
+      try {
+        git('init', '-q')
+        writeFileSync(join(repo, 'clean.txt'), 'a')
+        writeFileSync(join(repo, 'mod.txt'), 'a')
+        git('add', '.')
+        git('commit', '-q', '-m', 'init')
+        writeFileSync(join(repo, 'mod.txt'), 'b')
+        writeFileSync(join(repo, 'new.txt'), 'a')
+        writeFileSync(join(repo, 'sub', 'x.txt'), 'a')
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'GitStatus')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('GitStatus'))).toEqual([])
+        const l = await s.request('list', { path: repo })
+        const col = l.columns?.findIndex((c) => c.name === 'Git') ?? -1
+        expect(col).toBeGreaterThanOrEqual(0)
+        expect(l.columns?.[col].error).toBeUndefined()
+        const cell = (n: string): string | undefined => l.items.find((i) => i.n === n)?.c?.[col]
+        expect([cell('clean.txt'), cell('mod.txt'), cell('new.txt'), cell('sub')]).toEqual(['', 'M', '?', '?'])
+        // Outside a repository: empty cells.
+        const outside = await s.request('list', { path: root })
+        expect(outside.items.every((i) => (i.c?.[outside.columns?.findIndex((c) => c.name === 'Git') ?? 0] ?? '') === '')).toBe(true)
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        rmSync(repo, { recursive: true, force: true })
         await reload()
       }
     }, 60000)

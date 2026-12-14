@@ -1,6 +1,6 @@
 # Writing pwshCommander plugins
 
-A plugin adds keys, commands, context menu entries, toolbar buttons, drives and dialogs to pwshCommander, together with
+A plugin adds keys, commands, context menu entries, toolbar buttons, drives, dialogs, list actions, terminal tabs and panel columns to pwshCommander, together with
 the PowerShell functions behind them. It is a folder holding a manifest and a PowerShell script, so writing one only
 takes PowerShell.
 
@@ -13,6 +13,7 @@ takes PowerShell.
 - [Sample: the Renamer dialog](#sample-the-renamer-dialog)
 - [Sample: the Duplicates list](#sample-the-duplicates-list)
 - [Sample: the LogTail tab](#sample-the-logtail-tab)
+- [Sample: the GitStatus column](#sample-the-gitstatus-column)
 - [Problems and troubleshooting](#problems-and-troubleshooting)
 - [Security](#security)
 - [Coming in later versions](#coming-in-later-versions)
@@ -131,7 +132,8 @@ $script:ChecksumsDir = $PcPlugin.Dir
 So that listings, the administrator helper and the session all know a plugin, its entry script runs:
 
 - in the main session (the terminal);
-- in every runspace of the background pool that lists folders, and again whenever plugins change;
+- in every runspace of the background pool that lists folders, and again whenever plugins change (listings wait
+  for the new pool, so none runs with the plugins as they were);
 - in the administrator helper (`Invoke-PcAdmin`), elevated, when it starts.
 
 Therefore:
@@ -272,6 +274,7 @@ them:
 | `Copy-PcArchiveItem`, `Move-PcArchiveItem`, `Remove-PcArchiveItem`, `Rename-PcArchiveItem`, `New-PcArchiveFolder`, `Invoke-PcArchiveItem` | Work inside zip archives, with paths such as `C:\a.zip\dir\file.txt`. |
 | `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
 | `Show-PcDialog -Title -Fields [-Preview] -Command [-Items] [-Job] [-OkLabel]` | A form drawn by the app, with a live preview; on OK the command the plugin builds is typed: see Dialogs below. |
+| `Register-PcColumn [-Name] <string> -Provider <string[]> [-Path <string[]>] -Value <scriptblock> [-Width <1-60>] [-Align Left\|Right]` | Adds a column to the panels: see Columns below. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
 | `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]` | Runs an operation as a background job in the jobs dropdown. |
@@ -430,6 +433,32 @@ New-PcSession -Command "ssh $server" -Path C:\work
 - The tab stays open when the command ends (an ended `ssh` leaves you at the prompt); `exit` closes it.
 - Quote values you put in the command text with `[PwshCommander.Bridge.Engine]::Quote()`, as in dialogs.
 
+### Columns: `Register-PcColumn`
+
+```powershell
+function Get-PcLineCount($Item) {
+    if ($Item.PSIsContainer -or $Item.Length -gt 1MB) { return '' }
+    [IO.File]::ReadAllLines($Item.FullName).Count
+}
+Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Align Right -Value { param($Item) Get-PcLineCount $Item }
+```
+
+- The column shows after Ext in the panels' normal view (not in the PowerShell format view, not inside zip
+  archives), in folders of the `-Provider`s and, with `-Path`, only where the folder or a folder above it matches one
+  of the wildcards (`*`, `?`; `[` and `]` are plain characters).
+- `-Value` gets each item (a `FileInfo`/`DirectoryInfo` on disk, the provider's item elsewhere) and returns the
+  cell's text: anything is turned into one line of at most 200 characters, a list is joined with `, `. `-Width` is
+  in characters (default 10), `-Align` `Left` (default) or `Right`. Columns are not sortable.
+- **It runs in the listing runspaces**, like a drive's scriptblocks: it sees the plugin's functions and its
+  `$script:` state there, never the user's session. Registering in those runspaces is ignored: only the main
+  session's registrations count.
+- **It must be cheap.** A listing computes at most 3 plugin columns (the first registered), for at most 2000 items,
+  and stops them after 2 seconds; the rest of the cells stay empty and the header's tooltip says so. The listing
+  waits for them, so slow work (a process per item, the network) belongs in a cache: one lookup per folder, as the
+  GitStatus sample does.
+- A value that throws leaves its cell empty; the header is struck through and its tooltip shows the first error.
+- A reload of the plugins replaces all columns; one of the same `-Name` replaces the earlier one.
+
 ### What is private
 
 Names starting with `__pc` (variables and functions) and the helper functions the DSL uses internally
@@ -513,6 +542,14 @@ their SHA-256 hashes in the terminal. Only files of the same size are hashed.
 `.txt` files: a tab of its own runs `Get-Content -LiteralPath '…' -Wait -Tail 40`, titled `tail <file>`. Ctrl+C
 there stops following. It is one function, `Start-PcLogTail`, which quotes the path and calls `New-PcSession`.
 
+## Sample: the GitStatus column
+
+[`docs/plugin-sample/GitStatus`](plugin-sample/GitStatus) adds a **Git** column to file-system folders: `M`
+modified, `A` added, `D` deleted, `R` renamed, `U` conflict, `?` untracked, empty when unchanged or outside a
+repository; a folder shows `M` when something under it changed. Each folder costs one `git status`, cached for 2
+seconds in the plugin's `$script:` state, so a listing never runs git per item. Without git on PATH the cells
+stay empty.
+
 ## Problems and troubleshooting
 
 **Settings → Plugins** shows every plugin found, with its status:
@@ -552,5 +589,4 @@ keys.ps1).
 
 These are planned for ApiVersion 1 and are not available yet:
 
-- `Register-PcColumn` (#22).
 - `Test-PcPlugin <path>`: loads a plugin in a clean runspace and reports its problems (#23).

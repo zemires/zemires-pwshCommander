@@ -120,6 +120,9 @@ internal sealed class Lister : IDisposable
         return new Pool(p);
     }
 
+    /// <summary>A new pool is coming (the plugins changed): requests wait for it (see <see cref="Take"/>).</summary>
+    public void Reloading() => _ready.Reset();
+
     /// <summary>
     /// A new pool, whose runspaces load the plugins as they are now. Requests already running finish in the old
     /// pool, which closes after the last of them.
@@ -259,16 +262,74 @@ internal sealed class Lister : IDisposable
             catch (Exception ex) { fmt = new { view = "", type = "", columns = Array.Empty<object>(), error = ex.Message }; }
         }
         var parent = Str(r.Properties["Parent"].Value);
+        var listPath = Str(r.Properties["Path"].Value) ?? path;
+        var provider = Str(r.Properties["Provider"].Value) ?? "";
+        // Plugin columns (Register-PcColumn) of the normal view.
+        List<object>? columns = null;
+        var cut = false;
+        var defs = format || entries.Count == 0 ? [] : PcColumns.For(provider, listPath);
+        if (defs.Count > 0) (columns, cut) = Columns(defs, entries, mapped);
         return new
         {
-            path = Str(r.Properties["Path"].Value) ?? path,
-            provider = Str(r.Properties["Provider"].Value) ?? "",
+            path = listPath,
+            provider,
             parent = string.IsNullOrEmpty(parent) ? null : parent,
             errors = Convert.ToInt32(r.Properties["Errors"].Value),
             items = entries,
             format = fmt,
+            columns,
+            columnsCut = cut,
             pcDrive = (r.Properties["Drive"].Value is PSObject { BaseObject: PcDriveInfo pd } ? pd : r.Properties["Drive"].Value as PcDriveInfo)?.Describe(),
         };
+    }
+
+    /// <summary>
+    /// Computes the plugin columns' cells in the pool, within <see cref="PcColumns.Budget"/> and for at most
+    /// <see cref="PcColumns.MaxItems"/> items; every entry gets a cell per column ('' where none was computed).
+    /// </summary>
+    private (List<object> columns, bool cut) Columns(IReadOnlyList<PcColumnDef> defs, List<Entry> entries, List<PSObject> items)
+    {
+        var cells = new string[entries.Count][];
+        var errors = new string?[defs.Count];
+        var cut = entries.Count > PcColumns.MaxItems;
+        var output = new PSDataCollection<PSObject>();
+        output.DataAdded += (_, a) =>
+        {
+            var o = output[a.Index];
+            if (o.Properties["I"]?.Value is int i && i >= 0 && i < cells.Length && o.Properties["V"]?.Value is { } v)
+            {
+                var vals = (v is PSObject pv ? pv.BaseObject : v) as object?[] ?? [];
+                cells[i] = defs.Select((_, c) => c < vals.Length ? PcColumns.Cell(vals[c]) : "").ToArray();
+            }
+            else if (o.Properties["C"]?.Value is int c && c >= 0 && c < errors.Length)
+                errors[c] = PcColumns.Cell(o.Properties["E"]?.Value);
+        };
+        try
+        {
+            using var lease = Take();
+            using var ps = PowerShell.Create();
+            ps.RunspacePool = lease.Runspaces;
+            ps.AddScript(PcColumns.Script).AddArgument(items.ToArray()).AddArgument(defs.Select(d => d.Script).ToArray()).AddArgument(PcColumns.MaxItems);
+            var run = ps.BeginInvoke<PSObject, PSObject>(null, output);
+            if (!run.AsyncWaitHandle.WaitOne(PcColumns.Budget))
+            {
+                cut = true;
+                ps.Stop();
+            }
+            else ps.EndInvoke(run);
+        }
+        catch (Exception ex)
+        {
+            // The columns failed as a whole: the listing still comes back, with their message.
+            for (var c = 0; c < errors.Length; c++) errors[c] ??= ex.Message;
+        }
+        var empty = new string[defs.Count];
+        Array.Fill(empty, "");
+        for (var i = 0; i < entries.Count; i++) entries[i] = entries[i] with { c = cells[i] ?? empty };
+        var columns = defs.Select((d, c) => errors[c] is { } e
+            ? (object)new { name = d.Name, width = d.Width, align = d.Align, error = e }
+            : new { name = d.Name, width = d.Width, align = d.Align }).ToList();
+        return (columns, cut || cells.Any(x => x is null));
     }
 
     /// <summary>Pipeline output arrives wrapped in PSObject; unwrap before casting.</summary>
@@ -398,4 +459,6 @@ internal sealed class Lister : IDisposable
 /// <summary>A panel item. <c>f</c>: its cells in the PowerShell format view, only when that view was asked for.</summary>
 internal sealed record Entry(string n, bool d, long s, long m, string a,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string[]? f = null);
+    string[]? f = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string[]? c = null);

@@ -246,9 +246,14 @@ html, body, #root {
 .c-fmt { font-variant-numeric: tabular-nums; }
 .c-fmt.a-right { text-align: right; }
 .c-fmt.a-center { text-align: center; }
-.panel-col.fmt-col { cursor: default; }
-.panel-col.fmt-col:hover { color: inherit; }
+.panel-col.fmt-col, .panel-col.plugin-col { cursor: default; }
+.panel-col.fmt-col:hover, .panel-col.plugin-col:hover { color: inherit; }
 .panel-col.fmt-col.a-right { justify-content: flex-end; }
+/* Plugin columns (Register-PcColumn), after Ext. A column whose value failed has a muted header (its title says why). */
+.c-plugin { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.c-plugin.a-right { text-align: right; }
+.panel-col.plugin-col.a-right { justify-content: flex-end; }
+.panel-col.plugin-col.has-error { color: var(--text-faint); text-decoration: line-through; }
 .panel-col.fmt-col.a-center { justify-content: center; }
 
 .row.is-cursor { box-shadow: inset 0 0 0 1px var(--border-strong); }

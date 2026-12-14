@@ -9,12 +9,14 @@ export interface ListMetrics {
   columns: string
 }
 
-export function listMetrics(fontSize: number, showIcons: boolean): ListMetrics {
+/** extra: plugin columns (Register-PcColumn), widths in characters, as tracks after Ext. */
+export function listMetrics(fontSize: number, showIcons: boolean, extra: readonly { width: number }[] = []): ListMetrics {
   const row = Math.max(18, Math.round(fontSize * 1.65))
   const icon = Math.min(row - 4, Math.round(fontSize * 1.25))
   const px = (em: number): string => `${Math.round(em * fontSize)}px`
   const name = showIcons ? `${icon}px minmax(0, 1fr)` : 'minmax(0, 1fr)'
-  return { fontSize, row, icon, columns: `${name} ${px(4.3)} ${px(5.6)} ${px(10.2)} ${px(2.8)}` }
+  const plugin = extra.map((c) => ` ${Math.round((c.width + 1) * fontSize * 0.6)}px`).join('')
+  return { fontSize, row, icon, columns: `${name} ${px(4.3)}${plugin} ${px(5.6)} ${px(10.2)} ${px(2.8)}` }
 }
 
 /**

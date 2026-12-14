@@ -84,6 +84,8 @@ export async function load(
       parent: l.parent,
       archive: l.archive ?? '',
       pcDrive: l.pcDrive ?? null,
+      columns: l.columns ?? [],
+      columnsCut: l.columnsCut ?? false,
       raw: l.items,
       entries,
       cursor,
@@ -202,6 +204,8 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
       provider: l.provider,
       archive: l.archive ?? '',
       pcDrive: l.pcDrive ?? null,
+      columns: l.columns ?? [],
+      columnsCut: l.columnsCut ?? false,
       dirSizes: keepExisting(cur.dirSizes, l.items),
       format: l.format ?? null,
     })

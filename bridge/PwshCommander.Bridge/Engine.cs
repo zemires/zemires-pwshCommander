@@ -410,11 +410,17 @@ public static class Engine
         catch (Exception ex) { _pipe?.TrySend(new { t = "log", level = "error", message = "Opening the listing pool failed: " + ex.Message }); }
     });
 
-    internal static void ReloadLister() => ThreadPool.QueueUserWorkItem(_ =>
+    internal static void ReloadLister()
     {
-        try { _lister?.Reload(); }
-        catch (Exception ex) { _pipe?.TrySend(new { t = "log", level = "error", message = "Reloading the listing pool failed: " + ex.Message }); }
-    });
+        // Listings from now on wait for the new pool, so none runs with the old plugins (their functions, which
+        // plugin columns call, and drives).
+        _lister?.Reloading();
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try { _lister?.Reload(); }
+            catch (Exception ex) { _pipe?.TrySend(new { t = "log", level = "error", message = "Reloading the listing pool failed: " + ex.Message }); }
+        });
+    }
 
     /// <summary>The plugins found and which loaded (Plugins.Publish).</summary>
     internal static void SendPlugins(PluginInfo[] plugins) =>

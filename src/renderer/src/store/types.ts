@@ -1,4 +1,4 @@
-import type { DialogEvent, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
+import type { DialogEvent, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -19,6 +19,10 @@ export interface Panel {
   archive: string
   /** A plugin drive's name, operations and refresh interval (Register-PcDrive), else null. */
   pcDrive: PcDriveInfo | null
+  /** Plugin columns (Register-PcColumn) of the normal view, after Ext. */
+  columns: PluginColumn[]
+  /** Some of their cells were not computed (too many items, or too slow). */
+  columnsCut: boolean
   raw: Entry[]
   /** Sorted and filtered; includes the ".." row first when there is a parent. */
   entries: Entry[]
@@ -264,6 +268,8 @@ export const emptyPanel = (): Panel => ({
   parent: null,
   archive: '',
   pcDrive: null,
+  columns: [],
+  columnsCut: false,
   raw: [],
   entries: [],
   cursor: 0,
