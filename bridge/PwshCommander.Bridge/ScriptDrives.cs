@@ -1,0 +1,300 @@
+using System.Management.Automation;
+using System.Management.Automation.Provider;
+using System.Text.RegularExpressions;
+
+namespace PwshCommander.Bridge;
+
+/// <summary>
+/// A plugin's drive (Register-PcDrive): the scriptblocks that list its folders and change its items. Each runspace
+/// that loads the plugin (the main session, every listing runspace, the administrator helper) registers its own,
+/// so the scriptblocks always run in the runspace that created them. The root is the drive's name, so a provider
+/// path's first segment names its drive (<c>Demo\sub</c> is <c>Demo:\sub</c>).
+/// </summary>
+public sealed class PcDriveInfo : PSDriveInfo
+{
+    public PcDriveInfo(string name, ProviderInfo provider, string description)
+        : base(name, provider, name, description, null) { }
+
+    public ScriptBlock List { get; internal set; } = ScriptBlock.Create("");
+    public ScriptBlock? Item { get; internal set; }
+    public ScriptBlock? Remove { get; internal set; }
+    public ScriptBlock? Rename { get; internal set; }
+    public ScriptBlock? NewItem { get; internal set; }
+    public ScriptBlock? Copy { get; internal set; }
+    /// <summary>A toolbar icon name or a glyph, for the drive menu.</summary>
+    public string Icon { get; internal set; } = "";
+    /// <summary>How often a panel showing the drive re-lists it; zero = never.</summary>
+    public TimeSpan Refresh { get; internal set; }
+    /// <summary>The plugin that registered it ($PcPlugin.Name while it loaded), or ''.</summary>
+    public string Plugin { get; internal set; } = "";
+
+    /// <summary>The panel operations it supports: remove (F8), rename (Shift+F6), newItem (F7), copy (F5).</summary>
+    public string[] Ops =>
+        new (string op, ScriptBlock? sb)[] { ("remove", Remove), ("rename", Rename), ("newItem", NewItem), ("copy", Copy) }
+            .Where(x => x.sb is not null).Select(x => x.op).ToArray();
+
+    /// <summary>What a listing reports about the drive (Listing.pcDrive).</summary>
+    internal object Describe() => new { name = Name, ops = Ops, refresh = (long)Refresh.TotalMilliseconds };
+}
+
+/// <summary>
+/// The provider behind every plugin drive. It holds no state: each call finds its drive (by the path's first
+/// segment) and runs that drive's scriptblocks on the calling pipeline thread.
+/// </summary>
+[CmdletProvider(ProviderName, ProviderCapabilities.ShouldProcess)]
+public sealed class ScriptDriveProvider : NavigationCmdletProvider
+{
+    public const string ProviderName = "PcScript";
+
+    // ---- paths ----
+
+    /// <summary>The drive a provider path is on and the path inside it ('' = the root, else a\b).</summary>
+    private (PcDriveInfo? Drive, string Rel) Resolve(string path)
+    {
+        var parts = Split(path);
+        if (parts.Length == 0) return (PSDriveInfo as PcDriveInfo, "");
+        return (FindDrive(parts[0]), string.Join('\\', parts.Skip(1)));
+    }
+
+    internal static string[] Split(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return [];
+        var p = path.Replace('/', '\\');
+        var q = p.IndexOf("::", StringComparison.Ordinal);
+        if (q >= 0) p = p[(q + 2)..];
+        var parts = p.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        // A drive-qualified path (Demo:\sub): the drive name without its colon.
+        if (parts.Length > 0 && parts[0].EndsWith(':')) parts[0] = parts[0][..^1];
+        return parts;
+    }
+
+    private PcDriveInfo? FindDrive(string name)
+    {
+        if (PSDriveInfo is PcDriveInfo d && d.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) return d;
+        try { return SessionState.Drive.Get(name) as PcDriveInfo; }
+        catch (System.Management.Automation.DriveNotFoundException) { return null; }
+    }
+
+    private static string Full(PcDriveInfo d, string rel) => rel.Length == 0 ? d.Name : d.Name + "\\" + rel;
+
+    private static string ParentRel(string rel)
+    {
+        var i = rel.LastIndexOf('\\');
+        return i < 0 ? "" : rel[..i];
+    }
+
+    private static string Leaf(string rel) => rel[(rel.LastIndexOf('\\') + 1)..];
+
+    // ---- items ----
+
+    /// <summary>A drive scriptblock's output, without nulls. Throws what the scriptblock throws.</summary>
+    private static List<PSObject> Run(ScriptBlock sb, params object?[] args)
+    {
+        var result = new List<PSObject>();
+        foreach (var o in sb.Invoke(args))
+            if (o is not null && o.BaseObject is not null) result.Add(o);
+        return result;
+    }
+
+    internal static string? NameOf(PSObject o) => o.Properties["Name"]?.Value?.ToString() is { Length: > 0 } n ? n : null;
+
+    internal static bool IsContainer(PSObject o) =>
+        LanguagePrimitives.IsTrue(o.Properties["IsContainer"]?.Value) || LanguagePrimitives.IsTrue(o.Properties["PSIsContainer"]?.Value);
+
+    /// <summary>The items in a folder, those with a usable name only.</summary>
+    private static IEnumerable<(string Name, PSObject Item)> Children(PcDriveInfo d, string rel)
+    {
+        foreach (var o in Run(d.List, rel))
+            if (NameOf(o) is { } n && !n.Contains('\\')) yield return (n, o);
+    }
+
+    /// <summary>The item at a path inside the drive (not the root): from -Item, else by listing its parent.</summary>
+    private static PSObject? FindItem(PcDriveInfo d, string rel)
+    {
+        if (d.Item is not null) return Run(d.Item, rel).FirstOrDefault();
+        var leaf = Leaf(rel);
+        return Children(d, ParentRel(rel)).FirstOrDefault(c => c.Name.Equals(leaf, StringComparison.OrdinalIgnoreCase)).Item;
+    }
+
+    protected override bool IsValidPath(string path) => true;
+
+    protected override bool ItemExists(string path)
+    {
+        var (d, rel) = Resolve(path);
+        if (d is null) return false;
+        if (rel.Length == 0) return true;
+        try { return FindItem(d, rel) is not null; }
+        catch { return false; }
+    }
+
+    protected override bool IsItemContainer(string path)
+    {
+        var (d, rel) = Resolve(path);
+        if (d is null) return false;
+        if (rel.Length == 0) return true;
+        try { return FindItem(d, rel) is { } item && IsContainer(item); }
+        catch { return false; }
+    }
+
+    protected override bool HasChildItems(string path) => IsItemContainer(path);
+
+    protected override void GetItem(string path)
+    {
+        var (d, rel) = Resolve(path);
+        if (d is null) { WriteError(NotFound(path)); return; }
+        if (rel.Length == 0)
+        {
+            WriteItemObject(new PSObject(new { d.Name, d.Description, IsContainer = true }), d.Name, true);
+            return;
+        }
+        try
+        {
+            if (FindItem(d, rel) is { } item) WriteItemObject(item, Full(d, rel), IsContainer(item));
+            else WriteError(NotFound(path));
+        }
+        catch (Exception ex) { WriteError(Failed(ex, "PcDriveItem", path)); }
+    }
+
+    protected override void GetChildItems(string path, bool recurse) => Walk(path, recurse, names: false);
+
+    protected override void GetChildNames(string path, ReturnContainers returnContainers) => Walk(path, false, names: true);
+
+    private void Walk(string path, bool recurse, bool names)
+    {
+        var (d, rel) = Resolve(path);
+        if (d is null) { WriteError(NotFound(path)); return; }
+        List<(string Name, PSObject Item)> children;
+        try { children = Children(d, rel).ToList(); }
+        catch (Exception ex) { WriteError(Failed(ex, "PcDriveList", path)); return; }
+        foreach (var (name, item) in children)
+        {
+            if (Stopping) return;
+            var childRel = rel.Length == 0 ? name : rel + "\\" + name;
+            var container = IsContainer(item);
+            WriteItemObject(names ? name : item, Full(d, childRel), container);
+            if (recurse && container) Walk(Full(d, childRel), true, names);
+        }
+    }
+
+    // ---- errors ----
+
+    private static ErrorRecord NotFound(string path) =>
+        new(new ItemNotFoundException($"Cannot find path '{path}' because it does not exist."), "PathNotFound", ErrorCategory.ObjectNotFound, path);
+
+    internal static ErrorRecord Failed(Exception ex, string id, object target)
+    {
+        var inner = ex is RuntimeException { ErrorRecord: { } er } ? er.Exception : ex is MethodInvocationException { InnerException: { } ie } ? ie : ex;
+        return new ErrorRecord(inner, id, ErrorCategory.InvalidOperation, target);
+    }
+}
+
+/// <summary>
+/// <c>Register-PcDrive</c>: a drive whose folders a plugin lists with scriptblocks. Called by the plugin's entry
+/// script, so it runs in every runspace that loads the plugin; registering a name again updates that drive in place.
+/// </summary>
+[Cmdlet(VerbsLifecycle.Register, "PcDrive")]
+public sealed class RegisterDriveCmdlet : PSCmdlet
+{
+    [Parameter(Mandatory = true, Position = 0)]
+    [ValidatePattern("^[A-Za-z][A-Za-z0-9_]*$")]
+    public string Name { get; set; } = "";
+
+    /// <summary><c>param($Path)</c>: the items of the folder $Path ('' = the root): objects with a Name.</summary>
+    [Parameter(Mandatory = true)]
+    public ScriptBlock List { get; set; } = null!;
+
+    /// <summary><c>param($Path)</c>: the one item at $Path. Optional: else its parent is listed.</summary>
+    [Parameter] public ScriptBlock? Item { get; set; }
+    /// <summary><c>param($Path)</c>: deletes the item (F8, Remove-Item).</summary>
+    [Parameter] public ScriptBlock? Remove { get; set; }
+    /// <summary><c>param($Path, $NewName)</c>: renames the item (Shift+F6, Rename-Item).</summary>
+    [Parameter] public ScriptBlock? Rename { get; set; }
+    /// <summary><c>param($Path, $ItemType, $Value)</c>: creates the item at $Path (F7, New-Item).</summary>
+    [Parameter] public ScriptBlock? NewItem { get; set; }
+    /// <summary><c>param($Path, $Destination)</c>: copies the item to $Destination, a path in any provider (F5, Copy-PcDriveItem).</summary>
+    [Parameter] public ScriptBlock? Copy { get; set; }
+
+    [Parameter] public string Description { get; set; } = "";
+    [Parameter] public string Icon { get; set; } = "";
+
+    /// <summary>Re-list interval while a panel shows the drive: seconds, a TimeSpan, or text such as 2s, 500ms, 1m.</summary>
+    [Parameter] public object? Refresh { get; set; }
+
+    protected override void ProcessRecord()
+    {
+        var refresh = ParseRefresh(Refresh);
+        var plugin = (SessionState.PSVariable.GetValue("PcPlugin") as PSObject)?.BaseObject as PluginInfo
+                     ?? SessionState.PSVariable.GetValue("PcPlugin") as PluginInfo;
+        PSDriveInfo? existing = null;
+        try { existing = SessionState.Drive.GetAtScope(Name, "global"); }
+        catch (System.Management.Automation.DriveNotFoundException) { }
+        catch (ProviderNotFoundException) { }
+
+        PcDriveInfo drive;
+        if (existing is PcDriveInfo d) drive = d;
+        else if (existing is not null)
+        {
+            ThrowTerminatingError(new ErrorRecord(
+                new InvalidOperationException($"A drive named {Name}: exists already (provider {existing.Provider.Name})."),
+                "PcDriveExists", ErrorCategory.ResourceExists, Name));
+            return;
+        }
+        else
+        {
+            var provider = SessionState.Provider.GetOne(ScriptDriveProvider.ProviderName);
+            drive = new PcDriveInfo(Name, provider, Description);
+            Set(drive, refresh, plugin);
+            SessionState.Drive.New(drive, "global");
+            Track();
+            return;
+        }
+        drive.Description = Description;
+        Set(drive, refresh, plugin);
+        Track();
+    }
+
+    private void Set(PcDriveInfo d, TimeSpan refresh, PluginInfo? plugin)
+    {
+        d.List = List;
+        d.Item = Item;
+        d.Remove = Remove;
+        d.Rename = Rename;
+        d.NewItem = NewItem;
+        d.Copy = Copy;
+        d.Icon = Icon;
+        d.Refresh = refresh;
+        d.Plugin = plugin?.Name ?? "";
+    }
+
+    /// <summary>Import-PcPlugins drops the plugin drives no plugin registered again.</summary>
+    private void Track()
+    {
+        var v = SessionState.PSVariable.GetValue("__pcDrivesRegistered");
+        if ((v is PSObject p ? p.BaseObject : v) is HashSet<string> set) set.Add(Name);
+    }
+
+    internal static TimeSpan ParseRefresh(object? value)
+    {
+        var v = value is PSObject p ? p.BaseObject : value;
+        TimeSpan t;
+        switch (v)
+        {
+            case null: return TimeSpan.Zero;
+            case TimeSpan ts: t = ts; break;
+            case string s when Regex.Match(s.Trim(), @"^(\d+(?:\.\d+)?)\s*(ms|s|m)?$", RegexOptions.IgnoreCase) is { Success: true } m:
+                var n = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                t = m.Groups[2].Value.ToLowerInvariant() switch
+                {
+                    "ms" => TimeSpan.FromMilliseconds(n),
+                    "m" => TimeSpan.FromMinutes(n),
+                    _ => TimeSpan.FromSeconds(n),
+                };
+                break;
+            case string s when TimeSpan.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out var parsed): t = parsed; break;
+            case IConvertible c and not string: t = TimeSpan.FromSeconds(c.ToDouble(System.Globalization.CultureInfo.InvariantCulture)); break;
+            default: throw new ArgumentException($"-Refresh: '{v}' is not an interval (seconds, a TimeSpan, or text such as 2s, 500ms, 1m).");
+        }
+        if (t <= TimeSpan.Zero) return TimeSpan.Zero;
+        return t < TimeSpan.FromMilliseconds(500) ? TimeSpan.FromMilliseconds(500) : t;
+    }
+}

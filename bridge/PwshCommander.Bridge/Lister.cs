@@ -36,6 +36,7 @@ internal sealed class Lister : IDisposable
             Parent   = $parent
             Items    = $items
             Errors   = $gciErr.Count
+            Drive    = $(if ($r.Provider.Name -eq 'PcScript') { $r.Drive })
         }
         """;
 
@@ -71,6 +72,8 @@ internal sealed class Lister : IDisposable
         iss.ThreadOptions = PSThreadOptions.ReuseThread;
         // The main session gets it by importing the bridge module (init.ps1); the pool lists it too.
         iss.Providers.Add(new SessionStateProviderEntry(NetworkProvider.ProviderName, typeof(NetworkProvider), null));
+        // Plugin drives (Register-PcDrive): each runspace registers its own when it loads the plugins.
+        iss.Providers.Add(new SessionStateProviderEntry(ScriptDriveProvider.ProviderName, typeof(ScriptDriveProvider), null));
         // The module's cmdlets (Find-PcItem for the agent's find, and their syntax and help).
         foreach (var (name, type) in AgentOps.Cmdlets()) iss.Commands.Add(new SessionStateCmdletEntry(name, type, null));
         // Each runspace loads the plugins the main session loaded (Plugins.Current): pool.ps1 never throws.
@@ -213,6 +216,7 @@ internal sealed class Lister : IDisposable
             errors = Convert.ToInt32(r.Properties["Errors"].Value),
             items = entries,
             format = fmt,
+            pcDrive = (r.Properties["Drive"].Value is PSObject { BaseObject: PcDriveInfo pd } ? pd : r.Properties["Drive"].Value as PcDriveInfo)?.Describe(),
         };
     }
 
@@ -237,7 +241,20 @@ internal sealed class Lister : IDisposable
             ?? (pso.BaseObject is DictionaryEntry de ? de.Key?.ToString() : pso.Properties["Name"]?.Value as string);
         if (string.IsNullOrEmpty(name)) return null;
         var container = pso.Properties["PSIsContainer"]?.Value is true;
-        return new Entry(name, container, -1, 0, "");
+        // Items that carry a size and a date (a plugin drive's, typically) show them.
+        var size = !container && Unwrap(pso.Properties["Length"]?.Value) is IConvertible n and not string and not bool
+            ? SafeLong(n) : -1;
+        var date = Unwrap(pso.Properties["LastWriteTime"]?.Value) is DateTime dt
+            ? new DateTimeOffset(dt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(dt, DateTimeKind.Local) : dt).ToUnixTimeMilliseconds() : 0;
+        return new Entry(name, container, size, date, "");
+    }
+
+    private static object? Unwrap(object? o) => o is PSObject p ? p.BaseObject : o;
+
+    private static long SafeLong(IConvertible n)
+    {
+        try { return n.ToInt64(System.Globalization.CultureInfo.InvariantCulture); }
+        catch { return -1; }
     }
 
     private static string AttrString(FileAttributes a)

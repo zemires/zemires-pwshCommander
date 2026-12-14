@@ -63,6 +63,18 @@ export interface Listing {
   archive?: string
   /** The PowerShell format view's columns, when asked for with `format` (not inside archives). */
   format?: ListFormat | null
+  /** A plugin's script drive (Register-PcDrive, provider "PcScript"): what it can do, and how often to re-list. */
+  pcDrive?: PcDriveInfo
+}
+
+/** A drive's operations: F8 (remove), Shift+F6 (rename), F7 (newItem), F5 (copy). */
+export type PcDriveOp = 'remove' | 'rename' | 'newItem' | 'copy'
+
+export interface PcDriveInfo {
+  name: string
+  ops: PcDriveOp[]
+  /** Re-list every this many milliseconds while a panel shows the drive; 0 = never. */
+  refresh: number
 }
 
 export interface DriveInfo {

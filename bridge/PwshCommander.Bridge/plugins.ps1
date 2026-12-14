@@ -110,6 +110,18 @@ Version, Dir…) while its entry script runs ($PSScriptRoot is empty there): kee
 $script: variable. Skipped plugins are reported with their reason.
 #>
 function global:Import-PcPlugins([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
+    # Register-PcDrive notes each drive here; plugin drives nobody registered again are dropped afterwards.
+    $global:__pcDrivesRegistered = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    try { Import-PcPluginList $Plugins }
+    finally {
+        foreach ($__pcD in @(Get-PSDrive -PSProvider PcScript -Scope Global -ErrorAction Ignore)) {
+            if (-not $__pcDrivesRegistered.Contains($__pcD.Name)) { Remove-PSDrive -Name $__pcD.Name -Scope Global -Force -ErrorAction Ignore }
+        }
+        Remove-Variable -Scope Global -Name __pcDrivesRegistered -ErrorAction Ignore
+    }
+}
+
+function global:Import-PcPluginList([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
     foreach ($__pcP in @($Plugins)) {
         if ($__pcP.Status -eq 'skipped') { $__pcKeys.errors.Add("plugin $($__pcP.Name): $($__pcP.Message)"); continue }
         if ($__pcP.Status -ne 'ok') { continue }

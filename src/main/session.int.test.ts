@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, JobInfo, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
+import type { BridgeEvent, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
 import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
 import * as ps from '../renderer/src/lib/ps'
 import { toolbarIconError } from '../renderer/src/lib/toolbar'
@@ -1361,7 +1361,7 @@ describe('plugins', () => {
   /** Runs PowerShell silently in the session and returns what it wrote, trimmed. */
   async function evaluate(expr: string): Promise<string> {
     const file = join(root, `eval-${++n}.txt`)
-    await s.request('run', { kind: 'silent', script: `${expr} | Out-String | Set-Content -LiteralPath ${q(file)}` })
+    await s.request('run', { kind: 'silent', script: `$(${expr}) | Out-String | Set-Content -LiteralPath ${q(file)}` })
     return readFileSync(file, 'utf8').trim()
   }
 
@@ -1521,6 +1521,73 @@ describe('plugins', () => {
           expect(await evaluate('Get-PcRooted')).toBe(join(shippedDir, 'Rooted'))
         },
       )
+    }, 30000)
+  })
+
+  // Register-PcDrive: a drive whose folders come from the plugin's scriptblocks (#19).
+  describe('plugin drives', () => {
+    /** A drive over an in-memory tree: '' is the root, 'sub' a folder; a trailing '/' marks a container. */
+    const demoEntry = [
+      "$script:DemoTree = @{ '' = @('sub/', 'top.txt', 'odd [1]''s.txt'); 'sub' = @('leaf.txt', 'deeper/'); 'sub\\deeper' = @() }",
+      '$script:DemoLog = [System.Collections.Generic.List[string]]::new()',
+      'function Get-DemoChild([string]$Path) {',
+      '  foreach ($n in $script:DemoTree[$Path]) {',
+      "    $c = $n.EndsWith('/')",
+      "    [pscustomobject]@{ PSTypeName = 'Demo.Item'; Name = $n.TrimEnd('/'); IsContainer = $c; Length = $(if ($c) { $null } else { 42 }); LastWriteTime = [datetime]::new(2026, 1, 2, 3, 4, 5, [DateTimeKind]::Utc) }",
+      '  }',
+      '}',
+      "Register-PcDrive Demo -Description 'Demo drive' -Icon star -Refresh 2s -List { param($Path) Get-DemoChild $Path } -Remove { param($Path) $script:DemoLog.Add(\"remove $Path\") } -Rename { param($Path, $NewName) $script:DemoLog.Add(\"rename $Path $NewName\") }",
+    ]
+    let demoDir = ''
+
+    beforeAll(async () => {
+      demoDir = makePlugin(userDir, 'DemoDrive', {}, demoEntry)
+      const { def } = await reload()
+      expect(def.errors.filter((e) => e.includes('DemoDrive'))).toEqual([])
+    }, 30000)
+
+    afterAll(async () => {
+      await s.request('run', { kind: 'silent', script: "Set-Location -LiteralPath $HOME" })
+      rmSync(demoDir, { recursive: true, force: true })
+      await reload()
+    }, 30000)
+
+    it('lists, navigates and gets items in the terminal', async () => {
+      expect(await evaluate("(Get-ChildItem Demo:\\ | ForEach-Object Name) -join ','")).toBe("sub,top.txt,odd [1]'s.txt")
+      expect(await evaluate("Set-Location Demo:\\sub; (Get-ChildItem | ForEach-Object Name) -join ','; (Get-Location).Path")).toBe('leaf.txt,deeper\r\nDemo:\\sub')
+      expect(await evaluate("(Get-Item -LiteralPath Demo:\\sub\\leaf.txt).Length; (Get-Item Demo:\\sub).PSIsContainer; Test-Path Demo:\\nope")).toBe('42\r\nTrue\r\nFalse')
+      await s.request('run', { kind: 'silent', script: 'Set-Location -LiteralPath $HOME' })
+    })
+
+    it('lists in the panel with sizes, dates, parent and the drive operations', async () => {
+      // The pool may still be opening with the plugin (after the reload in beforeAll).
+      let root: Listing | null = null
+      for (let i = 0; i < 50 && !root; i++) {
+        root = (await s.request('list', { path: 'Demo:\\' }).catch(() => null)) as Listing | null
+        if (!root) await new Promise((r) => setTimeout(r, 200))
+      }
+      expect(root).toMatchObject({ path: 'Demo:\\', provider: 'PcScript', parent: null })
+      expect(root!.items.map((e) => [e.n, e.d, e.s])).toEqual([
+        ['sub', true, -1],
+        ['top.txt', false, 42],
+        ["odd [1]'s.txt", false, 42],
+      ])
+      expect(root!.items[1].m).toBe(Date.UTC(2026, 0, 2, 3, 4, 5))
+      expect(root!.pcDrive).toEqual({ name: 'Demo', ops: ['remove', 'rename'], refresh: 2000 })
+      const sub = (await s.request('list', { path: 'Demo:\\sub' })) as Listing
+      expect(sub).toMatchObject({ path: 'Demo:\\sub', parent: 'Demo:\\' })
+      expect(sub.items.map((e) => e.n)).toEqual(['leaf.txt', 'deeper'])
+    }, 30000)
+
+    it('keeps the terminal inside the drive across a reload, and drops the drive when the plugin is disabled', async () => {
+      await s.request('run', { kind: 'silent', script: 'Set-Location Demo:\\sub' })
+      await reload()
+      expect(await evaluate('(Get-Location).Path; (Get-ChildItem | ForEach-Object Name) -join ","')).toBe('Demo:\\sub\r\nleaf.txt,deeper')
+      await s.request('run', { kind: 'silent', script: 'Set-Location -LiteralPath $HOME' })
+      await reload(['DemoDrive'])
+      expect(await evaluate('[bool](Get-PSDrive Demo -ErrorAction Ignore)')).toBe('False')
+      await reload()
+      expect(await evaluate('[bool](Get-PSDrive Demo -ErrorAction Ignore)')).toBe('True')
     }, 30000)
   })
 

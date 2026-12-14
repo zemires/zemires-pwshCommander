@@ -20,8 +20,18 @@ internal static class Paths
         foreach (var prefix in NetworkPrefixes)
             if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 return NetworkProvider.ProviderName + @":\" + path[prefix.Length..].TrimStart('\\');
+        // A plugin drive's provider path (its root is the drive's name): PcScript::Demo\sub is Demo:\sub.
+        foreach (var prefix in ScriptPrefixes)
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var parts = ScriptDriveProvider.Split(path[prefix.Length..]);
+                if (parts.Length > 0) return parts[0] + @":\" + string.Join('\\', parts.Skip(1));
+            }
         return path;
     }
+
+    private static readonly string[] ScriptPrefixes =
+        { @"PwshCommander.Bridge\" + ScriptDriveProvider.ProviderName + "::", ScriptDriveProvider.ProviderName + "::" };
 
     private static readonly string[] NetworkPrefixes =
         { @"PwshCommander.Bridge\" + NetworkProvider.ProviderName + "::", NetworkProvider.ProviderName + "::" };
