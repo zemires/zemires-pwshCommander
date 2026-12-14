@@ -198,6 +198,9 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'overwriteDone':
       this.dropOverwriteAsks((a) => a.session === id && a.e.ask === e.ask)
       break
+    case 'dialog':
+      this.showForm({ session: id, e })
+      break
   }
 }
 
@@ -381,4 +384,5 @@ export function removeSession(this: Store, id: number): void {
   this.termBuffers.delete(id)
   // Nobody waits for these answers any more.
   this.dropOverwriteAsks((a) => a.session === id)
+  this.dropForms((a) => a.session === id)
 }

@@ -41,6 +41,8 @@ import { TOOLBAR_ICONS } from './toolbar'
 import type { PcCommand, PcScope } from '@shared/protocol'
 import { commandFor, commandsFor, type KeyContext, keyContextOf, sameScope, scopeMatches } from './scope'
 import { keymapFor } from './keys'
+import type { PcDialogField, PcDialogFieldType } from '@shared/protocol'
+import { formKey, initialValues, numberValue } from './form'
 import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
 
 describe('drag and drop', () => {
@@ -1042,6 +1044,54 @@ describe('scoped keys, commands and menu entries', () => {
     expect(menuFor(defs, [file], fs('C:\\')).map((m) => m.title)).toEqual(['Open'])
     expect(menuFor(defs, [file]).map((m) => m.title)).toEqual(['Open'])
     expect(menuFor(defs, [file], { provider: 'PcScript', path: 'Proc:\\' }).map((m) => m.title ?? '-')).toEqual(['Kill', 'open'])
+  })
+})
+
+describe('form dialog', () => {
+  const f = (type: PcDialogFieldType, extra: Partial<PcDialogField> = {}): PcDialogField => ({ name: type, label: type, type, default: null, ...extra })
+
+  it('starts with each field default, or an empty value of its type', () => {
+    expect(
+      initialValues([
+        f('text'),
+        f('bool'),
+        f('number', { min: 2, max: 5 }),
+        f('choice', { options: ['a', 'b'] }),
+        f('path', { default: 'C:\\x' }),
+        f('multiline', { default: 'l1\nl2' }),
+      ]),
+    ).toEqual({ text: '', bool: false, number: 2, choice: 'a', path: 'C:\\x', multiline: 'l1\nl2' })
+    expect(initialValues([f('bool', { default: true }), f('number', { default: 9, max: 5 }), f('choice', { options: ['a', 'b'], default: 'b' })])).toEqual({
+      bool: true,
+      number: 5,
+      choice: 'b',
+    })
+    // A default of the wrong type is ignored.
+    expect(initialValues([f('bool', { default: 'yes' }), f('number', { default: 'x' })])).toEqual({ bool: false, number: 0 })
+  })
+
+  it('reads numbers, clamped to the field bounds', () => {
+    const n = f('number', { min: 0, max: 10 })
+    expect(numberValue('3.5', n)).toBe(3.5)
+    expect(numberValue(' 12 ', n)).toBe(10)
+    expect(numberValue('-1', n)).toBe(0)
+    expect(numberValue('', n)).toBeNull()
+    expect(numberValue('abc', n)).toBeNull()
+    expect(numberValue('1e3', f('number'))).toBe(1000)
+  })
+
+  it('maps Enter, Ctrl+Enter, Shift+Enter and Esc', () => {
+    const k = (key: string, mods: { shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean } = {}) => ({ key, shiftKey: false, ctrlKey: false, altKey: false, ...mods })
+    expect(formKey(k('Enter'), 'text', false)).toBe('ok')
+    expect(formKey(k('Enter'), null, false)).toBe('ok')
+    expect(formKey(k('Enter'), 'multiline', false)).toBeNull()
+    expect(formKey(k('Enter', { ctrlKey: true }), 'multiline', false)).toBe('ok')
+    expect(formKey(k('Enter', { shiftKey: true }), 'text', true)).toBe('job')
+    expect(formKey(k('Enter', { shiftKey: true }), 'text', false)).toBeNull()
+    expect(formKey(k('Enter', { shiftKey: true }), 'multiline', true)).toBeNull()
+    expect(formKey(k('Enter', { altKey: true }), 'text', false)).toBeNull()
+    expect(formKey(k('Escape'), 'multiline', false)).toBe('cancel')
+    expect(formKey(k('a'), 'text', false)).toBeNull()
   })
 })
 

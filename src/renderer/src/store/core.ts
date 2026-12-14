@@ -7,7 +7,7 @@ import { defaultKeymap, type Keymap, keymapFor } from '../lib/keys'
 import { contextKey, type KeyContext, keyContextOf } from '../lib/scope'
 import type { FindOptions } from '../lib/ps'
 import * as ps from '../lib/ps'
-import { type Dialog, emptyPanel, newSessionInfo, other, type OverwriteAsk, type Panel, type Side, type State } from './types'
+import { type Dialog, emptyPanel, newSessionInfo, other, type FormAsk, type OverwriteAsk, type Panel, type Side, type State } from './types'
 
 /**
  * The core every store module shares: the state and its listeners, set/setPanel, run, flash, dialogs,
@@ -242,11 +242,15 @@ export class StoreCore {
    * first one shows as soon as no other dialog is open.
    */
   overwriteAsks: OverwriteAsk[] = []
+  formQueue: FormAsk[] = []
 
   openDialog(dialog: Dialog | null): void {
     // A closed dialog makes room for the next overwrite question: an operation is waiting for it.
     const next = this.overwriteAsks[0]
     if (dialog === null && next) dialog = { kind: 'overwrite', title: 'File exists', ask: next }
+    // Then the next plugin form (Show-PcDialog returned at once; its dialog waits for its turn).
+    const form = this.formQueue[0]
+    if (dialog === null && form) dialog = { kind: 'form', title: form.e.title, form }
     this.set({ dialog })
   }
 

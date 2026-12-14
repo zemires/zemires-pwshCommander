@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -474,6 +474,30 @@ handle(
     const session = sessions.get(id)
     if (!session) return
     await session.request('overwrite', { ask, answer })
+  },
+)
+
+// A plugin form (Show-PcDialog) talks to the session that showed it, which may not be the active one.
+handle(
+  IPC.dialogRequest,
+  ([id, op, args]) => tuple(v.int(id), v.dialogOp(op), v.dialogArgs(args)),
+  async (id, op, args) => {
+    const session = sessions.get(id)
+    if (!session) throw new Error('That terminal tab was closed')
+    if (op === 'dialogClose') return session.request('dialogClose', { dialog: args.dialog })
+    if (op === 'dialogPreview') return session.request('dialogPreview', { dialog: args.dialog, values: args.values })
+    return session.request('dialogOk', args)
+  },
+)
+
+// The browse button of a form's Path field.
+handle(
+  IPC.browsePath,
+  ([folder, start]) => tuple(v.optBool(folder) ?? false, v.str(start)),
+  async (folder, start) => {
+    const options: Electron.OpenDialogOptions = { properties: [folder ? 'openDirectory' : 'openFile'], defaultPath: start || undefined }
+    const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    return r.canceled ? null : (r.filePaths[0] ?? null)
   },
 )
 

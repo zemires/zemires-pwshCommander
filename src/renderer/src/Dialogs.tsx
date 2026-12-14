@@ -8,6 +8,7 @@ import { FIND_LIMIT, findAll, matchFrom, stepMatch } from './lib/textFind'
 import { Settings } from './Settings'
 import { About } from './About'
 import { FindDialog } from './FindDialog'
+import { FormDialog } from './FormDialog'
 import { Mn, handleAccel } from './Accel'
 
 export function DialogHost(): React.JSX.Element | null {
@@ -15,9 +16,10 @@ export function DialogHost(): React.JSX.Element | null {
   if (!d) return null
   const close = (): void => store.openDialog(null)
   // Settings preview live; clicking outside must revert them like Cancel does, so only its own buttons close it.
-  // An overwrite question must be answered: an operation waits for it.
+  // An overwrite question must be answered: an operation waits for it. A plugin's form closes with its own Cancel
+  // (the bridge forgets it then), and a stray click must not lose what was typed.
   return (
-    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' ? undefined : close}>
+    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' || d.kind === 'form' ? undefined : close}>
       <div
         className={`dialog dialog-${d.kind}`}
         role="dialog"
@@ -33,6 +35,7 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'about' && <About close={close} />}
         {d.kind === 'find' && <FindDialog d={d} close={close} />}
         {d.kind === 'overwrite' && <Overwrite d={d} />}
+        {d.kind === 'form' && <FormDialog d={d} />}
       </div>
     </div>
   )

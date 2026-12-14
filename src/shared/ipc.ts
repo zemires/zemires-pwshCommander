@@ -23,6 +23,8 @@ export const IPC = {
   shellMenu: 'shell:menu',
   startDrag: 'shell:startDrag',
   overwriteAnswer: 'bridge:overwriteAnswer',
+  dialogRequest: 'bridge:dialogRequest',
+  browsePath: 'app:browsePath',
   lastPaths: 'state:lastPaths',
   saveLastPaths: 'state:saveLastPaths',
   about: 'app:about',
@@ -192,6 +194,10 @@ export interface PcApi {
   startDrag(paths: string[]): void
   /** Answers an overwrite question of session `id` (which may not be the active one). */
   overwriteAnswer(id: number, ask: string, answer: OverwriteAnswer): Promise<void>
+  /** A plugin form's preview, OK or close, sent to session `id`, the one that showed it (which may not be the active one). */
+  dialogRequest<K extends 'dialogPreview' | 'dialogOk' | 'dialogClose'>(id: number, op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
+  /** Windows' file (or folder) picker, starting at `start`; null when cancelled. */
+  browsePath(folder: boolean, start: string): Promise<string | null>
   /** The file-system path of a File dropped on the page ("" when it has none). */
   pathForFile(file: File): string
   /** Automatic updates (src/main/updater.ts). */

@@ -3,6 +3,7 @@ import * as actions from './actions'
 import * as agent from './agent'
 import * as listPopup from './listPopup'
 import * as operations from './operations'
+import * as forms from './forms'
 import * as panels from './panels'
 import * as sessions from './sessions'
 import * as viewer from './viewer'
@@ -115,6 +116,12 @@ export class Store extends StoreCore {
   copyPaths = operations.copyPaths
   pasteFiles = operations.pasteFiles
   askOverwrite = operations.askOverwrite
+  showForm = forms.showForm
+  dropForms = forms.dropForms
+  formPreview = forms.formPreview
+  formOk = forms.formOk
+  formCancel = forms.formCancel
+  browsePath = forms.browsePath
   dropOverwriteAsks = operations.dropOverwriteAsks
   answerOverwrite = operations.answerOverwrite
   permanentDelete = operations.permanentDelete

@@ -1,4 +1,4 @@
-import type { Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcDriveInfo, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
+import type { DialogEvent, Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcDriveInfo, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -80,6 +80,8 @@ export type Dialog =
     }
   /** An operation waits: overwrite this existing item? (Overwrite / Skip / Overwrite all / Skip all / Cancel) */
   | { kind: 'overwrite'; title: string; ask: OverwriteAsk }
+  /** A plugin's form (Show-PcDialog). */
+  | { kind: 'form'; title: string; form: FormAsk }
   | { kind: 'menu'; title: string; items: MenuItem[]; filter: boolean }
   | {
       kind: 'viewer'
@@ -102,6 +104,12 @@ export type Dialog =
       options: FindOptions
       onSubmit: (o: FindOptions, onlySelected: boolean) => void
     }
+
+/** A plugin's form and the session (terminal tab) that showed it: its preview and OK go there. */
+export interface FormAsk {
+  session: number
+  e: DialogEvent
+}
 
 /** An overwrite question and the session (terminal tab) whose command or job asks it. */
 export interface OverwriteAsk {

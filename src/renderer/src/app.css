@@ -1193,6 +1193,32 @@ kbd {
 .find-depth { height: 28px; width: auto; flex: 1; }
 .find code { font: var(--text-code-inline); color: var(--text-accent); }
 
+.dialog-form { width: min(760px, 94vw); }
+.pcform { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; }
+.pcform-fields { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pcform-row, .pcform-check { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: var(--sp-3); font-size: var(--fs-small); color: var(--text-muted); }
+.pcform-row:has(textarea) { align-items: start; }
+.pcform-check-box { display: flex; align-items: center; gap: var(--sp-2); color: var(--text-body); }
+.pcform-multiline { resize: vertical; min-height: 4.5em; font: var(--text-code-block); }
+.pcform-path { display: flex; gap: var(--sp-2); }
+.pcform-path .input { flex: 1; min-width: 0; }
+.pcform .input.is-invalid { border-color: var(--status-crit); }
+.pcform-preview {
+  min-height: 3em;
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  transition: opacity 120ms;
+}
+.pcform-preview.is-busy { opacity: 0.6; }
+.pcform-preview table { width: 100%; border-collapse: collapse; font: var(--text-code-block); }
+.pcform-preview th { position: sticky; top: 0; background: var(--surface-card); text-align: left; font-weight: 600; color: var(--text-muted); }
+.pcform-preview th, .pcform-preview td { padding: 2px var(--sp-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
+.pcform-preview tbody tr:nth-child(even) { background: color-mix(in srgb, var(--text-body) 4%, transparent); }
+.pcform-error, .pcform-empty, .pcform-more { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-small); color: var(--text-muted); }
+.pcform-error { color: var(--status-crit); white-space: pre-wrap; }
+
 .dialog-about { width: min(460px, 92vw); }
 .about { display: flex; flex-direction: column; gap: var(--sp-3); }
 .about-head { display: flex; align-items: center; gap: var(--sp-3); }

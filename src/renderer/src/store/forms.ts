@@ -1,0 +1,54 @@
+// Plugin forms (Show-PcDialog). The bridge keeps the dialog; the app shows it once no other dialog is open and
+// sends its preview, OK and close to the session that showed it (IPC.dialogRequest), which may not be the active one.
+import type { DialogPreview, PcDialogValues } from '@shared/protocol'
+import type { Store } from './index'
+import type { FormAsk } from './types'
+
+export function showForm(this: Store, a: FormAsk): void {
+  this.formQueue.push(a)
+  if (this.state.dialog === null) this.openDialog(null)
+}
+
+/** Forms of a closed session: nobody can preview or run them any more. */
+export function dropForms(this: Store, which: (a: FormAsk) => boolean): void {
+  this.formQueue = this.formQueue.filter((a) => !which(a))
+  const d = this.state.dialog
+  if (d?.kind === 'form' && which(d.form)) this.openDialog(null)
+}
+
+/** The form leaves the screen and the queue; the next dialog waiting shows. */
+function done(s: Store, a: FormAsk): void {
+  s.formQueue = s.formQueue.filter((x) => x !== a)
+  const d = s.state.dialog
+  if (d?.kind === 'form' && d.form === a) s.openDialog(null)
+}
+
+export function formPreview(this: Store, a: FormAsk, values: PcDialogValues): Promise<DialogPreview> {
+  return window.pc.dialogRequest(a.session, 'dialogPreview', { dialog: a.e.id, values })
+}
+
+/**
+ * OK (or Shift+Enter, as job): the dialog closes at once and the plugin's command is typed in its session.
+ * When the command cannot be built (-Command failed or returned nothing), its error flashes.
+ */
+export function formOk(this: Store, a: FormAsk, values: PcDialogValues, asJob: boolean): void {
+  done(this, a)
+  window.pc
+    .dialogRequest(a.session, 'dialogOk', { dialog: a.e.id, values, asJob })
+    .catch((e: Error) => {
+      this.flash(e.message)
+      // The bridge keeps a dialog whose command failed: forget it.
+      void window.pc.dialogRequest(a.session, 'dialogClose', { dialog: a.e.id }).catch(() => undefined)
+    })
+}
+
+export function formCancel(this: Store, a: FormAsk): void {
+  done(this, a)
+  void window.pc.dialogRequest(a.session, 'dialogClose', { dialog: a.e.id }).catch(() => undefined)
+}
+
+/** The browse button of a Path field: Windows' picker, from the field's value or the active panel's folder. */
+export function browsePath(this: Store, folder: boolean, start: string): Promise<string | null> {
+  const p = this.state[this.state.active]
+  return window.pc.browsePath(folder, start || (p.provider === 'FileSystem' ? p.path : ''))
+}

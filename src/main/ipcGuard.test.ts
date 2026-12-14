@@ -24,6 +24,25 @@ describe('IPC sender check', () => {
 })
 
 describe('IPC argument shapes', () => {
+  it('dialogOp: only the dialog ops, with a dialog id and plain values', () => {
+    expect(v.dialogOp('dialogPreview')).toBe('dialogPreview')
+    expect(v.dialogOp('dialogOk')).toBe('dialogOk')
+    expect(v.dialogOp('dialogClose')).toBe('dialogClose')
+    expect(() => v.dialogOp('run')).toThrow(v.IpcArgError)
+    expect(v.dialogArgs({ dialog: 'a1b2c3d4e5f6', values: { A: 'x', B: true, N: 2 }, asJob: true })).toEqual({
+      dialog: 'a1b2c3d4e5f6',
+      values: { A: 'x', B: true, N: 2 },
+      asJob: true,
+    })
+    expect(v.dialogArgs({ dialog: 'a1b2c3d4e5f6' })).toEqual({ dialog: 'a1b2c3d4e5f6', values: {}, asJob: false })
+    expect(() => v.dialogArgs({ dialog: 'x y' })).toThrow(v.IpcArgError)
+    expect(() => v.dialogArgs({ dialog: 42 })).toThrow(v.IpcArgError)
+    expect(() => v.dialogArgs({ dialog: 'a1b2c3d4e5f6', values: { A: { nested: 1 } } })).toThrow(v.IpcArgError)
+    expect(() => v.dialogArgs({ dialog: 'a1b2c3d4e5f6', values: ['x'] })).toThrow(v.IpcArgError)
+    // A script or command of its own never reaches the bridge through these ops.
+    expect(v.dialogArgs({ dialog: 'a1b2c3d4e5f6', script: 'rm -r C:\\' })).toEqual({ dialog: 'a1b2c3d4e5f6', values: {}, asJob: false })
+  })
+
   it('allows only the renderer bridge ops', () => {
     expect(v.rendererOp('list')).toBe('list')
     expect(v.rendererOp('run')).toBe('run')
