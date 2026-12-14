@@ -43,7 +43,7 @@
 #   deselectAll reread view edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
-#   contextMenu shellMenu properties reloadKeys editKeys viewDefaultKeys
+#   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 #   toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings editAgentInstructions viewAgentInstructions
 
 # ---------------------------------------------------------------- cursor and navigation

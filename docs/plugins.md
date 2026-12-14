@@ -1,0 +1,324 @@
+# Writing pwshCommander plugins
+
+A plugin adds keys, commands, context menu entries and toolbar buttons to pwshCommander, together with the
+PowerShell functions behind them. It is a folder holding a manifest and a PowerShell script, so writing one only
+takes PowerShell.
+
+- [Quick start](#quick-start)
+- [The plugin folder](#the-plugin-folder)
+- [How a plugin is loaded](#how-a-plugin-is-loaded)
+- [API reference (ApiVersion 1)](#api-reference-apiversion-1)
+- [Sample: the Checksums plugin](#sample-the-checksums-plugin)
+- [Problems and troubleshooting](#problems-and-troubleshooting)
+- [Security](#security)
+- [Coming in later versions](#coming-in-later-versions)
+
+## Quick start
+
+1. Open the plugins folder: command palette (Ctrl+Shift+P) → **Open plugins folder**. It is
+   `%APPDATA%\pwshCommander\plugins\`.
+2. Create a folder `Hello` there with two files.
+
+   `plugin.psd1`:
+
+   ```powershell
+   @{
+       Name        = 'Hello'
+       Version     = '1.0.0'
+       Description = 'Says hello to the selected files.'
+       Author      = 'you'
+       ApiVersion  = '1.0'
+       EntryScript = 'Hello.ps1'
+   }
+   ```
+
+   `Hello.ps1`:
+
+   ```powershell
+   function Get-PcHello([string[]]$Path) {
+       foreach ($p in $Path) { "Hello, $(Split-Path -Leaf $p)!" }
+   }
+
+   Add-PcCommand hello-selection -Title 'Hello: greet the selection' { Get-PcHello $selPaths }
+   Set-PcKey Ctrl+Shift+G hello-selection
+   ```
+
+3. Command palette → **Reload plugins**. Select some files and press Ctrl+Shift+G: the command is typed into
+   the terminal and runs there.
+4. **Settings → Plugins** lists the plugin. Untick it and save to turn it off.
+
+## The plugin folder
+
+```
+%APPDATA%\pwshCommander\plugins\
+└── Checksums\
+    ├── plugin.psd1        the manifest
+    ├── Checksums.ps1      the entry script
+    └── settings.psd1      anything else the plugin needs (optional)
+```
+
+### Where plugins are found
+
+| Folder | What it holds |
+| --- | --- |
+| `%APPDATA%\pwshCommander\plugins\` | Your plugins. |
+| `plugins\` next to the app's `resources` | Plugins shipped with the app. Every update replaces them. |
+
+A plugin of yours with the same `Name` as a shipped one replaces it. The shipped one stays off even while your
+copy is disabled or broken, so you can always tell which one runs. Settings → Plugins shows both rows.
+
+### The manifest: `plugin.psd1`
+
+A PowerShell data file (`@{ … }`). It is read without running anything, so it may only hold constant values.
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `Name` | yes | The plugin's identity: letters, digits, `.`, `_` and `-`. Compared without case. Used by `disabledPlugins` and for overriding. |
+| `Version` | no | Shown in Settings. Any text; use `major.minor.patch`. |
+| `Description` | no | Shown in Settings. |
+| `Author` | no | Shown in Settings. |
+| `ApiVersion` | yes | The plugin API it was written for, such as `'1.0'`. The major number must match the app's (1). |
+| `MinAppVersion` | no | The oldest pwshCommander it runs on, such as `'0.8.0'`. Development builds (`0.0.0-…`) skip this check. |
+| `EntryScript` | yes | The script to load, relative to the folder. |
+| `Assemblies` | no | .NET assemblies to load first, relative to the folder: `Assemblies = @('lib\Tool.dll')`. |
+
+## How a plugin is loaded
+
+Plugins load when a session starts and again on **Reload plugins** or **Reload key mappings**, after the
+default keys.ps1 and your own keys.ps1. Saving a changed Enabled box in Settings → Plugins reloads them too. A
+terminal tab in the background reloads when you switch to it.
+
+### Statement by statement
+
+The entry script runs one top-level statement at a time. A statement that fails is reported with its file and
+line, and the rest still loads, for example `plugin Checksums (Checksums.ps1): … (line 12)`.
+
+Two consequences:
+
+- `$PSScriptRoot` and `$PSCommandPath` are empty. Use `$PcPlugin.Dir` instead (see below).
+- `return` at the top level ends only its own statement, not the file. Put guards inside functions.
+
+A file whose top level holds `exit`, or `break`/`continue` outside a loop, is refused whole, with its line
+number, because it would end pwsh or the loader. Inside functions and script blocks they are fine.
+
+### Scope
+
+Each plugin's entry script runs in a scope of its own:
+
+| What the script creates | Where it ends up |
+| --- | --- |
+| Functions | The session's global scope. Keys, menu entries, other commands and the user can call them. |
+| Aliases (`Set-Alias`), PSDrives (`New-PSDrive`) | Global too. |
+| Plain variables (`$x = …`) | Private to the file, gone after loading. They never overwrite the user's variables. |
+| `$script:x`, `$global:x` | Kept. The session's global scope is shared by all plugins, so prefix names with the plugin's name: `$script:ChecksumsAlgorithm`. |
+
+### `$PcPlugin`
+
+While its entry script loads, `$PcPlugin` describes the plugin: `Name`, `Version`, `Description`, `Author`,
+`Dir` (its folder), `EntryScript`, `Assemblies`, `Source` (`shipped` or `user`). It is removed afterwards, so copy
+what functions need later:
+
+```powershell
+$script:ChecksumsDir = $PcPlugin.Dir
+```
+
+### Three places, many times
+
+So that listings, the administrator helper and the session all know a plugin, its entry script runs:
+
+- in the main session (the terminal);
+- in every runspace of the background pool that lists folders, and again whenever plugins change;
+- in the administrator helper (`Invoke-PcAdmin`), elevated, when it starts.
+
+Therefore:
+
+- **Keep the top level to definitions.** Write functions, read settings, call `Add-Pc…`/`Set-PcKey`. Do not write
+  files, start processes, prompt, or produce output while loading. Do that in functions that commands call.
+- **Do not rely on the user's session.** The listing pool and the administrator helper have no profile, aliases,
+  PSDrives or variables of the user's, and no `$sel`.
+- Plugin commands run in the main session, where all of this is available.
+
+### Assemblies
+
+`Assemblies` are loaded with `Add-Type` before the entry script. A failure is reported and skips the plugin. .NET
+cannot unload an assembly, so replacing a DLL takes effect in a new session (a new terminal tab or a restart).
+
+## API reference (ApiVersion 1)
+
+### Keys, commands, menu and toolbar
+
+These are the functions keys.ps1 uses, and plugins use them in the same way. Later calls win:
+`Set-PcKey` on a chord that is already bound replaces that binding, and an `Add-Pc…` with an existing name or
+title replaces that entry in place. The user's keys.ps1 loads before plugins, so a plugin can override the user's
+bindings. Use chords that are free in the default keys.
+
+#### Bindings
+
+The second argument of `Set-PcKey`, `Add-PcMenuItem` and `Add-PcToolbarItem` says what happens:
+
+| Value | Meaning |
+| --- | --- |
+| `'copy'` | A UI action id (list below). |
+| `'checksums-show'` | A command from `Add-PcCommand` or `Add-PcPrompt`. |
+| `{ PowerShell }` | Sent as text and run in the session when used: typed in the terminal and kept in its history. `-Silent` runs it without typing it. `-Terminal` moves the focus to the terminal while it runs. |
+| `-Prompt 'text' [-Edit]` | Asks the agent. It sees the selection and the panels. `-Edit` puts the text in the agent's input to finish instead of sending it. |
+
+#### Functions
+
+```
+Set-PcKey [-Chord] <string> [[-Do] <action|command|scriptblock>] [-Prompt <string>] [-Edit] [-Title <string>] [-Silent] [-Terminal]
+Remove-PcKey [-Chord] <string[]>
+Add-PcCommand [-Name] <string> [-Script] <scriptblock> [-Title <string>] [-Silent] [-Terminal]
+Add-PcPrompt [-Name] <string> [-Prompt] <string> [-Title <string>] [-Edit]
+Remove-PcCommand [-Name] <string[]>
+Add-PcMenuItem [[-Title] <string>] [[-Do] <…>] [-Extension <string[]>] [-File] [-Directory] [-Separator] [-Prompt <string>] [-Edit] [-Silent] [-Terminal] [-Before <title>] [-After <title>]
+Remove-PcMenuItem [-Title] <string[]>
+Add-PcToolbarItem [[-Title] <string>] [[-Do] <…>] [-Icon <string>] [-Tooltip <string>] [-Separator] [-Prompt <string>] [-Edit] [-Silent] [-Terminal] [-Before <title>] [-After <title>]
+Remove-PcToolbarItem [-Title] <string[]>
+Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar]
+```
+
+- **Commands** are listed in the command palette by their `-Title`, or else their name.
+- **Chords** are written as `F5`, `Shift+F12`, `Ctrl+Q`, `Alt+X`, `Ctrl+Shift+H`, `Num+`, `Ctrl+\`, with letters
+  in upper case. `Ctrl+Alt+…` is AltGr on many keyboards; avoid it.
+- **Set-PcKey `-Title`** labels the key in the F-key bar.
+- **Menu entries** show for an item only if every target matches: `-Extension` takes extensions without the dot,
+  `-File` and `-Directory` limit the entry to files or folders. `-Before`/`-After` place an entry next to another
+  one by title. The default menu has Open, View, Edit, Copy, Move, Rename, Delete, Calculate size, Extract here,
+  Unpack…, Pack…, Ask the agent…, Path to command line, Windows menu… and Properties.
+- **Toolbar `-Icon`** takes an icon name or a character of at most two letters (an emoji works). The names:
+  - app: back forward up home history refresh find filter pack unpack swap star eye table copy move folderPlus
+    trash file edit paste sort info windows check drive terminal agent plus code settings
+  - files: folder folderOpen filePlus fileText fileCode image music video archive save
+  - actions: download upload sync cut link external share compare play stop pause close minus print
+  - things: terminalBox globe cloud git database server monitor package lock unlock key shield user mail
+    calendar clock bookmark tag flag heart bell bolt bug wrench rocket layers columns list grid hash help warning
+    chat sun moon
+
+#### UI action ids
+
+```
+cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
+toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd
+selectMask deselectMask invertSelection selectAll deselectAll reread view edit copy move rename mkdir
+delete deletePermanent pack unpack drivesLeft drivesRight find openInOther swapPanels back forward
+folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist toggleHidden
+toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter contextMenu
+shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
+toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings
+editAgentInstructions viewAgentInstructions
+```
+
+### Selection variables
+
+Bindings and commands run in the main session and see what the panels show:
+
+| Variable | Value |
+| --- | --- |
+| `$sel` | The selected items of the active panel, or the item under the cursor (FileInfo/DirectoryInfo on disk). |
+| `$selPaths` | Their full paths. |
+| `$cur` | The item under the cursor. |
+| `$other`, `$otherPaths` | The same for the inactive panel. |
+| `$target` | The inactive panel's folder (the copy/move target). |
+| `$source` | The active panel's folder. |
+
+While a list popup (`Show-PcList`) is open, `$sel` and `$selPaths` are its items.
+
+### Cmdlets
+
+pwshCommander's bridge module and init script provide these in the main session. A plugin's commands can use
+them:
+
+| Command | What it does |
+| --- | --- |
+| `Show-PcList [-InputObject] <items> [-Title <string>]` | Shows files, folders, zip entries or other items in the list popup, where the panel keys work on them. Also from the pipeline. |
+| `Select-PcItem [-InputObject] <items or names> [-Other] [-Add]` | Sets the active (or `-Other`) panel's selection: `gci \| ? Length -gt 100MB \| Select-PcItem`. |
+| `Find-PcItem [-Path] [-Name] [-Exclude] [-Regex] [-Depth] [-Text] [-CaseSensitive] [-WholeWord] [-TextRegex] [-NotContaining] [-SearchArchive] [-File] [-Directory]` | Searches like Alt+F7, results as FileInfo/DirectoryInfo. |
+| `Copy-PcItem`, `Move-PcItem` `[-LiteralPath] <string[]> [-Destination] <string> [-Force]` | Copy and move files with the app's overwrite questions. Without `-Force`, an existing target is asked about in the app. |
+| `Compress-PcArchive [-LiteralPath] [-DestinationPath] [-Force]`, `Expand-PcArchive [-LiteralPath] [-DestinationPath] [-Force]` | Zip and unzip. |
+| `Copy-PcArchiveItem`, `Move-PcArchiveItem`, `Remove-PcArchiveItem`, `Rename-PcArchiveItem`, `New-PcArchiveFolder`, `Invoke-PcArchiveItem` | Work inside zip archives, with paths such as `C:\a.zip\dir\file.txt`. |
+| `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
+| `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]` | Runs an operation as a background job in the jobs dropdown. |
+| `Remove-ItemToRecycleBin [-LiteralPath] <string[]>` | Deletes to the Recycle Bin. |
+| `Invoke-PcAdmin { … }`, `Stop-PcAdmin` | Runs a script block in the elevated helper (one UAC prompt per session), and ends it. |
+
+`Get-Command <name> -Syntax` lists each one's parameters in the terminal.
+
+### What is private
+
+Names starting with `__pc` (variables and functions) and the helper functions the DSL uses internally
+(`ConvertTo-PcBinding`, `Test-PcChord`, `Find-PcIndex`, `Add-PcListEntry`, `Reset-PcKeys`, `Invoke-PcStatements`,
+`Import-PcPlugins`, `Find-PcUnsafeStatement`) may change without notice. Do not call them.
+
+## Sample: the Checksums plugin
+
+[`docs/plugin-sample/Checksums`](plugin-sample/Checksums) is a complete plugin. An integration test loads it and
+runs its functions, so it stays in step with the app. To try it, copy the folder into
+`%APPDATA%\pwshCommander\plugins\` and run **Reload plugins**.
+
+What it adds:
+
+| Where | What |
+| --- | --- |
+| Command palette | **Checksums: show for the selection**, **Checksums: copy to the clipboard**, **Checksums: verify the checksum file under the cursor** |
+| Ctrl+Shift+H | Shows the checksums of the selected files in the terminal. |
+| Context menu of files | **Checksum (SHA256)**, after Pack…; **Verify checksums** on `.sha256`, `.sha256sums` and `.md5` files. |
+| Toolbar | A `hash` button. |
+| Functions | `Get-PcChecksum`, `Copy-PcChecksum`, `Test-PcChecksumFile`, usable in the terminal too: `Get-PcChecksum $selPaths`. |
+
+How it is built:
+
+- **Settings.** `settings.psd1` next to the script can set another algorithm (`@{ Algorithm = 'MD5' }`). The script
+  finds it through `$PcPlugin.Dir`, reads it into a plain variable (`$settings`, private), and keeps the result in
+  `$script:ChecksumsAlgorithm`, named after the plugin, for its functions.
+- **Functions** do the work and have comment-based help, so `Get-Help Get-PcChecksum` works. They take paths as
+  parameters instead of reading `$selPaths` themselves, so they work from the terminal and in pipelines too.
+- **Commands** are thin scriptblocks that pass the selection variables to the functions. `checksums-show` is typed
+  into the terminal (its output is the point). `checksums-copy` is `-Silent`: it only reports a line.
+- **Keys, menu and toolbar** name the commands, so each command is written once.
+- **Nothing runs at load** except reading the settings file: no output, no files written.
+
+## Problems and troubleshooting
+
+**Settings → Plugins** shows every plugin found, with its status:
+
+| Status | Meaning |
+| --- | --- |
+| loaded | Found and loaded. |
+| disabled | Turned off in Settings (`disabledPlugins` in config.json). |
+| replaced | A plugin of yours with the same Name replaces this shipped one. |
+| not loaded | Skipped; the message says why. |
+
+A plugin is skipped when:
+
+- its manifest has a syntax error, or misses `Name`, `ApiVersion` or `EntryScript`;
+- its `Name` has other characters than letters, digits, `.`, `_` and `-`;
+- a file in its folder came from the internet (Mark of the Web). Check the files, then unblock them:
+  `Get-ChildItem -LiteralPath <folder> -Recurse | Unblock-File`;
+- its `ApiVersion` major is not 1, or its `MinAppVersion` is newer than the app;
+- its entry script or an assembly is missing.
+
+Errors while loading (a typo, a failing statement, a bad chord) appear in the terminal as a warning listing every
+problem, and the first one flashes in the status bar. They name the plugin, its file and the line, for example
+`plugin Checksums (Checksums.ps1): Set-PcKey: … (line 78)`.
+
+After you edit a plugin's files, run **Reload plugins**. The listing pool and the administrator helper pick up the
+change too.
+
+## Security
+
+A plugin is PowerShell code that runs with your rights, and elevated in the administrator helper when you use
+`Invoke-PcAdmin`. Install plugins only from people you trust, and read them first. pwshCommander does not ask before
+loading a plugin. It does refuse plugins with downloaded files until you unblock them, so a plugin cannot start
+working just by being unpacked from a download. PowerShell's execution policy does not apply to plugins (or to
+keys.ps1).
+
+## Coming in later versions
+
+These are planned for ApiVersion 1 and are not available yet:
+
+- `Register-PcDrive`: a folder tree implemented in PowerShell, shown in the panels like a drive (#19).
+- Keys, menu entries and commands for one provider or path only (#20).
+- `Show-PcDialog`: dialogs declared in PowerShell (#21).
+- `Show-PcList -Actions`, `New-PcSession`, `Register-PcColumn` (#22).
+- `Test-PcPlugin <path>`: loads a plugin in a clean runspace and reports its problems (#23).

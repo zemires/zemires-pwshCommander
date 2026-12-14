@@ -165,6 +165,7 @@ Design: `docs/superpowers/specs/2026-12-13-plugin-tools-design.md` (issues #18â€
 - Admin helper: its bootstrap adds `Plugins.AdminBootstrap()` (DSL, loader, `Discover` with the main session's last options). Plugin code must not rely on user session state: the pool and the helper have none.
 - Renderer: `reloadKeys` and `reloadPlugins` ("Reload plugins") both call `store.reloadKeys`: `ps.loadKeysCmd(config.disabledPlugins)` silently in the active session, the others marked `keysStale` (`keysReloaded`) and reloaded by `switchSession` when they become active. Each session's plugins are `SessionInfo.plugins`, mirrored to `state.plugins`; `openPlugins` ("Open plugins folder", `IPC.openPlugins` creates the folder); `pluginSettings` opens Settings â†’ Plugins (`SettingsPlugins.tsx`: a row per plugin with an Enabled checkbox, disabled for skipped/overridden ones, the message under it; Save reloads the plugins when `disabledPlugins` changed). Settings tabs: General, Agent, Plugins (Ctrl+Tab / Ctrl+Shift+Tab).
 - Tests: `describe('plugins')` in `session.int.test.ts` runs its own session with temporary shipped and user folders.
+- Author docs: `docs/plugins.md` (manifest, loading rules, API reference, troubleshooting). Its sample, `docs/plugin-sample/Checksums`, is loaded and run by the `documented sample plugin` integration test; keep the doc, the sample and the test in step when the API changes.
 
 ## User configuration
 

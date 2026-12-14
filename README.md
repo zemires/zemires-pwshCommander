@@ -138,6 +138,10 @@ Remove-PcToolbarItem 'Hotlist'
 
 A scriptblock runs in the session as if you had typed it (`-Silent` runs it without echo). Functions you define in the file can be called from it. Run **"Edit key mappings"** and then **"Reload key mappings and menu"** from the command palette (Ctrl+Shift+P) to apply changes without restarting. A mistake on one line is reported with its line number, and the rest of the file still loads. The header of the [default file](resources/keys.ps1) lists every built-in action.
 
+### Plugins
+
+A plugin packages keys, commands, menu entries and toolbar buttons with the PowerShell behind them, as a folder in `%APPDATA%\pwshCommander\plugins\` (command palette → "Open plugins folder"). Settings → Plugins turns each one on or off. [docs/plugins.md](docs/plugins.md) explains how to write one, with the API reference and a complete sample ([Checksums](docs/plugin-sample/Checksums)).
+
 ## Build from source
 
 You need [Node.js](https://nodejs.org/) 26 or later, [pnpm](https://pnpm.io/) and the [.NET 8 SDK](https://dotnet.microsoft.com/download) (for the small C# bridge that is loaded into pwsh).

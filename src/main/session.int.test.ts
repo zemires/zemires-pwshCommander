@@ -1,7 +1,7 @@
 // Integration test: real pwsh.exe under ConPTY + the built bridge. Run with `pnpm test:int`
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { chmodSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -1522,6 +1522,39 @@ describe('plugins', () => {
         },
       )
     }, 30000)
+  })
+
+  // docs/plugins.md walks through this plugin: it must load cleanly and do what the text says.
+  describe('documented sample plugin', () => {
+    const sample = resolve(__dirname, '../../docs/plugin-sample/Checksums')
+
+    it('loads without problems and adds its command, key, menu entries and toolbar button', async () => {
+      const copy = join(userDir, 'Checksums')
+      cpSync(sample, copy, { recursive: true })
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'Checksums')).toMatchObject({ status: 'ok', version: '1.0.0', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('Checksums'))).toEqual([])
+        expect(def.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['checksums-show', 'checksums-copy', 'checksums-verify']))
+        expect(def.keys).toEqual(expect.arrayContaining([expect.objectContaining({ chord: 'Ctrl+Shift+H', action: 'checksums-show' })]))
+        expect(def.menu.map((m) => m.title)).toEqual(expect.arrayContaining(['Checksum (SHA256)', 'Verify checksums']))
+        expect(def.toolbar?.map((t) => t.title)).toContain('Checksums')
+
+        const file = join(root, 'hello.txt')
+        writeFileSync(file, 'hello')
+        const sha = '2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824'
+        expect(await evaluate(`(Get-PcChecksum -Path ${q(file)}).Hash`)).toBe(sha)
+        writeFileSync(join(root, 'SHA256SUMS'), `${sha.toLowerCase()}  hello.txt\n`)
+        expect(await evaluate(`Test-PcChecksumFile -Path ${q(join(root, 'SHA256SUMS'))} | ForEach-Object { "$($_.Name) $($_.Ok)" }`)).toBe('hello.txt True')
+        // Its settings file switches the algorithm (read once, at load).
+        writeFileSync(join(copy, 'settings.psd1'), "@{ Algorithm = 'MD5' }")
+        await reload()
+        expect(await evaluate(`(Get-PcChecksum -Path ${q(file)}).Algorithm`)).toBe('MD5')
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
   })
 
   describe('session options', () => {
