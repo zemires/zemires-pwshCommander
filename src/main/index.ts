@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -154,7 +154,7 @@ function startDir(cwd: string | undefined): string {
   return homedir()
 }
 
-function createSession(cols: number, rows: number, cwd: string): number {
+function createSession(cols: number, rows: number, cwd: string, startCommand?: string): number {
   const id = nextId++
   const keysPath = files.ensureKeysFile()
   const s = new PwshSession({
@@ -165,6 +165,10 @@ function createSession(cols: number, rows: number, cwd: string): number {
     keysPath,
     keysMigrated: files.takeKeysMigrated(),
     appVersion: app.getVersion(),
+    pluginsPath: files.pluginsDir,
+    shippedPluginsPath: join(resourcesDir(), 'plugins'),
+    disabledPlugins: files.loadConfig().disabledPlugins,
+    startCommand,
   })
   sessions.set(id, s)
   if (!sessions.has(activeId)) activeId = id
@@ -208,8 +212,8 @@ handle(
 )
 handle(
   IPC.sessionNew,
-  ([cols, rows, cwd]) => tuple(v.cells(cols), v.cells(rows), v.str(cwd)),
-  (cols, rows, cwd) => createSession(cols, rows, cwd),
+  ([cols, rows, cwd, command]) => tuple(v.cells(cols), v.cells(rows), v.str(cwd), v.optCommand(command)),
+  (cols, rows, cwd, command) => createSession(cols, rows, cwd, command),
 )
 handle(
   IPC.sessionClose,
@@ -309,6 +313,11 @@ handle(IPC.openConfig, noArgs, async () => {
 
 handle(IPC.openKeys, noArgs, async () => {
   await shell.openPath(files.ensureKeysFile())
+})
+
+handle(IPC.openPlugins, noArgs, async () => {
+  mkdirSync(files.pluginsDir, { recursive: true })
+  await shell.openPath(files.pluginsDir)
 })
 
 // ---- Agent (src/main/agent): network and keys stay in main; tools run in the renderer. ----
@@ -466,6 +475,30 @@ handle(
     const session = sessions.get(id)
     if (!session) return
     await session.request('overwrite', { ask, answer })
+  },
+)
+
+// A plugin form (Show-PcDialog) talks to the session that showed it, which may not be the active one.
+handle(
+  IPC.dialogRequest,
+  ([id, op, args]) => tuple(v.int(id), v.dialogOp(op), v.dialogArgs(args)),
+  async (id, op, args) => {
+    const session = sessions.get(id)
+    if (!session) throw new Error('That terminal tab was closed')
+    if (op === 'dialogClose') return session.request('dialogClose', { dialog: args.dialog })
+    if (op === 'dialogPreview') return session.request('dialogPreview', { dialog: args.dialog, values: args.values })
+    return session.request('dialogOk', args)
+  },
+)
+
+// The browse button of a form's Path field.
+handle(
+  IPC.browsePath,
+  ([folder, start]) => tuple(v.optBool(folder) ?? false, v.str(start)),
+  async (folder, start) => {
+    const options: Electron.OpenDialogOptions = { properties: [folder ? 'openDirectory' : 'openFile'], defaultPath: start || undefined }
+    const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    return r.canceled ? null : (r.filePaths[0] ?? null)
   },
 )
 

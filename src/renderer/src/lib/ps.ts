@@ -44,6 +44,11 @@ export function copyCmd(paths: string, dest: string, force = false, fileSystem =
     : `Copy-Item -LiteralPath ${paths} -Destination ${q(dest)} -Recurse${forceFlag(force)}`
 }
 
+/** F5 on a plugin drive: its -Copy scriptblock (Copy-Item refuses a destination in another provider). */
+export function driveCopyCmd(paths: string, dest: string): string {
+  return `Copy-PcDriveItem -LiteralPath ${paths} -Destination ${q(dest)}`
+}
+
 /** Ctrl+C / Ctrl+X in a panel: the items onto the Windows clipboard (Set-PcClipboard, Clipboard.cs). */
 export function clipboardCmd(paths: string, cut: boolean): string {
   return `Set-PcClipboard -LiteralPath ${paths}${cut ? ' -Cut' : ''}`
@@ -226,4 +231,9 @@ export function viewerFindText(o: FindOptions): string {
 /** Text typed into the command line by Ctrl+Enter & co: quote only when needed. */
 export function cmdLineToken(s: string): string {
   return /[\s'"`$&(){}[\];,|<>@#]/.test(s) ? q(s) : s
+}
+
+/** Reloads keys.ps1 and the plugins ("Reload key mappings", "Reload plugins") with these plugins turned off. */
+export function loadKeysCmd(disabled: string[]): string {
+  return `$global:__pcDisabledPlugins = @(${disabled.map(q).join(', ')}); . $__pcLoadKeys`
 }

@@ -1,18 +1,27 @@
 // Integration test: real pwsh.exe under ConPTY + the built bridge. Run with `pnpm test:int`
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, JobInfo, OverwriteAnswer, PcKeysDef, ProgressBar, PsColors } from '../shared/protocol'
+import type { BridgeEvent, DialogEvent, DialogPreview, DriveInfo, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
 import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
 import * as ps from '../renderer/src/lib/ps'
 import { toolbarIconError } from '../renderer/src/lib/toolbar'
 import { q } from '../renderer/src/lib/ps'
 
 const bridgeDir = resolve(__dirname, '../../resources/bridge')
+const hasGit = ((): boolean => {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+})()
 
 function waitFor<T extends BridgeEvent['t']>(s: PwshSession, t: T, timeout = 15000): Promise<Extract<BridgeEvent, { t: T }>> {
   return new Promise((res, rej) => {
@@ -625,9 +634,9 @@ describe('PwshSession + bridge', () => {
       )
       const def = await loadKeys(file)
       expect(def.errors).toEqual([
-        "Remove-PcToolbarItem: no toolbar item 'Nope'.",
-        "Add-PcToolbarItem 'Lost': no toolbar item 'Nope' to place it next to.",
-        "Add-PcToolbarItem 'Empty': expected an action name, a { scriptblock } or -Prompt.",
+        "keys.ps1: Remove-PcToolbarItem: no toolbar item 'Nope'. (line 4)",
+        "keys.ps1: Add-PcToolbarItem 'Lost': no toolbar item 'Nope' to place it next to. (line 6)",
+        "keys.ps1: Add-PcToolbarItem 'Empty': expected an action name, a { scriptblock } or -Prompt. (line 7)",
       ])
       const t = def.toolbar!.map((x) => (x.separator ? '-' : x.title))
       expect(t[0]).toBe('Back')
@@ -703,7 +712,7 @@ describe('PwshSession + bridge', () => {
         ].join('\n'),
       )
       const def = await loadKeys(file)
-      expect(def.errors).toEqual(["Remove-PcMenuItem: no menu entry 'Nope'."])
+      expect(def.errors).toEqual(["keys.ps1: Remove-PcMenuItem: no menu entry 'Nope'. (line 7)"])
       const km = keymapFromDef(def.keys)
       expect(km.map.get('F5')).toBe('view')
       expect(km.map.has('F8')).toBe(false)
@@ -731,8 +740,8 @@ describe('PwshSession + bridge', () => {
       )
       const p = await loadKeys(placed)
       expect(p.errors).toEqual([
-        "Add-PcMenuItem 'Lost': no menu entry 'Nope' to place it next to.",
-        "Add-PcMenuItem 'Both': give -Before or -After, not both.",
+        "keys.ps1: Add-PcMenuItem 'Lost': no menu entry 'Nope' to place it next to. (line 5)",
+        "keys.ps1: Add-PcMenuItem 'Both': give -Before or -After, not both. (line 6)",
       ])
       const pt = p.menu.map((m) => (m.separator ? '-' : m.title))
       expect(pt.slice(0, 2)).toEqual(['First', 'Open'])
@@ -765,9 +774,9 @@ describe('PwshSession + bridge', () => {
       )
       const def = await loadKeys(file)
       expect(def.errors).toEqual([
-        'Set-PcKey Ctrl+Alt+X: give an action, a { scriptblock } or -Prompt, not both.',
-        'Set-PcKey Ctrl+Alt+Y: expected an action name, a { scriptblock } or -Prompt.',
-        "Add-PcMenuItem 'Empty': the prompt is empty.",
+        'keys.ps1: Set-PcKey Ctrl+Alt+X: give an action, a { scriptblock } or -Prompt, not both. (line 5)',
+        'keys.ps1: Set-PcKey Ctrl+Alt+Y: expected an action name, a { scriptblock } or -Prompt. (line 6)',
+        "keys.ps1: Add-PcMenuItem 'Empty': the prompt is empty. (line 7)",
       ])
       const added = def.keys.slice(startupKeys!.keys.length)
       expect(added[0]).toMatchObject({ chord: 'Ctrl+Alt+Q', prompt: 'Summarize the selected files', edit: false, title: 'Summarize' })
@@ -1145,6 +1154,35 @@ describe('PwshSession + bridge', () => {
     }
   }, 60000)
 
+  // ApiVersion 1: every public command is in the docs' API reference, and every command named there exists.
+  it('documents every public command', async () => {
+    const file = join(dir, 'public-commands.txt')
+    await s.request('run', {
+      kind: 'silent',
+      script:
+        `$__b = ${q(bridgeDir)}; @(Get-Command -Name '*-Pc*', Remove-ItemToRecycleBin -CommandType Function, Cmdlet | ` +
+        `Where-Object { $_.Source -eq 'PwshCommander.Bridge' -or ($_.ScriptBlock.File -and $_.ScriptBlock.File.StartsWith($__b, 'OrdinalIgnoreCase')) } | ` +
+        `ForEach-Object Name | Sort-Object -Unique) | Set-Content -LiteralPath ${q(file)}`,
+    })
+    const actual = readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).sort()
+    const doc = readFileSync(resolve(__dirname, '../../docs/plugins.md'), 'utf8')
+    const ref = doc.slice(doc.indexOf('## API reference'), doc.indexOf('### What is private'))
+    const documented = [...new Set([...ref.matchAll(/(?:^|`)([A-Z][a-z]+-(?:Pc[A-Za-z]+|ItemToRecycleBin))\b/gm)].map((m) => m[1]))].sort()
+    expect(actual).toContain('Set-PcKey')
+    expect(actual).toEqual(documented)
+  })
+
+  it('documents every UI action id', () => {
+    const doc = readFileSync(resolve(__dirname, '../../docs/plugins.md'), 'utf8')
+    const block = doc.slice(doc.indexOf('#### UI action ids')).split('```')[1]
+    // The action table (createActions in store/actions.ts), read as text: the store needs a DOM to load.
+    const src = readFileSync(resolve(__dirname, '../renderer/src/store/actions.ts'), 'utf8')
+    const table = src.slice(src.indexOf('export function createActions'))
+    const ids = [...new Set([...table.slice(0, table.search(/\r?\n}/)).matchAll(/^ {4}(\w+):/gm)].map((m) => m[1]))]
+    expect(ids).toContain('cursorUp')
+    expect(block.split(/\s+/).filter(Boolean).sort()).toEqual(ids.sort())
+  })
+
   it('reads a file head for the viewer', async () => {
     const h = await s.request('read', { path: join(dir, 'a.txt') })
     expect(h.text).toBe('hello')
@@ -1297,6 +1335,1395 @@ describe('PwshSession + bridge', () => {
       prompt = waitFor(s, 'prompt')
       await s.request('run', { kind: 'typed', script: "'ok' | Out-Null" })
       expect((await prompt).lastError ?? null).toBeNull()
+    })
+  })
+})
+
+// Plugin packages: a session of its own, started with shipped and user plugin folders.
+describe('plugins', () => {
+  let s: PwshSession
+  let root: string
+  let out = ''
+  let n = 0
+
+  /** Writes <root>/<folder>/plugin.psd1 and the entry script; returns the plugin folder. */
+  function makePlugin(parent: string, folder: string, manifest: Record<string, string>, entry: string[] = []): string {
+    const d = join(parent, folder)
+    mkdirSync(d, { recursive: true })
+    const m = { EntryScript: 'entry.ps1', ApiVersion: '1.0', Version: '1.0.0', Name: folder, ...manifest }
+    const body = Object.entries(m)
+      .map(([k, v]) => `  ${k} = ${q(v)}`)
+      .join('\r\n')
+    writeFileSync(join(d, 'plugin.psd1'), `@{\r\n${body}\r\n}\r\n`)
+    if (m.EntryScript === 'entry.ps1') writeFileSync(join(d, 'entry.ps1'), entry.join('\r\n'))
+    return d
+  }
+
+  interface Discovered {
+    Name: string
+    Version: string
+    Dir: string
+    EntryScript: string
+    Source: string
+    Status: string
+    Message: string | null
+  }
+
+  /** Plugins.Discover run in the session, its result read back as JSON. */
+  async function discover(shipped: string | null, user: string | null, disabled: string[] = [], app = '1.2.0'): Promise<Discovered[]> {
+    const file = join(root, `discover-${++n}.json`)
+    const arg = (v: string | null): string => (v === null ? '$null' : q(v))
+    const script = `ConvertTo-Json -Depth 4 -InputObject @([PwshCommander.Bridge.Plugins]::Discover(${arg(shipped)}, ${arg(user)}, @(${disabled.map(q).join(', ')}), ${q(app)})) | Set-Content -LiteralPath ${q(file)}`
+    await s.request('run', { kind: 'silent', script })
+    return JSON.parse(readFileSync(file, 'utf8')) as Discovered[]
+  }
+
+  const fresh = (): { shipped: string; user: string } => {
+    const d = join(root, `case-${++n}`)
+    return { shipped: join(d, 'shipped'), user: join(d, 'user') }
+  }
+
+  let shippedDir: string
+  let userDir: string
+  let startupKeys: PcKeysDef | null = null
+  let startupPlugins: PluginInfo[] | null = null
+
+  /** Reloads keys.ps1 and the plugins; resolves with the keys and plugins events it sends. */
+  async function reload(disabled: string[] = []): Promise<{ def: PcKeysDef; plugins: PluginInfo[] }> {
+    const keys = waitFor(s, 'keys')
+    const plugins = waitFor(s, 'plugins')
+    const t0 = Date.now()
+    await s.request('run', { kind: 'silent', script: `$global:__pcDisabledPlugins = @(${disabled.map(q).join(', ')}); . $__pcLoadKeys` })
+    const t1 = Date.now()
+    try {
+      return { def: (await keys).def, plugins: (await plugins).plugins }
+    } catch (e) {
+      throw new Error(`${(e as Error).message} (the reload request took ${t1 - t0} ms); terminal:\n${out.slice(-3000)}`)
+    }
+  }
+
+  /** Runs PowerShell silently in the session and returns what it wrote, trimmed. */
+  async function evaluate(expr: string): Promise<string> {
+    const file = join(root, `eval-${++n}.txt`)
+    await s.request('run', { kind: 'silent', script: `$(${expr}) | Out-String | Set-Content -LiteralPath ${q(file)}` })
+    return readFileSync(file, 'utf8').trim()
+  }
+
+  beforeAll(async () => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'pwshcmd-plugins-')))
+    shippedDir = join(root, 'shipped')
+    userDir = join(root, 'user')
+    makePlugin(shippedDir, 'Sample', {}, ["function Get-PcSample { 'shipped' }", 'Add-PcCommand sample { Get-PcSample }'])
+    makePlugin(shippedDir, 'Rooted', {}, ['$script:pcRootedDir = $PcPlugin.Dir', 'function Get-PcRooted { $pcRootedDir }'])
+    makePlugin(shippedDir, 'Probe', {}, ['Add-Content -LiteralPath (Join-Path $PcPlugin.Dir loads.txt) "$PID $([runspace]::DefaultRunspace.InstanceId)"'])
+    makePlugin(userDir, 'Broken', {}, ['function Get-PcBroken { 1 }', "throw 'boom'", 'Set-PcKey Ctrl+Banana copy', 'Add-PcCommand afterBoom { 1 }'])
+    // Invoke-PcAdmin starts its helper without a UAC prompt.
+    process.env.PWSHCMD_ADMIN_NOELEVATE = '1'
+    s = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30, shippedPluginsPath: shippedDir, pluginsPath: userDir })
+    s.on('data', (d: string) => (out += d))
+    s.on('event', (e: BridgeEvent) => {
+      if (e.t === 'keys' && !startupKeys) startupKeys = e.def
+      if (e.t === 'plugins' && !startupPlugins) startupPlugins = e.plugins
+    })
+    const hello = waitFor(s, 'hello', 30000)
+    const keys = waitFor(s, 'keys', 30000)
+    await s.start()
+    sessionPid = (
+      await hello.catch((e: Error) => {
+        throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
+      })
+    ).pid
+    await keys
+  }, 40000)
+
+  let sessionPid = 0
+  /** Lines "<pid> <runspace id>" the Probe plugin wrote, one per place that loaded it. */
+  const probeLoads = (): string[] =>
+    existsSync(join(shippedDir, 'Probe', 'loads.txt'))
+      ? readFileSync(join(shippedDir, 'Probe', 'loads.txt'), 'utf8').split(/\r?\n/).filter(Boolean)
+      : []
+
+  describe('listing pool', () => {
+    it('lists a plugin drive asked for right after start (a panel restored to it)', async () => {
+      const shipped = join(root, 'early-shipped')
+      makePlugin(shipped, 'Early', {}, ["Register-PcDrive Early -List { param($Path) [pscustomobject]@{ Name = 'one' } }"])
+      const e = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30, shippedPluginsPath: shipped, pluginsPath: join(root, 'early-none') })
+      try {
+        const hello = waitFor(e, 'hello', 30000)
+        await e.start()
+        await hello
+        const listing = (await e.request('list', { path: 'Early:\\' })) as Listing
+        expect(listing.items.map((i) => i.n)).toEqual(['one'])
+      } finally {
+        e.dispose()
+      }
+    }, 40000)
+
+    it('lists without waiting once the plugins never arrived (init.ps1 stopped before loading them)', async () => {
+      // A copy of the bridge whose init.ps1 fails where startup.ps1 would, before the plugins are published.
+      const broken = join(root, 'bridge-broken')
+      cpSync(bridgeDir, broken, { recursive: true })
+      const init = join(broken, 'init.ps1')
+      writeFileSync(init, readFileSync(init, 'utf8').replace('. $__pcLoadKeys\r\n', "throw 'startup.ps1 failed'\r\n").replace('. $__pcLoadKeys\n', "throw 'startup.ps1 failed'\n"))
+      const e = new PwshSession({ bridgeDir: broken, cwd: root, cols: 120, rows: 30, shippedPluginsPath: join(root, 'none-s'), pluginsPath: join(root, 'none-u') })
+      try {
+        const hello = waitFor(e, 'hello', 30000)
+        await e.start()
+        await hello
+        await e.request('list', { path: root }) // waits for the plugins, at most 15 s
+        const t = Date.now()
+        await e.request('list', { path: root })
+        expect(Date.now() - t).toBeLessThan(5000)
+      } finally {
+        e.dispose()
+      }
+    }, 60000)
+
+    it('loads plugins in pool runspaces', async () => {
+      // The pool is replaced in the background after the plugins load: wait for its runspace.
+      const here = (): string[][] =>
+        probeLoads()
+          .map((l) => l.split(' '))
+          .filter(([pid]) => Number(pid) === sessionPid)
+      for (let i = 0; i < 50 && here().length < 2; i++) {
+        await s.request('list', { path: root })
+        await new Promise((r) => setTimeout(r, 200))
+      }
+      const loads = here()
+      // The main session and at least one pool runspace, each with its own runspace.
+      expect(loads.length).toBeGreaterThanOrEqual(2)
+      expect(new Set(loads.map(([, id]) => id)).size).toBeGreaterThanOrEqual(2)
+    }, 20000)
+
+    it('pool keeps listing with a broken plugin', async () => {
+      const l = await s.request('list', { path: shippedDir })
+      expect(l.items.map((i) => i.n)).toEqual(expect.arrayContaining(['Probe', 'Rooted', 'Sample']))
+    })
+
+    it('reloading unchanged plugins keeps the pool; editing one replaces it', async () => {
+      const count = (): number => probeLoads().filter((l) => Number(l.split(' ')[0]) === sessionPid).length
+      // Let the pool settle (it may still be opening runspaces from an earlier reload).
+      let last = -1
+      while (last !== count()) {
+        last = count()
+        await s.request('list', { path: root })
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+      await reload()
+      await new Promise((r) => setTimeout(r, 1500))
+      await s.request('list', { path: root })
+      // Only the main session loaded the plugins again.
+      expect(count()).toBe(last + 1)
+      writeFileSync(join(shippedDir, 'Probe', 'entry.ps1'), `${readFileSync(join(shippedDir, 'Probe', 'entry.ps1'), 'utf8')}\r\n# edited`)
+      await reload()
+      for (let i = 0; i < 50 && count() < last + 3; i++) {
+        await s.request('list', { path: root })
+        await new Promise((r) => setTimeout(r, 200))
+      }
+      expect(count()).toBeGreaterThanOrEqual(last + 3)
+    }, 60000)
+
+    it('reload during a listing', async () => {
+      const big = join(root, 'big')
+      mkdirSync(big)
+      for (let i = 0; i < 4000; i++) writeFileSync(join(big, `f${i}.txt`), 'x')
+      const listing = s.request('list', { path: big, format: true })
+      // A changed plugin, so the reload replaces the pool.
+      writeFileSync(join(shippedDir, 'Probe', 'entry.ps1'), `${readFileSync(join(shippedDir, 'Probe', 'entry.ps1'), 'utf8')}\r\n# again`)
+      await reload()
+      expect((await listing).items.length).toBe(4000)
+      expect((await s.request('list', { path: root })).items.length).toBeGreaterThan(0)
+    }, 60000)
+  })
+
+  describe('loader scope and safety', () => {
+    /** Adds user plugins, reloads, runs `check`, then removes them and reloads again. */
+    async function withPlugins(plugins: Record<string, string[]>, check: (r: { def: PcKeysDef; plugins: PluginInfo[] }) => Promise<void>): Promise<void> {
+      const dirs = Object.entries(plugins).map(([name, entry]) => makePlugin(userDir, name, {}, entry))
+      try {
+        await check(await reload())
+      } finally {
+        for (const d of dirs) rmSync(d, { recursive: true, force: true })
+        await reload()
+      }
+    }
+
+    it('keeps aliases and drives a plugin creates; its plain variables stay private', async () => {
+      await s.request('run', { kind: 'silent', script: "$global:pcShared = 'user'" })
+      await withPlugins(
+        {
+          Scoped: [
+            'Set-Alias pcScopedAlias Get-Date',
+            'New-PSDrive -Name PcScopedDrive -PSProvider FileSystem -Root $PcPlugin.Dir | Out-Null',
+            "$pcShared = 'plugin'",
+            "$script:pcScopedKept = 'kept'",
+          ],
+        },
+        async ({ def }) => {
+          expect(def.errors).not.toEqual(expect.arrayContaining([expect.stringContaining('Scoped')]))
+          expect(await evaluate('(Get-Alias pcScopedAlias).Definition')).toBe('Get-Date')
+          expect(await evaluate('(Get-PSDrive PcScopedDrive).Root')).toBe(join(userDir, 'Scoped'))
+          expect(await evaluate('$global:pcShared')).toBe('user')
+          expect(await evaluate('$pcScopedKept')).toBe('kept')
+        },
+      )
+    }, 30000)
+
+    it('keeps aliases keys.ps1 defines, on reload too', async () => {
+      const file = join(root, 'keys-alias.ps1')
+      writeFileSync(file, 'Set-Alias pcKeysAlias Get-Location')
+      await s.request('run', { kind: 'silent', script: `$global:__pcKeysPath = ${q(file)}; . $__pcLoadKeys` })
+      try {
+        expect(await evaluate('(Get-Alias pcKeysAlias).Definition')).toBe('Get-Location')
+      } finally {
+        await s.request('run', { kind: 'silent', script: "$global:__pcKeysPath = ''; . $__pcLoadKeys" })
+      }
+    }, 30000)
+
+    it('refuses a file whose top level would exit or break out of the loader', async () => {
+      await withPlugins(
+        {
+          ExitGuard: ['function Get-PcExitGuard { 1 }', 'if ($true) { exit }'],
+          BreakOut: ['function Get-PcBreakOut { 1 }', 'break'],
+          Fine: ['function Get-PcFine { 1 }', 'foreach ($i in 1, 2) { if ($i -eq 1) { continue }; break }', 'function Get-PcLoop { foreach ($x in 1) { break } }'],
+        },
+        async ({ def, plugins }) => {
+          const errors = def.errors.join('\n')
+          expect(errors).toMatch(/plugin ExitGuard \(entry\.ps1\): .*exit.*\(line 2\)/)
+          expect(errors).toMatch(/plugin BreakOut \(entry\.ps1\): .*break.*\(line 2\)/)
+          expect(errors).not.toMatch(/plugin Fine/)
+          expect(await evaluate('[bool](Get-Command Get-PcExitGuard -ErrorAction Ignore)')).toBe('False')
+          expect(await evaluate('[bool](Get-Command Get-PcBreakOut -ErrorAction Ignore)')).toBe('False')
+          expect(await evaluate('Get-PcFine')).toBe('1')
+          // The loader went on: plugins after them loaded, and the keys were published (this event).
+          expect(plugins.map((p) => p.name)).toEqual(expect.arrayContaining(['Sample', 'Rooted']))
+          expect(await evaluate('Get-PcRooted')).toBe(join(shippedDir, 'Rooted'))
+        },
+      )
+    }, 30000)
+  })
+
+  // Register-PcDrive: a drive whose folders come from the plugin's scriptblocks (#19).
+  describe('plugin drives', () => {
+    /** A drive over an in-memory tree: '' is the root, 'sub' a folder; a trailing '/' marks a container. */
+    const demoEntry = [
+      "$script:DemoTree = @{ '' = @('sub/', 'top.txt', 'odd [1]''s.txt'); 'sub' = @('leaf.txt', 'deeper/'); 'sub\\deeper' = @() }",
+      '$script:DemoLog = [System.Collections.Generic.List[string]]::new()',
+      'function Get-DemoChild([string]$Path) {',
+      '  foreach ($n in $script:DemoTree[$Path]) {',
+      "    $c = $n.EndsWith('/')",
+      "    [pscustomobject]@{ PSTypeName = 'Demo.Item'; Name = $n.TrimEnd('/'); IsContainer = $c; Length = $(if ($c) { $null } else { 42 }); LastWriteTime = [datetime]::new(2026, 1, 2, 3, 4, 5, [DateTimeKind]::Utc) }",
+      '  }',
+      '}',
+      "Register-PcDrive Demo -Description 'Demo drive' -Icon star -Refresh 2s -List { param($Path) Get-DemoChild $Path } -Remove { param($Path) $script:DemoLog.Add(\"remove $Path\") } -Rename { param($Path, $NewName) $script:DemoLog.Add(\"rename $Path $NewName\") }",
+      // A second drive: creates and copies, and its -List throws below 'bad'.
+      "Register-PcDrive Spare -List { param($Path) if ($Path -eq 'bad') { throw 'cannot list bad' }; [pscustomobject]@{ Name = 'a' }; [pscustomobject]@{ Name = 'bad'; IsContainer = $true } } -NewItem { param($Path, $ItemType, $Value) $script:DemoLog.Add(\"new $Path $ItemType\") } -Copy { param($Path, $Destination) $script:DemoLog.Add(\"copy $Path $Destination\") }",
+    ]
+    const log = async (): Promise<string> => {
+      const text = await evaluate("$script:DemoLog -join '|'; $script:DemoLog.Clear()")
+      return text
+    }
+    let demoDir = ''
+
+    /** Format data the plugin ships for its items: a table with a computed column. */
+    const demoFormat = `<?xml version="1.0" encoding="utf-8"?>
+<Configuration><ViewDefinitions><View>
+  <Name>Demo.Item</Name>
+  <ViewSelectedBy><TypeName>Demo.Item</TypeName></ViewSelectedBy>
+  <TableControl>
+    <TableHeaders><TableColumnHeader><Label>Name</Label><Width>20</Width></TableColumnHeader><TableColumnHeader><Label>Kind</Label><Width>8</Width></TableColumnHeader></TableHeaders>
+    <TableRowEntries><TableRowEntry><TableColumnItems>
+      <TableColumnItem><PropertyName>Name</PropertyName></TableColumnItem>
+      <TableColumnItem><ScriptBlock>if ($_.IsContainer) { 'folder' } else { 'file' }</ScriptBlock></TableColumnItem>
+    </TableColumnItems></TableRowEntry></TableRowEntries>
+  </TableControl>
+</View></ViewDefinitions></Configuration>
+`
+
+    beforeAll(async () => {
+      demoDir = makePlugin(userDir, 'DemoDrive', {}, [...demoEntry, "Update-FormatData -AppendPath (Join-Path $PcPlugin.Dir 'Demo.format.ps1xml')"])
+      writeFileSync(join(demoDir, 'Demo.format.ps1xml'), demoFormat)
+      const { def } = await reload()
+      expect(def.errors.filter((e) => e.includes('DemoDrive'))).toEqual([])
+      // The listing pool is replaced in the background after a reload: wait until it has the drive.
+      for (let i = 0; i < 50; i++) {
+        if (await s.request('list', { path: 'Demo:\\' }).then(() => true, () => false)) break
+        await new Promise((r) => setTimeout(r, 200))
+      }
+    }, 30000)
+
+    afterAll(async () => {
+      await s.request('run', { kind: 'silent', script: "Set-Location -LiteralPath $HOME" })
+      rmSync(demoDir, { recursive: true, force: true })
+      await reload()
+    }, 30000)
+
+    it('lists, navigates and gets items in the terminal', async () => {
+      expect(await evaluate("(Get-ChildItem Demo:\\ | ForEach-Object Name) -join ','")).toBe("sub,top.txt,odd [1]'s.txt")
+      expect(await evaluate("Set-Location Demo:\\sub; (Get-ChildItem | ForEach-Object Name) -join ','; (Get-Location).Path")).toBe('leaf.txt,deeper\r\nDemo:\\sub')
+      expect(await evaluate("(Get-Item -LiteralPath Demo:\\sub\\leaf.txt).Length; (Get-Item Demo:\\sub).PSIsContainer; Test-Path Demo:\\nope")).toBe('42\r\nTrue\r\nFalse')
+      await s.request('run', { kind: 'silent', script: 'Set-Location -LiteralPath $HOME' })
+    })
+
+    it("shows the plugin's format data in the format view", async () => {
+      const l = (await s.request('list', { path: 'Demo:\\', format: true })) as Listing
+      expect(l.format?.columns.map((c) => c.label)).toEqual(['Name', 'Kind'])
+      expect(l.items.map((i) => [i.n, i.f?.[1]])).toEqual([
+        ['sub', 'folder'],
+        ['top.txt', 'file'],
+        ["odd [1]'s.txt", 'file'],
+      ])
+    })
+
+    it('selects drive items with Select-PcItem and lists them with Show-PcList', async () => {
+      s.setSelection(
+        { dir: 'Demo:\\', provider: 'PcScript', selected: [], cursor: null },
+        { dir: root, provider: 'FileSystem', selected: [], cursor: null },
+      )
+      let sel = waitFor(s, 'select')
+      await s.request('run', { kind: 'typed', script: "Get-ChildItem Demo:\\ | Where-Object Name -like '*.txt' | Select-PcItem" })
+      expect(await sel).toMatchObject({ side: 'active', dir: null, names: ['top.txt', "odd [1]'s.txt"] })
+      // Items of another folder of the drive: the panel goes there first.
+      sel = waitFor(s, 'select')
+      await s.request('run', { kind: 'typed', script: 'Get-ChildItem Demo:\\sub | Select-PcItem' })
+      expect(await sel).toMatchObject({ dir: 'Demo:\\sub', names: ['leaf.txt', 'deeper'] })
+
+      const shown = waitFor(s, 'list')
+      await s.request('run', { kind: 'typed', script: 'Get-ChildItem Demo:\\sub | Show-PcList -Title Demo' })
+      const l = await shown
+      expect(l.provider).toBe('PcScript')
+      expect(l.items.map((i) => [i.n, i.p])).toEqual([
+        ['leaf.txt', 'Demo:\\sub\\leaf.txt'],
+        ['deeper', 'Demo:\\sub\\deeper'],
+      ])
+      expect(l.format?.columns.map((c) => c.label)).toEqual(['Name', 'Kind'])
+    }, 30000)
+
+    it('refuses to remove or rename the drive root, and stops recursing a tree without end', async () => {
+      await log()
+      const err = (cmd: string): Promise<string> => evaluate(`try { ${cmd} -ErrorAction Stop | Out-Null; 'no error' } catch { $_.Exception.Message }`)
+      expect(await err('Remove-Item -LiteralPath Demo:\\ -Recurse -Force')).toMatch(/root/i)
+      expect(await err('Rename-Item -LiteralPath Demo:\\ -NewName x')).toMatch(/root/i)
+      expect(await log()).toBe('')
+      // A -List that ignores $Path: every folder holds itself.
+      await s.request('run', { kind: 'silent', script: "Register-PcDrive Loop -List { [pscustomobject]@{ Name = 'again'; IsContainer = $true } }" })
+      const out = await evaluate("$n = @(Get-ChildItem Loop:\\ -Recurse -ErrorAction SilentlyContinue -ErrorVariable e).Count; \"$n $($e.Count -gt 0)\"; Remove-PSDrive Loop")
+      const [n, warned] = out.split(' ')
+      expect(Number(n)).toBeGreaterThan(10)
+      // At most 64 levels below the folder, like -Depth 64: 65 levels listed.
+      expect(Number(n)).toBeLessThanOrEqual(65)
+      expect(warned).toBe('True')
+      expect(await evaluate("@(Get-ChildItem Demo:\\ -Recurse -Depth 0).Count")).toBe('3')
+    }, 30000)
+
+    it("is not offered where the session has another provider's drive of that name", async () => {
+      // The user's session (a profile, startup.ps1) has a drive Clash: the listing pool, without a profile, must
+      // not show the plugin's Clash: in its place, or the panel and the typed commands would disagree.
+      const clashDir = join(root, 'clash')
+      mkdirSync(clashDir, { recursive: true })
+      writeFileSync(join(clashDir, 'real.txt'), 'x')
+      await s.request('run', { kind: 'silent', script: `New-PSDrive Clash FileSystem ${q(clashDir)} -Scope Global | Out-Null` })
+      const plugin = makePlugin(userDir, 'ClashDrive', {}, ["Register-PcDrive Clash -List { [pscustomobject]@{ Name = 'fake.txt' } }"])
+      try {
+        const { def } = await reload()
+        expect(def.errors.some((e) => e.includes('ClashDrive') && /exists already/.test(e))).toBe(true)
+        // Give the pool time to be replaced, then compare.
+        await new Promise((r) => setTimeout(r, 1500))
+        for (let i = 0; i < 5; i++) {
+          const drives = (await s.request('drives', {})) as DriveInfo[]
+          expect(drives.find((d) => d.name === 'Clash')?.provider ?? 'FileSystem').not.toBe('PcScript')
+          const l = await s.request('list', { path: 'Clash:\\' }).then((x) => x as Listing, () => null)
+          expect(l?.pcDrive ?? null).toBeNull()
+          expect(l?.items.map((x) => x.n) ?? []).not.toContain('fake.txt')
+          await new Promise((r) => setTimeout(r, 300))
+        }
+      } finally {
+        rmSync(plugin, { recursive: true, force: true })
+        await s.request('run', { kind: 'silent', script: 'Remove-PSDrive Clash -Scope Global' })
+        await reload()
+      }
+    }, 40000)
+
+    it('is in the drive menu with its description and icon', async () => {
+      const drives = (await s.request('drives', {})) as DriveInfo[]
+      const demo = drives.find((d) => d.name === 'Demo')
+      expect(demo).toMatchObject({ provider: 'PcScript', path: 'Demo:\\', description: 'Demo drive', icon: 'star' })
+    })
+
+    it('lists in the panel with sizes, dates, parent and the drive operations', async () => {
+      // The pool may still be opening with the plugin (after the reload in beforeAll).
+      let root: Listing | null = null
+      for (let i = 0; i < 50 && !root; i++) {
+        root = (await s.request('list', { path: 'Demo:\\' }).catch(() => null)) as Listing | null
+        if (!root) await new Promise((r) => setTimeout(r, 200))
+      }
+      expect(root).toMatchObject({ path: 'Demo:\\', provider: 'PcScript', parent: null })
+      expect(root!.items.map((e) => [e.n, e.d, e.s])).toEqual([
+        ['sub', true, -1],
+        ['top.txt', false, 42],
+        ["odd [1]'s.txt", false, 42],
+      ])
+      expect(root!.items[1].m).toBe(Date.UTC(2026, 0, 2, 3, 4, 5))
+      expect(root!.pcDrive).toEqual({ name: 'Demo', ops: ['remove', 'rename'], refresh: 2000 })
+      const sub = (await s.request('list', { path: 'Demo:\\sub' })) as Listing
+      expect(sub).toMatchObject({ path: 'Demo:\\sub', parent: 'Demo:\\' })
+      expect(sub.items.map((e) => e.n)).toEqual(['leaf.txt', 'deeper'])
+    }, 30000)
+
+    it('maps Remove-Item, Rename-Item, New-Item and copies to the scriptblocks', async () => {
+      await log()
+      await s.request('run', { kind: 'silent', script: "Remove-Item -LiteralPath \"Demo:\\odd [1]'s.txt\", Demo:\\sub -Recurse -Force" })
+      await s.request('run', { kind: 'silent', script: 'Rename-Item -LiteralPath Demo:\\top.txt -NewName new.txt' })
+      await s.request('run', { kind: 'silent', script: 'New-Item -ItemType Directory -Path Spare:\\made | Out-Null' })
+      await s.request('run', { kind: 'silent', script: 'Copy-PcDriveItem -LiteralPath Spare:\\a -Destination C:\\tmp' })
+      await s.request('run', { kind: 'silent', script: 'Copy-Item -LiteralPath Spare:\\a -Destination Spare:\\b' })
+      expect((await log()).split('|')).toEqual([
+        "remove odd [1]'s.txt",
+        'remove sub',
+        'rename top.txt new.txt',
+        'new made Directory',
+        'copy a C:\\tmp',
+        'copy a Spare:\\b',
+      ])
+    })
+
+    it('says which operation a drive lacks, and reports a failing -List', async () => {
+      const err = (cmd: string): Promise<string> => evaluate(`try { ${cmd} -ErrorAction Stop | Out-Null; 'no error' } catch { $_.Exception.Message }`)
+      expect(await err('New-Item -ItemType Directory -Path Demo:\\x')).toBe('Demo: cannot create items (the plugin gave no -NewItem).')
+      expect(await err('Copy-PcDriveItem -LiteralPath Demo:\\top.txt -Destination C:\\tmp')).toBe('Demo: cannot copy items (the plugin gave no -Copy).')
+      expect(await err('Remove-Item -LiteralPath Spare:\\a -Force')).toBe('Spare: cannot remove items (the plugin gave no -Remove).')
+      expect(await err('Rename-Item -LiteralPath Spare:\\a -NewName z')).toBe('Spare: cannot rename items (the plugin gave no -Rename).')
+      expect(await err('Copy-PcDriveItem -LiteralPath $HOME -Destination C:\\tmp')).toMatch(/not on a plugin drive/)
+      expect(await err('Get-ChildItem Spare:\\bad')).toBe('cannot list bad')
+      await expect(s.request('list', { path: 'Spare:\\bad' })).rejects.toThrow(/cannot list bad/)
+    })
+
+    it('keeps the terminal inside the drive across a reload, and drops the drive when the plugin is disabled', async () => {
+      await s.request('run', { kind: 'silent', script: 'Set-Location Demo:\\sub' })
+      await reload()
+      expect(await evaluate('(Get-Location).Path; (Get-ChildItem | ForEach-Object Name) -join ","')).toBe('Demo:\\sub\r\nleaf.txt,deeper')
+      await s.request('run', { kind: 'silent', script: 'Set-Location -LiteralPath $HOME' })
+      await reload(['DemoDrive'])
+      expect(await evaluate('[bool](Get-PSDrive Demo -ErrorAction Ignore)')).toBe('False')
+      await reload()
+      expect(await evaluate('[bool](Get-PSDrive Demo -ErrorAction Ignore)')).toBe('True')
+    }, 30000)
+  })
+
+  // docs/plugins.md walks through this plugin: it must load cleanly and do what the text says.
+  describe('scoped keys', () => {
+    it('sends -Provider and -Path as a scope; replaces and removes only within the same scope', async () => {
+      const dir = makePlugin(userDir, 'Scoped', {}, [
+        "Set-PcKey F4 view -Provider Registry -Title Look",
+        "Set-PcKey F4 view -Provider registry -Title Look2",
+        "Set-PcKey F4 edit -Path 'C:\\x\\*'",
+        "Remove-PcKey F4 -Path 'C:\\x\\*'",
+        'Add-PcCommand scoped-cmd { 1 }',
+        'Add-PcCommand scoped-cmd { 2 } -Provider PcScript -Path Demo:\\',
+        "Add-PcMenuItem 'Open' view -Provider Registry",
+        "Add-PcMenuItem 'Scoped only' view -Path 'Demo:\\'",
+        "Remove-PcMenuItem 'Scoped only' -Path 'demo:\\'",
+      ])
+      try {
+        const { def } = await reload()
+        expect(def.errors.filter((e) => e.includes('Scoped'))).toEqual([])
+        const f4 = def.keys.filter((k) => k.chord === 'F4' && k.scope)
+        // Keys are sent in order, scoped like unscoped: the app lets a later key of the same chord and scope win.
+        expect(f4).toEqual([
+          expect.objectContaining({ action: 'view', title: 'Look', scope: { provider: ['Registry'], path: [] } }),
+          expect.objectContaining({ action: 'view', title: 'Look2', scope: { provider: ['registry'], path: [] } }),
+          expect.objectContaining({ action: 'edit', scope: { provider: [], path: ['C:\\x\\*'] } }),
+          expect.objectContaining({ remove: true, scope: { provider: [], path: ['C:\\x\\*'] } }),
+        ])
+        const cmds = def.commands.filter((c) => c.name === 'scoped-cmd')
+        expect(cmds.map((c) => [c.script, c.scope ?? null])).toEqual([
+          ['1', null],
+          ['2', { provider: ['PcScript'], path: ['Demo:\\'] }],
+        ])
+        const open = def.menu.filter((m) => m.title === 'Open')
+        expect(open.map((m) => m.scope ?? null)).toEqual([null, { provider: ['Registry'], path: [] }])
+        expect(def.menu.some((m) => m.title === 'Scoped only')).toBe(false)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 30000)
+
+    it('refuses an empty -Provider or -Path instead of applying the entry everywhere', async () => {
+      const dir = makePlugin(userDir, 'EmptyScope', {}, [
+        'Set-PcKey F9 view -Path $env:PWSHCMD_NO_SUCH_VARIABLE',
+        "Add-PcMenuItem 'Empty scope' view -Provider ''",
+        "Add-PcCommand empty-scope { 1 } -Path ''",
+        "Remove-PcKey F3 -Path ''",
+      ])
+      try {
+        const { def } = await reload()
+        const errors = def.errors.filter((e) => e.includes('EmptyScope'))
+        expect(errors).toHaveLength(4)
+        expect(errors.filter((e) => /-Path is empty/.test(e))).toHaveLength(3)
+        expect(errors.filter((e) => /-Provider is empty/.test(e))).toHaveLength(1)
+        expect(def.keys.some((k) => k.chord === 'F9')).toBe(false)
+        expect(def.keys.some((k) => k.chord === 'F3' && k.remove)).toBe(false)
+        expect(def.menu.some((m) => m.title === 'Empty scope')).toBe(false)
+        expect(def.commands.some((c) => c.name === 'empty-scope')).toBe(false)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 30000)
+  })
+
+  describe('columns', () => {
+    let colPlugin: string
+    let cols: string
+    let slow: string
+
+    beforeAll(async () => {
+      cols = join(root, 'cols')
+      slow = join(root, 'slow')
+      mkdirSync(cols, { recursive: true })
+      mkdirSync(slow, { recursive: true })
+      writeFileSync(join(cols, 'ab.txt'), 'x')
+      writeFileSync(join(cols, 'c.txt'), 'x')
+      for (let i = 0; i < 80; i++) writeFileSync(join(slow, `f${i}.txt`), 'x')
+      mkdirSync(join(root, 'block'), { recursive: true })
+      writeFileSync(join(root, 'block', 'b.txt'), 'x')
+      mkdirSync(join(root, 'tabcol'), { recursive: true })
+      writeFileSync(join(root, 'tabcol', 't.txt'), 'x')
+      colPlugin = makePlugin(userDir, 'Col', {}, [
+        'function Get-PcColLen($Item) { "$($Item.Name.Length * 2)" }',
+        `Register-PcColumn -Name Len2 -Provider FileSystem -Path ${q(join(root, 'cols*'))} -Width 6 -Align Right -Value { param($Item) Get-PcColLen $Item }`,
+        `Register-PcColumn -Name Bad -Provider FileSystem -Path ${q(join(root, 'cols*'))} -Value { param($Item) throw 'colfail' }`,
+        `Register-PcColumn -Name Slow -Provider FileSystem -Path ${q(join(root, 'slow*'))} -Value { param($Item) Start-Sleep -Milliseconds 50; 'z' }`,
+        // A .NET call that PowerShell cannot stop (a slow share, DNS).
+        `Register-PcColumn -Name Block -Provider FileSystem -Path ${q(join(root, 'block*'))} -Value { param($Item) [Threading.Thread]::Sleep(8000); 'b' }`,
+        `Register-PcColumn -Name Tab -Provider FileSystem -Path ${q(join(root, 'tabcol*'))} -Value { param($Item) New-PcSession 'Get-Date'; 't' }`,
+      ])
+      const { def } = await reload()
+      expect(def.errors.filter((e) => e.includes('Col'))).toEqual([])
+    }, 30000)
+
+    afterAll(async () => {
+      rmSync(colPlugin, { recursive: true, force: true })
+      await reload()
+    }, 30000)
+
+    it('adds a column only in its scope', async () => {
+      const l = await s.request('list', { path: cols })
+      expect(l.columns).toEqual([
+        { name: 'Len2', width: 6, align: 'right' },
+        { name: 'Bad', width: 10, align: 'left', error: expect.stringMatching(/colfail/) },
+      ])
+      expect(l.items.find((i) => i.n === 'ab.txt')?.c).toEqual(['12', ''])
+      expect(l.items.find((i) => i.n === 'c.txt')?.c).toEqual(['10', ''])
+      // A sub-folder is in scope too (the folder or any folder above it).
+      mkdirSync(join(cols, 'sub'), { recursive: true })
+      writeFileSync(join(cols, 'sub', 'd.txt'), 'x')
+      expect((await s.request('list', { path: join(cols, 'sub') })).items[0].c).toEqual(['10', ''])
+      const out = await s.request('list', { path: root })
+      expect(out.columns ?? null).toBeNull()
+      expect(out.items.every((i) => i.c === undefined)).toBe(true)
+    }, 30000)
+
+    it('keeps columns within their budget', async () => {
+      const started = Date.now()
+      const l = await s.request('list', { path: slow })
+      expect(Date.now() - started).toBeLessThan(6000)
+      expect(l.columnsCut).toBe(true)
+      const cells = l.items.map((i) => i.c?.[0])
+      expect(cells).toContain('z')
+      expect(cells).toContain('')
+      expect(cells.every((c) => c === 'z' || c === '')).toBe(true)
+    }, 30000)
+
+    it('returns at the budget even when a value blocks, without tying up the pool', async () => {
+      const block = join(root, 'block')
+      let started = Date.now()
+      const l = await s.request('list', { path: block })
+      expect(Date.now() - started).toBeLessThan(4000)
+      expect(l.columnsCut).toBe(true)
+      expect(l.items[0].c).toEqual([''])
+      // Listing it again while the first value still blocks does not start another one.
+      started = Date.now()
+      await Promise.all([1, 2, 3, 4].map(() => s.request('list', { path: block })))
+      expect(Date.now() - started).toBeLessThan(4000)
+      // The pool still lists other folders at once.
+      started = Date.now()
+      await s.request('list', { path: cols })
+      expect(Date.now() - started).toBeLessThan(4000)
+    }, 30000)
+
+    it('refuses New-PcSession in listing runspaces', async () => {
+      let opened = false
+      const on = (e: BridgeEvent): void => void (e.t === 'newSession' && (opened = true))
+      s.on('event', on)
+      try {
+        const l = await s.request('list', { path: join(root, 'tabcol') })
+        expect(l.columns?.[0].error).toMatch(/listing runspaces/)
+        await new Promise((r) => setTimeout(r, 1000))
+        expect(opened).toBe(false)
+      } finally {
+        s.off('event', on)
+      }
+    }, 30000)
+
+    it('matches a drive root as -Path', async () => {
+      const driveRoot = resolve(root).slice(0, 3) // C:\
+      await s.request('run', { kind: 'silent', script: `Register-PcColumn -Name RootCol -Provider FileSystem -Path ${q(driveRoot)} -Value { 'r' }` })
+      try {
+        const l = await s.request('list', { path: root })
+        expect(l.columns?.map((c) => c.name)).toContain('RootCol')
+      } finally {
+        await reload()
+      }
+    }, 30000)
+
+    it('is not registered by listing runspaces', async () => {
+      // Every pool runspace loads the plugin too; only the main session's registrations count, so a reload
+      // that drops the plugin drops its columns, however many runspaces opened meanwhile.
+      await Promise.all([1, 2, 3, 4].map(() => s.request('list', { path: cols })))
+      rmSync(colPlugin, { recursive: true, force: true })
+      await reload()
+      await Promise.all([1, 2, 3, 4].map(() => s.request('list', { path: slow })))
+      expect((await s.request('list', { path: cols })).columns ?? null).toBeNull()
+      colPlugin = makePlugin(userDir, 'Col', {}, [])
+    }, 60000)
+  })
+
+  describe('Test-PcPlugin', () => {
+    interface TestResult {
+      Name: string
+      Version: string
+      Path: string
+      Status: string
+      Problems: string[]
+      Keys: string[]
+      Commands: string[]
+      MenuItems: string[]
+      ToolbarItems: string[]
+      Drives: string[]
+      Columns: string[]
+    }
+    let tp: string
+    const test = async (dir: string): Promise<TestResult> =>
+      JSON.parse(await evaluate(`Test-PcPlugin ${q(dir)} 3>$null | ConvertTo-Json -Compress -Depth 3`)) as TestResult
+
+    beforeAll(() => {
+      tp = join(root, 'tp')
+      mkdirSync(tp, { recursive: true })
+    })
+
+    it('reports what a good plugin adds', async () => {
+      const d = makePlugin(tp, 'Good', { Version: '2.1.0' }, [
+        'function Get-TpThing { 1 }',
+        "Set-PcKey Ctrl+Alt+T { Get-TpThing }",
+        "Add-PcCommand tp { Get-TpThing } -Title 'Tp thing'",
+        "Add-PcMenuItem 'Tp menu' tp",
+        'Add-PcMenuItem -Separator',
+        "Add-PcToolbarItem 'Tp button' tp -Icon star",
+        "Register-PcDrive TpDrive -List { param($Path) }",
+        "Register-PcColumn -Name TpCol -Provider FileSystem -Value { '' }",
+      ])
+      expect(await test(d)).toEqual({
+        Name: 'Good',
+        Version: '2.1.0',
+        Path: d,
+        Status: 'ok',
+        Problems: [],
+        Keys: ['Ctrl+Alt+T'],
+        Commands: ['tp'],
+        MenuItems: ['Tp menu'],
+        ToolbarItems: ['Tp button'],
+        Drives: ['TpDrive'],
+        Columns: ['TpCol'],
+      })
+    }, 30000)
+
+    it('leaves the app as it was', async () => {
+      // The Good plugin's drive and column exist only in the test's runspace.
+      expect(await evaluate('$null -eq (Get-PSDrive TpDrive -ErrorAction Ignore)')).toBe('True')
+      expect((await s.request('list', { path: root })).columns ?? null).toBeNull()
+    }, 30000)
+
+    it('loads the default key mappings first, and reports only what the plugin adds', async () => {
+      const d = makePlugin(tp, 'Anchored', {}, [
+        "Add-PcMenuItem 'Tp after' { 1 } -After 'Pack…'",
+        "Add-PcCommand tp2 { 1 }",
+        'Remove-PcKey F5',
+      ])
+      expect(await test(d)).toMatchObject({ Problems: [], MenuItems: ['Tp after'], Commands: ['tp2'], Keys: [] })
+    }, 30000)
+
+    it('reports problems with their lines', async () => {
+      const bad = makePlugin(tp, 'Bad', {}, ['Set-PcKey Ctrl+Banana copy', "throw 'boom'", 'function Get-TpOk { 1 }'])
+      const r = await test(bad)
+      expect(r.Status).toBe('ok')
+      expect(r.Problems).toEqual([expect.stringMatching(/Ctrl\+Banana.*\(line 1\)/), expect.stringMatching(/boom \(line 2\)/)])
+      const exits = makePlugin(tp, 'Exits', {}, ['function Get-TpOk { 1 }', 'exit'])
+      expect((await test(exits)).Problems).toEqual([expect.stringMatching(/'exit'.*not loaded/)])
+    }, 30000)
+
+    it('reports a plugin the app would skip', async () => {
+      const api = makePlugin(tp, 'Api2', { ApiVersion: '2.0' }, ['function Get-TpOk { 1 }'])
+      expect(await test(api)).toMatchObject({ Status: 'skipped', Problems: [expect.stringMatching(/plugin API 2/)] })
+      const web = makePlugin(tp, 'Web', {}, ['function Get-TpOk { 1 }'])
+      writeFileSync(join(web, 'entry.ps1:Zone.Identifier'), '[ZoneTransfer]\r\nZoneId=3\r\n')
+      expect(await test(web)).toMatchObject({ Status: 'skipped', Problems: [expect.stringMatching(/Unblock-File/)] })
+      expect(await evaluate(`try { Test-PcPlugin ${q(join(tp, 'nope'))} } catch { $_.Exception.Message }`)).toMatch(/not found/)
+    }, 30000)
+
+    it('does not wait for an overwrite question while loading', async () => {
+      const files = join(tp, 'ow')
+      mkdirSync(join(files, 'dst'), { recursive: true })
+      writeFileSync(join(files, 'a.txt'), 'new')
+      writeFileSync(join(files, 'dst', 'a.txt'), 'old')
+      const d = makePlugin(tp, 'Overwrites', {}, [`Copy-PcItem -LiteralPath ${q(join(files, 'a.txt'))} -Destination ${q(join(files, 'dst'))}`])
+      expect((await test(d)).Problems).toEqual([expect.stringMatching(/'overwrite'/)])
+      expect(readFileSync(join(files, 'dst', 'a.txt'), 'utf8')).toBe('old')
+    }, 30000)
+
+    it('stops on Ctrl+C', async () => {
+      const d = makePlugin(tp, 'Sleeps', {}, ['Start-Sleep -Seconds 120'])
+      const run = s.request('run', { kind: 'typed', script: `Test-PcPlugin ${q(d)} | Out-Null` })
+      await new Promise((r) => setTimeout(r, 2000))
+      s.write('\x03')
+      expect((await run)?.success).toBe(false)
+    }, 30000)
+
+    it('reports a column the app would refuse', async () => {
+      const d = makePlugin(tp, 'BadColumn', {}, ["Register-PcColumn -Name ' ' -Provider FileSystem -Value { 1 }"])
+      expect(await test(d)).toMatchObject({ Problems: [expect.stringMatching(/-Name is empty/)], Columns: [] })
+    }, 30000)
+
+    it('warns that a plugin\'s assemblies stay loaded in the session', async () => {
+      const d = makePlugin(tp, 'WithAssembly', { Assemblies: 'TpAsm.dll' }, ['function Get-TpOk { [TpAsm]::new() }'])
+      await evaluate(`Add-Type -TypeDefinition 'public class TpAsm {}' -OutputAssembly ${q(join(d, 'TpAsm.dll'))}; 'ok'`)
+      const warned = await evaluate(`$w = $null; Test-PcPlugin ${q(d)} -WarningVariable w 3>$null | Out-Null; $w -join '|'`)
+      expect(warned).toMatch(/TpAsm\.dll.*stay loaded/)
+    }, 30000)
+
+    it('reports events sent while loading', async () => {
+      let opened = false
+      const on = (e: BridgeEvent): void => void (e.t === 'newSession' && (opened = true))
+      s.on('event', on)
+      try {
+        const d = makePlugin(tp, 'Opens', {}, ["New-PcSession 'Get-Date'"])
+        expect((await test(d)).Problems).toEqual([expect.stringMatching(/newSession.*\(line 1\)|newSession.*function/)])
+        await new Promise((r) => setTimeout(r, 1000))
+        expect(opened).toBe(false)
+      } finally {
+        s.off('event', on)
+      }
+    }, 30000)
+  })
+
+  describe('list actions', () => {
+    it('Show-PcList sends its actions', async () => {
+      const ev = waitFor(s, 'list')
+      await s.request('run', {
+        kind: 'silent',
+        script: "Show-PcList 'a','b' -Actions @{Key='Del';Title='Recycle';Command={ 'x' };Drop=$true}, @{Key='Ctrl+K';Title='Keep';Command='selectAll'}",
+      })
+      expect((await ev).actions).toEqual([
+        { chord: 'Del', title: 'Recycle', script: " 'x' ", drop: true },
+        { chord: 'Ctrl+K', title: 'Keep', action: 'selectAll', drop: false },
+      ])
+      const none = waitFor(s, 'list')
+      await s.request('run', { kind: 'silent', script: "Show-PcList 'a'" })
+      expect((await none).actions).toBeUndefined()
+    }, 30000)
+
+    it('refuses bad actions', async () => {
+      const err = (actions: string): Promise<string> => evaluate(`try { Show-PcList 1 -Actions ${actions}; 'none' } catch { $_.Exception.Message }`)
+      expect(await err("@{Title='T';Command={1}}")).toMatch(/Key/)
+      expect(await err("@{Key='Ctrl+Nope';Title='T';Command={1}}")).toMatch(/not a key/)
+      expect(await err("@{Key='Esc';Title='T';Command={1}}")).toMatch(/used by the list/)
+      expect(await err("@{Key='ctrl+enter';Title='T';Command={1}}")).toMatch(/used by the list/)
+      expect(await err("@{Key='F2';Command={1}}")).toMatch(/Title/)
+      expect(await err("@{Key='F2';Title='T'}")).toMatch(/Command/)
+      expect(await err("@{Key='Del';Title='A';Command={1}}, @{Key='del';Title='B';Command={2}}")).toMatch(/twice/)
+    }, 30000)
+  })
+
+  describe('terminal tabs', () => {
+    it('New-PcSession sends the command, title and folder', async () => {
+      let ev = waitFor(s, 'newSession')
+      await s.request('run', { kind: 'silent', script: `New-PcSession -Command 'Get-Date' -Title 'Clock' -Path ${q(root)}` })
+      expect(await ev).toEqual({ t: 'newSession', command: 'Get-Date', title: 'Clock', cwd: root })
+      ev = waitFor(s, 'newSession')
+      await s.request('run', { kind: 'silent', script: `Set-Location -LiteralPath ${q(root)}; New-PcSession 'Get-Date'` })
+      expect(await ev).toEqual({ t: 'newSession', command: 'Get-Date', title: '', cwd: root })
+      expect(await evaluate("try { New-PcSession -Command ' ' } catch { $_.Exception.Message }")).toMatch(/Command/)
+    }, 30000)
+
+    it('types the start command after hello', async () => {
+      const out = join(root, 'start-command.txt')
+      const command = `Set-Content -LiteralPath ${q(out)} -Value 'it''s'; 'two' | Add-Content -LiteralPath ${q(out)}`
+      const t = new PwshSession({ bridgeDir, cwd: root, cols: 100, rows: 20, startCommand: command })
+      try {
+        const prompts: string[] = []
+        t.on('event', (e: BridgeEvent) => e.t === 'prompt' && prompts.push(e.location))
+        await t.start()
+        for (let i = 0; i < 300 && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 100))
+        for (let i = 0; i < 50 && prompts.length < 2; i++) await new Promise((r) => setTimeout(r, 100))
+        expect(readFileSync(out, 'utf8').split(/\r?\n/).filter(Boolean)).toEqual(["it's", 'two'])
+        const hist = join(root, 'start-history.txt')
+        await t.request('run', { kind: 'silent', script: `(Get-History -Count 1).CommandLine | Set-Content -LiteralPath ${q(hist)}` })
+        expect(readFileSync(hist, 'utf8').trim()).toBe(command)
+      } finally {
+        t.dispose()
+      }
+    }, 60000)
+  })
+
+  describe('dialogs', () => {
+    let dlgDir: string
+    /** Runs Show-PcDialog (silently) and resolves with the dialog event it sends. */
+    async function show(script: string): Promise<DialogEvent> {
+      const ev = waitFor(s, 'dialog')
+      await s.request('run', { kind: 'silent', script })
+      return ev
+    }
+    const fieldsAB = "@{Name='A'},@{Name='Suffix';Default='!'}"
+
+    beforeAll(async () => {
+      dlgDir = makePlugin(userDir, 'Dlg', {}, [
+        // Used by previews and commands: they run in the pool, which loads the plugin too.
+        "function Get-PcDlgRows($Values, $Items) { foreach ($i in $Items) { [pscustomobject]@{ Old = \"$i\"; New = \"$i\".ToUpper() + $Values.Suffix } } }",
+      ])
+      await reload()
+      // The pool is replaced in the background: wait until it has the plugin's function.
+      for (let i = 0; i < 100; i++) {
+        const d = await show(`Show-PcDialog -Title W -Fields @{Name='A'} -Preview { Get-Command Get-PcDlgRows } -Command { 'x' }`)
+        try {
+          await s.request('dialogPreview', { dialog: d.id, values: { A: '' } })
+          await s.request('dialogClose', { dialog: d.id })
+          break
+        } catch {
+          await s.request('dialogClose', { dialog: d.id })
+          await new Promise((r) => setTimeout(r, 100))
+        }
+      }
+    }, 60000)
+
+    afterAll(async () => {
+      rmSync(dlgDir, { recursive: true, force: true })
+      await reload()
+    })
+
+    it('sends the form and returns at once', async () => {
+      const d = await show(
+        "Show-PcDialog -Title 'T' -Fields @{Name='A'},@{Name='B';Type='bool';Default=$true},@{Name='C';Type='Choice';Options='x','y'},@{Name='N';Type='number';Min=1;Max=9;Default=3},@{Name='P';Type='Path';Folder=$true;Label='&Folder'},@{Name='M';Type='Multiline'} -Command { 'x' } -Items 'one'",
+      )
+      expect(d).toMatchObject({ title: 'T', preview: false, job: false, ok: 'OK' })
+      expect(d.id).toMatch(/\S/)
+      expect(d.fields).toEqual([
+        { name: 'A', label: 'A', type: 'text', default: '' },
+        { name: 'B', label: 'B', type: 'bool', default: true },
+        { name: 'C', label: 'C', type: 'choice', default: 'x', options: ['x', 'y'] },
+        { name: 'N', label: 'N', type: 'number', default: 3, min: 1, max: 9 },
+        { name: 'P', label: '&Folder', type: 'path', default: '', folder: true },
+        { name: 'M', label: 'M', type: 'multiline', default: '' },
+      ])
+      const job = await show(`Show-PcDialog -Title J -Fields @{Name='A'} -Preview { 1 } -Command { 'x' } -Job -OkLabel 'Rename'`)
+      expect(job).toMatchObject({ preview: true, job: true, ok: 'Rename' })
+      await s.request('dialogClose', { dialog: d.id })
+      await s.request('dialogClose', { dialog: job.id })
+    }, 30000)
+
+    it('refuses bad fields', async () => {
+      const err = (fields: string): Promise<string> =>
+        evaluate(`try { Show-PcDialog -Title T -Fields ${fields} -Command { 'x' }; 'none' } catch { $_.Exception.Message }`)
+      expect(await err("@{Label='x'}")).toMatch(/Name/)
+      expect(await err("@{Name='A'},@{Name='a'}")).toMatch(/'a'.*twice|twice.*'a'/i)
+      expect(await err("@{Name='A';Type='Slider'}")).toMatch(/'A'.*Slider|Slider.*'A'/)
+      expect(await err("@{Name='A';Type='Choice'}")).toMatch(/'A'.*Options/)
+    }, 30000)
+
+    it('previews in the pool with plugin functions, values and items', async () => {
+      const d = await show(`Show-PcDialog -Title P -Fields ${fieldsAB} -Preview { param($Values, $Items) Get-PcDlgRows $Values $Items } -Command { 'x' } -Items 'ab','cd'`)
+      try {
+        expect(await s.request('dialogPreview', { dialog: d.id, values: { A: '', Suffix: '?' } })).toEqual({
+          columns: ['Old', 'New'],
+          rows: [
+            ['ab', 'AB?'],
+            ['cd', 'CD?'],
+          ],
+          more: false,
+        })
+        // The main session's variables are not there: only the plugin's functions and the parameters.
+        const strings = await show(`$global:pcDlgSecret = 'main'; Show-PcDialog -Title S -Fields @{Name='A'} -Preview { param($Values) "v=$($Values.a)"; "secret=$global:pcDlgSecret"; $Values.GetType().Name } -Command { 'x' }`)
+        expect(await s.request('dialogPreview', { dialog: strings.id, values: { A: 'z' } })).toEqual({ columns: ['Value'], rows: [['v=z'], ['secret='], ['Hashtable']], more: false })
+        const many = await show(`Show-PcDialog -Title M -Fields @{Name='A'} -Preview { 1..250 } -Command { 'x' }`)
+        const r = await s.request('dialogPreview', { dialog: many.id, values: { A: '' } })
+        expect(r.rows).toHaveLength(200)
+        expect(r.more).toBe(true)
+        const bad = await show(`Show-PcDialog -Title B -Fields @{Name='A'} -Preview { throw 'no preview here' } -Command { 'x' }`)
+        await expect(s.request('dialogPreview', { dialog: bad.id, values: { A: '' } })).rejects.toThrow(/no preview here/)
+        for (const x of [strings, many, bad]) await s.request('dialogClose', { dialog: x.id })
+      } finally {
+        await s.request('dialogClose', { dialog: d.id })
+      }
+    }, 60000)
+
+    it('types the command on OK, with the values typed per field', async () => {
+      const out = join(root, 'dlg-ok.txt')
+      const d = await show(
+        `Show-PcDialog -Title O -Fields @{Name='A'},@{Name='B';Type='Bool'},@{Name='N';Type='Number'} -Command { param($Values, $Items, $AsJob) "Set-Content -LiteralPath ${q(out)} -Value '$($Values.A) $($Values.B.GetType().Name) $($Values.N.GetType().Name) $AsJob'" } -Job`,
+      )
+      const reply = await s.request('dialogOk', { dialog: d.id, values: { A: 'hello', B: true, N: 2 }, asJob: true })
+      expect(reply?.success).toBe(true)
+      expect(readFileSync(out, 'utf8').trim()).toBe('hello Boolean Double True')
+      expect(await evaluate('(Get-History -Count 1).CommandLine')).toContain('Set-Content -LiteralPath')
+      await expect(s.request('dialogPreview', { dialog: d.id, values: { A: '' } })).rejects.toThrow(/no dialog/i)
+      const empty = await show(`Show-PcDialog -Title E -Fields @{Name='A'} -Command { }`)
+      await expect(s.request('dialogOk', { dialog: empty.id, values: { A: '' } })).rejects.toThrow(/empty/)
+    }, 60000)
+
+    it('shapes preview rows in the pool, where script properties can run', async () => {
+      const d = await show(
+        // Ran: the thread that ran the preview; Read: the thread that read the script property for the cell.
+        `Show-PcDialog -Title SP -Fields @{Name='A'} -Preview { [pscustomobject]@{ N = 'ab'; Ran = [Threading.Thread]::CurrentThread.ManagedThreadId } | Add-Member -MemberType ScriptProperty -Name Read -Value { [Threading.Thread]::CurrentThread.ManagedThreadId } -PassThru } -Command { 'x' }`,
+      )
+      try {
+        const p = await s.request('dialogPreview', { dialog: d.id, values: { A: '' } })
+        expect(p.columns).toEqual(['N', 'Ran', 'Read'])
+        expect(p.rows[0][2]).toBe(p.rows[0][1])
+      } finally {
+        await s.request('dialogClose', { dialog: d.id })
+      }
+    }, 30000)
+
+    it('replies to a denied OK with the command, so the app can offer to retry it as administrator', async () => {
+      const d = await show(`Show-PcDialog -Title D -Fields @{Name='A'} -Command { "throw [UnauthorizedAccessException]::new('pcdlg denied')" }`)
+      const reply = await s.request('dialogOk', { dialog: d.id, values: { A: '' } })
+      expect(reply).toMatchObject({ success: false, denied: true, command: "throw [UnauthorizedAccessException]::new('pcdlg denied')" })
+    }, 30000)
+
+    it('forgets a closed dialog', async () => {
+      const d = await show(`Show-PcDialog -Title C -Fields @{Name='A'} -Preview { 1 } -Command { 'x' }`)
+      await s.request('dialogClose', { dialog: d.id })
+      await expect(s.request('dialogPreview', { dialog: d.id, values: { A: '' } })).rejects.toThrow(/no dialog/i)
+    }, 30000)
+  })
+
+  describe('documented sample plugin', () => {
+    const sample = resolve(__dirname, '../../docs/plugin-sample/Checksums')
+
+    it('every shipped and sample plugin passes Test-PcPlugin', async () => {
+      const folders = [resolve(__dirname, '../../resources/plugins'), resolve(__dirname, '../../docs/plugin-sample')]
+        .flatMap((p) => readdirSync(p, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(p, d.name)))
+        .filter((d) => existsSync(join(d, 'plugin.psd1')))
+      expect(folders.length).toBeGreaterThanOrEqual(6)
+      const json = await evaluate(`@(${folders.map(q).join(', ')} | Test-PcPlugin 3>$null | Select-Object Name, Status, Problems) | ConvertTo-Json -Compress -Depth 3`)
+      const results = JSON.parse(json) as { Name: string; Status: string; Problems: string[] }[]
+      expect(results.map((r) => ({ name: r.Name, status: r.Status, problems: r.Problems }))).toEqual(
+        results.map((r) => ({ name: r.Name, status: 'ok', problems: [] })),
+      )
+      expect(results).toHaveLength(folders.length)
+    }, 60000)
+
+    it('Renamer: its dialog previews the new names and renames on OK', async () => {
+      const copy = join(userDir, 'Renamer')
+      cpSync(resolve(__dirname, '../../docs/plugin-sample/Renamer'), copy, { recursive: true })
+      const dir = join(root, 'renamer')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'a.txt'), '1')
+      writeFileSync(join(dir, 'ba.txt'), '2')
+      // A typographic quote is a quote to PowerShell: the command must still name this file, and nothing else.
+      writeFileSync(join(dir, 'it\u2019s a.txt'), '3')
+      const show = async (): Promise<DialogEvent> => {
+        const ev = waitFor(s, 'dialog')
+        await s.request('run', { kind: 'silent', script: `Show-PcRenamer -Items (Get-ChildItem -LiteralPath ${q(dir)} | Sort-Object Name)` })
+        return ev
+      }
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'Renamer')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('Renamer'))).toEqual([])
+        expect(def.commands.map((c) => c.name)).toContain('renamer')
+        expect(def.menu.find((m) => m.title === 'Rename with pattern…')).toMatchObject({ scope: { provider: ['FileSystem'], path: [] } })
+        let d = await show()
+        expect(d).toMatchObject({ title: 'Rename with pattern', ok: 'Rename', preview: true })
+        expect(d.fields.map((f) => `${f.name}:${f.type}`)).toEqual(['Find:text', 'Replace:text', 'Regex:bool', 'Case:choice'])
+        // The listing pool loads the plugin in the background: wait until the preview works.
+        const values = { Find: 'a', Replace: 'x', Regex: false, Case: 'Upper' }
+        let preview: DialogPreview | null = null
+        for (let i = 0; i < 100 && !preview; i++) {
+          preview = await s.request('dialogPreview', { dialog: d.id, values }).catch(() => null)
+          if (!preview) await new Promise((r) => setTimeout(r, 100))
+        }
+        expect(preview).toEqual({
+          columns: ['Name', 'New name'],
+          rows: [
+            ['a.txt', 'X.TXT'],
+            ['ba.txt', 'BX.TXT'],
+            ['it\u2019s a.txt', 'IT\u2019S X.TXT'],
+          ],
+          more: false,
+        })
+        await expect(s.request('dialogPreview', { dialog: d.id, values: { ...values, Regex: true, Find: '(' } })).rejects.toThrow(/regular expression/i)
+        const reply = await s.request('dialogOk', { dialog: d.id, values: { ...values, Case: 'Keep' } })
+        expect(reply?.success).toBe(true)
+        expect(await evaluate(`(Get-ChildItem -LiteralPath ${q(dir)} | Sort-Object Name).Name -join ','`)).toBe('bx.txt,it\u2019s x.txt,x.txt')
+        // Nothing to rename: the command says so instead of typing nothing.
+        d = await show()
+        await expect(s.request('dialogOk', { dialog: d.id, values: { Find: 'zzz', Replace: 'y', Regex: false, Case: 'Keep' } })).rejects.toThrow(/Nothing to rename/)
+        await s.request('dialogClose', { dialog: d.id })
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+
+    it.skipIf(!hasGit)("GitStatus: shows each file's git state", async () => {
+      const copy = join(userDir, 'GitStatus')
+      cpSync(resolve(__dirname, '../../docs/plugin-sample/GitStatus'), copy, { recursive: true })
+      const repo = join(root, 'repo')
+      mkdirSync(join(repo, 'sub'), { recursive: true })
+      const git = (...args: string[]): void => void execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'ignore' })
+      try {
+        git('init', '-q')
+        writeFileSync(join(repo, 'clean.txt'), 'a')
+        writeFileSync(join(repo, 'mod.txt'), 'a')
+        git('add', '.')
+        git('commit', '-q', '-m', 'init')
+        writeFileSync(join(repo, 'mod.txt'), 'b')
+        writeFileSync(join(repo, 'new.txt'), 'a')
+        writeFileSync(join(repo, 'sub', 'x.txt'), 'a')
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'GitStatus')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('GitStatus'))).toEqual([])
+        const l = await s.request('list', { path: repo })
+        const col = l.columns?.findIndex((c) => c.name === 'Git') ?? -1
+        expect(col).toBeGreaterThanOrEqual(0)
+        expect(l.columns?.[col].error).toBeUndefined()
+        const cell = (n: string): string | undefined => l.items.find((i) => i.n === n)?.c?.[col]
+        expect([cell('clean.txt'), cell('mod.txt'), cell('new.txt'), cell('sub')]).toEqual(['', 'M', '?', '?'])
+        // Outside a repository: empty cells.
+        const outside = await s.request('list', { path: root })
+        expect(outside.items.every((i) => (i.c?.[outside.columns?.findIndex((c) => c.name === 'Git') ?? 0] ?? '') === '')).toBe(true)
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        rmSync(repo, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+
+    it('Duplicates: lists duplicate files with its actions', async () => {
+      const copy = join(userDir, 'Duplicates')
+      cpSync(resolve(__dirname, '../../docs/plugin-sample/Duplicates'), copy, { recursive: true })
+      const dir = join(root, 'dups')
+      mkdirSync(join(dir, 'sub'), { recursive: true })
+      writeFileSync(join(dir, 'a.txt'), 'same')
+      writeFileSync(join(dir, 'sub', 'b.txt'), 'same')
+      writeFileSync(join(dir, 'c.txt'), 'diff')
+      writeFileSync(join(dir, 'empty1.txt'), '')
+      writeFileSync(join(dir, 'empty2.txt'), '')
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'Duplicates')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('Duplicates'))).toEqual([])
+        expect(def.commands.find((c) => c.name === 'duplicates')).toMatchObject({ scope: { provider: ['FileSystem'], path: [] } })
+        const ev = waitFor(s, 'list')
+        await s.request('run', { kind: 'silent', script: `Find-PcDuplicates ${q(dir)}` })
+        const l = await ev
+        expect(l.title).toBe('Duplicates in dups')
+        expect(l.items.map((i) => i.p)).toEqual([join(dir, 'a.txt'), join(dir, 'sub', 'b.txt')])
+        expect(l.actions?.map((a) => [a.chord, a.drop])).toEqual([
+          ['Del', true],
+          ['Ctrl+H', false],
+        ])
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+
+    it('LogTail: follows a file in a new tab', async () => {
+      const copy = join(userDir, 'LogTail')
+      cpSync(resolve(__dirname, '../../docs/plugin-sample/LogTail'), copy, { recursive: true })
+      const log = join(root, "it's app.log")
+      writeFileSync(log, 'line\r\n')
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'LogTail')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('LogTail'))).toEqual([])
+        expect(def.menu.find((m) => m.title === 'Follow in a new tab')).toMatchObject({ ext: ['log', 'txt'], target: 'file' })
+        const ev = waitFor(s, 'newSession')
+        await s.request('run', { kind: 'silent', script: `Start-PcLogTail ${q(log)}` })
+        expect(await ev).toMatchObject({ command: `Get-Content -LiteralPath ${q(log)} -Wait -Tail 40`, title: "tail it's app.log" })
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        rmSync(log, { force: true })
+        await reload()
+      }
+    }, 60000)
+
+    it('loads without problems and adds its command, key, menu entries and toolbar button', async () => {
+      const copy = join(userDir, 'Checksums')
+      cpSync(sample, copy, { recursive: true })
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'Checksums')).toMatchObject({ status: 'ok', version: '1.0.0', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('Checksums'))).toEqual([])
+        expect(def.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['checksums-show', 'checksums-copy', 'checksums-verify']))
+        expect(def.keys).toEqual(expect.arrayContaining([expect.objectContaining({ chord: 'Ctrl+Shift+H', action: 'checksums-show' })]))
+        expect(def.menu.map((m) => m.title)).toEqual(expect.arrayContaining(['Checksum (SHA256)', 'Verify checksums']))
+        expect(def.toolbar?.map((t) => t.title)).toContain('Checksums')
+
+        const file = join(root, 'hello.txt')
+        writeFileSync(file, 'hello')
+        const sha = '2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824'
+        expect(await evaluate(`(Get-PcChecksum -Path ${q(file)}).Hash`)).toBe(sha)
+        writeFileSync(join(root, 'SHA256SUMS'), `${sha.toLowerCase()}  hello.txt\n`)
+        expect(await evaluate(`Test-PcChecksumFile -Path ${q(join(root, 'SHA256SUMS'))} | ForEach-Object { "$($_.Name) $($_.Ok)" }`)).toBe('hello.txt True')
+        // Its settings file switches the algorithm (read once, at load).
+        writeFileSync(join(copy, 'settings.psd1'), "@{ Algorithm = 'MD5' }")
+        await reload()
+        expect(await evaluate(`(Get-PcChecksum -Path ${q(file)}).Algorithm`)).toBe('MD5')
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+
+    it('Bookmarks: a drive the panels list, with new, rename, delete and copy', async () => {
+      const copy = join(userDir, 'Bookmarks')
+      cpSync(resolve(__dirname, '../../docs/plugin-sample/Bookmarks'), copy, { recursive: true })
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'Bookmarks')).toMatchObject({ status: 'ok' })
+        expect(def.errors.filter((e) => e.includes('Bookmarks'))).toEqual([])
+        // Its F4 and menu entry apply in the drive only.
+        expect(def.keys).toEqual(
+          expect.arrayContaining([expect.objectContaining({ chord: 'F4', action: 'bookmarks-open', title: 'Open', scope: { provider: [], path: ['Bookmarks:\\'] } })]),
+        )
+        expect(def.menu.find((m) => m.title === 'Open in browser')).toMatchObject({ target: 'file', scope: { provider: [], path: ['Bookmarks:\\'] } })
+        // The pool is replaced in the background: wait until it has the drive.
+        let root1: Listing | null = null
+        for (let i = 0; i < 50 && !root1; i++) {
+          root1 = await s.request('list', { path: 'Bookmarks:\\' }).then((l) => l as Listing, () => null)
+          if (!root1) await new Promise((r) => setTimeout(r, 200))
+        }
+        // Without a bookmarks.json it shows its starter bookmarks.
+        expect(root1?.items.map((i) => [i.n, i.d])).toEqual([
+          ['PowerShell', true],
+          ['pwshCommander', false],
+        ])
+        expect(root1?.pcDrive).toMatchObject({ name: 'Bookmarks', ops: ['remove', 'rename', 'newItem', 'copy'] })
+
+        // Changes are typed like the panels type them, and saved to bookmarks.json, which every runspace reads.
+        await s.request('run', { kind: 'silent', script: 'New-Item -ItemType Directory -Path Bookmarks:\\Work | Out-Null' })
+        await s.request('run', { kind: 'silent', script: "New-Item -Path Bookmarks:\\Work\\Docs -Value 'https://learn.microsoft.com' | Out-Null" })
+        await s.request('run', { kind: 'silent', script: 'Rename-Item -LiteralPath Bookmarks:\\Work -NewName Job' })
+        await s.request('run', { kind: 'silent', script: 'Remove-Item -LiteralPath Bookmarks:\\pwshCommander -Force' })
+        const job = (await s.request('list', { path: 'Bookmarks:\\Job' })) as Listing
+        expect(job.items.map((i) => i.n)).toEqual(['Docs'])
+        expect(((await s.request('list', { path: 'Bookmarks:\\' })) as Listing).items.map((i) => i.n)).toEqual(['Job', 'PowerShell'])
+
+        // F5 to a folder on disk: an Internet shortcut per bookmark.
+        const out = join(root, 'bm-out')
+        mkdirSync(out, { recursive: true })
+        await s.request('run', { kind: 'silent', script: `Copy-PcDriveItem -LiteralPath Bookmarks:\\Job\\Docs -Destination ${q(out)}` })
+        expect(readFileSync(join(out, 'Docs.url'), 'utf8')).toContain('URL=https://learn.microsoft.com')
+      } finally {
+        rmSync(copy, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+  })
+
+  describe('session options', () => {
+    it('no plugins, no errors', async () => {
+      const t = new PwshSession({
+        bridgeDir,
+        cwd: root,
+        cols: 100,
+        rows: 20,
+        shippedPluginsPath: join(root, 'none-shipped'),
+        pluginsPath: join(root, 'none-user'),
+      })
+      const plugins = waitFor(t, 'plugins', 30000)
+      const keys = waitFor(t, 'keys', 30000)
+      await t.start()
+      try {
+        expect((await plugins).plugins).toEqual([])
+        expect((await keys).def.errors).toEqual([])
+      } finally {
+        t.dispose()
+      }
+    }, 40000)
+
+    it('disabledPlugins reach the session', async () => {
+      const t = new PwshSession({ bridgeDir, cwd: root, cols: 100, rows: 20, shippedPluginsPath: shippedDir, disabledPlugins: ['Sample', "it's"] })
+      const plugins = waitFor(t, 'plugins', 30000)
+      await t.start()
+      try {
+        const list = (await plugins).plugins
+        expect(list.find((p) => p.name === 'Sample')?.status).toBe('disabled')
+        expect(list.find((p) => p.name === 'Rooted')?.status).toBe('ok')
+      } finally {
+        t.dispose()
+      }
+    }, 40000)
+  })
+
+  describe('administrator helper', () => {
+    it('loads plugins in the admin helper', async () => {
+      const before = probeLoads().length
+      const r = await s.request('run', { kind: 'typed', script: 'Invoke-PcAdmin { Get-Command Get-PcSample -ErrorAction Stop | Out-Null; "admin-ok" }' })
+      expect(r?.success).toBe(true)
+      const added = probeLoads().slice(before).map((l) => Number(l.split(' ')[0]))
+      expect(added.some((pid) => pid !== sessionPid)).toBe(true)
+      await s.request('run', { kind: 'typed', script: 'Stop-PcAdmin' })
+    }, 60000)
+
+    it('a reload that changes the loaded plugins ends the helper; one that does not keeps it', async () => {
+      const started = waitFor(s, 'admin', 30000)
+      expect((await s.request('run', { kind: 'typed', script: 'Invoke-PcAdmin { 1 }' }))?.success).toBe(true)
+      expect((await started).running).toBe(true)
+      let ended = false
+      const on = (e: BridgeEvent): void => {
+        if (e.t === 'admin' && !e.running) ended = true
+      }
+      s.on('event', on)
+      await reload()
+      expect(ended).toBe(false)
+      const stop = waitFor(s, 'admin')
+      await reload(['Probe'])
+      expect((await stop).running).toBe(false)
+      s.off('event', on)
+      await reload()
+    }, 60000)
+  })
+
+  describe('main session', () => {
+    it('loads plugins in the main session after keys.ps1', async () => {
+      expect(startupPlugins?.map((p) => [p.name, p.source, p.status])).toEqual([
+        ['Broken', 'user', 'ok'],
+        ['Probe', 'shipped', 'ok'],
+        ['Rooted', 'shipped', 'ok'],
+        ['Sample', 'shipped', 'ok'],
+      ])
+      expect(startupKeys?.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['zip', 'sample']))
+      expect(await evaluate('Get-PcSample')).toBe('shipped')
+      // A user plugin of the same name replaces the shipped one.
+      makePlugin(userDir, 'Sample', {}, ["function Get-PcSample { 'user' }"])
+      const { plugins } = await reload()
+      expect(plugins.filter((p) => p.name === 'Sample').map((p) => [p.source, p.status])).toEqual([
+        ['shipped', 'overridden'],
+        ['user', 'ok'],
+      ])
+      expect(await evaluate('Get-PcSample')).toBe('user')
+    }, 30000)
+
+    it('reports plugin errors with file and line, other plugins still load', async () => {
+      const errors = startupKeys!.errors.join('\n')
+      expect(errors).toContain('plugin Broken (entry.ps1): boom (line 2)')
+      expect(errors).toMatch(/plugin Broken \(entry\.ps1\): .*Ctrl\+Banana.* \(line 3\)/)
+      expect(startupKeys!.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['afterBoom', 'sample']))
+    })
+
+    it('$PcPlugin is set while the entry runs', async () => {
+      expect(await evaluate('Get-PcRooted')).toBe(join(shippedDir, 'Rooted'))
+      expect(await evaluate('$null -eq $PcPlugin')).toBe('True')
+    })
+  })
+
+  afterAll(() => s?.dispose())
+
+  describe('discovery', () => {
+    it('discovers shipped and user plugins, user overrides by name', async () => {
+      const { shipped, user } = fresh()
+      makePlugin(shipped, 'Sample', { Version: '1.0.0', Author: 'zemires', Description: 'A sample' })
+      makePlugin(shipped, 'Other', {})
+      makePlugin(user, 'sample', { Name: 'sample', Version: '2.0.0' })
+      const r = await discover(shipped, user)
+      expect(r.map((p) => [p.Name, p.Source, p.Status])).toEqual([
+        ['Other', 'shipped', 'ok'],
+        ['Sample', 'shipped', 'overridden'],
+        ['sample', 'user', 'ok'],
+      ])
+      const u = r.find((p) => p.Source === 'user')!
+      expect(u.Version).toBe('2.0.0')
+      expect(u.Dir).toBe(join(user, 'sample'))
+      expect(u.EntryScript).toBe(join(user, 'sample', 'entry.ps1'))
+    })
+
+    it('skips a plugin with a Mark of the Web', async () => {
+      const { user } = fresh()
+      const d = makePlugin(user, 'Downloaded', {}, ["'hi'"])
+      writeFileSync(join(d, 'entry.ps1') + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n')
+      const [p] = await discover(null, user)
+      expect(p.Status).toBe('skipped')
+      expect(p.Message).toContain('Unblock-File')
+      expect(p.Message).toContain(d)
+    })
+
+    it('skips an incompatible ApiVersion', async () => {
+      const { user } = fresh()
+      makePlugin(user, 'Future', { ApiVersion: '2.0' })
+      const [p] = await discover(null, user)
+      expect(p.Status).toBe('skipped')
+      expect(p.Message).toBe('needs plugin API 2; this app has 1.')
+    })
+
+    it('skips MinAppVersion above the app; dev builds skip the check', async () => {
+      const { user } = fresh()
+      makePlugin(user, 'New', { MinAppVersion: '9.0.0' })
+      expect((await discover(null, user, [], '1.2.0'))[0]).toMatchObject({ Status: 'skipped', Message: 'needs pwshCommander 9.0.0 or later.' })
+      expect((await discover(null, user, [], '0.0.0-dev'))[0].Status).toBe('ok')
+      expect((await discover(null, user, [], ''))[0].Status).toBe('ok')
+      expect((await discover(null, user, [], '9.1.0-beta.1'))[0].Status).toBe('ok')
+    })
+
+    it('skips bad manifests, ignores folders without one', async () => {
+      const { user } = fresh()
+      mkdirSync(join(user, 'NoManifest'), { recursive: true })
+      const broken = join(user, 'Broken')
+      mkdirSync(broken)
+      writeFileSync(join(broken, 'plugin.psd1'), '@{ Name = ')
+      makePlugin(user, 'NoEntry', { EntryScript: 'missing.ps1' })
+      makePlugin(user, 'BadName', { Name: "bad name'" })
+      makePlugin(user, 'NoApi', { ApiVersion: '' })
+      const r = await discover(null, user)
+      expect(r.map((p) => p.Dir).sort()).toEqual(['BadName', 'Broken', 'NoApi', 'NoEntry'].map((f) => join(user, f)))
+      for (const p of r) expect(p.Status).toBe('skipped')
+      const by = (f: string): Discovered => r.find((p) => p.Dir === join(user, f))!
+      expect(by('Broken').Message).toMatch(/plugin\.psd1/)
+      expect(by('NoEntry').Message).toMatch(/missing\.ps1/)
+      expect(by('BadName').Message).toMatch(/Name/)
+      expect(by('NoApi').Message).toMatch(/ApiVersion/)
+    })
+
+    it('marks disabled plugins, case-insensitive', async () => {
+      const { shipped } = fresh()
+      makePlugin(shipped, 'Other', {})
+      makePlugin(shipped, 'Kept', {})
+      const r = await discover(shipped, null, ['OTHER'])
+      expect(r.map((p) => [p.Name, p.Status])).toEqual([
+        ['Kept', 'ok'],
+        ['Other', 'disabled'],
+      ])
+    })
+
+    it('a junction loop or link inside a plugin folder does not break discovery', async () => {
+      const { user } = fresh()
+      const d = makePlugin(user, 'Linked', {})
+      symlinkSync(d, join(d, 'loop'), 'junction')
+      makePlugin(user, 'Neighbour', {})
+      const r = await discover(null, user)
+      expect(r.map((p) => [p.Name, p.Status])).toEqual([
+        ['Linked', 'ok'],
+        ['Neighbour', 'ok'],
+      ])
+    })
+
+    it('missing folders give no plugins', async () => {
+      expect(await discover(join(root, 'nope1'), join(root, 'nope2'))).toEqual([])
     })
   })
 })

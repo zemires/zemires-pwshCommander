@@ -1,4 +1,4 @@
-import type { Entry, FileHead, JobInfo, LastError, ListFormat, ListItem, OverwriteEvent, PcKeysDef, ProgressBar, PsColors } from '@shared/protocol'
+import type { DialogEvent, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -6,6 +6,7 @@ import type { PanelHistory } from '@shared/ipc'
 import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
 import type { AgentView, Focus } from '../lib/agent'
+import type { ToolbarIcon } from '../lib/toolbar'
 
 export type Side = 'left' | 'right'
 export const other = (s: Side): Side => (s === 'left' ? 'right' : 'left')
@@ -16,6 +17,12 @@ export interface Panel {
   parent: string | null
   /** The zip file when the panel shows a folder inside an archive (provider "Archive"), else ''. */
   archive: string
+  /** A plugin drive's name, operations and refresh interval (Register-PcDrive), else null. */
+  pcDrive: PcDriveInfo | null
+  /** Plugin columns (Register-PcColumn) of the normal view, after Ext. */
+  columns: PluginColumn[]
+  /** Some of their cells were not computed (too many items, or too slow). */
+  columnsCut: boolean
   raw: Entry[]
   /** Sorted and filtered; includes the ".." row first when there is a parent. */
   entries: Entry[]
@@ -44,6 +51,8 @@ export type PanelView = 'normal' | 'format'
 export interface MenuItem {
   label: string
   hint?: string
+  /** An icon left of the label (the drive menu: a plugin drive's -Icon). */
+  icon?: ToolbarIcon
   run: () => void
 }
 
@@ -75,6 +84,8 @@ export type Dialog =
     }
   /** An operation waits: overwrite this existing item? (Overwrite / Skip / Overwrite all / Skip all / Cancel) */
   | { kind: 'overwrite'; title: string; ask: OverwriteAsk }
+  /** A plugin's form (Show-PcDialog). */
+  | { kind: 'form'; title: string; form: FormAsk }
   | { kind: 'menu'; title: string; items: MenuItem[]; filter: boolean }
   | {
       kind: 'viewer'
@@ -97,6 +108,14 @@ export type Dialog =
       options: FindOptions
       onSubmit: (o: FindOptions, onlySelected: boolean) => void
     }
+
+/** A plugin's form and the session (terminal tab) that showed it: its preview and OK go there. */
+export interface FormAsk {
+  session: number
+  e: DialogEvent
+  /** What the form shows now, kept so it comes back with them when another dialog covered it. */
+  values?: PcDialogValues
+}
 
 /** An overwrite question and the session (terminal tab) whose command or job asks it. */
 export interface OverwriteAsk {
@@ -130,10 +149,11 @@ export interface State {
   progress: ProgressBar[]
   /** What keys.ps1 defined (null until it has loaded). */
   keysDef: PcKeysDef | null
+  /** The plugins the active session found and which loaded (Settings → Plugins). */
+  plugins: PluginInfo[]
   /** PSReadLine's token colours in the active session (null until it sent them): code highlighting uses them. */
   psColors: PsColors | null
   /** chord → Set-PcKey -Title, for the F-key bar. */
-  keyTitles: ReadonlyMap<string, string>
   /** The open item context menu (right click, Shift+F10). */
   contextMenu: ContextMenuState | null
   /** The elevated helper (Invoke-PcAdmin) is running: commands run as administrator without a UAC prompt. */
@@ -169,9 +189,15 @@ export interface SessionInfo {
   lastError: LastError | null
   /** The agent was asked about lastError already (the terminal's chip hides until the next error). */
   errorAsked: boolean
+  /** The plugins this session loaded (its last `plugins` event). */
+  plugins: PluginInfo[]
+  /** keys.ps1 and the plugins were reloaded in another session since this one loaded them: reload on activation. */
+  keysStale: boolean
+  /** The tab's title (New-PcSession -Title); '' shows its location. */
+  title: string
 }
 
-export type Mirrored = Pick<SessionInfo, 'ready' | 'busy' | 'psVersion' | 'admin' | 'jobs' | 'progress'>
+export type Mirrored = Pick<SessionInfo, 'ready' | 'busy' | 'psVersion' | 'admin' | 'jobs' | 'progress' | 'plugins'>
 
 export const mirrored = (s: Mirrored): Mirrored => ({
   ready: s.ready,
@@ -180,9 +206,18 @@ export const mirrored = (s: Mirrored): Mirrored => ({
   admin: s.admin,
   jobs: s.jobs,
   progress: s.progress,
+  plugins: s.plugins,
 })
 
-export const newSessionInfo = (key: number, id: number, location = ''): SessionInfo => ({
+/**
+ * After keys.ps1 and the plugins were reloaded in the active session: the others are stale. Only the active session
+ * serves listings and commands, so each one reloads when it becomes active (switchSession).
+ */
+export const keysReloaded = (sessions: SessionInfo[], activeId: number): SessionInfo[] =>
+  sessions.map((s) => ({ ...s, keysStale: s.id !== activeId }))
+
+export const newSessionInfo = (key: number, id: number, location = '', title = ''): SessionInfo => ({
+  title,
   key,
   id,
   location,
@@ -194,6 +229,8 @@ export const newSessionInfo = (key: number, id: number, location = ''): SessionI
   progress: [],
   lastError: null,
   errorAsked: false,
+  plugins: [],
+  keysStale: false,
 })
 
 /** A Show-PcList popup: items from anywhere, with the panel's commands on their full paths. */
@@ -207,6 +244,8 @@ export interface ListPopup {
   selected: ReadonlySet<number>
   /** The text search that found the items (Alt+F7): the viewer's find box starts with it. */
   find?: string
+  /** Show-PcList -Actions: keys for this list, by normalized chord, before the keymap. */
+  actions: Map<string, ListAction>
 }
 
 export interface ContextMenuItem {
@@ -228,6 +267,9 @@ export const emptyPanel = (): Panel => ({
   provider: '',
   parent: null,
   archive: '',
+  pcDrive: null,
+  columns: [],
+  columnsCut: false,
   raw: [],
   entries: [],
   cursor: 0,

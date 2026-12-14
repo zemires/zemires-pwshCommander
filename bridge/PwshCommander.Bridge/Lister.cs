@@ -13,8 +13,6 @@ namespace PwshCommander.Bridge;
 /// </summary>
 internal sealed class Lister : IDisposable
 {
-    private readonly RunspacePool _pool;
-
     private const string ListScript = """
         param($p)
         # A bare server (\\server) is its folder on the Network drive: its shares.
@@ -32,17 +30,20 @@ internal sealed class Lister : IDisposable
             elseif ($r.Provider.Name -eq 'Network' -and $path -match '^Network:\\[^\\]+\\?$') { 'Network:\' }
             else { Split-Path -Path $path -Parent }
         $items = @(Microsoft.PowerShell.Management\Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue -ErrorVariable gciErr)
+        # A plugin drive whose -List failed: its message, rather than an empty folder.
+        if ($r.Provider.Name -eq 'PcScript' -and $items.Count -eq 0 -and $gciErr.Count -gt 0) { throw $gciErr[0] }
         [pscustomobject]@{
             Path     = $path
             Provider = $r.Provider.Name
             Parent   = $parent
             Items    = $items
             Errors   = $gciErr.Count
+            Drive    = $(if ($r.Provider.Name -eq 'PcScript') { $r.Drive })
         }
         """;
 
     private const string DrivesScript = """
-        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias','Network' } |
+        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias','Network','PcScript' } |
             ForEach-Object {
                 [pscustomobject]@{
                     name = $_.Name; root = $_.Root; provider = $_.Provider.Name
@@ -50,23 +51,157 @@ internal sealed class Lister : IDisposable
                     free = if ($_.Provider.Name -eq 'FileSystem') { [long]$_.Free } else { $null }
                     used = if ($_.Provider.Name -eq 'FileSystem') { [long]$_.Used } else { $null }
                     description = $_.Description
+                    icon = if ($_.Provider.Name -eq 'PcScript') { $_.Icon } else { $null }
                 }
             }
         """;
 
+    private readonly InitialSessionState _iss;
+    private readonly object _poolLock = new();
+    private readonly object _openLock = new();
+    /// <summary>Null until the plugins are known (<see cref="Ready"/>): the first pool loads them.</summary>
+    private Pool? _current;
+    private readonly ManualResetEventSlim _ready = new(false);
+    /// <summary>How long a request waits for the plugins before a pool opens without them (init.ps1 failed early).</summary>
+    private static readonly TimeSpan WaitForPlugins = TimeSpan.FromSeconds(15);
+
+    /// <summary>A runspace pool and the number of requests using it, so a replaced pool closes once they end.</summary>
+    private sealed class Pool(RunspacePool runspaces)
+    {
+        public readonly RunspacePool Runspaces = runspaces;
+        public int Users;
+        public bool Retired;
+    }
+
     public Lister()
+    {
+        var iss = NewSessionState();
+        // Each runspace loads the plugins the main session loaded (Plugins.Current): pool.ps1 never throws.
+        var pool = Path.Combine(Path.GetDirectoryName(typeof(Lister).Assembly.Location)!, "pool.ps1");
+        if (File.Exists(pool)) iss.StartupScripts.Add(pool);
+        _iss = iss;
+    }
+
+    /// <summary>A listing runspace's session state, without its startup script (Test-PcPlugin uses it too).</summary>
+    internal static InitialSessionState NewSessionState()
     {
         var iss = InitialSessionState.CreateDefault2();
         iss.ExecutionPolicy = ExecutionPolicy.Bypass;
         iss.ThreadOptions = PSThreadOptions.ReuseThread;
         // The main session gets it by importing the bridge module (init.ps1); the pool lists it too.
         iss.Providers.Add(new SessionStateProviderEntry(NetworkProvider.ProviderName, typeof(NetworkProvider), null));
+        // Plugin drives (Register-PcDrive): each runspace registers its own when it loads the plugins.
+        iss.Providers.Add(new SessionStateProviderEntry(ScriptDriveProvider.ProviderName, typeof(ScriptDriveProvider), null));
         // The module's cmdlets (Find-PcItem for the agent's find, and their syntax and help).
         foreach (var (name, type) in AgentOps.Cmdlets()) iss.Commands.Add(new SessionStateCmdletEntry(name, type, null));
-        _pool = RunspaceFactory.CreateRunspacePool(iss);
-        _pool.SetMinRunspaces(1);
-        _pool.SetMaxRunspaces(4);
-        _pool.Open();
+        return iss;
+    }
+
+    /// <summary>
+    /// The plugins are known (Plugins.Publish, nothing changed): opens the first pool if there is none, and lets
+    /// the requests waiting for it go. Requests before this wait, so a panel restored to a plugin drive lists.
+    /// </summary>
+    public void Ready()
+    {
+        EnsurePool();
+        _ready.Set();
+    }
+
+    private void EnsurePool()
+    {
+        lock (_poolLock) if (_current is not null) return;
+        lock (_openLock)
+        {
+            lock (_poolLock) if (_current is not null) return;
+            var p = Open();
+            lock (_poolLock) _current = p;
+        }
+    }
+
+    private Pool Open()
+    {
+        var p = RunspaceFactory.CreateRunspacePool(_iss);
+        p.SetMinRunspaces(1);
+        p.SetMaxRunspaces(4);
+        p.Open();
+        return new Pool(p);
+    }
+
+    /// <summary>A new pool is coming (the plugins changed): requests wait for it (see <see cref="Take"/>).</summary>
+    public void Reloading() => _ready.Reset();
+
+    /// <summary>
+    /// A new pool, whose runspaces load the plugins as they are now. Requests already running finish in the old
+    /// pool, which closes after the last of them.
+    /// </summary>
+    public void Reload()
+    {
+        Pool? old = null;
+        // Whatever happens, requests waiting for the plugins go on (with the pool there is, or a new one).
+        try
+        {
+            lock (_openLock)
+            {
+                var fresh = Open();
+                lock (_poolLock)
+                {
+                    old = _current;
+                    _current = fresh;
+                    if (old is not null)
+                    {
+                        old.Retired = true;
+                        if (old.Users > 0) old = null;
+                    }
+                }
+            }
+        }
+        finally { _ready.Set(); }
+        old?.Runspaces.Dispose();
+    }
+
+    /// <summary>
+    /// Like <see cref="Take"/>, but waits for the plugins at most <paramref name="wait"/>: false when they are
+    /// still loading (a reload in progress).
+    /// </summary>
+    private bool TryTake(TimeSpan wait, out Lease lease)
+    {
+        lease = default;
+        if (!_ready.IsSet && !_ready.Wait(wait)) return false;
+        lease = Take();
+        return true;
+    }
+    /// <summary>
+    /// The current pool, counted as in use until the returned scope is disposed. Waits for the plugins first
+    /// (see <see cref="Ready"/>); a replaced pool goes on serving until its successor is installed.
+    /// </summary>
+    private Lease Take()
+    {
+        // The plugins never arrived (init.ps1 stopped early, Ctrl+C in startup.ps1): stop waiting for them, once.
+        if (!_ready.IsSet && !_ready.Wait(WaitForPlugins)) _ready.Set();
+        for (;;)
+        {
+            lock (_poolLock)
+            {
+                if (_current is { } p)
+                {
+                    p.Users++;
+                    return new Lease(this, p);
+                }
+            }
+            EnsurePool();
+        }
+    }
+
+    private readonly struct Lease(Lister owner, Pool pool) : IDisposable
+    {
+        public RunspacePool Runspaces => pool.Runspaces;
+
+        public void Dispose()
+        {
+            bool close;
+            lock (owner._poolLock) close = --pool.Users == 0 && pool.Retired;
+            if (close) pool.Runspaces.Dispose();
+        }
     }
 
     public void WarmUp()
@@ -78,17 +213,18 @@ internal sealed class Lister : IDisposable
     /// Runs whatever <paramref name="build"/> adds, in the pool; throws the first error when there is no output.
     /// Past <paramref name="timeout"/> the pipeline is stopped, so it gives its runspace back to the listings.
     /// </summary>
-    internal Collection<PSObject> Invoke(Action<PowerShell> build, TimeSpan timeout)
+    internal Collection<PSObject> Invoke(Action<PowerShell> build, TimeSpan timeout, string? stopped = null)
     {
+        using var lease = Take();
         using var ps = PowerShell.Create();
-        ps.RunspacePool = _pool;
+        ps.RunspacePool = lease.Runspaces;
         build(ps);
         var output = new PSDataCollection<PSObject>();
         var run = ps.BeginInvoke<PSObject, PSObject>(null, output);
         if (!run.AsyncWaitHandle.WaitOne(timeout))
         {
             ps.Stop();
-            throw new TimeoutException($"The search was stopped after {timeout.TotalSeconds:0.#} s: narrow it (folders, names, depth).");
+            throw new TimeoutException(stopped ?? $"The search was stopped after {timeout.TotalSeconds:0.#} s: narrow it (folders, names, depth).");
         }
         ps.EndInvoke(run);
         var result = new Collection<PSObject>(output.ToList());
@@ -99,8 +235,9 @@ internal sealed class Lister : IDisposable
 
     private Collection<PSObject> Run(string script, params object[] args)
     {
+        using var lease = Take();
         using var ps = PowerShell.Create();
-        ps.RunspacePool = _pool;
+        ps.RunspacePool = lease.Runspaces;
         ps.AddScript(script);
         foreach (var a in args) ps.AddArgument(a);
         var result = ps.Invoke();
@@ -143,17 +280,126 @@ internal sealed class Lister : IDisposable
             catch (Exception ex) { fmt = new { view = "", type = "", columns = Array.Empty<object>(), error = ex.Message }; }
         }
         var parent = Str(r.Properties["Parent"].Value);
+        var listPath = Str(r.Properties["Path"].Value) ?? path;
+        var provider = Str(r.Properties["Provider"].Value) ?? "";
+        // Plugin columns (Register-PcColumn) of the normal view.
+        List<object>? columns = null;
+        var cut = false;
+        var defs = format || entries.Count == 0 ? [] : PcColumns.For(provider, listPath);
+        if (defs.Count > 0) (columns, cut) = Columns(provider + "|" + listPath, defs, entries, mapped);
         return new
         {
-            path = Str(r.Properties["Path"].Value) ?? path,
-            provider = Str(r.Properties["Provider"].Value) ?? "",
+            path = listPath,
+            provider,
             parent = string.IsNullOrEmpty(parent) ? null : parent,
             errors = Convert.ToInt32(r.Properties["Errors"].Value),
             items = entries,
             format = fmt,
+            columns,
+            columnsCut = cut,
+            pcDrive = (r.Properties["Drive"].Value is PSObject { BaseObject: PcDriveInfo pd } ? pd : r.Properties["Drive"].Value as PcDriveInfo)?.Describe(),
         };
     }
 
+    /// <summary>
+    /// Computes the plugin columns' cells in the pool, within <see cref="PcColumns.Budget"/> and for at most
+    /// <see cref="PcColumns.MaxItems"/> items; every entry gets a cell per column ('' where none was computed).
+    /// </summary>
+    private (List<object> columns, bool cut) Columns(string key, IReadOnlyList<PcColumnDef> defs, List<Entry> entries, List<PSObject> items)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var cells = new string[entries.Count][];
+        var errors = new string?[defs.Count];
+        var cut = entries.Count > PcColumns.MaxItems;
+        // Rows that arrive after the listing returned (a stopping pipeline) are dropped.
+        var done = false;
+        var output = new PSDataCollection<PSObject>();
+        output.DataAdded += (_, a) =>
+        {
+            var o = output[a.Index];
+            lock (cells)
+            {
+                if (done) return;
+                if (o.Properties["I"]?.Value is int i && i >= 0 && i < cells.Length && o.Properties["V"]?.Value is { } v)
+                {
+                    var vals = (v is PSObject pv ? pv.BaseObject : v) as object?[] ?? [];
+                    cells[i] = defs.Select((_, c) => c < vals.Length ? PcColumns.Cell(vals[c]) : "").ToArray();
+                }
+                else if (o.Properties["C"]?.Value is int c && c >= 0 && c < errors.Length)
+                    errors[c] = PcColumns.Cell(o.Properties["E"]?.Value);
+            }
+        };
+        // A folder whose previous run still blocks (a value PowerShell cannot stop) gets no second one, so such
+        // values cannot take every runspace of the pool.
+        if (!ColumnRuns.TryAdd(key, 0)) cut = true;
+        else
+        {
+            PowerShell? ps = null;
+            Lease? lease = null;
+            var handedOff = false;
+            try
+            {
+                // The wait for the pool (a reload in progress) counts against the budget too.
+                if (TryTake(PcColumns.Budget, out var l))
+                {
+                    lease = l;
+                    ps = PowerShell.Create();
+                    ps.RunspacePool = l.Runspaces;
+                    ps.AddScript(PcColumns.Script).AddArgument(items.ToArray()).AddArgument(defs.Select(d => d.Script).ToArray()).AddArgument(PcColumns.MaxItems);
+                    var run = ps.BeginInvoke<PSObject, PSObject>(null, output);
+                    var left = PcColumns.Budget - clock.Elapsed;
+                    if (!run.AsyncWaitHandle.WaitOne(left > TimeSpan.Zero ? left : TimeSpan.Zero))
+                    {
+                        cut = true;
+                        // Stop without waiting: a blocking .NET call ends when it ends. The runspace (and the folder's
+                        // slot) is given back then.
+                        var (p, held) = (ps, l);
+                        p.BeginStop(_ =>
+                        {
+                            try { p.Dispose(); } catch { /* stopping */ }
+                            held.Dispose();
+                            ColumnRuns.TryRemove(key, out byte _);
+                        }, null);
+                        handedOff = true;
+                    }
+                    else ps.EndInvoke(run);
+                }
+                else cut = true;
+            }
+            catch (Exception ex)
+            {
+                // The columns failed as a whole: the listing still comes back, with their message.
+                lock (cells) for (var c = 0; c < errors.Length; c++) errors[c] ??= ex.Message;
+            }
+            finally
+            {
+                if (!handedOff)
+                {
+                    ps?.Dispose();
+                    lease?.Dispose();
+                    ColumnRuns.TryRemove(key, out _);
+                }
+            }
+        }
+        string[][] got;
+        string?[] errs;
+        lock (cells)
+        {
+            done = true;
+            got = (string[][])cells.Clone();
+            errs = (string?[])errors.Clone();
+        }
+        var empty = new string[defs.Count];
+        Array.Fill(empty, "");
+        for (var i = 0; i < entries.Count; i++) entries[i] = entries[i] with { c = got[i] ?? empty };
+        var columns = defs.Select((d, c) => errs[c] is { } e
+            ? (object)new { name = d.Name, width = d.Width, align = d.Align, error = e }
+            : new { name = d.Name, width = d.Width, align = d.Align }).ToList();
+        return (columns, cut || got.Any(x => x is null));
+    }
+
+    /// <summary>Folders (provider|path) whose plugin columns are being computed.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> ColumnRuns = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Pipeline output arrives wrapped in PSObject; unwrap before casting.</summary>
     private static string? Str(object? o) => (o is PSObject p ? p.BaseObject : o) as string;
 
@@ -175,7 +421,20 @@ internal sealed class Lister : IDisposable
             ?? (pso.BaseObject is DictionaryEntry de ? de.Key?.ToString() : pso.Properties["Name"]?.Value as string);
         if (string.IsNullOrEmpty(name)) return null;
         var container = pso.Properties["PSIsContainer"]?.Value is true;
-        return new Entry(name, container, -1, 0, "");
+        // Items that carry a size and a date (a plugin drive's, typically) show them.
+        var size = !container && Unwrap(pso.Properties["Length"]?.Value) is IConvertible n and not string and not bool
+            ? SafeLong(n) : -1;
+        var date = Unwrap(pso.Properties["LastWriteTime"]?.Value) is DateTime dt
+            ? new DateTimeOffset(dt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(dt, DateTimeKind.Local) : dt).ToUnixTimeMilliseconds() : 0;
+        return new Entry(name, container, size, date, "");
+    }
+
+    private static object? Unwrap(object? o) => o is PSObject p ? p.BaseObject : o;
+
+    private static long SafeLong(IConvertible n)
+    {
+        try { return n.ToInt64(System.Globalization.CultureInfo.InvariantCulture); }
+        catch { return -1; }
     }
 
     private static string AttrString(FileAttributes a)
@@ -259,10 +518,15 @@ internal sealed class Lister : IDisposable
         return new { size, files, dirs };
     }
 
-    public void Dispose() => _pool.Dispose();
+    public void Dispose()
+    {
+        lock (_poolLock) _current?.Runspaces.Dispose();
+    }
 }
 
 /// <summary>A panel item. <c>f</c>: its cells in the PowerShell format view, only when that view was asked for.</summary>
 internal sealed record Entry(string n, bool d, long s, long m, string a,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string[]? f = null);
+    string[]? f = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string[]? c = null);

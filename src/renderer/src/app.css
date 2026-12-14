@@ -246,9 +246,14 @@ html, body, #root {
 .c-fmt { font-variant-numeric: tabular-nums; }
 .c-fmt.a-right { text-align: right; }
 .c-fmt.a-center { text-align: center; }
-.panel-col.fmt-col { cursor: default; }
-.panel-col.fmt-col:hover { color: inherit; }
+.panel-col.fmt-col, .panel-col.plugin-col { cursor: default; }
+.panel-col.fmt-col:hover, .panel-col.plugin-col:hover { color: inherit; }
 .panel-col.fmt-col.a-right { justify-content: flex-end; }
+/* Plugin columns (Register-PcColumn), after Ext. A column whose value failed has a muted header (its title says why). */
+.c-plugin { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.c-plugin.a-right { text-align: right; }
+.panel-col.plugin-col.a-right { justify-content: flex-end; }
+.panel-col.plugin-col.has-error { color: var(--text-faint); text-decoration: line-through; }
 .panel-col.fmt-col.a-center { justify-content: center; }
 
 .row.is-cursor { box-shadow: inset 0 0 0 1px var(--border-strong); }
@@ -894,6 +899,8 @@ kbd {
   font-size: var(--fs-caption);
   color: var(--text-muted);
 }
+/* Show-PcList -Actions: the list's own keys, first and brighter. */
+.list-foot-action { color: var(--text-strong); }
 .list-foot kbd { font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin-right: 4px; }
 
 /* The elevated helper runs: commands typed as Invoke-PcAdmin run as administrator without a UAC prompt. */
@@ -1028,6 +1035,9 @@ kbd {
 .agent-github-code { font-family: var(--font-mono); font-size: 1.1em; letter-spacing: 0.08em; color: var(--accent); user-select: all; }
 .agent-test { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .agent-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.plugin-row { display: flex; flex-direction: column; gap: 2px; }
+.plugin-row .settings-hint { padding-left: calc(16px + var(--sp-2)); overflow-wrap: anywhere; }
+.plugin-name { color: var(--text-strong); }
 .checkbox { width: 16px; height: 16px; accent-color: var(--accent); justify-self: start; }
 
 .topbar-button {
@@ -1174,6 +1184,10 @@ kbd {
 }
 .menu-list li.is-current { background: rgba(0, 182, 241, 0.16); color: var(--text-strong); }
 .menu-list li kbd { color: var(--text-muted); }
+.menu-list li .menu-label { flex: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.menu-list li .menu-icon { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 12px; line-height: 1; }
+.menu-list li .menu-icon svg { width: 14px; height: 14px; }
+.menu-list li.is-current .menu-icon { color: var(--accent); }
 .menu-list li.is-current kbd { color: var(--accent); }
 .menu-empty { color: var(--text-muted); cursor: default; }
 
@@ -1185,6 +1199,32 @@ kbd {
 .find-check.is-disabled { color: var(--text-faint); }
 .find-depth { height: 28px; width: auto; flex: 1; }
 .find code { font: var(--text-code-inline); color: var(--text-accent); }
+
+.dialog-form { width: min(760px, 94vw); }
+.pcform { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; }
+.pcform-fields { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pcform-row, .pcform-check { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: var(--sp-3); font-size: var(--fs-small); color: var(--text-muted); }
+.pcform-row:has(textarea) { align-items: start; }
+.pcform-check-box { display: flex; align-items: center; gap: var(--sp-2); color: var(--text-body); }
+.pcform-multiline { resize: vertical; min-height: 4.5em; font: var(--text-code-block); }
+.pcform-path { display: flex; gap: var(--sp-2); }
+.pcform-path .input { flex: 1; min-width: 0; }
+.pcform .input.is-invalid { border-color: var(--status-crit); }
+.pcform-preview {
+  min-height: 3em;
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  transition: opacity 120ms;
+}
+.pcform-preview.is-busy { opacity: 0.6; }
+.pcform-preview table { width: 100%; border-collapse: collapse; font: var(--text-code-block); }
+.pcform-preview th { position: sticky; top: 0; background: var(--surface-card); text-align: left; font-weight: 600; color: var(--text-muted); }
+.pcform-preview th, .pcform-preview td { padding: 2px var(--sp-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
+.pcform-preview tbody tr:nth-child(even) { background: color-mix(in srgb, var(--text-body) 4%, transparent); }
+.pcform-error, .pcform-empty, .pcform-more { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-small); color: var(--text-muted); }
+.pcform-error { color: var(--status-crit); white-space: pre-wrap; }
 
 .dialog-about { width: min(460px, 92vw); }
 .about { display: flex; flex-direction: column; gap: var(--sp-3); }

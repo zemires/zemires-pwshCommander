@@ -110,6 +110,13 @@ export function ListPopup(): React.JSX.Element | null {
       store.listGoTo()
       return
     }
+    // The list's own keys (Show-PcList -Actions) come before the keymap.
+    const own = s.list?.actions.get(c)
+    if (own) {
+      ev.preventDefault()
+      store.listRunAction(own)
+      return
+    }
     const action = store.keymap.get(c)
     if ((action && store.listAction(action)) || (FALLBACK[c] && store.listAction(FALLBACK[c]))) ev.preventDefault()
   }
@@ -179,6 +186,11 @@ export function ListPopup(): React.JSX.Element | null {
           )}
         </div>
         <footer className="list-foot">
+          {[...l.actions].map(([chord, a]) => (
+            <span key={chord} className="list-foot-action">
+              <kbd>{chord}</kbd> {a.title}
+            </span>
+          ))}
           <span><kbd>{hint('open', 'Enter')}</kbd> open</span>
           <span><kbd>Ctrl+Enter</kbd> go to file</span>
           <span><kbd>{hint('view', 'F3')}</kbd> view</span>
@@ -241,7 +253,9 @@ function Row({ index, item: it, provider, format, folder, columns, icons, top, i
         ev.preventDefault()
         const l = store.get().list
         if (l && !l.selected.has(index)) store.setList({ cursor: index, selected: new Set() })
-        void store.listShellMenu(ev.clientX, ev.clientY, ev.shiftKey)
+        // A list with actions shows them (and the Windows menu as an entry); Shift+right click is the Windows menu.
+        if (l && l.actions.size > 0 && !ev.shiftKey) store.listActionsMenu(ev.clientX, ev.clientY)
+        else void store.listShellMenu(ev.clientX, ev.clientY, ev.shiftKey)
       }}
     >
       {icon !== null && (icon ? <img className="c-icon" src={icon} alt="" draggable={false} /> : <span className="c-icon" />)}

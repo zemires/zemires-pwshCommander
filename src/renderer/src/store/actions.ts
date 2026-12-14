@@ -5,6 +5,8 @@ import type { PcBinding } from '@shared/protocol'
 import { TOOLBAR_STYLES, type ToolbarStyle } from '@shared/config'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
+import { driveOpBlocked } from '../lib/scriptDrive'
+import { commandFor, commandsFor } from '../lib/scope'
 import { type MenuItem, other } from './types'
 import type { Store } from './index'
 
@@ -61,6 +63,8 @@ export const ACTION_TITLES: Record<string, string> = {
   editKeys: 'Edit key mappings and menu (keys.ps1)',
   viewDefaultKeys: 'View default key mappings and menu',
   reloadKeys: 'Reload key mappings and menu',
+  reloadPlugins: 'Reload plugins',
+  openPlugins: 'Open plugins folder',
   openConfig: 'Open config.json',
   root: 'Go to root',
   adminRun: 'Run as administrator… (Invoke-PcAdmin)',
@@ -77,6 +81,7 @@ export const ACTION_TITLES: Record<string, string> = {
   agentNewChat: 'Agent: new conversation',
   agentExplainError: 'Agent: explain the last error',
   agentSettings: 'Agent: settings (providers, keys, model)',
+  pluginSettings: 'Plugins: settings (enable, disable)',
   editAgentInstructions: 'Agent: edit my instructions (agent.md)',
   viewAgentInstructions: 'Agent: view default instructions',
 }
@@ -166,6 +171,7 @@ export function createActions(s: Store): Record<string, () => void> {
       const e = s.cursorEntry()
       if (!e || e === UP || e.d) return
       if (s.panel().provider === 'Archive') return s.flash('Files inside an archive cannot be edited: copy them out first (F5)')
+      if (s.panel().pcDrive) return s.flash(`${s.panel().pcDrive?.name}: items of a plugin drive cannot be edited`)
       const c = s.state.config
       s.run(ps.editCmd(c.editor, joinPath(s.panel().path, e.n)), { terminal: c.editorInTerminal })
     },
@@ -177,6 +183,8 @@ export function createActions(s: Store): Record<string, () => void> {
     delete: () => s.remove(s.permanentDelete(false)),
     deletePermanent: () => s.remove(s.permanentDelete(true)),
     mkdir: () => {
+      const blocked = driveOpBlocked(s.panel().pcDrive, 'newItem')
+      if (blocked) return s.flash(blocked)
       const side = s.state.active
       s.openDialog({
         kind: 'input',
@@ -196,6 +204,8 @@ export function createActions(s: Store): Record<string, () => void> {
     rename: () => {
       const e = s.cursorEntry()
       if (!e || e === UP) return
+      const blocked = driveOpBlocked(s.panel().pcDrive, 'rename')
+      if (blocked) return s.flash(blocked)
       s.setPanel(s.state.active, { renaming: true })
     },
     find: () => s.find(),
@@ -275,7 +285,10 @@ export function createActions(s: Store): Record<string, () => void> {
       if (p) s.viewPath(p, 'FileSystem', -1)
       else s.flash('The default keys.ps1 has not loaded yet')
     },
-    reloadKeys: () => void s.run('. $__pcLoadKeys', { kind: 'silent' }),
+    // Both reload keys.ps1 and the plugins, with the disabled plugins of the current config.
+    reloadKeys: () => s.reloadKeys(),
+    reloadPlugins: () => s.reloadKeys(),
+    openPlugins: () => void window.pc.openPlugins(),
     adminRun: () => s.typeToTerminal('Invoke-PcAdmin {  }\x1b[D\x1b[D'),
     stopAdmin: () => void s.run('Stop-PcAdmin'),
     checkUpdate: () => void s.checkUpdate(),
@@ -289,6 +302,10 @@ export function createActions(s: Store): Record<string, () => void> {
     agentDockBottom: () => s.setAgentDock('bottom'),
     agentNewChat: () => s.agentReset(),
     agentExplainError: () => s.agentExplainError(),
+    pluginSettings: () => {
+      s.settingsTab = 'plugins'
+      s.openDialog({ kind: 'settings', title: 'Settings' })
+    },
     agentSettings: () => {
       s.settingsTab = 'agent'
       s.openDialog({ kind: 'settings', title: 'Settings' })
@@ -299,7 +316,7 @@ export function createActions(s: Store): Record<string, () => void> {
       const keyFor = keyHints(s.keymap)
       const scripted = [...s.keymap].filter(([, a]) => a.startsWith('ps:'))
       const items: MenuItem[] = [
-        ...(s.state.keysDef?.commands ?? []).map((c) => ({
+        ...commandsFor(s.state.keysDef?.commands ?? [], s.keyContext).map((c) => ({
           label: c.title || c.name,
           hint: keyFor.get(c.name) ?? (c.prompt ? 'agent prompt' : 'command'),
           run: () => s.runBinding(c),
@@ -353,15 +370,18 @@ export function dispatch(this: Store, action: string): void {
   }
   const fn = (this.actions as Record<string, (() => void) | undefined>)[action]
   if (fn) return fn()
-  const c = this.state.keysDef?.commands.find((x) => x.name === action)
+  const commands = this.state.keysDef?.commands ?? []
+  // A command defined for some panels (-Provider / -Path) runs its version for the active panel.
+  const c = commandFor(commands, action, this.keyContext)
   if (c) this.runBinding(c)
+  else if (commands.some((x) => x.name.toLowerCase() === action.toLowerCase())) this.flash(`${action}: not available here`)
   else this.flash(`Unknown action: ${action}`)
 }
 
 /** Whether an action is a keys.ps1 agent prompt: a -Prompt key ("ps:<n>") or an Add-PcPrompt name. */
 export function isPromptAction(this: Store, action: string): boolean {
   if (action.startsWith('ps:')) return !!this.keyScripts[Number(action.slice(3))]?.prompt
-  return !!this.state.keysDef?.commands.find((c) => c.name === action)?.prompt
+  return !!commandFor(this.state.keysDef?.commands ?? [], action, this.keyContext)?.prompt
 }
 
 /** A keys.ps1 binding: an action, PowerShell (typed in the terminal, or silent), or an agent prompt. */

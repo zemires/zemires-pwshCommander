@@ -8,5 +8,8 @@ test-results/
 *.log
 .DS_Store
 
+# Local issue copies (gh issue-sync)
+.issues/
+
 # Caskaydia Cove (design-system terminal font) is for local use only: not in the repository.
 src/renderer/src/design-system/fonts/CaskaydiaCove-*.woff2

@@ -17,11 +17,29 @@ public sealed class ShowPcListCommand : PSCmdlet
 
     [Parameter(Position = 0, ValueFromPipeline = true)]
     [AllowNull, AllowEmptyCollection]
-    public object[]? InputObject { get; set; }
+    // PSObject, not object: binding to object[] unwraps each item, and a PSCustomObject (a plugin drive's
+    // items) keeps its notes, PSPath included, only on its wrapper.
+    public PSObject[]? InputObject { get; set; }
 
     /// <summary>The popup's title.</summary>
     [Parameter]
     public string Title { get; set; } = "";
+
+    /// <summary>
+    /// Keys for this list only: @{ Key = 'Del'; Title = 'Recycle'; Command = { … } | 'actionId'; Drop = $true }.
+    /// A scriptblock is typed in the session with $sel/$selPaths = the list's targets; Drop takes them out of the
+    /// list when it succeeds. A string is a UI action id or a keys.ps1 command name.
+    /// </summary>
+    [Parameter]
+    public Hashtable[]? Actions { get; set; }
+
+    /// <summary>The keys DSL's chord check (__pcTestChord in dsl.ps1).</summary>
+    private static readonly System.Text.RegularExpressions.Regex Chord = new(
+        @"^(Ctrl\+)?(Alt\+)?(Shift\+)?(F([1-9]|1[0-9]|2[0-4])|[A-Z0-9]|Up|Down|Left|Right|PageUp|PageDown|Home|End|Enter|Esc|Tab|Space|Backspace|Ins|Del|ContextMenu|Num[-+*/]|[^\sA-Za-z0-9])$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>Keys the popup itself uses: close, and go to the item.</summary>
+    private static readonly string[] Reserved = ["Esc", "Ctrl+Enter"];
 
     private readonly List<PSObject> _items = new();
 
@@ -46,6 +64,8 @@ public sealed class ShowPcListCommand : PSCmdlet
 
     protected override void EndProcessing()
     {
+        // Checked first: a bad action is an error and shows nothing.
+        var actions = ListActions();
         var entries = new List<Entry>(_items.Count);
         var objects = new List<PSObject>(_items.Count);
         var paths = new List<string>(_items.Count);
@@ -85,16 +105,57 @@ public sealed class ShowPcListCommand : PSCmdlet
             var e = entries[i];
             items.Add(new { e.n, e.d, e.s, e.m, e.a, e.f, p = paths[i] });
         }
-        Engine.Send(new
+        var ev = new Dictionary<string, object?>
         {
-            t = "list",
-            title = Title.Length > 0 ? Title : $"{items.Count} items",
-            provider = listProvider,
-            items,
-            format,
-            formatted = format is not null || objects.Count == 0,
-        });
+            ["t"] = "list",
+            ["title"] = Title.Length > 0 ? Title : $"{items.Count} items",
+            ["provider"] = listProvider,
+            ["items"] = items,
+            ["format"] = format,
+            ["formatted"] = format is not null || objects.Count == 0,
+        };
+        if (actions.Count > 0) ev["actions"] = actions;
+        Engine.Send(ev);
     }
+
+    private List<Dictionary<string, object>> ListActions()
+    {
+        var list = new List<Dictionary<string, object>>();
+        var chords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < (Actions?.Length ?? 0); i++)
+        {
+            var h = new Hashtable(Actions![i], StringComparer.OrdinalIgnoreCase);
+            var what = $"action {i + 1}";
+            var key = Unwrap(h["Key"])?.ToString()?.Trim() ?? "";
+            if (key.Length == 0) Fail($"{what} has no Key.");
+            if (!Chord.IsMatch(key)) Fail($"{what}: '{key}' is not a key chord (examples: Del, F2, Ctrl+K, Alt+Left).");
+            if (Reserved.Contains(key, StringComparer.OrdinalIgnoreCase)) Fail($"{what}: '{key}' is used by the list (Esc closes it, Ctrl+Enter goes to the item).");
+            if (!chords.Add(key)) Fail($"{what}: the key '{key}' is used twice.");
+            var title = Unwrap(h["Title"])?.ToString()?.Trim() ?? "";
+            if (title.Length == 0) Fail($"{what} ({key}) has no Title.");
+            var a = new Dictionary<string, object> { ["chord"] = key, ["title"] = title };
+            switch (Unwrap(h["Command"]))
+            {
+                case ScriptBlock sb:
+                    a["script"] = sb.ToString();
+                    break;
+                case string s when s.Trim().Length > 0:
+                    a["action"] = s.Trim();
+                    break;
+                default:
+                    Fail($"{what} ({key}) has no Command (a scriptblock, or a UI action id or command name).");
+                    break;
+            }
+            a["drop"] = h["Drop"] is { } d && LanguagePrimitives.IsTrue(d);
+            list.Add(a);
+        }
+        return list;
+    }
+
+    private static object? Unwrap(object? o) => o is PSObject p ? p.BaseObject : o;
+
+    private void Fail(string message) =>
+        ThrowTerminatingError(new ErrorRecord(new ArgumentException("Show-PcList: " + message), "PcListAction", ErrorCategory.InvalidArgument, null));
 
     /// <summary>The path the app's commands use: file-system path, the virtual path of a zip entry, else PSPath.</summary>
     private static string PathOf(PSObject o, out string provider)
@@ -113,6 +174,8 @@ public sealed class ShowPcListCommand : PSCmdlet
         if (o.Properties["PSPath"]?.Value is string ps)
         {
             if (provider == "FileSystem") return ps[(ps.IndexOf("::", StringComparison.Ordinal) + 2)..];
+            // A plugin drive's item as the panels show it: Demo:\sub\file.
+            if (provider == ScriptDriveProvider.ProviderName) return Paths.Plain(ps);
             return ps;
         }
         return "";

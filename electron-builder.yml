@@ -33,6 +33,9 @@ extraResources:
   # The agent's shipped instructions (the user's own go in %APPDATA%\pwshCommander\agent.md).
   - from: resources/agent
     to: agent
+  # Shipped plugins (replaced on update; the user's own go in %APPDATA%\pwshCommander\plugins).
+  - from: resources/plugins
+    to: plugins
 
 # Native code cannot load from inside the asar archive.
 asarUnpack:

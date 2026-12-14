@@ -83,6 +83,9 @@ export async function load(
       provider: l.provider,
       parent: l.parent,
       archive: l.archive ?? '',
+      pcDrive: l.pcDrive ?? null,
+      columns: l.columns ?? [],
+      columnsCut: l.columnsCut ?? false,
       raw: l.items,
       entries,
       cursor,
@@ -96,6 +99,7 @@ export async function load(
       format: l.format ?? null,
       history: opts.historyIndex === undefined ? visit(p.history, l.path) : moveTo(p.history, opts.historyIndex, l.path),
     })
+    this.scheduleDriveRefresh(side)
     const drive = driveKey(l.path)
     if (drive) this.lastDirs.set(drive, l.path)
     if (side === this.state.active && opts.cd !== false) this.syncShell()
@@ -156,8 +160,25 @@ export function toggleView(this: Store, side: Side = this.state.active): void {
   void this.reload(side)
 }
 
+/**
+ * A panel on a plugin drive with -Refresh re-lists itself at that interval, keeping cursor and selection.
+ * The timer restarts after every listing, so a slow -List never stacks reloads; while the panel renames in
+ * place, the reload waits for the next tick.
+ */
+export function scheduleDriveRefresh(this: Store, side: Side): void {
+  const t = this.driveTimers[side]
+  if (t) clearTimeout(t)
+  this.driveTimers[side] = null
+  const ms = this.state[side].pcDrive?.refresh ?? 0
+  if (ms <= 0) return
+  this.driveTimers[side] = setTimeout(() => {
+    this.driveTimers[side] = null
+    if (this.state[side].renaming) return this.scheduleDriveRefresh(side)
+    void this.reload(side, { keepOnError: true })
+  }, ms)
+}
 /** Re-list keeping cursor and selection by name. Falls back to the nearest existing parent. */
-export async function reload(this: Store, side: Side): Promise<void> {
+export async function reload(this: Store, side: Side, opts: { keepOnError?: boolean } = {}): Promise<void> {
   const p = this.state[side]
   // A listing on its way is newer anyway; re-listing the old folder would cancel it (Select-PcItem's
   // go-to-folder races the prompt's reload).
@@ -182,11 +203,20 @@ export async function reload(this: Store, side: Side): Promise<void> {
       parent: l.parent,
       provider: l.provider,
       archive: l.archive ?? '',
+      pcDrive: l.pcDrive ?? null,
+      columns: l.columns ?? [],
+      columnsCut: l.columnsCut ?? false,
       dirSizes: keepExisting(cur.dirSizes, l.items),
       format: l.format ?? null,
     })
-  } catch {
+    this.scheduleDriveRefresh(side)
+  } catch (err) {
     if (token !== this.loadToken[side]) return
+    // A plugin drive's refresh tick: a passing failure (a network blip) must not move the panel.
+    if (opts.keepOnError) {
+      this.flash((err as Error).message)
+      return this.scheduleDriveRefresh(side)
+    }
     if (p.parent) void this.load(side, p.parent, { cd: side === this.state.active })
   }
 }
@@ -442,7 +472,7 @@ export function openContextMenu(this: Store, side: Side, index: number | undefin
   const targets = this.menuTargets(side, index)
   if (!targets || targets.length === 0) return
   const hints = keyHints(this.keymap)
-  const items = menuFor(this.state.keysDef?.menu ?? [], targets).map((m) =>
+  const items = menuFor(this.state.keysDef?.menu ?? [], targets, this.keyContext).map((m) =>
     m.separator
       ? { label: '', separator: true }
       : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => this.runBinding(m) },

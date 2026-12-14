@@ -12,7 +12,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 
 const api: PcApi = {
   start: (cols, rows) => ipcRenderer.invoke(IPC.start, cols, rows),
-  newSession: (cols, rows, cwd) => ipcRenderer.invoke(IPC.sessionNew, cols, rows, cwd),
+  newSession: (cols, rows, cwd, command) => ipcRenderer.invoke(IPC.sessionNew, cols, rows, cwd, command),
   closeSession: (id) => ipcRenderer.invoke(IPC.sessionClose, id),
   activateSession: (id) => ipcRenderer.send(IPC.sessionActivate, id),
   ptyWrite: (id, data) => ipcRenderer.send(IPC.ptyWrite, id, data),
@@ -30,9 +30,12 @@ const api: PcApi = {
   openUrl: (url) => ipcRenderer.invoke(IPC.openUrl, url),
   icons: (requests) => ipcRenderer.invoke(IPC.icons, requests),
   openKeys: () => ipcRenderer.invoke(IPC.openKeys),
+  openPlugins: () => ipcRenderer.invoke(IPC.openPlugins),
   shellMenu: (paths, x, y, extended, verb) => ipcRenderer.invoke(IPC.shellMenu, paths, x, y, extended, verb),
   startDrag: (paths) => ipcRenderer.send(IPC.startDrag, paths),
   overwriteAnswer: (id, ask, answer) => ipcRenderer.invoke(IPC.overwriteAnswer, id, ask, answer),
+  dialogRequest: (id, op, args) => ipcRenderer.invoke(IPC.dialogRequest, id, op, args),
+  browsePath: (folder, start) => ipcRenderer.invoke(IPC.browsePath, folder, start),
   pathForFile: (file) => webUtils.getPathForFile(file),
   updateState: () => ipcRenderer.invoke(IPC.updateState),
   checkUpdate: () => ipcRenderer.invoke(IPC.updateCheck),

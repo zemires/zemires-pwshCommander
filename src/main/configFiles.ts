@@ -39,6 +39,8 @@ export class ConfigFiles {
   readonly configPath: string
   readonly keysPath: string
   readonly sessionPath: string
+  /** The user's plugins folder (created only when opened from the app). */
+  readonly pluginsDir: string
   /** Where an old full copy of the default keys.ps1 was moved; told once, in the next session's terminal. */
   private keysMigrated: string | null = null
 
@@ -46,6 +48,7 @@ export class ConfigFiles {
     this.configPath = join(dir, 'config.json')
     this.keysPath = join(dir, 'keys.ps1')
     this.sessionPath = join(dir, 'session.json')
+    this.pluginsDir = join(dir, 'plugins')
   }
 
   /** The keys.ps1 migration to report (once): the backup's path, or undefined. */

@@ -19,6 +19,9 @@
 #   Add-PcPrompt <name> 'text' [-Edit]         named agent prompt: command palette, keys and menu can use it
 #   Add-PcMenuItem 'Title' <action|{ PowerShell }|-Prompt 'text'> [-Extension zip,7z] [-File] [-Directory]
 #   Add-PcMenuItem -Separator
+#   -Provider Registry,PcScript / -Path 'C:\Users\me\OneDrive','Proc:\'  on Set-PcKey, Add-PcCommand,
+#        Add-PcPrompt, Add-PcMenuItem and their Remove-: only in panels of that provider / in or below that
+#        folder (wildcards * ?), where they win over the same key, command or menu title without them
 #   Add-PcToolbarItem 'Title' <action|{ PowerShell }|-Prompt 'text'> [-Icon name] [-Tooltip 'text']
 #   Add-PcToolbarItem -Separator               toolbar in the title bar; Remove-PcToolbarItem <title>
 #
@@ -43,7 +46,7 @@
 #   deselectAll reread view edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
-#   contextMenu shellMenu properties reloadKeys editKeys viewDefaultKeys
+#   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 #   toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings editAgentInstructions viewAgentInstructions
 
 # ---------------------------------------------------------------- cursor and navigation

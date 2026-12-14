@@ -32,7 +32,18 @@ import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } fro
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { baseName, parentOf, planDrop } from './drop'
-import { sessionLabel, windowTitle } from './sessions'
+import { sessionLabel, tabTitle, windowTitle } from './sessions'
+import { listActionMap } from './listActions'
+import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
+import type { DriveInfo } from '@shared/protocol'
+import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from './scriptDrive'
+import { driveCopyCmd } from './ps'
+import { TOOLBAR_ICONS } from './toolbar'
+import type { PcCommand, PcScope } from '@shared/protocol'
+import { commandFor, commandsFor, type KeyContext, keyContextOf, sameScope, scopeMatches } from './scope'
+import { keymapFor } from './keys'
+import type { ListAction, PcDialogField, PcDialogFieldType } from '@shared/protocol'
+import { PreviewGate, formKey, initialValues, invalidNumber, numberValue } from './form'
 import { allKeys, clampCursor, invertSelection, moveTarget, selectRange, selectTo, toggleAt, type CursorModel } from './cursor'
 
 describe('drag and drop', () => {
@@ -894,5 +905,327 @@ describe('folder history (Alt+Left / Alt+Right)', () => {
       paths: ['C:\\'],
       index: 0,
     })
+  })
+})
+
+import { problemsFlash } from './keys'
+
+describe('problemsFlash', () => {
+  it('keeps the source an error names, else says keys.ps1', () => {
+    expect(problemsFlash(['plugin Broken (entry.ps1): boom (line 2)'])).toBe('plugin Broken (entry.ps1): boom (line 2)')
+    expect(problemsFlash(['keys.ps1: oops (line 1)', 'x'])).toBe('keys.ps1: oops (line 1) (+1 more, see the terminal)')
+    expect(problemsFlash(["unknown action 'nope' (F5)"])).toBe("keys.ps1: unknown action 'nope' (F5)")
+    expect(problemsFlash(['keys.ps1 (default): bad (line 3)'])).toBe('keys.ps1 (default): bad (line 3)')
+  })
+})
+
+describe('mergeConfig disabledPlugins', () => {
+  it('keeps disabledPlugins strings only', () => {
+    expect(mergeConfig(null).disabledPlugins).toEqual([])
+    expect(mergeConfig({ disabledPlugins: ['a', 3, null, 'b'] as unknown as string[] }).disabledPlugins).toEqual(['a', 'b'])
+    expect(mergeConfig({ disabledPlugins: 'a' as unknown as string[] }).disabledPlugins).toEqual([])
+  })
+})
+
+import { loadKeysCmd } from './ps'
+
+describe('scoped keys, commands and menu entries', () => {
+  const fs = (path: string): KeyContext => ({ provider: 'FileSystem', path })
+  const reg: KeyContext = { provider: 'Registry', path: 'HKCU:\\Software' }
+  const sc = (provider: string[], path: string[] = []): PcScope => ({ provider, path })
+
+  it('matches providers by name and paths as wildcards over the folder or a folder above it', () => {
+    expect(scopeMatches(undefined, reg)).toBe(true)
+    expect(scopeMatches(sc(['registry']), reg)).toBe(true)
+    expect(scopeMatches(sc(['FileSystem']), reg)).toBe(false)
+    const od = sc([], ['C:\\Users\\me\\OneDrive'])
+    expect(scopeMatches(od, fs('C:\\Users\\me\\OneDrive'))).toBe(true)
+    expect(scopeMatches(od, fs('c:\\users\\ME\\onedrive\\Docs\\x'))).toBe(true)
+    expect(scopeMatches(od, fs('C:\\Users\\me\\OneDrive2'))).toBe(false)
+    expect(scopeMatches(od, fs('C:\\Users\\me'))).toBe(false)
+    expect(scopeMatches(sc([], ['Bookmarks:\\']), { provider: 'PcScript', path: 'Bookmarks:\\Work' })).toBe(true)
+    expect(scopeMatches(sc([], ['Bookmarks:\\']), { provider: 'PcScript', path: 'Bookmarks:\\' })).toBe(true)
+    expect(scopeMatches(sc([], ['C:\\x\\*']), fs('C:\\x\\y\\z'))).toBe(true)
+    expect(scopeMatches(sc([], ['C:\\x\\*']), fs('C:\\x'))).toBe(false)
+    // A drive's root matches "Name:\*", as 'C:\' -like 'C:\*' does in PowerShell.
+    expect(scopeMatches(sc([], ['C:\\*']), fs('C:\\'))).toBe(true)
+    expect(scopeMatches(sc([], ['Proc:\\*']), { provider: 'PcScript', path: 'Proc:\\' })).toBe(true)
+    expect(scopeMatches(sc([], ['\\\\srv\\share\\*']), fs('\\\\srv\\share'))).toBe(true)
+    expect(scopeMatches(sc([], ['C:/a[1]/?']), fs('C:\\a[1]\\b\\c'))).toBe(true)
+    expect(scopeMatches(sc([], ['C:\\']), fs('C:\\a'))).toBe(true)
+    expect(scopeMatches(sc([], ['\\\\srv\\share']), fs('\\\\srv\\share\\d'))).toBe(true)
+    expect(scopeMatches(sc([], ['*\\OneDrive*']), fs('D:\\OneDrive - Work\\a'))).toBe(true)
+    // Both given: both must match.
+    expect(scopeMatches(sc(['Registry'], ['C:\\']), fs('C:\\a'))).toBe(false)
+    expect(scopeMatches(sc(['FileSystem'], ['C:\\']), fs('C:\\a'))).toBe(true)
+  })
+
+  it("takes the context from the active panel, or from the list popup's cursor item", () => {
+    const left = { provider: 'FileSystem', path: 'C:\\a' }
+    const right = { provider: 'Registry', path: 'HKCU:\\Software' }
+    expect(keyContextOf({ active: 'right', left, right, list: null })).toEqual({ provider: 'Registry', path: 'HKCU:\\Software' })
+    const list = { provider: 'PcScript', cursor: 1, items: [{ p: 'Demo:\\a' }, { p: 'Demo:\\sub\\b' }] }
+    expect(keyContextOf({ active: 'left', left, right, list })).toEqual({ provider: 'PcScript', path: 'Demo:\\sub' })
+    expect(keyContextOf({ active: 'left', left, right, list: { ...list, cursor: 0 } })).toEqual({ provider: 'PcScript', path: 'Demo:\\' })
+    expect(keyContextOf({ active: 'left', left, right, list: { provider: '', cursor: 0, items: [] } })).toEqual({ provider: '', path: '' })
+    expect(keyContextOf({ active: 'left', left, right, list: { provider: 'FileSystem', cursor: 0, items: [{ p: 'C:\\x.txt' }] } }).path).toBe('C:\\')
+    // Items of other providers carry their PSPath: the context is the drive-qualified folder, as in a panel.
+    const regItem = (p: string): KeyContext => keyContextOf({ active: 'left', left, right, list: { provider: 'Registry', cursor: 0, items: [{ p }] } })
+    expect(regItem('Microsoft.PowerShell.Core\\Registry::HKEY_CURRENT_USER\\Software\\X')).toEqual({ provider: 'Registry', path: 'HKCU:\\Software' })
+    expect(regItem('Microsoft.PowerShell.Core\\Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\X').path).toBe('HKLM:\\SOFTWARE')
+    expect(regItem('Microsoft.PowerShell.Core\\Registry::HKEY_CLASSES_ROOT\\.txt').path).toBe('Registry::HKEY_CLASSES_ROOT')
+    const one = (provider: string, p: string): string => keyContextOf({ active: 'left', left, right, list: { provider, cursor: 0, items: [{ p }] } }).path
+    expect(one('Certificate', 'Microsoft.PowerShell.Security\\Certificate::CurrentUser\\My\\ABC')).toBe('Cert:\\CurrentUser\\My')
+    expect(one('Environment', 'Microsoft.PowerShell.Core\\Environment::Path')).toBe('Env:\\')
+    expect(scopeMatches(sc([], ['HKCU:\\Software']), regItem('Microsoft.PowerShell.Core\\Registry::HKEY_CURRENT_USER\\Software\\X\\Y'))).toBe(true)
+  })
+
+  it('compares scopes case-insensitively and in any order', () => {
+    expect(sameScope(undefined, undefined)).toBe(true)
+    expect(sameScope(sc(['A', 'b']), sc(['B', 'a']))).toBe(true)
+    expect(sameScope(sc([], ['C:\\x\\']), sc([], ['c:/X']))).toBe(true)
+    expect(sameScope(sc(['A']), undefined)).toBe(false)
+  })
+
+  it('lets matching scoped keys win over unscoped ones, and keeps them out of other panels', () => {
+    const km = keymapFromDef([
+      { chord: 'F4', action: 'edit' },
+      { chord: 'F4', action: 'view', scope: sc(['Registry']), title: 'Look' },
+      { chord: 'Ctrl+K', script: 'kill', scope: sc(['PcScript'], ['Proc:\\']), title: 'Kill' },
+      { chord: 'F4', action: 'copy', scope: sc(['registry']) },
+    ])
+    const inReg = keymapFor(km, reg)
+    expect(inReg.map.get('F4')).toBe('copy')
+    expect(inReg.titles.get('F4')).toBeUndefined()
+    expect(inReg.map.get('Ctrl+K')).toBeUndefined()
+    const inProc = keymapFor(km, { provider: 'PcScript', path: 'Proc:\\1234' })
+    expect(inProc.map.get('F4')).toBe('edit')
+    expect(inProc.map.get('Ctrl+K')).toMatch(/^ps:/)
+    expect(inProc.titles.get('Ctrl+K')).toBe('Kill')
+    expect(keymapFor(km, fs('C:\\')).map.get('Ctrl+K')).toBeUndefined()
+  })
+
+  it('removes a key only within its own scope', () => {
+    const km = keymapFromDef([
+      { chord: 'F8', action: 'delete' },
+      { chord: 'F8', script: 'kill', scope: sc(['PcScript']) },
+      { chord: 'F8', remove: true },
+    ])
+    expect(keymapFor(km, fs('C:\\')).map.get('F8')).toBeUndefined()
+    expect(keymapFor(km, { provider: 'PcScript', path: 'Proc:\\' }).map.get('F8')).toMatch(/^ps:/)
+    const km2 = keymapFromDef([
+      { chord: 'F8', action: 'delete' },
+      { chord: 'F8', script: 'kill', scope: sc(['PcScript']) },
+      { chord: 'F8', remove: true, scope: sc(['pcscript']) },
+    ])
+    expect(keymapFor(km2, { provider: 'PcScript', path: 'Proc:\\' }).map.get('F8')).toBe('delete')
+  })
+
+  it('picks the scoped command of a name where it applies, else the unscoped one', () => {
+    const cmds: PcCommand[] = [
+      { name: 'open', script: 'a' },
+      { name: 'Open', script: 'b', scope: sc(['Registry']) },
+      { name: 'only-reg', script: 'c', scope: sc(['Registry']) },
+    ]
+    expect(commandFor(cmds, 'open', reg)?.script).toBe('b')
+    expect(commandFor(cmds, 'open', fs('C:\\'))?.script).toBe('a')
+    expect(commandFor(cmds, 'only-reg', fs('C:\\'))).toBeUndefined()
+    expect(commandsFor(cmds, reg).map((c) => c.script)).toEqual(['b', 'c'])
+    expect(commandsFor(cmds, fs('C:\\')).map((c) => c.script)).toEqual(['a'])
+  })
+
+  it('shows scoped menu entries only where they apply, in place of an unscoped entry of that title', () => {
+    const file: Entry = { n: 'a.txt', d: false, s: 1, m: 0, a: '' }
+    const defs: PcMenuItem[] = [
+      { title: 'Open', action: 'open' },
+      { separator: true },
+      { title: 'Kill', script: 'k', scope: sc(['PcScript']) },
+      { title: 'open', script: 'o', scope: sc(['PcScript']) },
+    ]
+    expect(menuFor(defs, [file], fs('C:\\')).map((m) => m.title)).toEqual(['Open'])
+    expect(menuFor(defs, [file]).map((m) => m.title)).toEqual(['Open'])
+    expect(menuFor(defs, [file], { provider: 'PcScript', path: 'Proc:\\' }).map((m) => m.title ?? '-')).toEqual(['Kill', 'open'])
+  })
+})
+
+describe('form dialog', () => {
+  const f = (type: PcDialogFieldType, extra: Partial<PcDialogField> = {}): PcDialogField => ({ name: type, label: type, type, default: null, ...extra })
+
+  it('starts with each field default, or an empty value of its type', () => {
+    expect(
+      initialValues([
+        f('text'),
+        f('bool'),
+        f('number', { min: 2, max: 5 }),
+        f('choice', { options: ['a', 'b'] }),
+        f('path', { default: 'C:\\x' }),
+        f('multiline', { default: 'l1\nl2' }),
+      ]),
+    ).toEqual({ text: '', bool: false, number: 2, choice: 'a', path: 'C:\\x', multiline: 'l1\nl2' })
+    expect(initialValues([f('bool', { default: true }), f('number', { default: 9, max: 5 }), f('choice', { options: ['a', 'b'], default: 'b' })])).toEqual({
+      bool: true,
+      number: 5,
+      choice: 'b',
+    })
+    // A default of the wrong type is ignored.
+    expect(initialValues([f('bool', { default: 'yes' }), f('number', { default: 'x' })])).toEqual({ bool: false, number: 0 })
+  })
+
+  it('keeps the values a form had when it shows again, where they fit their field', () => {
+    const fields = [f('text'), f('bool', { default: true }), f('number', { max: 5 }), f('choice', { options: ['a', 'b'] })]
+    expect(initialValues(fields, { text: 'typed', bool: false, number: 4, choice: 'b' })).toEqual({ text: 'typed', bool: false, number: 4, choice: 'b' })
+    expect(initialValues(fields, { text: 1, bool: 'no', number: 9, choice: 'z' })).toEqual({ text: '', bool: true, number: 0, choice: 'a' })
+  })
+
+  it('reads numbers within the field bounds, with a decimal comma too', () => {
+    const n = f('number', { min: 0, max: 10 })
+    expect(numberValue('3.5', n)).toBe(3.5)
+    expect(numberValue(' 1,5 ', n)).toBe(1.5)
+    expect(numberValue('1,000.5', f('number'))).toBeNull()
+    expect(numberValue('12', n)).toBeNull()
+    expect(numberValue('-1', n)).toBeNull()
+    expect(numberValue('', n)).toBeNull()
+    expect(numberValue('abc', n)).toBeNull()
+    expect(numberValue('1e3', f('number'))).toBe(1000)
+  })
+
+  it('finds the first number field whose text is not a valid number', () => {
+    const fields = [f('text'), { ...f('number', { min: 1, max: 3 }), name: 'a' }, { ...f('number'), name: 'b' }]
+    expect(invalidNumber(fields, { a: '2', b: '7' })).toBeNull()
+    expect(invalidNumber(fields, { a: '4', b: 'x' })?.name).toBe('a')
+    expect(invalidNumber(fields, { a: '2', b: '' })?.name).toBe('b')
+  })
+
+  it('runs one preview at a time, then only the newest waiting one', async () => {
+    const ran: number[] = []
+    const ends: (() => void)[] = []
+    const gate = new PreviewGate<number>((v) => {
+      ran.push(v)
+      return new Promise<void>((r) => ends.push(r))
+    })
+    gate.request(1)
+    gate.request(2)
+    gate.request(3)
+    expect(ran).toEqual([1])
+    ends[0]()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(ran).toEqual([1, 3])
+    gate.request(4)
+    gate.stop()
+    ends[1]()
+    await new Promise((r) => setTimeout(r, 0))
+    gate.request(5)
+    expect(ran).toEqual([1, 3])
+  })
+
+  it('maps Enter, Ctrl+Enter, Shift+Enter and Esc', () => {
+    const k = (key: string, mods: { shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean } = {}) => ({ key, shiftKey: false, ctrlKey: false, altKey: false, ...mods })
+    expect(formKey(k('Enter'), 'text', false)).toBe('ok')
+    expect(formKey(k('Enter'), null, false)).toBe('ok')
+    expect(formKey(k('Enter'), 'multiline', false)).toBeNull()
+    expect(formKey(k('Enter', { ctrlKey: true }), 'multiline', false)).toBe('ok')
+    expect(formKey(k('Enter', { shiftKey: true }), 'text', true)).toBe('job')
+    expect(formKey(k('Enter', { shiftKey: true }), 'text', false)).toBeNull()
+    expect(formKey(k('Enter', { shiftKey: true }), 'multiline', true)).toBeNull()
+    expect(formKey(k('Enter', { altKey: true }), 'text', false)).toBeNull()
+    expect(formKey(k('Escape'), 'multiline', false)).toBe('cancel')
+    expect(formKey(k('a'), 'text', false)).toBeNull()
+  })
+})
+
+describe('plugin drives in the renderer', () => {
+  const drive = (name: string, provider: string, extra: Partial<DriveInfo> = {}): DriveInfo => ({
+    name,
+    root: name,
+    provider,
+    path: `${name}:\\`,
+    free: null,
+    used: null,
+    description: null,
+    ...extra,
+  })
+
+  it('orders the drive menu: disks, then plugin drives, then the other providers', () => {
+    const list = [drive('Alias', 'Alias'), drive('Proc', 'PcScript'), drive('C', 'FileSystem'), drive('HKCU', 'Registry'), drive('Demo', 'PcScript'), drive('D', 'FileSystem')]
+    expect(driveMenuOrder(list).map((d) => d.name)).toEqual(['C', 'D', 'Proc', 'Demo', 'Alias', 'HKCU'])
+  })
+
+  it('labels plugin drives with their description and marks them as plugin drives', () => {
+    expect(driveMenuLabel(drive('Proc', 'PcScript', { description: 'Processes' }))).toBe('Proc:  Processes')
+    expect(driveMenuHint(drive('Proc', 'PcScript'))).toBe('plugin')
+    expect(driveMenuLabel(drive('HKCU', 'Registry', { description: 'The registry' }))).toBe('HKCU:')
+    expect(driveMenuHint(drive('C', 'FileSystem', { free: 5 * 2 ** 30 }))).toBe('5 GB free')
+  })
+
+  it('gives a plugin drive its -Icon in the menu: a name, a glyph, or none', () => {
+    expect(driveIcon(drive('Proc', 'PcScript', { icon: 'star' }))).toEqual({ path: TOOLBAR_ICONS.star })
+    expect(driveIcon(drive('Proc', 'PcScript', { icon: '⚙' }))).toEqual({ glyph: '⚙' })
+    expect(driveIcon(drive('Proc', 'PcScript', { icon: 'no-such-icon' }))).toEqual({ path: TOOLBAR_ICONS.drive })
+    expect(driveIcon(drive('C', 'FileSystem'))).toEqual({ path: TOOLBAR_ICONS.drive })
+  })
+
+  it('says which operation a plugin drive does not offer', () => {
+    const d = { name: 'Proc', ops: ['remove' as const], refresh: 0 }
+    expect(driveOpBlocked(d, 'remove')).toBeNull()
+    expect(driveOpBlocked(d, 'rename')).toBe('Proc: cannot rename here (the plugin gives no -Rename)')
+    expect(driveOpBlocked(d, 'newItem')).toBe('Proc: cannot create items here (the plugin gives no -NewItem)')
+    expect(driveOpBlocked(d, 'copy')).toBe('Proc: cannot copy from here (the plugin gives no -Copy)')
+    expect(driveOpBlocked(null, 'copy')).toBeNull()
+  })
+
+  it('copies from a plugin drive with Copy-PcDriveItem', () => {
+    expect(driveCopyCmd("'a b'", "C:\\it's")).toBe("Copy-PcDriveItem -LiteralPath 'a b' -Destination 'C:\\it''s'")
+  })
+})
+
+describe('sessions and plugin reloads', () => {
+  const plugin = { name: 'P', version: '1', description: '', author: '', dir: 'C:\\p', source: 'user', status: 'ok', message: null } as const
+
+  it('the active session mirrors its own plugins', () => {
+    expect(mirrored({ ...newSessionInfo(1, 1), plugins: [plugin] }).plugins).toEqual([plugin])
+    expect(newSessionInfo(2, 2).plugins).toEqual([])
+  })
+
+  it('a reload in the active session leaves the others to reload when they become active', () => {
+    const sessions = [newSessionInfo(1, 1), newSessionInfo(2, 2), { ...newSessionInfo(3, 3), keysStale: true }]
+    expect(keysReloaded(sessions, 2).map((s) => [s.id, s.keysStale])).toEqual([
+      [1, true],
+      [2, false],
+      [3, true],
+    ])
+    expect(newSessionInfo(4, 4).keysStale).toBe(false)
+  })
+})
+
+describe('loadKeysCmd', () => {
+  it('loadKeysCmd quotes disabled names', () => {
+    expect(loadKeysCmd(['a', "b'c"])).toBe("$global:__pcDisabledPlugins = @('a', 'b''c'); . $__pcLoadKeys")
+    expect(loadKeysCmd([])).toBe('$global:__pcDisabledPlugins = @(); . $__pcLoadKeys')
+  })
+})
+
+describe('session tabs', () => {
+  it('shows the title a tab was given, else its location', () => {
+    expect(tabTitle({ title: 'Clock', location: 'C:\\x' }, '')).toBe('Clock')
+    expect(tabTitle({ title: '', location: 'C:\\Users\\me' }, 'C:\\Users\\me')).toBe('~')
+    expect(tabTitle({ location: 'C:\\x' }, '')).toBe('C:\\x')
+  })
+})
+
+describe('list actions', () => {
+  const a = (chord: string, title = chord): ListAction => ({ chord, title, script: '1', drop: false })
+
+  it('lays list actions over the keymap by normalized chord', () => {
+    const m = listActionMap([a('ctrl+k'), a('Nope+X'), a('Ctrl+K', 'later'), a('Del')])
+    expect([...m.keys()]).toEqual(['Ctrl+K', 'Del'])
+    expect(m.get('Ctrl+K')?.title).toBe('later')
+    expect(listActionMap(undefined).size).toBe(0)
+  })
+})
+
+describe('panel columns', () => {
+  it('adds a track per plugin column after Ext', () => {
+    expect(listMetrics(10, false, [{ width: 4 }]).columns).toBe('minmax(0, 1fr) 43px 30px 56px 102px 28px')
+    expect(listMetrics(10, false, []).columns).toBe(listMetrics(10, false).columns)
   })
 })

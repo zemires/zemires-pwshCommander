@@ -1,12 +1,13 @@
+import { listActionMap } from '../lib/listActions'
 import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
 import { updateText } from '@shared/update'
 import { startDock } from '../lib/agent'
 import { samePath } from '../lib/entries'
 import { isJobActive } from '../lib/jobs'
-import { defaultKeymap, keymapFromDef } from '../lib/keys'
+import { defaultKeymap, keymapFromDef, problemsFlash } from '../lib/keys'
 import * as ps from '../lib/ps'
 import { toolbarIconError } from '../lib/toolbar'
-import { mirrored, newSessionInfo, other, type SessionInfo } from './types'
+import { keysReloaded, mirrored, newSessionInfo, other, type SessionInfo } from './types'
 import type { TerminalReader } from './core'
 import type { Store } from './index'
 
@@ -169,6 +170,9 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
         void this.sendAgentCaps()
       }
       break
+    case 'plugins':
+      this.updateSession(id, { plugins: e.plugins })
+      break
     case 'colors':
       // Every session sends them with its keys; the active one's count (they share the profile anyway).
       if (isActive) this.set({ psColors: e.colors })
@@ -176,12 +180,16 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'admin':
       this.updateSession(id, { admin: e.running })
       break
+    case 'newSession':
+      // A plugin's terminal tab (from any session): it opens and becomes active, as Ctrl+N.
+      void this.newSession({ cwd: e.cwd, command: e.command, title: e.title })
+      break
     case 'list':
       this.closeContextMenu()
       // A list from our own search: files viewed from it start with its text in the viewer's find box.
       const find = this.findList?.title === e.title ? this.findList.text || undefined : undefined
       this.set({
-        list: { title: e.title, provider: e.provider, items: e.items, format: e.format, cursor: 0, selected: new Set(), find },
+        list: { title: e.title, provider: e.provider, items: e.items, format: e.format, cursor: 0, selected: new Set(), find, actions: listActionMap(e.actions) },
         focus: 'panel',
       })
       this.scheduleSelection()
@@ -195,6 +203,9 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'overwriteDone':
       this.dropOverwriteAsks((a) => a.session === id && a.e.ask === e.ask)
       break
+    case 'dialog':
+      this.showForm({ session: id, e })
+      break
   }
 }
 
@@ -207,6 +218,7 @@ export function onKeys(this: Store, def: PcKeysDef): void {
     if (action && !known.has(action)) errors.push(`unknown action '${action}' (${where})`)
   }
   for (const [chord, action] of km.map) if (!action.startsWith('ps:')) check(action, chord)
+  for (const k of km.scoped) if (!k.action.startsWith('ps:')) check(k.action, k.chord)
   for (const m of def.menu) check(m.action, `menu '${m.title}'`)
   for (const t of def.toolbar ?? []) {
     check(t.action, `toolbar '${t.title}'`)
@@ -215,24 +227,24 @@ export function onKeys(this: Store, def: PcKeysDef): void {
   }
 
   if (km.map.size > 0) {
-    this.keymap = km.map
+    this.baseKeymap = km
     this.keyScripts = km.scripts
-    this.set({ keysDef: def, keyTitles: km.titles })
+    this.set({ keysDef: def })
   } else if (this.state.keysDef && this.state.keysDef.keys.length > 0) {
     // A reload of a broken file (syntax error): keep the keys that work until it is fixed.
     errors.push('no keys defined, keeping the previous ones')
   } else {
-    this.keymap = defaultKeymap()
+    this.baseKeymap = { map: defaultKeymap(), scripts: [], titles: new Map(), scoped: [], errors: [] }
     this.keyScripts = []
-    this.set({ keysDef: def, keyTitles: new Map() })
+    this.set({ keysDef: def })
     errors.push('no keys defined, using the built-in ones')
   }
   if (errors.length > 0) {
     for (const err of errors) console.warn('[keys.ps1]', err)
-    this.flash(`keys.ps1: ${errors[0]}${errors.length > 1 ? ` (+${errors.length - 1} more, see the terminal)` : ''}`)
+    this.flash(problemsFlash(errors))
     // The terminal shows pwsh's own errors already; list ours there too.
     const lines = errors.map((x) => `  ${x}`).join('\n')
-    void this.run(`Write-Warning ${ps.q(`keys.ps1 problems:\n${lines}`)}`, { kind: 'silent' })
+    void this.run(`Write-Warning ${ps.q(`keys.ps1 and plugin problems:\n${lines}`)}`, { kind: 'silent' })
   }
 }
 
@@ -293,14 +305,18 @@ export function installUpdate(this: Store): void {
 }
 
 /** A new pwsh session in the active panel's folder; it becomes the active one. */
-export async function newSession(this: Store): Promise<void> {
+/**
+ * A new terminal tab (Ctrl+N): in the active panel's folder when it is on disk. New-PcSession passes its folder,
+ * a command the session types once it is ready, and a title for the tab.
+ */
+export async function newSession(this: Store, opts: { cwd?: string; command?: string; title?: string } = {}): Promise<void> {
   if (!this.started) return
   const p = this.panel()
-  const cwd = p.provider === 'FileSystem' ? p.path : p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : ''
+  const cwd = opts.cwd ?? (p.provider === 'FileSystem' ? p.path : p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : '')
   try {
-    const id = await window.pc.newSession(this.termSize.cols, this.termSize.rows, cwd)
+    const id = await window.pc.newSession(this.termSize.cols, this.termSize.rows, cwd, opts.command)
     this.shells.set(id, '')
-    this.set({ sessions: [...this.state.sessions, newSessionInfo(++this.sessionKey, id, p.path)] })
+    this.set({ sessions: [...this.state.sessions, newSessionInfo(++this.sessionKey, id, opts.cwd || p.path, opts.title ?? '')] })
     this.switchSession(id)
   } catch (e) {
     this.flash((e as Error).message)
@@ -316,12 +332,23 @@ export function switchSession(this: Store, id: number, focusTerminal = true): vo
     this.cmdDirty = false
     this.returnFocusOnPrompt = false
     this.set({ activeSession: id, ...mirrored(s) })
+    // keys.ps1 or the plugins were reloaded (or plugins enabled, disabled) while this session was in the background.
+    if (s.keysStale) this.reloadKeys()
     const loc = this.shells.get(id) || s.location
     if (loc && !samePath(this.panel().path, loc)) void this.load(this.state.active, loc, { cd: false })
     // $sel, $cur… live in each session: the new one gets the current selection.
     this.scheduleSelection()
   }
   if (focusTerminal) this.setFocus('terminal')
+}
+
+/**
+ * Reloads keys.ps1 and the plugins (with config.disabledPlugins) in the active session, and marks the other sessions
+ * to reload when they become active.
+ */
+export function reloadKeys(this: Store): void {
+  this.set({ sessions: keysReloaded(this.state.sessions, this.state.activeSession) })
+  void this.run(ps.loadKeysCmd(this.state.config.disabledPlugins), { kind: 'silent' })
 }
 
 /** The next (1) or previous (-1) session, wrapping around. */
@@ -366,4 +393,5 @@ export function removeSession(this: Store, id: number): void {
   this.termBuffers.delete(id)
   // Nobody waits for these answers any more.
   this.dropOverwriteAsks((a) => a.session === id)
+  this.dropForms((a) => a.session === id)
 }

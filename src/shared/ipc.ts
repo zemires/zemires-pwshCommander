@@ -19,9 +19,12 @@ export const IPC = {
   saveConfig: 'config:save',
   icons: 'icons:get',
   openKeys: 'keys:open',
+  openPlugins: 'plugins:open',
   shellMenu: 'shell:menu',
   startDrag: 'shell:startDrag',
   overwriteAnswer: 'bridge:overwriteAnswer',
+  dialogRequest: 'bridge:dialogRequest',
+  browsePath: 'app:browsePath',
   lastPaths: 'state:lastPaths',
   saveLastPaths: 'state:saveLastPaths',
   about: 'app:about',
@@ -140,8 +143,11 @@ export type { IconRequest } from './protocol'
 export interface PcApi {
   /** Starts the first pwsh session (once per window load; restarts all sessions on a reload). */
   start(cols: number, rows: number): Promise<{ home: string; configPath: string; id: number }>
-  /** Starts another pwsh session in cwd (home when cwd is not an existing folder); resolves with its id. */
-  newSession(cols: number, rows: number, cwd: string): Promise<number>
+  /**
+   * Starts another pwsh session in cwd (home when cwd is not an existing folder); resolves with its id. With command
+   * (New-PcSession), the session types it once it is ready.
+   */
+  newSession(cols: number, rows: number, cwd: string, command?: string): Promise<number>
   /** Ends a session (its pwsh is killed). */
   closeSession(id: number): Promise<void>
   /** The session bridge requests (request, setSelection, icons, shellMenu) go to. */
@@ -170,6 +176,8 @@ export interface PcApi {
   icons(requests: IconRequest[]): Promise<Record<string, string>>
   /** Open %APPDATA%\pwshCommander\keys.ps1 in the default editor. */
   openKeys(): Promise<void>
+  /** Opens the user's plugins folder in Explorer, creating it first. */
+  openPlugins(): Promise<void>
   /**
    * Show the Windows (Explorer) context menu for file-system paths at a point in the window (CSS px,
    * client coordinates). Resolves with the chosen verb (null if dismissed); "rename" is left to the app.
@@ -189,6 +197,10 @@ export interface PcApi {
   startDrag(paths: string[]): void
   /** Answers an overwrite question of session `id` (which may not be the active one). */
   overwriteAnswer(id: number, ask: string, answer: OverwriteAnswer): Promise<void>
+  /** A plugin form's preview, OK or close, sent to session `id`, the one that showed it (which may not be the active one). */
+  dialogRequest<K extends 'dialogPreview' | 'dialogOk' | 'dialogClose'>(id: number, op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
+  /** Windows' file (or folder) picker, starting at `start`; null when cancelled. */
+  browsePath(folder: boolean, start: string): Promise<string | null>
   /** The file-system path of a File dropped on the page ("" when it has none). */
   pathForFile(file: File): string
   /** Automatic updates (src/main/updater.ts). */

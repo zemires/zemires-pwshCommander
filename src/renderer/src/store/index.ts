@@ -3,6 +3,7 @@ import * as actions from './actions'
 import * as agent from './agent'
 import * as listPopup from './listPopup'
 import * as operations from './operations'
+import * as forms from './forms'
 import * as panels from './panels'
 import * as sessions from './sessions'
 import * as viewer from './viewer'
@@ -46,6 +47,7 @@ export class Store extends StoreCore {
   newSession = sessions.newSession
   switchSession = sessions.switchSession
   cycleSession = sessions.cycleSession
+  reloadKeys = sessions.reloadKeys
   closeSession = sessions.closeSession
   removeSession = sessions.removeSession
   openStart = panels.openStart
@@ -57,6 +59,7 @@ export class Store extends StoreCore {
   historyStep = panels.historyStep
   historyMenu = panels.historyMenu
   reload = panels.reload
+  scheduleDriveRefresh = panels.scheduleDriveRefresh
   arrange = panels.arrange
   previewConfig = panels.previewConfig
   saveConfig = panels.saveConfig
@@ -92,6 +95,8 @@ export class Store extends StoreCore {
   setList = listPopup.setList
   closeList = listPopup.closeList
   listModel = listPopup.listModel
+  listRunAction = listPopup.listRunAction
+  listActionsMenu = listPopup.listActionsMenu
   listMove = listPopup.listMove
   listToggle = listPopup.listToggle
   listClick = listPopup.listClick
@@ -113,6 +118,13 @@ export class Store extends StoreCore {
   copyPaths = operations.copyPaths
   pasteFiles = operations.pasteFiles
   askOverwrite = operations.askOverwrite
+  showForm = forms.showForm
+  dropForms = forms.dropForms
+  formPreview = forms.formPreview
+  formOk = forms.formOk
+  formCancel = forms.formCancel
+  keepFormValues = forms.keepFormValues
+  browsePath = forms.browsePath
   dropOverwriteAsks = operations.dropOverwriteAsks
   answerOverwrite = operations.answerOverwrite
   permanentDelete = operations.permanentDelete

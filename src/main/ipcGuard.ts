@@ -3,7 +3,7 @@
 
 import { parseAgentConfig, parseDock, type Capabilities } from '../shared/agent'
 import { DEFAULT_CONFIG, parseSyntaxTheme, parseToolbarStyle, type Config } from '../shared/config'
-import { OVERWRITE_ANSWERS, type BridgeOp, type IconRequest, type OverwriteAnswer, type PanelSnapshot } from '../shared/protocol'
+import { OVERWRITE_ANSWERS, type BridgeOp, type IconRequest, type OverwriteAnswer, type PanelSnapshot, type PcDialogValues } from '../shared/protocol'
 
 /** A call whose arguments do not have the expected shape. */
 export class IpcArgError extends TypeError {}
@@ -77,6 +77,30 @@ export function askId(v: unknown): string {
   return s
 }
 
+/** The ops a plugin's form sends to the session that showed it (IPC.dialogRequest). */
+export const DIALOG_OPS = ['dialogPreview', 'dialogOk', 'dialogClose'] as const satisfies readonly BridgeOp[]
+export type DialogOp = (typeof DIALOG_OPS)[number]
+
+export function dialogOp(v: unknown): DialogOp {
+  if (typeof v === 'string' && (DIALOG_OPS as readonly string[]).includes(v)) return v as DialogOp
+  throw new IpcArgError(`Dialog op not allowed: ${String(v)}`)
+}
+
+/** A dialog op's arguments: the dialog's id, values of plain strings, numbers and booleans, and asJob; nothing else is passed on. */
+export function dialogArgs(v: unknown): { dialog: string; values: PcDialogValues; asJob: boolean } {
+  const o = obj(v)
+  const dialog = str(o.dialog)
+  if (!/^[0-9a-f]{1,64}$/.test(dialog)) throw new IpcArgError('Not a dialog id')
+  const values: PcDialogValues = {}
+  if (o.values !== undefined) {
+    for (const [k, x] of Object.entries(obj(o.values))) {
+      if (typeof x !== 'string' && typeof x !== 'boolean' && !(typeof x === 'number' && Number.isFinite(x))) throw new IpcArgError(`Bad value for ${k}`)
+      values[k] = x
+    }
+  }
+  return { dialog, values, asJob: optBool(o.asJob) ?? false }
+}
+
 /** A plain object (not null, not an array). */
 export function obj(v: unknown): Record<string, unknown> {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new IpcArgError('Expected an object')
@@ -88,6 +112,11 @@ function boundedStr(v: unknown, max: number, what: string): string {
   const s = str(v)
   if (s.length > max) throw new IpcArgError(`${what} is too long`)
   return s
+}
+
+/** A new terminal tab's start command (New-PcSession), typed once the session is ready; none when undefined. */
+export function optCommand(v: unknown): string | undefined {
+  return v === undefined || v === null ? undefined : boundedStr(v, 32768, 'The command')
 }
 
 /** The id of a tool call the agent waits on (the model's own id, 1–200 characters). */

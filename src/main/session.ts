@@ -18,6 +18,14 @@ export interface SessionOptions {
   keysMigrated?: string
   /** App version, shown in the terminal's first line. */
   appVersion?: string
+  /** The user's plugins folder (%APPDATA%\pwshCommander\plugins). Default: none. */
+  pluginsPath?: string
+  /** The shipped plugins folder. Default: `plugins` next to the bridge folder. */
+  shippedPluginsPath?: string
+  /** Plugin names not to load (config.disabledPlugins). */
+  disabledPlugins?: string[]
+  /** Typed once the bridge said hello (New-PcSession): echoed and in history, like any command. */
+  startCommand?: string
 }
 
 interface Pending {
@@ -35,6 +43,7 @@ export const DEFAULT_REQUEST_TIMEOUT = 30_000
  */
 export const REQUEST_TIMEOUTS: Partial<Record<BridgeOp, number | null>> = {
   run: null,
+  dialogOk: null,
   cd: null,
   shellMenu: null,
   // A Network: listing waits for the first scan (up to 60 s); shares and zips on slow links.
@@ -91,6 +100,10 @@ export class PwshSession extends EventEmitter {
           PWSHCMD_KEYS: this.opts.keysPath ?? '',
           PWSHCMD_KEYS_MIGRATED: this.opts.keysMigrated ?? '',
           PWSHCMD_VERSION: this.opts.appVersion ?? '',
+          PWSHCMD_PLUGINS: this.opts.pluginsPath ?? '',
+          PWSHCMD_SHIPPED_PLUGINS: this.opts.shippedPluginsPath ?? '',
+          // Plugin names are letters, digits, '.', '_' and '-' (Plugins.cs), so '|' never occurs in one.
+          PWSHCMD_DISABLED_PLUGINS: (this.opts.disabledPlugins ?? []).join('|'),
           TERM_PROGRAM: 'pwshCommander',
         } as Record<string, string>,
         useConptyDll: true,
@@ -163,8 +176,11 @@ export class PwshSession extends EventEmitter {
         else p.reject(new Error(msg.error ?? 'bridge error'))
       } else {
         if (msg.t === 'hello') {
+          const first = !this.ready
           this.ready = true
           this.emit('ready', msg)
+          // Queued in the main lane: it runs at the first prompt, after the profile and the plugins.
+          if (first && this.opts.startCommand) void this.request('run', { kind: 'typed', script: this.opts.startCommand }).catch(() => undefined)
         }
         this.emit('event', msg)
       }

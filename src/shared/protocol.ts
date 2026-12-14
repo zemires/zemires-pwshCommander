@@ -15,6 +15,18 @@ export interface Entry {
   a: string
   /** Cells in the PowerShell format view (only when the listing asked for `format`), one per FormatColumn. */
   f?: string[]
+  /** Plugin columns' cells (Register-PcColumn), one per `Listing.columns`; '' where none was computed. */
+  c?: string[]
+}
+
+/** A plugin column (Register-PcColumn) of a listing. */
+export interface PluginColumn {
+  name: string
+  /** Width in characters. */
+  width: number
+  align: 'left' | 'right'
+  /** The first error its value gave in this listing. */
+  error?: string
 }
 
 /** A column of the PowerShell format view: a table view header from the type's format data (Get-FormatData). */
@@ -40,8 +52,22 @@ export interface ListItem extends Entry {
   p: string
 }
 
+/** Show-PcList -Actions: a key for that list only. */
+export interface ListAction {
+  chord: string
+  title: string
+  /** PowerShell typed in the session ($sel/$selPaths are the list's targets). */
+  script?: string
+  /** Or a UI action id / keys.ps1 command name. */
+  action?: string
+  /** Take the targets out of the list when the script succeeds. */
+  drop: boolean
+}
+
 export interface ShowListEvent {
   t: 'list'
+  /** Keys for this list only (omitted when none). */
+  actions?: ListAction[]
   title: string
   /** FileSystem, Archive (zip entries, possibly with files), another provider's name, or '' (mixed / none). */
   provider: string
@@ -63,6 +89,22 @@ export interface Listing {
   archive?: string
   /** The PowerShell format view's columns, when asked for with `format` (not inside archives). */
   format?: ListFormat | null
+  /** A plugin's script drive (Register-PcDrive, provider "PcScript"): what it can do, and how often to re-list. */
+  pcDrive?: PcDriveInfo
+  /** Plugin columns of the normal view whose scope covers this folder (none: null). */
+  columns?: PluginColumn[] | null
+  /** Some cells were not computed: too many items, or the columns ran out of time. */
+  columnsCut?: boolean
+}
+
+/** A drive's operations: F8 (remove), Shift+F6 (rename), F7 (newItem), F5 (copy). */
+export type PcDriveOp = 'remove' | 'rename' | 'newItem' | 'copy'
+
+export interface PcDriveInfo {
+  name: string
+  ops: PcDriveOp[]
+  /** Re-list every this many milliseconds while a panel shows the drive; 0 = never. */
+  refresh: number
 }
 
 export interface DriveInfo {
@@ -73,6 +115,8 @@ export interface DriveInfo {
   free: number | null
   used: number | null
   description: string | null
+  /** A plugin drive's -Icon (a toolbar icon name or a glyph). */
+  icon?: string | null
 }
 
 export interface FileHead {
@@ -147,10 +191,21 @@ export interface PcBinding {
   terminal?: boolean
 }
 
+/**
+ * -Provider / -Path of a key, command or menu entry: it applies only where the active panel (or the list
+ * popup) has one of the providers and a folder matching one of the path wildcards (or below it). An empty
+ * list does not restrict.
+ */
+export interface PcScope {
+  provider: string[]
+  path: string[]
+}
+
 export interface PcKey extends PcBinding {
   chord: string
   /** Remove-PcKey: unbinds the chord (a default binding, usually). */
   remove?: boolean
+  scope?: PcScope
 }
 
 /** Add-PcCommand (script) or Add-PcPrompt (prompt). */
@@ -162,6 +217,7 @@ export interface PcCommand {
   edit?: boolean
   silent?: boolean
   terminal?: boolean
+  scope?: PcScope
 }
 
 export interface PcMenuItem extends PcBinding {
@@ -169,6 +225,7 @@ export interface PcMenuItem extends PcBinding {
   /** Lower-case extensions without dot; [] = any. */
   ext?: string[]
   target?: 'all' | 'file' | 'dir'
+  scope?: PcScope
 }
 
 /** Add-PcToolbarItem: a button in the title bar's toolbar. */
@@ -197,6 +254,21 @@ export interface PcKeysDef {
   errors: string[]
 }
 
+/**
+ * A plugin package found in the shipped or the user's plugins folder (Plugins.cs). ok: loaded; disabled:
+ * config.disabledPlugins; overridden: a user plugin of the same name loads instead; skipped: message says why.
+ */
+export interface PluginInfo {
+  name: string
+  version: string
+  description: string
+  author: string
+  dir: string
+  source: 'shipped' | 'user'
+  status: 'ok' | 'disabled' | 'overridden' | 'skipped'
+  message: string | null
+}
+
 /** Requests the app sends, keyed by op, with their reply payloads. */
 export interface BridgeOps {
   list: { args: { path: string; format?: boolean }; reply: Listing }
@@ -205,7 +277,7 @@ export interface BridgeOps {
   /** Recursive size of a folder (no junctions followed, unreadable parts skipped). */
   dirSize: { args: { path: string }; reply: { size: number; files: number; dirs: number } }
   /** Typed: replies at the next prompt; denied = the command failed with "access denied" (offer admin). */
-  run: { args: { script: string; kind: RunKind }; reply: { success?: boolean; denied?: boolean } | null }
+  run: { args: { script: string; kind: RunKind }; reply: { success?: boolean; denied?: boolean; command?: string | null } | null }
   cd: { args: { path: string }; reply: { superseded?: boolean } | null }
   /** Shell icons as PNG data URLs keyed like the requests ("" = none). */
   icons: { args: { items: IconRequest[] }; reply: Record<string, string> }
@@ -244,6 +316,56 @@ export interface BridgeOps {
    * findings: errors block the script, warnings show on its card.
    */
   checkScript: { args: { script: string }; reply: { errors: ScriptIssue[]; warnings: ScriptIssue[]; analyzer: boolean; tags: string[] } }
+  /** A Show-PcDialog preview (dialog: the event's id; not id, which is the request's): its -Preview runs in the background lane with the values (stopped after 10 s). */
+  dialogPreview: { args: { dialog: string; values: PcDialogValues }; reply: DialogPreview }
+  /**
+   * OK: the dialog's -Command builds the text in the background lane, which is then typed in the session like
+   * `run` (the reply comes with the next prompt). The dialog is gone afterwards.
+   */
+  dialogOk: { args: { dialog: string; values: PcDialogValues; asJob?: boolean }; reply: { success?: boolean; denied?: boolean; command?: string | null } | null }
+  /** The dialog was cancelled: forget it. */
+  dialogClose: { args: { dialog: string }; reply: Record<string, never> }
+}
+
+export type PcDialogFieldType = 'text' | 'bool' | 'choice' | 'number' | 'path' | 'multiline'
+
+/** A Show-PcDialog field, normalized by the bridge (label defaults to the name, type to text). */
+export interface PcDialogField {
+  name: string
+  label: string
+  type: PcDialogFieldType
+  default: string | number | boolean | null
+  /** Choice: the options, in order. */
+  options?: string[]
+  /** Number: bounds. */
+  min?: number
+  max?: number
+  /** Path: browse for a folder instead of a file. */
+  folder?: boolean
+}
+
+/** A dialog's values by field name: text, path, multiline and choice as strings, bool, number. */
+export type PcDialogValues = Record<string, string | number | boolean>
+
+/** A preview's rows as text: at most 200 rows (more = there were more) and 8 columns. */
+export interface DialogPreview {
+  columns: string[]
+  rows: string[][]
+  more: boolean
+}
+
+/** A plugin's form (Show-PcDialog): the app shows it; preview, OK and close go back to the session that sent it. */
+export interface DialogEvent {
+  t: 'dialog'
+  id: string
+  title: string
+  fields: PcDialogField[]
+  /** It has a -Preview. */
+  preview: boolean
+  /** Shift+Enter runs it as a job (-Job). */
+  job: boolean
+  /** The OK button's label. */
+  ok: string
 }
 
 /** A parse error or analyzer finding; line and column count from 1. */
@@ -326,6 +448,14 @@ export type PsColorToken = 'command' | 'comment' | 'keyword' | 'string' | 'opera
 export type PsColors = Partial<Record<PsColorToken, string>>
 
 /** Unsolicited events from the bridge. */
+/** New-PcSession: open a terminal tab in cwd ('' = home) that types `command` once ready; title replaces its location. */
+export interface NewSessionEvent {
+  t: 'newSession'
+  command: string
+  title: string
+  cwd: string
+}
+
 export type BridgeEvent =
   | { t: 'hello'; pid: number; psVersion: string; location: string }
   /** lastError: the last command's newest error (none when it had none). */
@@ -338,6 +468,8 @@ export type BridgeEvent =
   | { t: 'loc'; path: string; provider: string }
   /** keys.ps1 was loaded (at startup and on "Reload key mappings"). */
   | { t: 'keys'; def: PcKeysDef }
+  /** The plugins the session found and which of them loaded (sent before 'keys', at start and on reload). */
+  | { t: 'plugins'; plugins: PluginInfo[] }
   /** PSReadLine's token colours (sent after 'keys'): the app highlights code in them. */
   | { t: 'colors'; colors: PsColors }
   /** The elevated helper of Invoke-PcAdmin started or ended. */
@@ -352,6 +484,8 @@ export type BridgeEvent =
   | { t: 'log'; level: string; message: string }
   /** A network scan (NetworkProvider) found other computers than before: panels on Network:\ reload. */
   | { t: 'network' }
+  | DialogEvent
+  | NewSessionEvent
   /** An operation waits for "overwrite this existing item?". */
   | OverwriteEvent
   /** The question was withdrawn (the command was stopped): close its dialog. */

@@ -140,6 +140,13 @@ public static class Engine
             var script = Str(m, "script");
             return Background(() => AgentOps.CheckScript(script));
         },
+        // Show-PcDialog: the preview in the background lane, and Cancel. OK is a main-lane request (HandleRequest).
+        ["dialogPreview"] = m =>
+        {
+            var args = m.Clone();
+            return Background(() => Dialogs.Preview(_lister!, args));
+        },
+        ["dialogClose"] = m => Task.FromResult<object?>(Dialogs.Close(Str(m, "dialog"))),
     };
 
     /// <summary>Requests for the main runspace: queued for the pipeline thread, which replies (init.ps1, EnterReadLine).</summary>
@@ -160,6 +167,25 @@ public static class Engine
         catch (Exception ex)
         {
             Reply(id, false, null, ex.Message);
+            return;
+        }
+
+        // OK of a Show-PcDialog: its -Command builds the text in the background lane; the text is then typed like a
+        // `run` request with this id, so the reply comes with the next prompt.
+        if (op == "dialogOk")
+        {
+            var args = m.Clone();
+            Task.Run(() =>
+            {
+                string text;
+                try { text = Dialogs.Command(_lister!, args); }
+                catch (Exception ex)
+                {
+                    Reply(id, false, null, ErrorMessage(ex.InnerException ?? ex));
+                    return;
+                }
+                Enqueue(new MainRequest { Id = id, Kind = "typed", Script = text });
+            });
             return;
         }
 
@@ -281,7 +307,9 @@ public static class Engine
             _pendingTypedId = null;
             var denied = Denied(errors, _errorMarker);
             _errorMarker = null;
-            Reply(id, true, new { success = lastRunStatus, denied }, null);
+            // With "access denied", the typed line too: a dialog's OK did not get it from the app, and its
+            // retry as administrator needs it.
+            Reply(id, true, new { success = lastRunStatus, denied, command = denied ? h?.CommandLine : null }, null);
         }
         _inReadLine = true;
         Progress.Clear();
@@ -337,7 +365,24 @@ public static class Engine
     }
 
     /// <summary>An event to the app (for components that live outside Engine).</summary>
-    internal static void Send(object message) => _pipe?.TrySend(message);
+    internal static void Send(object message)
+    {
+        // Test-PcPlugin's runspace: note the event instead of sending it (a plugin loading must not act on the app).
+        if (!Testing.IsEmpty && System.Management.Automation.Runspaces.Runspace.DefaultRunspace is { } rs && Testing.TryGetValue(rs.InstanceId, out var sent))
+        {
+            var t = message is IDictionary<string, object?> d ? d["t"] : message.GetType().GetProperty("t")?.GetValue(message);
+            lock (sent) sent.Add(t?.ToString() ?? "?");
+            return;
+        }
+        _pipe?.TrySend(message);
+    }
+
+    /// <summary>True on the pipeline thread of a Test-PcPlugin runspace: events are recorded, nobody answers them.</summary>
+    internal static bool InTest =>
+        !Testing.IsEmpty && System.Management.Automation.Runspaces.Runspace.DefaultRunspace is { } rs && Testing.ContainsKey(rs.InstanceId);
+
+    /// <summary>Runspaces of Test-PcPlugin: the events their plugin tried to send.</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, List<string>> Testing = new();
 
     public static void SaveBuffer(string text, int cursor)
     {
@@ -370,6 +415,41 @@ public static class Engine
         using var doc = System.Text.Json.JsonDocument.Parse(json);
         _pipe?.TrySend(new { t = "keys", def = doc.RootElement.Clone() });
     }
+
+    /// <summary>
+    /// The plugins changed: the listing pool is replaced by one whose runspaces load them. Off the pipeline thread,
+    /// so opening the new pool does not hold up the prompt.
+    /// </summary>
+    /// <summary>The plugins are published and unchanged: the listing pool may open (off the pipeline thread).</summary>
+    internal static void ListerReady() => ThreadPool.QueueUserWorkItem(_ =>
+    {
+        try { _lister?.Ready(); }
+        catch (Exception ex) { _pipe?.TrySend(new { t = "log", level = "error", message = "Opening the listing pool failed: " + ex.Message }); }
+    });
+
+    internal static void ReloadLister()
+    {
+        // Listings from now on wait for the new pool, so none runs with the old plugins (their functions, which
+        // plugin columns call, and drives).
+        _lister?.Reloading();
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try { _lister?.Reload(); }
+            catch (Exception ex) { _pipe?.TrySend(new { t = "log", level = "error", message = "Reloading the listing pool failed: " + ex.Message }); }
+        });
+    }
+
+    /// <summary>The plugins found and which loaded (Plugins.Publish).</summary>
+    internal static void SendPlugins(PluginInfo[] plugins) =>
+        _pipe?.TrySend(new
+        {
+            t = "plugins",
+            plugins = plugins.Select(p => new
+            {
+                name = p.Name, version = p.Version, description = p.Description, author = p.Author,
+                dir = p.Dir, source = p.Source, status = p.Status, message = p.Message,
+            }).ToArray(),
+        });
 
     /// <summary>PSReadLine's token colours (escape sequences by token: command, string…), as JSON; see init.ps1.</summary>
     public static void SendColors(string json)

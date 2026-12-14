@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Entry, FormatColumn } from '@shared/protocol'
+import type { Entry, FormatColumn, PluginColumn } from '@shared/protocol'
 import { store, type Side } from './store'
 import { useStore } from './useStore'
 import {
@@ -21,6 +21,9 @@ import { altSearchChar, keyHints } from './lib/keys'
 
 const OVERSCAN = 6
 
+/** No plugin columns (one array, so memoized rows do not re-render). */
+const NO_COLUMNS: PluginColumn[] = []
+
 export function Panel({ side }: { side: Side }): React.JSX.Element {
   const p = useStore((s) => s[side])
   const active = useStore((s) => s.active === side)
@@ -28,10 +31,12 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const fontSize = useStore((s) => s.config.listFontSize)
   const showIcons = useStore((s) => s.config.showIcons)
   useIconVersion()
-  const metrics = listMetrics(fontSize, showIcons)
-  const ROW = metrics.row
   // The PowerShell format view, when this folder has one (not inside archives).
   const fmt = p.view === 'format' && p.format && p.format.columns.length > 0 ? p.format : null
+  // Plugin columns (Register-PcColumn) show in the normal view only.
+  const extra = fmt ? NO_COLUMNS : p.columns
+  const metrics = listMetrics(fontSize, showIcons, extra)
+  const ROW = metrics.row
   const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
   const list = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
@@ -126,6 +131,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         nameCol={nameCol}
         draggable={canDrag && e !== UP}
         isDropTarget={dropRow === i}
+        columns={extra}
       />,
     )
   }
@@ -208,7 +214,13 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
-      style={fmt ? ({ '--cols': formatColumns(fmt.columns, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties) : undefined}
+      style={
+        fmt
+          ? ({ '--cols': formatColumns(fmt.columns, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
+          : extra.length > 0
+            ? ({ '--cols': metrics.columns } as React.CSSProperties)
+            : undefined
+      }
       onMouseDown={() => store.activate(side)}
       onContextMenu={(ev) => ev.preventDefault()}
     >
@@ -314,6 +326,15 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           {showIcons && <span />}
           {col('name', 'Name')}
           {col('ext', 'Ext')}
+          {extra.map((c, i) => (
+            <span
+              key={i}
+              className={`panel-col plugin-col a-${c.align}${c.error ? ' has-error' : ''}`}
+              title={c.error ? `${c.name}: ${c.error}` : p.columnsCut ? `${c.name}: not computed for every item (too many, or too slow)` : c.name}
+            >
+              <span className="panel-col-label">{c.name}</span>
+            </span>
+          ))}
           {col('size', 'Size')}
           {col('time', 'Date')}
           <span className="c-attr">Attr</span>
@@ -451,6 +472,8 @@ interface RowProps {
   draggable: boolean
   /** Files dragged over this folder row would drop into it. */
   isDropTarget: boolean
+  /** Plugin columns (normal view): the row shows the entry's cells (Entry.c) after Ext. */
+  columns?: PluginColumn[]
 }
 
 function RowIcon({ icon }: { icon: string }): React.JSX.Element {
@@ -486,6 +509,7 @@ const Row = memo(function Row({
   nameCol,
   draggable,
   isDropTarget,
+  columns,
 }: RowProps) {
   const [base, ext] = splitExt(e)
   const cls =
@@ -540,6 +564,11 @@ const Row = memo(function Row({
           <span className="c-ext" onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
             {ext}
           </span>
+          {columns?.map((c, i) => (
+            <span key={i} className={`c-plugin a-${c.align}`} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
+              {e === UP ? '' : (e.c?.[i] ?? '')}
+            </span>
+          ))}
           <span className="c-size" title={e === UP ? undefined : exactSize(e.d ? dirSize : e.s)}>
             {sizeCell(e, dirSize)}
           </span>

@@ -1,5 +1,6 @@
 // Key chords, the Total Commander default keymap, and the keymap keys.ps1 defines.
-import type { PcBinding, PcKey } from '@shared/protocol'
+import type { PcBinding, PcKey, PcScope } from '@shared/protocol'
+import { type KeyContext, sameScope, scopeMatches } from './scope'
 
 export interface KeyLike {
   key: string
@@ -183,40 +184,76 @@ export function defaultKeymap(): Map<string, string> {
   return new Map(Object.entries(DEFAULT_KEYS))
 }
 
+/** A key that applies only in some panels (Set-PcKey -Provider / -Path). */
+export interface ScopedKey {
+  chord: string
+  /** UI action id, command name, or "ps:<index into scripts>" */
+  action: string
+  title?: string | null
+  scope: PcScope
+}
+
 export interface Keymap {
-  /** chord → UI action id, command name, or "ps:<index into scripts>" (PowerShell or an agent prompt) */
+  /** chord → UI action id, command name, or "ps:<index into scripts>" (PowerShell or an agent prompt): the unscoped keys */
   map: Map<string, string>
   scripts: PcBinding[]
   /** chord → title given with Set-PcKey -Title */
   titles: Map<string, string>
+  /** Scoped keys in definition order; a later one of the same chord and scope replaced the earlier. */
+  scoped: ScopedKey[]
   errors: string[]
 }
 
-/** The keymap keys.ps1 defined. A later Set-PcKey for the same chord wins; Remove-PcKey unbinds it. */
+/**
+ * The keymap keys.ps1 defined. A later Set-PcKey for the same chord (and scope) wins; Remove-PcKey unbinds it,
+ * within its scope only.
+ */
 export function keymapFromDef(keys: PcKey[]): Keymap {
-  const km: Keymap = { map: new Map(), scripts: [], titles: new Map(), errors: [] }
+  const km: Keymap = { map: new Map(), scripts: [], titles: new Map(), scoped: [], errors: [] }
   for (const k of keys) {
     const chord = normalizeChord(k.chord)
     if (!chord) {
       km.errors.push(`'${k.chord}' is not a key chord`)
       continue
     }
+    const scope = k.scope && (k.scope.provider.length > 0 || k.scope.path.length > 0) ? k.scope : null
+    if (scope) km.scoped = km.scoped.filter((s) => !(s.chord === chord && sameScope(s.scope, scope)))
     if (k.remove) {
-      km.map.delete(chord)
-      km.titles.delete(chord)
+      if (!scope) {
+        km.map.delete(chord)
+        km.titles.delete(chord)
+      }
       continue
     }
+    let action: string
     if (k.script || k.prompt) {
       km.scripts.push(k.prompt ? { prompt: k.prompt, edit: k.edit, title: k.title } : { script: k.script, silent: k.silent, terminal: k.terminal, title: k.title })
-      km.map.set(chord, `ps:${km.scripts.length - 1}`)
-    } else if (k.action) km.map.set(chord, k.action)
+      action = `ps:${km.scripts.length - 1}`
+    } else if (k.action) action = k.action
     else continue
+    if (scope) {
+      km.scoped.push({ chord, action, title: k.title, scope })
+      continue
+    }
+    km.map.set(chord, action)
     if (k.title) km.titles.set(chord, k.title)
     else km.titles.delete(chord)
   }
   return km
 }
 
+/** The keys in a context: the unscoped ones, with every matching scoped key on top (later ones win). */
+export function keymapFor(km: Keymap, ctx: KeyContext): { map: Map<string, string>; titles: Map<string, string> } {
+  const map = new Map(km.map)
+  const titles = new Map(km.titles)
+  for (const s of km.scoped) {
+    if (!scopeMatches(s.scope, ctx)) continue
+    map.set(s.chord, s.action)
+    if (s.title) titles.set(s.chord, s.title)
+    else titles.delete(s.chord)
+  }
+  return { map, titles }
+}
 /** A key binding in the palette: its -Title, else the prompt's start or "PowerShell on <chord>". */
 export function bindingLabel(b: PcBinding | undefined, chord: string): string {
   if (b?.title) return b.title
@@ -230,4 +267,13 @@ export function keyHints(map: Map<string, string>): Map<string, string> {
   const hints = new Map<string, string>()
   for (const [chord, action] of map) if (!hints.has(action)) hints.set(action, chord)
   return hints
+}
+
+/**
+ * The flash for problems of keys.ps1 and plugins: the first one, named by its source (errors from the loader
+ * start with "keys.ps1…" or "plugin …"; the app's own checks are about keys.ps1), and how many more.
+ */
+export function problemsFlash(errors: string[]): string {
+  const first = /^(keys\.ps1\b|plugin )/.test(errors[0]) ? errors[0] : `keys.ps1: ${errors[0]}`
+  return errors.length > 1 ? `${first} (+${errors.length - 1} more, see the terminal)` : first
 }

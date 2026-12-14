@@ -5,6 +5,11 @@ import type { AgentProvider } from '@shared/agent'
 import { store } from './store'
 import { Mn, handleAccel } from './Accel'
 import { AgentSettings } from './SettingsAgent'
+import { PluginSettings } from './SettingsPlugins'
+
+const TABS = ['general', 'agent', 'plugins'] as const
+type Tab = (typeof TABS)[number]
+const TAB_TITLES: Record<Tab, string> = { general: 'General', agent: 'Agent', plugins: 'Plugins' }
 import { removedProviders } from './lib/agent'
 
 type FontKeys =
@@ -19,6 +24,7 @@ type FontKeys =
   | 'agent'
   | 'toolbarStyle'
   | 'syntaxTheme'
+  | 'disabledPlugins'
 type Draft = Pick<Config, FontKeys>
 type NumKey = 'listFontSize' | 'terminalFontSize' | 'terminalLineHeight'
 
@@ -71,6 +77,7 @@ const pick = (c: Config): Draft => ({
   agent: c.agent,
   toolbarStyle: c.toolbarStyle,
   syntaxTheme: c.syntaxTheme,
+  disabledPlugins: c.disabledPlugins,
 })
 
 const SYNTAX_THEME_LABELS: Record<SyntaxTheme, string> = {
@@ -102,7 +109,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
   const [original] = useState<Draft>(() => pick(store.get().config))
   const [draft, setDraft] = useState<Draft>(original)
   const [fonts, setFonts] = useState<string[]>(SUGGESTED)
-  const [tab, setTab] = useState<'general' | 'agent'>(() => (store.settingsTab === 'agent' ? 'agent' : 'general'))
+  const [tab, setTab] = useState<Tab>(() => store.settingsTab)
   // The agent settings saved for a connection test, and keys stored while the dialog is open: Cancel undoes both.
   const savedForTest = useRef(false)
   const keysStored = useRef(new Set<string>())
@@ -147,7 +154,10 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
     dropKeys(draft.agent.providers, original.agent.providers)
     store.settingsTab = tab
     close()
-    void store.saveConfig(draft)
+    const pluginsChanged = draft.disabledPlugins.join('|') !== original.disabledPlugins.join('|')
+    void store.saveConfig(draft).then(() => {
+      if (pluginsChanged) store.dispatch('reloadPlugins')
+    })
   }
 
   return (
@@ -162,7 +172,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
       onKeyDown={(e) => {
         if (e.ctrlKey && e.key === 'Tab') {
           e.preventDefault()
-          setTab((t) => (t === 'general' ? 'agent' : 'general'))
+          setTab((t) => TABS[(TABS.indexOf(t) + (e.shiftKey ? TABS.length - 1 : 1)) % TABS.length])
           return
         }
         if (handleAccel(e)) return
@@ -179,7 +189,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
       </datalist>
 
       <div className="settings-tabs" role="tablist">
-        {(['general', 'agent'] as const).map((t) => (
+        {TABS.map((t) => (
           <button
             key={t}
             type="button"
@@ -189,12 +199,20 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
             title="Ctrl+Tab switches"
             onClick={() => setTab(t)}
           >
-            {t === 'general' ? 'General' : 'Agent'}
+            {TAB_TITLES[t]}
           </button>
         ))}
       </div>
 
       <div className="settings-body">
+        {tab === 'plugins' && (
+          <PluginSettings
+            plugins={store.get().plugins}
+            disabled={draft.disabledPlugins}
+            onChange={(disabled) => update('disabledPlugins', disabled)}
+            onOpenFolder={() => store.dispatch('openPlugins')}
+          />
+        )}
         {tab === 'agent' && (
           <AgentSettings
             value={draft.agent}
