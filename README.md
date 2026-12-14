@@ -94,7 +94,7 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 ## Requirements
 
 - Windows
-- [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (7.4 or later) with `pwsh` on `PATH`
+- [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (7.4 or later) with `pwsh` on `PATH`. The installer checks for it and, if it is missing, links to the download (or `winget install --id Microsoft.PowerShell --source winget`).
 
 ## Install
 
