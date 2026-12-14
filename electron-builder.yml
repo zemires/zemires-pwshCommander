@@ -63,3 +63,5 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: pwshCommander
+  # Checks for PowerShell 7.4+ at start and, when missing, shows a page with the download link.
+  include: resources/installer.nsh
