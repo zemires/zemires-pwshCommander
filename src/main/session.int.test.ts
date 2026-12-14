@@ -1844,6 +1844,11 @@ describe('plugins', () => {
         const { def, plugins } = await reload()
         expect(plugins.find((p) => p.name === 'Bookmarks')).toMatchObject({ status: 'ok' })
         expect(def.errors.filter((e) => e.includes('Bookmarks'))).toEqual([])
+        // Its F4 and menu entry apply in the drive only.
+        expect(def.keys).toEqual(
+          expect.arrayContaining([expect.objectContaining({ chord: 'F4', action: 'bookmarks-open', title: 'Open', scope: { provider: [], path: ['Bookmarks:\\'] } })]),
+        )
+        expect(def.menu.find((m) => m.title === 'Open in browser')).toMatchObject({ target: 'file', scope: { provider: [], path: ['Bookmarks:\\'] } })
         // The pool is replaced in the background: wait until it has the drive.
         let root1: Listing | null = null
         for (let i = 0; i < 50 && !root1; i++) {

@@ -167,13 +167,13 @@ The second argument of `Set-PcKey`, `Add-PcMenuItem` and `Add-PcToolbarItem` say
 #### Functions
 
 ```
-Set-PcKey [-Chord] <string> [[-Do] <action|command|scriptblock>] [-Prompt <string>] [-Edit] [-Title <string>] [-Silent] [-Terminal]
-Remove-PcKey [-Chord] <string[]>
-Add-PcCommand [-Name] <string> [-Script] <scriptblock> [-Title <string>] [-Silent] [-Terminal]
-Add-PcPrompt [-Name] <string> [-Prompt] <string> [-Title <string>] [-Edit]
-Remove-PcCommand [-Name] <string[]>
-Add-PcMenuItem [[-Title] <string>] [[-Do] <…>] [-Extension <string[]>] [-File] [-Directory] [-Separator] [-Prompt <string>] [-Edit] [-Silent] [-Terminal] [-Before <title>] [-After <title>]
-Remove-PcMenuItem [-Title] <string[]>
+Set-PcKey [-Chord] <string> [[-Do] <action|command|scriptblock>] [-Prompt <string>] [-Edit] [-Title <string>] [-Silent] [-Terminal] [-Provider <string[]>] [-Path <string[]>]
+Remove-PcKey [-Chord] <string[]> [-Provider <string[]>] [-Path <string[]>]
+Add-PcCommand [-Name] <string> [-Script] <scriptblock> [-Title <string>] [-Silent] [-Terminal] [-Provider <string[]>] [-Path <string[]>]
+Add-PcPrompt [-Name] <string> [-Prompt] <string> [-Title <string>] [-Edit] [-Provider <string[]>] [-Path <string[]>]
+Remove-PcCommand [-Name] <string[]> [-Provider <string[]>] [-Path <string[]>]
+Add-PcMenuItem [[-Title] <string>] [[-Do] <…>] [-Extension <string[]>] [-File] [-Directory] [-Separator] [-Prompt <string>] [-Edit] [-Silent] [-Terminal] [-Before <title>] [-After <title>] [-Provider <string[]>] [-Path <string[]>]
+Remove-PcMenuItem [-Title] <string[]> [-Provider <string[]>] [-Path <string[]>]
 Add-PcToolbarItem [[-Title] <string>] [[-Do] <…>] [-Icon <string>] [-Tooltip <string>] [-Separator] [-Prompt <string>] [-Edit] [-Silent] [-Terminal] [-Before <title>] [-After <title>]
 Remove-PcToolbarItem [-Title] <string[]>
 Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar]
@@ -196,6 +196,33 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar]
     calendar clock bookmark tag flag heart bell bolt bug wrench rocket layers columns list grid hash help warning
     chat sun moon
 
+#### Scope: `-Provider` and `-Path`
+
+Keys, commands, agent prompts and menu entries can be limited to some panels:
+
+```powershell
+Set-PcKey F8 proc-kill -Provider PcScript -Path 'Proc:\' -Title 'Kill'      # in the Proc: drive only
+Add-PcMenuItem 'Free up space' { $selPaths | ForEach-Object { attrib +U -P $_ } } -Path "$env:OneDrive"  # OneDrive and below
+Add-PcCommand reg-export { reg export … } -Provider Registry                 # in registry panels only
+```
+
+- **`-Provider`** names the panel's provider: `FileSystem`, `Registry`, `Certificate`, `Environment`,
+  `Archive` (inside a zip), `Network`, `PcScript` (plugin drives), … Several names: any of them.
+- **`-Path`** is a wildcard (`*`, `?`, case-insensitive, `/` or `\`) matched against the panel's folder **or
+  any folder above it**: `-Path 'C:\Users\me\OneDrive'` covers that folder and everything below it,
+  `-Path 'Bookmarks:\'` a whole drive, `-Path '*\node_modules'` every such folder. Several: any of them.
+- With both, both must match. In the list popup (`Show-PcList`, Alt+F7 results) the list's provider and the
+  folder of the item under the cursor count; while the terminal or the agent pane has the focus, the active
+  panel's.
+- **Where it matches, it wins:** a scoped key replaces the same chord's unscoped binding (F4 in the Bookmarks
+  sample), the F-key bar shows its `-Title`, a scoped command replaces the command of the same name (keys and
+  menu entries that name it run the scoped one), and a scoped menu entry hides the unscoped entry of the same
+  title. Elsewhere it does nothing: a scoped command is not in the command palette there.
+- **Same scope, same entry:** a later definition replaces an earlier one only with the same chord, name or title
+  *and* the same `-Provider`/`-Path` (compared case-insensitively, in any order). `Remove-PcKey`,
+  `Remove-PcCommand` and `Remove-PcMenuItem` remove only the entry of the scope they are given: `Remove-PcKey F8`
+  keeps a plugin's `F8 -Provider PcScript`.
+- Toolbar buttons have no scope.
 #### UI action ids
 
 ```
@@ -336,10 +363,11 @@ How it is built:
 five drive scriptblocks. It is tested like Checksums. After copying it into your plugins folder, open it from the
 drive menu.
 
+- **F4** opens the selected bookmarks in the browser, in this drive only (a scoped key, `-Path 'Bookmarks:\'`,
+  with its own title in the F-key bar); the item menu has **Open in browser** there.
 - **F7** makes a folder; a bookmark is made in the terminal: `New-Item -Path Bookmarks:\Docs -Value https://…`.
 - **Shift+F6** renames, **F8** deletes (a folder with what is in it), **F5** to a folder on disk writes an
   Internet shortcut (`.url`) per bookmark, **F3** shows a bookmark's properties, its URL among them.
-- The command **Open bookmarks** (`bookmarks-open`) opens the selected bookmarks in the browser.
 
 How it is built:
 
@@ -390,7 +418,6 @@ keys.ps1).
 
 These are planned for ApiVersion 1 and are not available yet:
 
-- Keys, menu entries and commands for one provider or path only (#20).
 - `Show-PcDialog`: dialogs declared in PowerShell (#21).
 - `Show-PcList -Actions`, `New-PcSession`, `Register-PcColumn` (#22).
 - `Test-PcPlugin <path>`: loads a plugin in a clean runspace and reports its problems (#23).

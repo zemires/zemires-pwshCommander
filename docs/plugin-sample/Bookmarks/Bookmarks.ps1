@@ -10,7 +10,8 @@
 #   F8         delete (with what is in it) Remove-Item
 #   F5         copy to a folder on disk as Internet shortcuts (.url)
 #   F3         a bookmark's properties, its URL among them
-#   Command    "Open bookmarks" (bookmarks-open) opens the selected bookmarks in the browser.
+#   F4         (in this drive only) opens the selected bookmarks in the browser: the command
+#              "Open bookmarks" (bookmarks-open), also in the item menu here as "Open in browser".
 
 # Plain variables stay private to this file; $script: ones are seen by the functions below when they run.
 $script:BookmarksFile = Join-Path $PcPlugin.Dir 'bookmarks.json'
@@ -92,3 +93,8 @@ Add-PcCommand bookmarks-open -Title 'Open bookmarks' -Silent {
         if ($item.Url) { Start-Process $item.Url }
     }
 }
+
+# Scoped to the drive: F4 (edit, which a plugin drive cannot do) opens bookmarks instead, with its own title in
+# the F-key bar; the menu entry shows on bookmarks of this drive only. Elsewhere F4 and the menu are as before.
+Set-PcKey F4 bookmarks-open -Path 'Bookmarks:\' -Title 'Open'
+Add-PcMenuItem 'Open in browser' bookmarks-open -Path 'Bookmarks:\' -File -After 'Open'
