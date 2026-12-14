@@ -465,6 +465,40 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
 - A value that throws leaves its cell empty; the header is struck through and its tooltip shows the first error.
 - A reload of the plugins replaces all columns; one of the same `-Name` replaces the earlier one.
 
+### Checking a plugin: `Test-PcPlugin`
+
+```powershell
+Test-PcPlugin [-Path] <folder>
+```
+
+```text
+PS> Test-PcPlugin ~\src\Checksums
+Name         : Checksums
+Version      : 1.0.0
+Path         : C:\Users\me\src\Checksums
+Status       : ok
+Problems     : {}
+Keys         : {Ctrl+Shift+H}
+Commands     : {checksums, verifyChecksums}
+MenuItems    : {Checksums…}
+ToolbarItems : {}
+Drives       : {}
+Columns      : {}
+```
+
+- It checks the folder as the app would load it, from anywhere: in the app's terminal or in a pwsh outside it that
+  imported the bridge (`Import-Module <app>\resources\bridge\PwshCommander.Bridge.dll`). Install nothing first.
+- First the manifest checks of loading (see [Problems and troubleshooting](#problems-and-troubleshooting)): a plugin
+  the app would skip gets `Status` `skipped` and the reason as its one problem. Disabled plugins are not checked
+  for, since the folder is not in a plugins folder.
+- Then its assemblies and entry script load, statement by statement, in a runspace of its own: a clean one, like a
+  listing runspace (the bridge's cmdlets, no profile, none of your session's functions, no other plugin). Every
+  problem the app would report is in `Problems`, with its file and line, and each is also written as a warning.
+- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives` and `Columns` list what it adds. Nothing reaches the
+  app: drives exist only in that runspace, columns are only listed, and an event the plugin sends while loading (a
+  `New-PcSession` or `Show-PcList` at the top level) is a problem instead.
+- A folder without `plugin.psd1` is an error.
+
 ### What is private
 
 Every name starting with `__pc` (variables and functions: the DSL's and the loader's helpers) is private and may
