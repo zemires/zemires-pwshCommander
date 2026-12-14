@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as v from './ipcGuard'
+import { DROP_CHUNK } from '../shared/drop'
 
 const fileUrl = 'file:///C:/Program%20Files/pwshCommander/resources/app.asar/out/renderer/index.html'
 
@@ -101,6 +102,18 @@ describe('IPC argument shapes', () => {
     expect(() => v.absPaths(['\\\\?\\C:\\x'])).toThrow()
     expect(() => v.absPaths(['C:\\a\0b'])).toThrow()
     expect(() => v.absPaths('C:\\a')).toThrow()
+  })
+
+  it('checks chunks and names of dropped virtual files', () => {
+    const c = new Uint8Array(10)
+    expect(v.chunk(c)).toBe(c)
+    expect(v.chunk(Buffer.from('x'))).toBeInstanceOf(Uint8Array)
+    expect(() => v.chunk(new Uint8Array(DROP_CHUNK + 1))).toThrow()
+    expect(() => v.chunk('abc')).toThrow()
+    expect(() => v.chunk([1, 2])).toThrow()
+    expect(v.droppedName('a.pdf')).toBe('a.pdf')
+    expect(() => v.droppedName('')).toThrow()
+    expect(() => v.droppedName('x'.repeat(1001))).toThrow()
   })
 
   it('checks panel snapshots and icon requests', () => {

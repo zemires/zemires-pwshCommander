@@ -114,6 +114,8 @@ export class Store extends StoreCore {
   transfer = operations.transfer
   transferDialog = operations.transferDialog
   dropFiles = operations.dropFiles
+  dropVirtual = operations.dropVirtual
+  saveVirtual = operations.saveVirtual
   toClipboard = operations.toClipboard
   copyPaths = operations.copyPaths
   pasteFiles = operations.pasteFiles

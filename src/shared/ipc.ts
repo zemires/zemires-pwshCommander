@@ -25,6 +25,9 @@ export const IPC = {
   overwriteAnswer: 'bridge:overwriteAnswer',
   dialogRequest: 'bridge:dialogRequest',
   browsePath: 'app:browsePath',
+  dropStart: 'drop:start',
+  dropWrite: 'drop:write',
+  dropEnd: 'drop:end',
   lastPaths: 'state:lastPaths',
   saveLastPaths: 'state:saveLastPaths',
   about: 'app:about',
@@ -203,6 +206,14 @@ export interface PcApi {
   browsePath(folder: boolean, start: string): Promise<string | null>
   /** The file-system path of a File dropped on the page ("" when it has none). */
   pathForFile(file: File): string
+  /**
+   * Virtual files (dropped with no path, e.g. Outlook attachments) are saved in a temp folder of their own:
+   * dropStart gives its id, dropWrite sends a file's bytes in chunks of at most DROP_CHUNK (the first chunk
+   * of an index creates the file) and returns its path, dropEnd forgets the drop.
+   */
+  dropStart(): Promise<number>
+  dropWrite(id: number, index: number, name: string, data: Uint8Array): Promise<string>
+  dropEnd(id: number): void
   /** Automatic updates (src/main/updater.ts). */
   updateState(): Promise<UpdateState>
   checkUpdate(): Promise<UpdateState>

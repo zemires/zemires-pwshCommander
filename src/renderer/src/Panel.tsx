@@ -18,6 +18,7 @@ import {
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { formatColumns, listMetrics } from './lib/layout'
 import { altSearchChar, keyHints } from './lib/keys'
+import { splitDrop } from './lib/drop'
 
 const OVERSCAN = 6
 
@@ -75,11 +76,10 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     setDropRow(null)
     if (!hasFiles(ev)) return
     ev.preventDefault()
-    const paths = Array.from(ev.dataTransfer.files)
-      .map((f) => window.pc.pathForFile(f))
-      .filter((x) => x !== '')
+    // Files without a path are virtual (Outlook attachments): saved from their content.
+    const { paths, virtual } = splitDrop(Array.from(ev.dataTransfer.files), (f) => window.pc.pathForFile(f))
     const i = dropIndex(ev.target)
-    store.dropFiles(side, paths, i >= 0 ? p.entries[i].n : undefined, ev.shiftKey)
+    store.dropFiles(side, paths, i >= 0 ? p.entries[i].n : undefined, ev.shiftKey, virtual)
   }
 
   useLayoutEffect(() => {

@@ -24,6 +24,27 @@ export function baseName(path: string): string {
   return p.slice(Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/')) + 1)
 }
 
+/**
+ * Splits dropped files into real ones (a path on disk) and virtual ones (no path: Outlook attachments, a
+ * mail), which must be saved from their content.
+ */
+export function splitDrop<F>(files: F[], pathFor: (f: F) => string): { paths: string[]; virtual: F[] } {
+  const out = { paths: [] as string[], virtual: [] as F[] }
+  for (const f of files) {
+    const p = pathFor(f)
+    if (p) out.paths.push(p)
+    else out.virtual.push(f)
+  }
+  return out
+}
+
+/** The confirmation's title for a drop holding virtual files: "Save "a.pdf"", "Save 2 attachments", "Copy 3 items". */
+export function virtualDropTitle(virtualNames: string[], realCount: number): string {
+  const n = virtualNames.length + realCount
+  if (realCount > 0) return `Copy ${n} items`
+  return n === 1 ? `Save "${virtualNames[0]}"` : `Save ${n} attachments`
+}
+
 /** Splits dropped paths into those that can go into `dest` and those that cannot. */
 export function planDrop(paths: string[], dest: string): DropPlan {
   const d = norm(dest)
