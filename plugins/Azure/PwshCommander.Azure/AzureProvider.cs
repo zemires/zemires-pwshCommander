@@ -262,8 +262,9 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
         }
         var done = Guarded(path, () =>
         {
-            Store.Copy(source, target, recurse, Ct);
-            if (move) Store.Delete(source.ToProviderPath(), recurse: true, Ct);
+            var copied = Store.Copy(source, target, recurse, Ct);
+            // Exactly what was copied: a blob added under the source meanwhile stays.
+            if (move) Store.DeleteCopied(source, copied, Ct);
             return true;
         }, false);
         if (done && Guarded(path, () => Catalog.Find(target, Ct), null) is { } item)

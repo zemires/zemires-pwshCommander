@@ -94,14 +94,14 @@ public sealed class BlobClient
     /// <summary>One page after the other of a listing (prefixes = folders, blobs, with metadata so directory markers
     /// show). <paramref name="marker"/> resumes after an earlier page.</summary>
     public IEnumerable<BlobPage> ListBlobs(AccountInfo acct, string tenantId, string container, string prefix,
-        string? delimiter = "/", string? marker = null, CancellationToken ct = default)
+        string? delimiter = "/", string? marker = null, CancellationToken ct = default, int? maxResults = null)
     {
         var baseUrl = Container(acct, container);
         do
         {
             var url = WithQuery(baseUrl, ("restype", "container"), ("comp", "list"),
                 ("prefix", string.IsNullOrEmpty(prefix) ? null : prefix), ("delimiter", string.IsNullOrEmpty(delimiter) ? null : delimiter),
-                ("marker", marker), ("include", "metadata"));
+                ("marker", marker), ("maxresults", maxResults?.ToString(CultureInfo.InvariantCulture)), ("include", "metadata"));
             BlobPage page;
             using (var r = Send(HttpMethod.Get, url, tenantId, ct))
             using (var s = r.Content.ReadAsStream(ct))
@@ -203,13 +203,15 @@ public sealed class BlobClient
     }
 
     /// <summary>Put Blob From URL: the service reads <paramref name="source"/> (a blob of any account the token of
-    /// <paramref name="sourceTenant"/> may read) and writes the blob; nothing passes through this machine.</summary>
+    /// <paramref name="sourceTenant"/> may read) and writes the blob; nothing passes through this machine.
+    /// <paramref name="sourceLength"/>, when known, sets the request's timeout (<see cref="AzureHttp.CopyTimeoutFor"/>):
+    /// the service answers only once it has copied.</summary>
     public void CopyFromUrl(AccountInfo acct, string tenantId, string container, string blob, Uri source, string? sourceTenant,
-        CancellationToken ct = default)
+        CancellationToken ct = default, long? sourceLength = null)
     {
         var url = Blob(acct, container, blob);
         var from = AzureRequestException.WithoutQuery(source);
-        using var _ = Send(() =>
+        using var _ = http.Send(() =>
         {
             var req = new HttpRequestMessage(HttpMethod.Put, url) { Content = new ByteArrayContent([]) };
             req.Headers.TryAddWithoutValidation("x-ms-blob-type", "BlockBlob");
@@ -217,7 +219,8 @@ public sealed class BlobClient
             req.Headers.TryAddWithoutValidation("x-ms-copy-source-authorization",
                 "Bearer " + http.Token(sourceTenant ?? tenantId, AzureHttp.StorageResource, ct));
             return req;
-        }, tenantId, ct);
+        }, tenantId, AzureHttp.StorageResource, ct, HttpCompletionOption.ResponseContentRead,
+            sourceLength is { } n ? AzureHttp.CopyTimeoutFor(n) : null);
     }
 
     // ---- helpers

@@ -139,7 +139,13 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
                 kept.Add(w.Src);
                 continue;
             }
-            try { w.Src.Store.Delete(w.Src.Path, recurse: false, Ct); }
+            try
+            {
+                // A folder only while the store still reports one: where a folder lasts only through its files (blob
+                // prefixes), the path may now name a file of the same name that was never copied.
+                if (w.IsDir && w.Src.Store.Stat(w.Src.Path, Ct) is not { IsFolder: true }) continue;
+                w.Src.Store.Delete(w.Src.Path, recurse: false, Ct);
+            }
             catch (OperationCanceledException) when (Stopping) { return; }
             catch (Exception ex) when (ex is not PipelineStoppedException)
             {

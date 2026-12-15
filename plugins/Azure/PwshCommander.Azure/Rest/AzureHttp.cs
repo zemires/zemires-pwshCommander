@@ -23,6 +23,10 @@ public sealed class AzureHttp
     internal static TimeSpan TimeoutFor(long? bodyLength) =>
         RequestTimeout + TimeSpan.FromSeconds((bodyLength ?? 0) / 65536.0);
 
+    /// <summary>Put Blob From URL: the service copies before it answers, so 30 s plus 1 s per 10 MiB of the source.</summary>
+    internal static TimeSpan CopyTimeoutFor(long sourceLength) =>
+        RequestTimeout + TimeSpan.FromSeconds(sourceLength / (10.0 * 1024 * 1024));
+
     readonly HttpClient client;
     readonly TokenBroker tokens;
 
@@ -37,9 +41,11 @@ public sealed class AzureHttp
 
     /// <summary>Sends the request <paramref name="make"/> builds (called again for the retry, so a body must be
     /// re-created from something seekable). Returns a successful response; the caller disposes it. With
-    /// <see cref="HttpCompletionOption.ResponseHeadersRead"/> the 30 s cover getting the headers only.</summary>
+    /// <see cref="HttpCompletionOption.ResponseHeadersRead"/> the 30 s cover getting the headers only.
+    /// <paramref name="timeout"/> replaces the timeout from the body's length (a request the service works on
+    /// before it answers).</summary>
     public HttpResponseMessage Send(Func<HttpRequestMessage> make, string? tenantId, string resource, CancellationToken ct,
-        HttpCompletionOption opt = HttpCompletionOption.ResponseContentRead)
+        HttpCompletionOption opt = HttpCompletionOption.ResponseContentRead, TimeSpan? timeout = null)
     {
         var storage = string.Equals(resource, StorageResource, StringComparison.OrdinalIgnoreCase);
         for (var attempt = 0; ; attempt++)
@@ -55,7 +61,8 @@ public sealed class AzureHttp
             HttpResponseMessage response;
             using (var cts = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                cts.CancelAfter(TimeoutFor(request.Content?.Headers.ContentLength));
+                var limit = timeout ?? TimeoutFor(request.Content?.Headers.ContentLength);
+                cts.CancelAfter(limit);
                 try
                 {
                     response = client.SendAsync(request, opt, cts.Token).GetAwaiter().GetResult();
@@ -63,7 +70,7 @@ public sealed class AzureHttp
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     throw new AzureRequestException(0, "Timeout",
-                        $"Timeout: Azure did not answer within {(int)TimeoutFor(request.Content?.Headers.ContentLength).TotalSeconds} seconds ({method} {AzureRequestException.WithoutQuery(uri)}).");
+                        $"Timeout: Azure did not answer within {(int)limit.TotalSeconds} seconds ({method} {AzureRequestException.WithoutQuery(uri)}).");
                 }
                 catch (HttpRequestException ex)
                 {

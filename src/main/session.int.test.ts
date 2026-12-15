@@ -3165,7 +3165,7 @@ describe('azure', () => {
     fake.state.put('acct', 'same', 'a', 'blob')
     fake.state.put('acct', 'same', 'a/x', 'below')
     for (let i = 1; i <= 5; i++) fake.state.put('acct', 'many', `b${i}.txt`, String(i))
-    for (const c of ['up', 'job', 'ow', 'mv', 'del', 'f7', 'empty', 'ren', 'rd', 'size', 'odd']) fake.state.container('acct', c)
+    for (const c of ['up', 'job', 'ow', 'mv', 'del', 'f7', 'empty', 'ren', 'rd', 'size', 'odd', 'pm']) fake.state.container('acct', c)
     fake.state.container('hns', 'h1')
     const saved = { arm: process.env.PWSHCMD_AZURE_ARM_URL, token: process.env.PWSHCMD_AZURE_TEST_TOKEN }
     process.env.PWSHCMD_AZURE_ARM_URL = `${fake.url}/arm/`
@@ -3411,6 +3411,18 @@ describe('azure', () => {
     expect(blob('empty', 'm2/full/y.txt')).toBe('y')
     expect(existsSync(disk('m2', 'full', 'y.txt'))).toBe(false)
     expect(existsSync(disk('m2', 'empty'))).toBe(true)
+  }, 30000)
+
+  it('a partial move out of Azure keeps a blob named like a folder', async () => {
+    // Blob a/sub next to folder a/sub/: the walk copies the folder; the blob cannot land on disk (a folder is there).
+    fake.state.put('acct', 'pm', 'a/sub', 'blob of the folder’s name')
+    fake.state.put('acct', 'pm', 'a/sub/x.txt', 'x')
+    fake.state.put('acct', 'pm', 'a/y.txt', 'remote')
+    files({ 'pmout/a/y.txt': 'local' })
+    await answering('skip', () => evaluate(`Move-PcItem -LiteralPath ${q(`${acct}\\pm\\a`)} -Destination ${q(disk('pmout'))} -ErrorAction SilentlyContinue`))
+    expect(readFileSync(disk('pmout', 'a', 'sub', 'x.txt'), 'utf8')).toBe('x')
+    expect(blobNames('pm')).toEqual(['a/sub', 'a/y.txt'])
+    expect(blob('pm', 'a/sub')).toBe('blob of the folder’s name')
   }, 30000)
 
   it('renames a blob', async () => {

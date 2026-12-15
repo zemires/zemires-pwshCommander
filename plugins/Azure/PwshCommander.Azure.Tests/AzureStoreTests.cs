@@ -25,7 +25,11 @@ public class AzureStoreTests
             $"{{\"id\":\"/subscriptions/s1/x/{name}\",\"name\":\"{name}\",\"location\":\"westeurope\",\"kind\":\"StorageV2\",\"sku\":{{\"name\":\"Standard_LRS\"}}," +
             $"\"properties\":{{\"isHnsEnabled\":{(hns ? "true" : "false")},\"primaryEndpoints\":{{\"blob\":\"https://{name}.blob.core.windows.net/\"}}}}}}";
 
-        public sealed record Blob(byte[] Data, Dictionary<string, string> Meta);
+        /// <summary><paramref name="Size"/>: the length Azure reports, when the test does not hold that many bytes.</summary>
+        public sealed record Blob(byte[] Data, Dictionary<string, string> Meta, long? Size = null)
+        {
+            public long Length => Size ?? Data.Length;
+        }
 
         /// <summary>"account/container/blob" → blob.</summary>
         public readonly Dictionary<string, Blob> Blobs = new(StringComparer.Ordinal);
@@ -108,7 +112,7 @@ public class AzureStoreTests
             if (req.Method == HttpMethod.Head)
             {
                 var r = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
-                r.Content.Headers.ContentLength = b.Data.Length;
+                r.Content.Headers.ContentLength = b.Length;
                 foreach (var (k, v) in b.Meta) r.Headers.TryAddWithoutValidation("x-ms-meta-" + k, v);
                 return r;
             }
@@ -138,7 +142,7 @@ public class AzureStoreTests
                     if (prefixes.Add(p)) sb.Append($"<BlobPrefix><Name>{SecurityElement.Escape(p)}</Name></BlobPrefix>");
                     continue;
                 }
-                sb.Append($"<Blob><Name>{SecurityElement.Escape(name)}</Name><Properties><Content-Length>{b.Data.Length}</Content-Length><BlobType>BlockBlob</BlobType></Properties>")
+                sb.Append($"<Blob><Name>{SecurityElement.Escape(name)}</Name><Properties><Content-Length>{b.Length}</Content-Length><BlobType>BlockBlob</BlobType></Properties>")
                   .Append("<Metadata>").Append(string.Concat(b.Meta.Select(m => $"<{m.Key}>{m.Value}</{m.Key}>"))).Append("</Metadata></Blob>");
             }
             return FakeHandler.Text(HttpStatusCode.OK, $"<EnumerationResults><Blobs>{sb}</Blobs><NextMarker /></EnumerationResults>");
@@ -339,6 +343,90 @@ public class AzureStoreTests
         Assert.Equal("copy me", w.Text("hns", "dst.txt"));
         // Not a blob: the caller streams (or reports the missing source).
         Assert.False(w.Store.TryCopyWithin($@"{Flat}\nope.txt", $@"{Flat}\x.txt", default));
+    }
+
+    [Fact]
+    public void CopyFromUrlOnlyUpTo256MiB_AndNeverForAFolder()
+    {
+        var w = new World();
+        w.Blobs["acct/c1/big.bin"] = new World.Blob([1], new(), AzureStore.MaxCopyFromUrl + 1);
+        Assert.Equal(256L << 20, AzureStore.MaxCopyFromUrl);
+        Assert.False(w.Store.TryCopyWithin($@"{Flat}\big.bin", $@"{Flat}\copy.bin", default));
+        w.Put("acct", "d/a.txt", "a");
+        Assert.False(w.Store.TryCopyWithin($@"{Flat}\d", $@"{Flat}\e", default));
+        Assert.DoesNotContain(w.BlobRequests, r => r.Method == HttpMethod.Put);
+    }
+
+    [Fact]
+    public void CopyTimeoutGrowsWithTheSource()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(30), AzureHttp.CopyTimeoutFor(0));
+        Assert.Equal(TimeSpan.FromSeconds(30 + 25.6), AzureHttp.CopyTimeoutFor(256L << 20));
+        Assert.Equal(TimeSpan.FromSeconds(30 + 1), AzureHttp.CopyTimeoutFor(10L << 20));
+    }
+
+    sealed class Slow : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), ct);
+            return new HttpResponseMessage(HttpStatusCode.Created);
+        }
+    }
+
+    [Fact]
+    public void AnExplicitTimeoutReplacesTheBodyTimeout()
+    {
+        var http = new AzureHttp(new Slow(), new Auth.TokenBroker(new Auth.ITokenSource[] { new CountingSource() }, TimeProvider.System));
+        var e = Assert.Throws<AzureRequestException>(() => http.Send(() => new HttpRequestMessage(HttpMethod.Put, "https://acct.blob.core.windows.net/c/x"),
+            "t", AzureHttp.StorageResource, default, HttpCompletionOption.ResponseContentRead, TimeSpan.FromMilliseconds(200)));
+        Assert.Equal("Timeout", e.Code);
+        Assert.Contains("within 0 seconds", e.Message);
+    }
+
+    [Fact]
+    public void DeleteOfANonEmptyContainerWithoutRecurseIsRefused()
+    {
+        var w = new World();
+        w.Put("acct", "a", "a");
+        Assert.Throws<IOException>(() => w.Store.Delete(Flat, recurse: false, default));
+        var list = Assert.Single(w.BlobRequests, r => Query(r, "comp") == "list");
+        Assert.Equal("1", Query(list, "maxresults"));
+        Assert.DoesNotContain(w.BlobRequests, r => r.Method == HttpMethod.Delete);
+        w.Store.Delete(Flat, recurse: true, default);
+        Assert.Single(w.BlobRequests, r => r.Method == HttpMethod.Delete && Query(r, "restype") == "container");
+    }
+
+    [Fact]
+    public void HnsNewFolderLeavesAnExistingDirectoryAndRefusesAFile()
+    {
+        var w = new World();
+        w.Put("hns", "dir", "", folder: true);
+        w.Put("hns", "file", "data");
+        w.Store.CreateFolder($@"{Hns}\dir", default);
+        Assert.Throws<IOException>(() => w.Store.CreateFolder($@"{Hns}\file", default));
+        Assert.DoesNotContain(w.BlobRequests, r => r.Method == HttpMethod.Put);
+        Assert.Equal("data", w.Text("hns", "file"));
+    }
+
+    [Fact]
+    public void AMoveDeletesExactlyWhatItCopied()
+    {
+        var w = new World();
+        w.Put("hns", "d", "", folder: true);
+        w.Put("hns", "d/a.txt", "a");
+        w.Put("hns", "d/e", "", folder: true);
+        w.Put("hns", "d/e/b.txt", "b");
+        var s = AzurePath.Parse($@"{Hns}\d");
+        var copied = w.Store.Copy(s, AzurePath.Parse($@"{Hns}\moved"), recurse: true, default);
+        Assert.Equal(new[] { "d/a.txt", "d/e/b.txt" }, copied.Files.Order(StringComparer.Ordinal));
+        // Added after the copy: it stays, and so do the directories above it.
+        w.Put("hns", "d/e/new.txt", "late");
+        w.Store.DeleteCopied(s, copied, default);
+        Assert.Equal(new[] { "hns/c1/d", "hns/c1/d/e", "hns/c1/d/e/new.txt" },
+            w.Blobs.Keys.Where(k => k.StartsWith("hns/c1/d", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+        Assert.Equal("a", w.Text("hns", "moved/a.txt"));
+        Assert.Equal("b", w.Text("hns", "moved/e/b.txt"));
     }
 
     [Fact]

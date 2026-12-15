@@ -21,8 +21,9 @@ namespace PwshCommander.Azure;
 public sealed class AzureStore : IPcContentStore
 {
     public const int BlockSize = 8 << 20;
-    /// <summary>Put Blob From URL copies blobs up to this size; larger ones are streamed.</summary>
-    public const long MaxCopyFromUrl = 5000L << 20;
+    /// <summary>Put Blob From URL copies blobs up to this size (the service answers only after copying); larger
+    /// ones are streamed.</summary>
+    public const long MaxCopyFromUrl = 256L << 20;
     const int MaxBlocks = 50_000;
 
     static readonly Lazy<AzureStore> shared = new(() => new AzureStore(AzureCatalog.Shared, new BlobClient()));
@@ -164,6 +165,12 @@ public sealed class AzureStore : IPcContentStore
             }
             if (acct.HnsEnabled)
             {
+                // An existing directory stays as it is; a blob of that name is never replaced by a directory.
+                if (blobs.GetProperties(acct, tenant, p.Container, p.BlobPath, ct) is { } there)
+                {
+                    if (there.IsDirectoryMarker) return;
+                    throw new IOException("A file of that name exists: " + Display(p));
+                }
                 using var empty = new MemoryStream([]);
                 blobs.PutBlob(acct, tenant, p.Container, p.BlobPath, empty, 0, "application/octet-stream",
                     new Dictionary<string, string> { ["hdi_isfolder"] = "true" }, ct);
@@ -186,6 +193,8 @@ public sealed class AzureStore : IPcContentStore
         {
             if (p.Level == AzureLevel.Container)
             {
+                if (!recurse && blobs.ListBlobs(acct, tenant, p.Container, "", null, null, ct, maxResults: 1).First().Blobs.Count > 0)
+                    throw new IOException("The folder is not empty: " + Display(p));
                 blobs.DeleteContainer(acct, tenant, p.Container, ct);
                 return;
             }
@@ -203,7 +212,9 @@ public sealed class AzureStore : IPcContentStore
                 if (blobs.GetProperties(acct, tenant, p.Container, p.BlobPath, ct) is { IsDirectoryMarker: true })
                     DeleteBlob(acct, tenant, p.Container, p.BlobPath, ct);
             }
-            // A blob, an empty directory, or nothing (a flat folder goes with its last blob): gone either way.
+            // A blob (the caller names a file), an empty directory, or nothing (a flat folder goes with its last
+            // blob). A caller removing a folder it emptied asks only while Stat still reports a folder (StoreTransfer),
+            // so a blob of the folder's name that was never copied is not deleted.
             else DeleteBlob(acct, tenant, p.Container, p.BlobPath, ct);
         }
         finally
@@ -225,8 +236,9 @@ public sealed class AzureStore : IPcContentStore
     // ---- copies inside Azure
 
     /// <summary>
-    /// A blob (or every blob of a folder, when the path is no blob) copied by Azure itself (Put Blob From URL), when
-    /// both paths are in one tenant and no blob is over 5000 MiB; else false and the caller streams the bytes.
+    /// A blob copied by Azure itself (Put Blob From URL), when both paths are in one tenant and the blob is at most
+    /// <see cref="MaxCopyFromUrl"/>; else false and the caller streams the bytes. A path that is no blob (a folder)
+    /// is always false: the caller copies its files one by one.
     /// </summary>
     public bool TryCopyWithin(string source, string destination, CancellationToken ct)
     {
@@ -237,55 +249,76 @@ public sealed class AzureStore : IPcContentStore
         var (dt, da) = Where(d, ct);
         if (!string.Equals(st, dt, StringComparison.OrdinalIgnoreCase)) return false;
         var props = blobs.GetProperties(sa, st, s.Container, s.BlobPath, ct);
-        if (props is { IsDirectoryMarker: false })
-        {
-            if (props.Length > MaxCopyFromUrl) return false;
-            CopyBlob(sa, st, s, da, dt, d, ct);
-            return true;
-        }
-        var below = Flat(sa, st, s, ct).ToList();
-        if (below.Count == 0 || below.Any(b => b.Length > MaxCopyFromUrl)) return false;
-        foreach (var b in below.OrderBy(b => b.Name, StringComparer.Ordinal))
-        {
-            var rel = b.Name[s.BlobPrefix.Length..];
-            var target = d with { BlobPath = d.BlobPrefix + rel };
-            if (b.IsDirectoryMarker) NewFolder(target.ToProviderPath(), keepVirtual: false, ct);
-            else CopyBlob(sa, st, s with { BlobPath = b.Name }, da, dt, target, ct);
-        }
+        if (props is not { IsDirectoryMarker: false } || props.Length > MaxCopyFromUrl) return false;
+        try { blobs.CopyFromUrl(da, dt, d.Container, d.BlobPath, BlobClient.BlobUrl(sa, s.Container, s.BlobPath), st, ct, props.Length); }
+        finally { catalog.ForgetUp(d); }
         return true;
     }
 
-    void CopyBlob(AccountInfo sa, string st, AzurePath s, AccountInfo da, string dt, AzurePath d, CancellationToken ct)
-    {
-        try { blobs.CopyFromUrl(da, dt, d.Container, d.BlobPath, BlobClient.BlobUrl(sa, s.Container, s.BlobPath), st, ct); }
-        finally { catalog.ForgetUp(d); }
-    }
+    /// <summary>What <see cref="Copy"/> copied from the source: blob names (files) and HNS directory blobs.</summary>
+    internal sealed record Copied(List<string> Files, List<string> Directories);
 
     /// <summary>Copies a blob or a folder inside Azure (the provider's Copy-Item, Move-Item and Rename-Item):
-    /// <see cref="TryCopyWithin"/>, else each blob streamed through this process.</summary>
-    internal void Copy(AzurePath s, AzurePath d, bool recurse, CancellationToken ct)
+    /// <see cref="TryCopyWithin"/>, else each blob streamed through this process. Returns the source blobs copied,
+    /// so a move deletes exactly those.</summary>
+    internal Copied Copy(AzurePath s, AzurePath d, bool recurse, CancellationToken ct)
     {
         RequireBlob(s, "Copying");
         RequireBlob(d, "Copying");
+        var copied = new Copied([], []);
         var item = catalog.Find(s, ct) ?? throw new FileNotFoundException("There is no item " + Display(s));
         if (!item.PSIsContainer)
         {
             if (!TryCopyWithin(s.ToProviderPath(), d.ToProviderPath(), ct)) StreamCopy(s, d, ct);
-            return;
+            copied.Files.Add(s.BlobPath);
+            return copied;
         }
         NewFolder(d.ToProviderPath(), keepVirtual: true, ct);
-        if (!recurse) return;
         var (st, sa) = Where(s, ct);
+        if (blobs.GetProperties(sa, st, s.Container, s.BlobPath, ct) is { IsDirectoryMarker: true }) copied.Directories.Add(s.BlobPath);
+        if (!recurse) return copied;
         foreach (var b in Flat(sa, st, s, ct).ToList())
         {
             var rel = b.Name[s.BlobPrefix.Length..];
             var target = d with { BlobPath = d.BlobPrefix + rel };
-            if (b.IsDirectoryMarker) NewFolder(target.ToProviderPath(), keepVirtual: false, ct);
+            if (b.IsDirectoryMarker)
+            {
+                NewFolder(target.ToProviderPath(), keepVirtual: false, ct);
+                copied.Directories.Add(b.Name);
+            }
             else
             {
                 var from = s with { BlobPath = b.Name };
                 if (!TryCopyWithin(from.ToProviderPath(), target.ToProviderPath(), ct)) StreamCopy(from, target, ct);
+                copied.Files.Add(b.Name);
             }
+        }
+        return copied;
+    }
+
+    /// <summary>
+    /// The second half of a move inside Azure: deletes exactly the blobs <see cref="Copy"/> copied, then their HNS
+    /// directories bottom-up when nothing is left in them (a blob added meanwhile stays, with its folders).
+    /// </summary>
+    internal void DeleteCopied(AzurePath s, Copied copied, CancellationToken ct)
+    {
+        var (tenant, acct) = Where(s, ct);
+        try
+        {
+            foreach (var name in copied.Files.OrderByDescending(Depth).ThenByDescending(n => n, StringComparer.Ordinal))
+                DeleteBlob(acct, tenant, s.Container, name, ct);
+            foreach (var name in copied.Directories.OrderByDescending(Depth).ThenByDescending(n => n, StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                var dir = s with { BlobPath = name };
+                if (blobs.ListBlobs(acct, tenant, s.Container, dir.BlobPrefix, null, null, ct, maxResults: 1).First().Blobs.Count > 0) continue;
+                DeleteBlob(acct, tenant, s.Container, name, ct);
+            }
+        }
+        finally
+        {
+            catalog.RemoveVirtualFolders(s);
+            catalog.ForgetUp(s);
         }
     }
 
