@@ -580,6 +580,15 @@ and within the store, with the same rules as between folders (an existing folder
 new name, several make a folder; existing files are asked about, `-Force` overwrites; progress follows the bytes; a
 move deletes from the source only what was copied).
 
+#### Shipped: Azure
+
+`resources/plugins/Azure` (source in `plugins/Azure`, built by `pnpm bridge`) is a complete example of a plugin that
+uses `Modules` and a content store: Azure Blob Storage as the `Azure:` drive, `Azure:\<tenant>\<subscription>\<account>\<container>\<blob>`.
+It signs in with your existing `Connect-AzAccount` or `az login` (a separate token helper process, so no Azure SDK
+assembly loads into your pwsh) and shows the sign-in message when neither has a valid sign-in. Its entry script adds the
+`azure-signin` command ("Sign in to Azure…", typed visibly in the terminal), the menu entries "Copy URL" (blob and
+container URLs, never with a query) and "Sign in to Azure…" for Azure panels, and a hotlist entry `Azure`.
+
 ### Checking a plugin: `Test-PcPlugin`
 
 ```powershell

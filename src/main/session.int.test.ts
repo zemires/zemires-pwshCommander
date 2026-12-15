@@ -55,7 +55,7 @@ describe('PwshSession + bridge', () => {
     writeFileSync(join(dir, "it's.txt"), 'quote')
     // Invoke-PcAdmin starts its helper without a UAC prompt (not elevated), so the whole path is testable.
     process.env.PWSHCMD_ADMIN_NOELEVATE = '1'
-    s = new PwshSession({ bridgeDir, cwd: dir, cols: 120, rows: 30 })
+    s = new PwshSession({ bridgeDir, cwd: dir, cols: 120, rows: 30, shippedPluginsPath: join(dir, 'no-shipped-plugins') })
     s.on('data', (d: string) => (out += d))
     s.on('event', (e: BridgeEvent) => {
       if (e.t === 'keys' && !startupKeys) startupKeys = e.def
@@ -3461,4 +3461,54 @@ describe('azure', () => {
     expect(readFileSync(disk('oddback', 'a b#%+.txt'), 'utf8')).toBe('odd')
     expect(readFileSync(disk('oddback', 'ü.txt'), 'utf8')).toBe('umlaut')
   }, 30000)
+
+  it('Test-PcPlugin passes for Azure', async () => {
+    const dir = join(bridgeDir, '..', 'plugins', 'Azure')
+    const json = await evaluate(`Test-PcPlugin ${q(dir)} 3>$null | Select-Object Status, Providers, Commands, MenuItems, HotlistItems | ConvertTo-Json -Compress -Depth 3`)
+    const raw = JSON.parse(json) as { Status: string; Providers: string[]; Commands: string[]; MenuItems: string[]; HotlistItems: string[] }
+    const r = { Status: raw.Status, Providers: [raw.Providers].flat(), Commands: [raw.Commands].flat(), Menu: [raw.MenuItems].flat(), Hotlist: [raw.HotlistItems].flat() }
+    expect(r.Status).toBe('ok')
+    expect(r.Providers).toContain('Azure')
+    expect(r.Commands).toContain('azure-signin')
+    expect(r.Menu).toEqual(expect.arrayContaining(['Copy URL', 'Sign in to Azure…']))
+    expect(r.Hotlist).toContain('Azure')
+  }, 60000)
+
+  it('Copy URL has no query', async () => {
+    s.setSelection(
+      { dir: c1, provider: 'Azure', selected: [`${c1}\\f.txt`], cursor: `${c1}\\f.txt` },
+      { dir: root, provider: 'FileSystem', selected: [], cursor: null },
+    )
+    try {
+      expect((await typed(`& { ${await evaluate("($__pcKeys.menu | Where-Object { $_.title -eq 'Copy URL' }).script")} }`))?.success).toBe(true)
+      expect(await evaluate('Get-Clipboard -Raw')).toBe(`${fake.url}/blob/acct/c1/f.txt`)
+    } finally {
+      s.setSelection(
+        { dir: root, provider: 'FileSystem', selected: [], cursor: null },
+        { dir: root, provider: 'FileSystem', selected: [], cursor: null },
+      )
+    }
+  }, 30000)
+
+  it('no sign-in shows the sign-in message', async () => {
+    const saved = { arm: process.env.PWSHCMD_AZURE_ARM_URL, token: process.env.PWSHCMD_AZURE_TEST_TOKEN }
+    process.env.PWSHCMD_AZURE_ARM_URL = `${fake.url}/arm/`
+    delete process.env.PWSHCMD_AZURE_TEST_TOKEN
+    const s2 = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30 })
+    try {
+      const hello = waitFor(s2, 'hello', 30000)
+      const plugins = waitFor(s2, 'plugins', 30000)
+      await s2.start()
+      await hello
+      await plugins
+      await expect(s2.request('list', { path: 'Azure:\\' })).rejects.toThrow(
+        'Azure sign-in for home has expired or is missing: run Connect-AzAccount -Tenant home (or az login --tenant home), then Ctrl+R.',
+      )
+    } finally {
+      s2.dispose()
+      for (const [k, v] of [['PWSHCMD_AZURE_ARM_URL', saved.arm], ['PWSHCMD_AZURE_TEST_TOKEN', saved.token]] as const)
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+    }
+  }, 120000)
 })
