@@ -98,7 +98,13 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 
 ## Install
 
-Download the latest installer, `pwshCommander-Setup-<version>.exe`, from the [releases page](https://github.com/zemires/zemires-pwshCommander/releases/latest). A zip of the unpacked app is there too, to run it without installing. To build it yourself, see [Build from source](#build-from-source).
+With [winget](https://learn.microsoft.com/windows/package-manager/winget/) (installs PowerShell 7 too, if it is missing):
+
+```powershell
+winget install --id zemires.pwshCommander --source winget
+```
+
+Or download the latest installer, `pwshCommander-Setup-<version>.exe`, from the [releases page](https://github.com/zemires/zemires-pwshCommander/releases/latest). A zip of the unpacked app is there too, to run it without installing. To build it yourself, see [Build from source](#build-from-source).
 
 Release builds are code-signed by zemires GmbH (Azure Artifact Signing), and updates install only when signed by the same publisher. Builds you make yourself are unsigned.
 

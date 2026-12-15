@@ -273,3 +273,33 @@ jobs:
               echo "$url → $version"
             done
           done
+
+  # winget: opens a pull request on microsoft/winget-pkgs that updates zemires.pwshCommander to this version
+  # (the GitHub release's installer; wingetcreate takes its hash and keeps the rest of the last manifest).
+  # Only for stable tags, and only once the package exists there. WINGET_TOKEN (release environment) is a
+  # classic PAT with public_repo of the account whose winget-pkgs fork carries the branch; without it the job
+  # only leaves a notice, so a release never fails on winget.
+  winget:
+    name: Submit to winget
+    needs: publish-feed
+    if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')
+    runs-on: windows-latest
+    environment: release
+    permissions: {}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Update the winget manifest
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if (-not $env:WINGET_TOKEN) {
+            '::notice::WINGET_TOKEN is not set: no winget pull request for this release'
+            exit 0
+          }
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/pwshCommander-Setup-$version.exe"
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          ./wingetcreate.exe update zemires.pwshCommander --version $version --urls $url --submit --token $env:WINGET_TOKEN
+          exit $LASTEXITCODE
