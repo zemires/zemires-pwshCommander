@@ -278,6 +278,8 @@ export interface PluginInfo {
   source: 'shipped' | 'user'
   status: 'ok' | 'disabled' | 'overridden' | 'skipped'
   message: string | null
+  /** Full paths of the binary modules the plugin imports (manifest Modules, API 1.2). */
+  modules?: string[]
 }
 
 /** Requests the app sends, keyed by op, with their reply payloads. */

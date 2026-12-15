@@ -17,7 +17,8 @@ public sealed record PluginTestResult(
     string[] ToolbarItems,
     string[] Drives,
     string[] Columns,
-    string[] HotlistItems);
+    string[] HotlistItems,
+    string[] Providers);
 
 /// <summary>
 /// Test-PcPlugin [-Path] &lt;folder&gt;: checks a plugin as the app would load it, in a runspace of its own (like a
@@ -66,6 +67,7 @@ public sealed class TestPluginCmdlet : PSCmdlet
             Hotlist  = @(__pcAdded hotlist title)
             Drives   = @(Get-PSDrive -PSProvider PcScript -ErrorAction Ignore | ForEach-Object Name)
             Columns  = @($__pcTestColumns)
+            Providers = @(Get-PSProvider | Where-Object { $m = $_.ImplementingType.Assembly.Location; $info.Modules | Where-Object { $_ -eq $m } } | ForEach-Object Name)
         }
         """;
 
@@ -113,6 +115,7 @@ public sealed class TestPluginCmdlet : PSCmdlet
                     Drives = Strings(r, "Drives"),
                     Columns = Strings(r, "Columns"),
                     HotlistItems = Strings(r, "Hotlist"),
+                    Providers = Strings(r, "Providers"),
                 };
             }
             finally
@@ -122,15 +125,15 @@ public sealed class TestPluginCmdlet : PSCmdlet
             }
         }
         foreach (var p in result.Problems) WriteWarning(p);
-        if (info.Status == "ok" && info.Assemblies.Length > 0)
-            WriteWarning($"plugin {info.Name}: {string.Join(", ", info.Assemblies.Select(System.IO.Path.GetFileName))} stay loaded in this pwsh until it exits: " +
+        if (info.Status == "ok" && info.Assemblies.Length + info.Modules.Length > 0)
+            WriteWarning($"plugin {info.Name}: {string.Join(", ", info.Assemblies.Concat(info.Modules).Select(System.IO.Path.GetFileName))} stay loaded in this pwsh until it exits: " +
                          "a copy of the plugin elsewhere cannot load them here (Reload plugins skips it), and a rebuilt one is not loaded again. " +
                          "Check plugins with assemblies in a new terminal tab (New-PcSession) or in a pwsh outside the app.");
         WriteObject(result);
     }
 
     private static PluginTestResult Result(PluginInfo info, string[] problems) =>
-        new(info.Name, info.Version, info.Dir, info.Status == "ok" ? "ok" : "skipped", problems, [], [], [], [], [], [], []);
+        new(info.Name, info.Version, info.Dir, info.Status == "ok" ? "ok" : "skipped", problems, [], [], [], [], [], [], [], []);
 
     private static string[] Strings(PSObject? o, string name) =>
         o?.Properties[name]?.Value is { } v

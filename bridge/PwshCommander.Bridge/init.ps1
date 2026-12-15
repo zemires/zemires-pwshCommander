@@ -295,7 +295,7 @@ $global:__pcLoadKeys = {
     }
     finally { [PwshCommander.Bridge.PcColumns]::Commit() }
     Get-Variable -Scope 0 -Name '__pc*' |
-        Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys', '__pcRunStatements', '__pcShippedPluginsPath', '__pcPluginsPath', '__pcDisabledPlugins' |
+        Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys', '__pcRunStatements', '__pcShippedPluginsPath', '__pcPluginsPath', '__pcDisabledPlugins', '__pcModuleProviders' |
         Remove-Variable -Scope 0 -ErrorAction SilentlyContinue
     __pcPublishKeys
     __pcPublishColors

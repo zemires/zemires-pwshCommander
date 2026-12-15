@@ -87,6 +87,7 @@ A PowerShell data file (`@{ … }`). It is read without running anything, so it 
 | `MinAppVersion` | no | The oldest pwshCommander it runs on, such as `'0.8.0'`. Development builds (`0.0.0-…`) skip this check. |
 | `EntryScript` | yes | The script to load, relative to the folder. |
 | `Assemblies` | no | .NET assemblies to load first, relative to the folder: `Assemblies = @('lib\Tool.dll')`. |
+| `Modules` | no | Binary PowerShell modules (API 1.2), relative to the folder: `Modules = @('lib\My.Provider.dll')`. Imported with `Import-Module -Global` before the entry script: providers and cmdlets. |
 
 ## How a plugin is loaded
 
@@ -121,7 +122,7 @@ Each plugin's entry script runs in a scope of its own:
 ### `$PcPlugin`
 
 While its entry script loads, `$PcPlugin` describes the plugin: `Name`, `Version`, `Description`, `Author`,
-`Dir` (its folder), `EntryScript`, `Assemblies`, `Source` (`shipped` or `user`). It is removed afterwards, so copy
+`Dir` (its folder), `EntryScript`, `Assemblies`, `Modules`, `Source` (`shipped` or `user`). It is removed afterwards, so copy
 what functions need later:
 
 ```powershell
@@ -149,6 +150,24 @@ Therefore:
 
 `Assemblies` are loaded with `Add-Type` before the entry script. A failure is reported and skips the plugin. .NET
 cannot unload an assembly, so replacing a DLL takes effect in a new session (a new terminal tab or a restart).
+`Add-Type` registers no provider or cmdlet: a DLL that holds a `[CmdletProvider]` or cmdlets goes in `Modules`.
+
+### Modules
+
+Added in API 1.2: a plugin that uses it sets `ApiVersion = '1.2'` and `MinAppVersion` to the first app that has it.
+
+`Modules` are binary PowerShell modules (a DLL with cmdlets or a `NavigationCmdletProvider`), imported with
+`Import-Module -Global` after the assemblies and before the entry script, in the same three places as the entry
+script (the terminal session, every listing runspace, the administrator helper). So a provider's drives, such as
+`Mem:`, list in the panels and work in the terminal.
+
+- A module that is missing makes the plugin `skipped` (`Module <name> not found.`); one that fails to import is
+  reported with its file name and skips the plugin. A module with a Mark of the Web is refused like any plugin file
+  (`Unblock-File`).
+- A drive the provider creates by itself (`InitializeDefaultDrives`) is removed when the plugin is disabled or gone
+  after a reload, and the module is unloaded, so enabling it again creates the drive afresh.
+- .NET cannot unload the assembly itself: a rebuilt DLL takes effect in a new session, as for `Assemblies`.
+- `Test-PcPlugin` lists the providers a plugin's modules bring in `Providers`.
 
 ## API reference (ApiVersion 1)
 
@@ -516,6 +535,7 @@ ToolbarItems : {Checksums}
 Drives       : {}
 Columns      : {}
 HotlistItems : {}
+Providers    : {}
 ```
 
 - It checks the folder as the app would load it, from anywhere: in the app's terminal or in a pwsh outside it that
@@ -528,7 +548,7 @@ HotlistItems : {}
   app's default key mappings, so `-Before`/`-After` can name a default entry (your own keys.ps1 is not loaded).
   Every problem the app would report is in `Problems`, with its file and line, and each is also written as a
   warning.
-- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives`, `Columns` and `HotlistItems` list what it adds or replaces (removals are
+- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives`, `Columns`, `HotlistItems` and `Providers` (the providers its `Modules` bring, API 1.2) list what it adds or replaces (removals are
   not listed). Its drives exist only in that runspace, its columns are only listed, and an event its top level sends
   to the app (a `New-PcSession`, `Show-PcList` or `Show-PcDialog`; an overwrite question, which is then answered
   Skip) is a problem instead. Anything else the top level does happens for real: files it writes, an
