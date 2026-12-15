@@ -104,8 +104,16 @@ internal sealed class Lister : IDisposable
     public void Ready()
     {
         EnsurePool();
-        _ready.Set();
+        // A reload still on its way (the plugins changed just before) lets the requests go when it is done.
+        lock (_readyLock) if (_completed == _generation) _ready.Set();
     }
+
+    // Reloads are numbered: _generation counts the requested ones, _completed is the last one installed. Only the
+    // newest reload lets waiting requests go, so a listing never gets an older reload's pool, opened before the
+    // newest plugins were published (a reload right after another one).
+    private readonly object _readyLock = new();
+    private int _generation;
+    private int _completed;
 
     private void EnsurePool()
     {
@@ -127,21 +135,39 @@ internal sealed class Lister : IDisposable
         return new Pool(p);
     }
 
-    /// <summary>A new pool is coming (the plugins changed): requests wait for it (see <see cref="Take"/>).</summary>
-    public void Reloading() => _ready.Reset();
+    /// <summary>
+    /// A new pool is coming (the plugins changed): requests wait for it (see <see cref="Take"/>). Returns the
+    /// reload's number, for <see cref="Reload"/>.
+    /// </summary>
+    public int Reloading()
+    {
+        lock (_readyLock)
+        {
+            _ready.Reset();
+            return ++_generation;
+        }
+    }
+
+    private bool IsNewest(int generation)
+    {
+        lock (_readyLock) return generation == _generation;
+    }
 
     /// <summary>
     /// A new pool, whose runspaces load the plugins as they are now. Requests already running finish in the old
-    /// pool, which closes after the last of them.
+    /// pool, which closes after the last of them. A reload that a newer one overtook does nothing: the newer one
+    /// opens after it (they take turns on _openLock) and sees the newer plugins.
     /// </summary>
-    public void Reload()
+    public void Reload(int generation)
     {
         Pool? old = null;
-        // Whatever happens, requests waiting for the plugins go on (with the pool there is, or a new one).
+        // Whatever happens, requests waiting for the plugins go on once the newest reload is done (with the pool
+        // there is, or a new one).
         try
         {
             lock (_openLock)
             {
+                if (!IsNewest(generation)) return;
                 var fresh = Open();
                 lock (_poolLock)
                 {
@@ -155,7 +181,17 @@ internal sealed class Lister : IDisposable
                 }
             }
         }
-        finally { _ready.Set(); }
+        finally
+        {
+            lock (_readyLock)
+            {
+                if (generation == _generation)
+                {
+                    _completed = generation;
+                    _ready.Set();
+                }
+            }
+        }
         old?.Runspaces.Dispose();
     }
 
