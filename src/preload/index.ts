@@ -42,6 +42,7 @@ const api: PcApi = {
   dropEnd: (id) => ipcRenderer.send(IPC.dropEnd, id),
   updateState: () => ipcRenderer.invoke(IPC.updateState),
   checkUpdate: () => ipcRenderer.invoke(IPC.updateCheck),
+  downloadUpdate: () => ipcRenderer.invoke(IPC.updateDownload),
   installUpdate: () => ipcRenderer.invoke(IPC.updateInstall),
   onUpdate: (cb) => subscribe(IPC.updateChanged, cb),
   agentSend: (text, context) => ipcRenderer.invoke(IPC.agentSend, text, context),

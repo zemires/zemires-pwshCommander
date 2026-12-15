@@ -246,6 +246,14 @@ export class StoreCore {
    */
   overwriteAsks: OverwriteAsk[] = []
   formQueue: FormAsk[] = []
+  /** The update question waits until other dialogs close (store.askUpdate). */
+  updateAsk = false
+  /** A check the user started ("Check for updates"): asks even for a skipped or deferred version. */
+  updateManual = false
+  /** The version answered "Later" in this run: asked again at the next start. */
+  updateDeferred = ''
+  /** The user chose "Download and install": install once it is downloaded. */
+  updateAccepted = false
 
   openDialog(dialog: Dialog | null): void {
     // A closed dialog makes room for the next overwrite question: an operation is waiting for it.
@@ -254,6 +262,11 @@ export class StoreCore {
     // Then the next plugin form (Show-PcDialog returned at once; its dialog waits for its turn).
     const form = this.formQueue[0]
     if (dialog === null && form) dialog = { kind: 'form', title: form.e.title, form }
+    // Then a waiting update question.
+    if (dialog === null && this.updateAsk) {
+      this.updateAsk = false
+      dialog = { kind: 'update', title: 'pwshCommander update' }
+    }
     this.set({ dialog })
   }
 

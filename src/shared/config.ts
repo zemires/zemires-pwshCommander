@@ -41,6 +41,8 @@ export interface Config {
   toolbarStyle: ToolbarStyle
   /** Syntax colours of highlighted code in the F3 viewer and the agent pane. */
   syntaxTheme: SyntaxTheme
+  /** An update version the user chose to skip: automatic checks do not offer it again. */
+  skippedUpdate: string
 }
 
 /**
@@ -76,6 +78,7 @@ export const DEFAULT_CONFIG: Config = {
   agentSize: 0.35,
   toolbarStyle: 'icon',
   syntaxTheme: 'powershell',
+  skippedUpdate: '',
 }
 
 export const LIMITS = {
@@ -107,5 +110,6 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     agentSize: clamp(user.agentSize, LIMITS.agentSize, DEFAULT_CONFIG.agentSize),
     toolbarStyle: parseToolbarStyle(user.toolbarStyle),
     syntaxTheme: parseSyntaxTheme(user.syntaxTheme),
+    skippedUpdate: typeof user.skippedUpdate === 'string' ? user.skippedUpdate : '',
   }
 }

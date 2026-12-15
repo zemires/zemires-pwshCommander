@@ -35,6 +35,7 @@ export const IPC = {
   openUrl: 'app:openUrl',
   updateState: 'update:state',
   updateCheck: 'update:check',
+  updateDownload: 'update:download',
   updateInstall: 'update:install',
   updateChanged: 'update:changed',
   agentSend: 'agent:send',
@@ -237,6 +238,8 @@ export interface PcApi {
   /** Automatic updates (src/main/updater.ts). */
   updateState(): Promise<UpdateState>
   checkUpdate(): Promise<UpdateState>
+  /** Downloads the `available` version (the user agreed). */
+  downloadUpdate(): Promise<void>
   /** Ends pwsh, quits, installs the downloaded update and starts the new version. */
   installUpdate(): Promise<void>
   onUpdate(cb: (state: UpdateState) => void): () => void
