@@ -17,3 +17,8 @@ src/renderer/src/design-system/fonts/CaskaydiaCove-*.woff2
 # Integration-test fixture builds
 src/main/fixtures/**/bin/
 src/main/fixtures/**/obj/
+
+# Azure plugin build output
+resources/plugins/Azure/
+plugins/**/bin/
+plugins/**/obj/
