@@ -4,6 +4,13 @@
 # placeholder 0.0.0-dev in the repository), so a release needs no commit. A manual run (Actions → Release →
 # Run workflow) builds and checks the same way, with an optional version (default 0.0.0-ci.<run>), and keeps
 # the files as a workflow artifact, without making a release.
+#
+# Code signing: every run signs the app, the uninstaller and the installer with Azure Artifact Signing
+# (account zmrs-p1-asa-signing, certificate profile zemires-public, CN=zemires GmbH). The build job signs in to
+# Azure with OIDC through the GitHub environment `signing` (secrets AZURE_CLIENT_ID, AZURE_TENANT_ID of the app
+# zmrs-p1-sp-signing, which has a federated credential for this repository's `signing` environment and the role
+# "Artifact Signing Certificate Profile Signer" on the account, nothing else). The environment's deployment policy
+# allows tags v* and the branch main, so a manual run from another branch is refused.
 name: Release
 
 on:
@@ -27,6 +34,11 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 45
+    # Holds the Azure credentials for code signing (OIDC federated credential, no secret).
+    environment: signing
+    permissions:
+      contents: write # gh release create
+      id-token: write # azure/login (code signing)
     defaults:
       run:
         shell: pwsh
@@ -97,9 +109,49 @@ jobs:
           $PSVersionTable.PSVersion.ToString()
           pnpm test:int --reporter=verbose
 
+      # Right before the build, so the Azure CLI's token (about an hour) outlives the signing. The identity has
+      # only the signer role on the signing account, no subscription access, which signing does not need.
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
       # The Caskaydia Cove webfont is local-only, so the build warns that its URL stays unresolved.
-      - name: Build installer
-        run: pnpm dist
+      # Signing (Azure Artifact Signing) is configured here, not in electron-builder.yml, so local builds stay
+      # unsigned and need no Azure. electron-builder installs the TrustedSigning module and runs
+      # Invoke-TrustedSigning for pwshCommander.exe, the uninstaller and the installer, before it hashes the
+      # installer for latest.yml; the module signs in through DefaultAzureCredential, i.e. the Azure CLI login
+      # above. publisherName goes into resources/app-update.yml: from this version on, electron-updater installs
+      # an update only if it is signed with that name.
+      - name: Build and sign installer
+        run: |
+          pnpm dist `
+            '-c.forceCodeSigning=true' `
+            '-c.win.azureSignOptions.publisherName=zemires GmbH' `
+            '-c.win.azureSignOptions.endpoint=https://swn.codesigning.azure.net/' `
+            '-c.win.azureSignOptions.codeSigningAccountName=zmrs-p1-asa-signing' `
+            '-c.win.azureSignOptions.certificateProfileName=zemires-public'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check the signatures
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $files = "dist/pwshCommander-Setup-$env:VERSION.exe", 'dist/win-unpacked/pwshCommander.exe'
+          $bad = 0
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            $subject = $sig.SignerCertificate.Subject
+            "$file → $($sig.Status) · $subject · timestamp $($null -ne $sig.TimeStamperCertificate)"
+            if ($sig.Status -ne 'Valid' -or $subject -notmatch '(^|, )CN=zemires GmbH(,|$)' -or -not $sig.TimeStamperCertificate) {
+              Write-Error "$file is not signed by zemires GmbH with a timestamp"
+              $bad++
+            }
+          }
+          $yml = Get-Content -Raw 'dist/win-unpacked/resources/app-update.yml'
+          if ($yml -notmatch 'publisherName:') { Write-Error 'app-update.yml has no publisherName'; $bad++ }
+          if ($bad) { exit 1 }
 
       - name: Collect files
         id: files
