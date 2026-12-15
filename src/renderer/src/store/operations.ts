@@ -1,7 +1,8 @@
 import type { DriveInfo, OverwriteAnswer } from '@shared/protocol'
 import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'
 import * as ps from '../lib/ps'
-import { parentOf, planDrop } from '../lib/drop'
+import { parentOf, planDrop, virtualDropTitle } from '../lib/drop'
+import { DROP_CHUNK } from '@shared/drop'
 import { driveCandidates } from '../lib/drives'
 import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from '../lib/scriptDrive'
 import { type MenuItem, other, type OverwriteAsk, type Side } from './types'
@@ -130,9 +131,9 @@ export async function pasteFiles(this: Store): Promise<void> {
  * dialog with Shift held, is the confirmation. The destination is the folder row they were dropped on
  * (intoName), else the panel's folder. Items already there, or folders dropped into themselves, are left out.
  */
-export function dropFiles(this: Store, side: Side, paths: string[], intoName: string | undefined, move: boolean): void {
+export function dropFiles(this: Store, side: Side, paths: string[], intoName: string | undefined, move: boolean, virtual: File[] = []): void {
   const p = this.state[side]
-  if (paths.length === 0) return
+  if (paths.length === 0 && virtual.length === 0) return
   if (p.provider !== 'FileSystem' && p.provider !== 'Archive') {
     this.activate(side)
     return this.flash('Files can only be dropped on a folder or a zip archive')
@@ -140,6 +141,7 @@ export function dropFiles(this: Store, side: Side, paths: string[], intoName: st
   const dest = intoName ? joinPath(p.path, intoName) : p.path
   const plan = planDrop(paths, dest)
   this.activate(side)
+  if (virtual.length > 0) return this.dropVirtual(plan.paths, virtual, dest)
   if (plan.paths.length === 0) {
     // Dropped back where they came from: nothing to do, quietly.
     if (plan.skipped.every((x) => samePath(parentOf(x), dest))) return
@@ -156,6 +158,54 @@ export function dropFiles(this: Store, side: Side, paths: string[], intoName: st
     if (fromPanel) this.runOnSelection(fromPanel, script)
     else void this.run(script)
   })
+}
+
+/**
+ * A drop holding virtual files (no path: Outlook attachments, a mail as .msg). The dialog confirms the
+ * destination; then their content is saved to a temp folder of their own (main, with a Mark of the Web)
+ * and one typed Copy-PcItem (the archive cmdlet into a zip) copies them, with any real files of the same
+ * drop, into it. Always a copy: Shift (move) does not apply. Existing files are asked about as usual.
+ */
+export function dropVirtual(this: Store, realPaths: string[], files: File[], dest: string): void {
+  const names = files.map((f) => f.name || 'attachment')
+  this.openDialog({
+    kind: 'input',
+    title: virtualDropTitle(names, realPaths.length),
+    label: 'To',
+    value: dest,
+    option: { label: ps.OVERWRITE_OPTION, checked: false },
+    onSubmit: (to, force) => {
+      to = to.trim()
+      if (to) void this.saveVirtual(realPaths, files, names, to, force)
+    },
+  })
+}
+
+export async function saveVirtual(this: Store, realPaths: string[], files: File[], names: string[], to: string, force: boolean): Promise<void> {
+  const total = files.reduce((n, f) => n + f.size, 0)
+  if (total > 20 * 1024 * 1024) this.flash(`Saving ${files.length === 1 ? `"${names[0]}"` : `${files.length} files`}…`)
+  let id = 0
+  const saved: string[] = []
+  try {
+    id = await window.pc.dropStart()
+    for (const [i, f] of files.entries()) {
+      // Chunks, so a large attachment never crosses IPC as one buffer. An empty file still gets created.
+      let path = f.size === 0 ? await window.pc.dropWrite(id, i, names[i], new Uint8Array()) : ''
+      for (let off = 0; off < f.size; off += DROP_CHUNK) {
+        const data = new Uint8Array(await f.slice(off, off + DROP_CHUNK).arrayBuffer())
+        path = await window.pc.dropWrite(id, i, names[i], data)
+      }
+      saved.push(path)
+    }
+  } catch (e) {
+    return this.flash(`Could not save the dropped files: ${(e as Error).message}`)
+  } finally {
+    if (id) window.pc.dropEnd(id)
+  }
+  const all = [...realPaths, ...saved]
+  // Every path inline: $selPaths is the panel's selection, not what was dropped.
+  const arg = ps.pathsArg([], all, false, Infinity)
+  void this.run(ps.isArchivePath(to) ? ps.archiveCopyCmd(arg, to, false, force) : ps.copyCmd(arg, to, force))
 }
 
 /**

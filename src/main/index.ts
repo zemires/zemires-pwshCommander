@@ -14,6 +14,7 @@ import { SecretStore } from './agent/secrets'
 import { GithubSignIn, loginKey } from './agent/github'
 import { ScriptLibrary, scriptsDir } from './agent/scripts'
 import * as v from './ipcGuard'
+import { DropFiles } from './dropFiles'
 import { IPC, type AppInfo } from '../shared/ipc'
 
 const files = new ConfigFiles(join(app.getPath('appData'), 'pwshCommander'))
@@ -500,6 +501,21 @@ handle(
     const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     return r.canceled ? null : (r.filePaths[0] ?? null)
   },
+)
+
+// Virtual files dropped on a panel (Outlook attachments): saved to a temp folder, then copied by a typed command.
+const dropFiles = new DropFiles(join(app.getPath('temp'), 'pwshCommander', 'drop'))
+setTimeout(() => dropFiles.sweep(), 10_000)
+handle(IPC.dropStart, noArgs, () => dropFiles.start())
+handle(
+  IPC.dropWrite,
+  ([id, index, name, data]) => tuple(v.int(id, 1), v.int(index, 0, 10_000), v.droppedName(name), v.chunk(data)),
+  (id, index, name, data) => dropFiles.write(id, index, name, data),
+)
+on(
+  IPC.dropEnd,
+  ([id]) => tuple(v.int(id, 1)),
+  (id) => dropFiles.end(id),
 )
 
 let dragIcon: NativeImage | undefined

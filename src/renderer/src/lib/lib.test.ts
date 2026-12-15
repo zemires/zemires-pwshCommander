@@ -31,7 +31,7 @@ import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, unpackCmd, fi
 import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
-import { baseName, parentOf, planDrop } from './drop'
+import { baseName, parentOf, planDrop, splitDrop, virtualDropTitle } from './drop'
 import { sessionLabel, tabTitle, windowTitle } from './sessions'
 import { listActionMap } from './listActions'
 import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
@@ -52,6 +52,15 @@ describe('drag and drop', () => {
     expect(plan.names).toEqual(['a.txt', 'dir', 'b'])
     expect(plan.paths).toEqual(['C:\\src\\a.txt', 'C:\\src\\dir\\', 'D:\\other\\b'])
     expect(plan.skipped).toEqual([])
+  })
+  it('splits real files from virtual ones (no path: Outlook attachments)', () => {
+    const files = [{ n: 'a', p: 'C:\\a' }, { n: 'mail.msg', p: '' }, { n: 'b', p: 'C:\\b' }, { n: 'x.pdf', p: '' }]
+    const s = splitDrop(files, (f) => f.p)
+    expect(s.paths).toEqual(['C:\\a', 'C:\\b'])
+    expect(s.virtual.map((f) => f.n)).toEqual(['mail.msg', 'x.pdf'])
+    expect(virtualDropTitle(['x.pdf'], 0)).toBe('Save "x.pdf"')
+    expect(virtualDropTitle(['x.pdf', 'y.msg'], 0)).toBe('Save 2 attachments')
+    expect(virtualDropTitle(['x.pdf'], 2)).toBe('Copy 3 items')
   })
   it('leaves out items already there and folders dropped into themselves', () => {
     const plan = planDrop(['c:\\Dest\\a.txt', 'C:\\dest', 'C:\\', 'C:\\x\\f'], 'C:\\dest\\sub')

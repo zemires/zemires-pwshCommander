@@ -2,6 +2,7 @@
 // Pure (no Electron imports), so it is unit-tested in ipcGuard.test.ts.
 
 import { parseAgentConfig, parseDock, type Capabilities } from '../shared/agent'
+import { DROP_CHUNK } from '../shared/drop'
 import { DEFAULT_CONFIG, parseSyntaxTheme, parseToolbarStyle, type Config } from '../shared/config'
 import { OVERWRITE_ANSWERS, type BridgeOp, type IconRequest, type OverwriteAnswer, type PanelSnapshot, type PcDialogValues } from '../shared/protocol'
 
@@ -62,6 +63,19 @@ export function absPaths(v: unknown): string[] {
   if (a.length === 0 || a.length > 10_000) throw new IpcArgError('Expected 1..10000 paths')
   for (const p of a) if (!ABSOLUTE_PATH.test(p) || p.includes('\0')) throw new IpcArgError(`Not an absolute path: ${p}`)
   return a
+}
+
+/** A chunk of a dropped virtual file (IPC.dropWrite): bytes, at most DROP_CHUNK. */
+export function chunk(v: unknown): Uint8Array {
+  if (!(v instanceof Uint8Array) || v.byteLength > DROP_CHUNK) throw new IpcArgError(`Expected at most ${DROP_CHUNK} bytes`)
+  return v
+}
+
+/** A dropped virtual file's name as the source app gave it (main makes it safe): 1..1000 characters. */
+export function droppedName(v: unknown): string {
+  const s = str(v)
+  if (s.length === 0 || s.length > 1000) throw new IpcArgError('Expected a file name of 1..1000 characters')
+  return s
 }
 
 /** An answer to an overwrite question (IPC.overwriteAnswer). */
