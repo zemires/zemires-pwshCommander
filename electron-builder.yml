@@ -51,6 +51,8 @@ publish:
   provider: generic
   url: https://public.zemires.io/pwshCommander-releases/win-x64
 
+# Code signing (Azure Artifact Signing) is added by the release workflow (-c.win.azureSignOptions…), so local
+# builds stay unsigned and need no Azure login.
 win:
   icon: resources/icon.ico
   target:

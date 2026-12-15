@@ -100,7 +100,7 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 
 Download the latest installer, `pwshCommander-Setup-<version>.exe`, from the [releases page](https://github.com/zemires/zemires-pwshCommander/releases/latest). A zip of the unpacked app is there too, to run it without installing. To build it yourself, see [Build from source](#build-from-source).
 
-The builds are not code-signed yet, so Windows SmartScreen may warn on first start.
+Release builds are code-signed by zemires GmbH (Azure Artifact Signing), and updates install only when signed by the same publisher. Builds you make yourself are unsigned.
 
 **Updates:** the app checks for a new version at start-up and every few hours, downloads it in the background, then shows **Update x · Restart** in the top bar. Restarting (or simply quitting) installs it. The About dialog shows the update status, and "Check for updates" in the command palette checks right away. Only the app's version is sent to the update server.
 
