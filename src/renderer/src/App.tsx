@@ -57,6 +57,7 @@ export function App(): React.JSX.Element {
   const busy = useStore((s) => s.busy)
   const admin = useStore((s) => s.admin)
   const update = useStore((s) => s.update)
+  const skippedUpdate = useStore((s) => s.config.skippedUpdate)
   const psVersion = useStore((s) => s.psVersion)
   const message = useStore((s) => s.message)
   const jobsOpen = useStore((s) => s.jobsOpen)
@@ -240,10 +241,32 @@ export function App(): React.JSX.Element {
             Update {update.version} · Restart
           </button>
         )}
+        {update.status === 'available' && update.version !== skippedUpdate && (
+          <button
+            className="topbar-update"
+            title={`pwshCommander ${update.version} is available. Click to download and install it.`}
+            tabIndex={-1}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => store.askUpdate()}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 3v12" />
+              <path d="m7 10 5 5 5-5" />
+              <path d="M5 21h14" />
+            </svg>
+            Update {update.version}
+          </button>
+        )}
         {update.status === 'downloading' && (
-          <span className="topbar-updating" title={`Downloading pwshCommander ${update.version}`}>
+          <button
+            className="topbar-updating"
+            title={`Downloading pwshCommander ${update.version}`}
+            tabIndex={-1}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => store.askUpdate()}
+          >
             Update {update.version} {update.percent}%
-          </span>
+          </button>
         )}
         <JobsButton />
         <button

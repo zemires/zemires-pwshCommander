@@ -14,9 +14,10 @@ const checkInterval = 4 * 60 * 60 * 1000
 
 /**
  * Automatic updates with electron-updater from a static web source (generic provider: `latest.yml`, the
- * installer and its blockmap, SHA-512 checked), published by the release workflow. The update downloads in
- * the background; the app then shows "restart to update", and quitting installs it too. Only the app
- * version reaches the update server.
+ * installer and its blockmap, SHA-512 checked), published by the release workflow. A new version is only
+ * announced (`available`); the renderer asks the user, and only on their yes does `download` fetch it, after
+ * which the app restarts into it (quitting installs a downloaded update too). Only the app version reaches
+ * the update server.
  */
 export class Updater {
   private state: UpdateState = { status: 'disabled' }
@@ -47,16 +48,21 @@ export class Updater {
       autoUpdater.updateConfigPath = config
     }
     autoUpdater.setFeedURL({ provider: 'generic', url: this.feedUrl })
-    autoUpdater.autoDownload = true
+    // The user decides (Download and install / Skip this version / Later); nothing downloads before that.
+    autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.logger = null
     if (!app.isPackaged) autoUpdater.forceDevUpdateConfig = true
 
     autoUpdater.on('checking-for-update', () => {
-      if (this.state.status !== 'downloading' && this.state.status !== 'ready') this.set({ status: 'checking' })
+      if (!this.downloadingOrReady) this.set({ status: 'checking' })
     })
-    autoUpdater.on('update-not-available', () => this.set({ status: 'none' }))
-    autoUpdater.on('update-available', (info: UpdateInfo) => this.set({ status: 'downloading', version: info.version, percent: 0 }))
+    autoUpdater.on('update-not-available', () => {
+      if (!this.downloadingOrReady) this.set({ status: 'none' })
+    })
+    autoUpdater.on('update-available', (info: UpdateInfo) => {
+      if (!this.downloadingOrReady) this.set({ status: 'available', version: info.version })
+    })
     autoUpdater.on('download-progress', (p) => {
       if (this.state.status === 'downloading') this.set({ ...this.state, percent: Math.round(p.percent) })
     })
@@ -77,8 +83,7 @@ export class Updater {
   }
 
   async check(): Promise<UpdateState> {
-    const busy = this.state.status === 'checking' || this.state.status === 'downloading' || this.state.status === 'ready'
-    if (this.feedUrl && !busy) {
+    if (this.feedUrl && this.state.status !== 'checking' && !this.downloadingOrReady) {
       try {
         await autoUpdater.checkForUpdates()
       } catch {
@@ -86,6 +91,21 @@ export class Updater {
       }
     }
     return this.state
+  }
+
+  /** The user agreed: download the announced version (progress through `downloading`, then `ready`). */
+  async download(): Promise<void> {
+    if (this.state.status !== 'available') return
+    this.set({ status: 'downloading', version: this.state.version, percent: 0 })
+    try {
+      await autoUpdater.downloadUpdate()
+    } catch {
+      // Reported through the 'error' event.
+    }
+  }
+
+  private get downloadingOrReady(): boolean {
+    return this.state.status === 'downloading' || this.state.status === 'ready'
   }
 
   /** Ready: end pwsh, quit, install silently and start the new version. */

@@ -76,6 +76,10 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
             <button className="btn" onClick={() => store.dispatch('installUpdate')}>
               Restart
             </button>
+          ) : update.status === 'available' ? (
+            <button className="btn" onClick={() => store.openDialog({ kind: 'update', title: 'pwshCommander update' })}>
+              Install…
+            </button>
           ) : (
             update.status !== 'disabled' && (
               <button

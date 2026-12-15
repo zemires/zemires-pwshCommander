@@ -9,6 +9,7 @@ import { About } from './About'
 import { FindDialog } from './FindDialog'
 import { FormDialog } from './FormDialog'
 import { Mn, handleAccel } from './Accel'
+import { updateText } from '@shared/update'
 
 export function DialogHost(): React.JSX.Element | null {
   const d = useStore((s) => s.dialog)
@@ -18,7 +19,7 @@ export function DialogHost(): React.JSX.Element | null {
   // An overwrite question must be answered: an operation waits for it. A plugin's form closes with its own Cancel
   // (the bridge forgets it then), and a stray click must not lose what was typed.
   return (
-    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' || d.kind === 'form' ? undefined : close}>
+    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' || d.kind === 'form' || d.kind === 'update' ? undefined : close}>
       <div
         className={`dialog dialog-${d.kind}`}
         role="dialog"
@@ -35,6 +36,7 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'find' && <FindDialog d={d} close={close} />}
         {d.kind === 'overwrite' && <Overwrite d={d} />}
         {d.kind === 'form' && <FormDialog key={`${d.form.session}:${d.form.e.id}`} d={d} />}
+        {d.kind === 'update' && <UpdatePrompt />}
       </div>
     </div>
   )
@@ -92,6 +94,98 @@ function Confirm({ d, close }: { d: Of<'confirm'>; close: () => void }): React.J
           {d.confirmLabel}
         </button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * A new version (store.onUpdate): Download and install (Enter), Skip this version, Later (Esc). After a yes it
+ * shows the download's progress (Hide keeps it going in the background), and, when a command still runs once it
+ * is downloaded, asks before restarting. A click outside does nothing: the answer decides when to ask again.
+ */
+function UpdatePrompt(): React.JSX.Element {
+  const u = useStore((s) => s.update)
+  const primary = useRef<HTMLButtonElement>(null)
+  useEffect(() => primary.current?.focus(), [u.status])
+  const esc = u.status === 'available' ? 'later' : 'hide'
+  let body: React.JSX.Element
+  let actions: React.JSX.Element
+  switch (u.status) {
+    case 'available':
+      body = (
+        <p className="dialog-message">
+          pwshCommander {u.version} is available. Download and install it now? The app restarts into the new version once it is
+          downloaded.
+        </p>
+      )
+      actions = (
+        <>
+          <button className="btn" onClick={() => store.answerUpdate('skip')}>
+            Skip this version
+          </button>
+          <span className="spacer" />
+          <button className="btn" onClick={() => store.answerUpdate('later')}>
+            Later
+          </button>
+          <button ref={primary} className="btn btn-primary" onClick={() => store.answerUpdate('install')}>
+            Download and install
+          </button>
+        </>
+      )
+      break
+    case 'downloading':
+      body = (
+        <>
+          <div className="progress-line">
+            <span className="progress-activity">Downloading pwshCommander {u.version}</span>
+            <span className="progress-pct">{u.percent}%</span>
+          </div>
+          <div className="progress-bar">
+            <span style={{ width: `${u.percent}%` }} />
+          </div>
+          <p className="dialog-message update-note">The app restarts into the new version once it is downloaded.</p>
+        </>
+      )
+      actions = (
+        <button ref={primary} className="btn" onClick={() => store.answerUpdate('hide')}>
+          Hide
+        </button>
+      )
+      break
+    case 'ready':
+      body = (
+        <p className="dialog-message">
+          pwshCommander {u.version} is downloaded. A command is still running: restart now to install it? The PowerShell sessions end,
+          with anything still running in them. Otherwise it installs when you quit.
+        </p>
+      )
+      actions = (
+        <>
+          <button className="btn" onClick={() => store.answerUpdate('hide')}>
+            When I quit
+          </button>
+          <button ref={primary} className="btn btn-primary" onClick={() => void window.pc.installUpdate()}>
+            Restart now
+          </button>
+        </>
+      )
+      break
+    default:
+      body = <p className="dialog-message">{updateText(u)}</p>
+      actions = (
+        <button ref={primary} className="btn" onClick={() => store.answerUpdate('hide')}>
+          Close
+        </button>
+      )
+  }
+  return (
+    <div
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') store.answerUpdate(esc)
+      }}
+    >
+      {body}
+      <div className="dialog-actions">{actions}</div>
     </div>
   )
 }

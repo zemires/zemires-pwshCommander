@@ -1,6 +1,6 @@
 import { listActionMap } from '../lib/listActions'
 import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
-import { updateText } from '@shared/update'
+import { shouldAskUpdate, updateText, type UpdateState } from '@shared/update'
 import { startDock } from '../lib/agent'
 import { samePath } from '../lib/entries'
 import { isJobActive } from '../lib/jobs'
@@ -38,8 +38,8 @@ export async function init(this: Store): Promise<void> {
       this.termBuffers.set(id, buf)
     }
   })
-  window.pc.onUpdate((update) => this.set({ update }))
-  void window.pc.updateState().then((update) => this.set({ update }))
+  window.pc.onUpdate((update) => this.onUpdate(update))
+  void window.pc.updateState().then((update) => this.onUpdate(update))
 }
 
 /** Called by the first session's terminal once it knows its size. Resolves with the session's id. */
@@ -283,11 +283,78 @@ export function clearJobs(this: Store): void {
   void this.run(ps.CLEAR_JOBS, { kind: 'silent' })
 }
 
-/** Palette "Check for updates": the result flashes in the top bar. */
-export async function checkUpdate(this: Store): Promise<void> {
-  const update = await window.pc.checkUpdate()
+/**
+ * The updater's state (src/main/updater.ts). A version found by the automatic check is put to the user unless
+ * they skipped it or answered "Later" in this run; once a download they agreed to is there, the app restarts
+ * into it (asking first while a command runs).
+ */
+export function onUpdate(this: Store, update: UpdateState): void {
   this.set({ update })
-  if (update.status === 'ready') this.installUpdate()
+  switch (update.status) {
+    case 'available': {
+      // A check the user started asks itself (checkUpdate).
+      const ask = !this.updateManual && shouldAskUpdate(update.version, { manual: false, skipped: this.state.config.skippedUpdate, deferred: this.updateDeferred })
+      if (ask) this.askUpdate()
+      break
+    }
+    case 'ready':
+      if (!this.updateAccepted) break
+      this.updateAccepted = false
+      if (this.state.sessions.some((s) => s.busy)) this.askUpdate()
+      else {
+        if (this.state.dialog?.kind === 'update') this.openDialog(null)
+        void window.pc.installUpdate()
+      }
+      break
+    case 'error':
+      if (!this.updateAccepted) break
+      this.updateAccepted = false
+      if (this.state.dialog?.kind === 'update') this.openDialog(null)
+      this.flash(updateText(update))
+      break
+  }
+}
+
+/** Shows the update dialog now, or once the open dialog closes. */
+export function askUpdate(this: Store): void {
+  const d = this.state.dialog
+  if (d?.kind === 'update') return
+  if (d) this.updateAsk = true
+  else this.openDialog({ kind: 'update', title: 'pwshCommander update' })
+}
+
+/**
+ * The user's answer in the update dialog. install: download now, then restart into it; skip: never offer this
+ * version again (config); later: not again in this run; hide: close the dialog, a download goes on.
+ */
+export function answerUpdate(this: Store, answer: 'install' | 'skip' | 'later' | 'hide'): void {
+  const u = this.state.update
+  this.updateAsk = false
+  if (answer === 'install' && u.status === 'available') {
+    // The dialog stays and shows the download's progress.
+    this.updateAccepted = true
+    void window.pc.downloadUpdate()
+    return
+  }
+  if (this.state.dialog?.kind === 'update') this.openDialog(null)
+  if (u.status !== 'available') return
+  if (answer === 'skip') void this.saveConfig({ skippedUpdate: u.version })
+  else if (answer === 'later') this.updateDeferred = u.version
+}
+
+/** Palette "Check for updates": a new version opens the update dialog (even a skipped one); else the result flashes. */
+export async function checkUpdate(this: Store): Promise<void> {
+  this.updateManual = true
+  let update: UpdateState
+  try {
+    update = await window.pc.checkUpdate()
+  } finally {
+    this.updateManual = false
+  }
+  this.set({ update })
+  if (update.status === 'available') this.askUpdate()
+  else if (update.status === 'ready') this.installUpdate()
+  else if (update.status === 'downloading') this.askUpdate()
   else this.flash(updateText(update))
 }
 

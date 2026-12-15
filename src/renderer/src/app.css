@@ -950,7 +950,13 @@ kbd {
 }
 .topbar-update:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .topbar-update svg { width: 13px; height: 13px; }
-.topbar-updating { font-size: var(--fs-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.topbar-updating { font-size: var(--fs-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; background: transparent; border: 0; font-family: inherit; cursor: pointer; }
+.topbar-updating:hover { color: var(--text-strong); }
+
+/* The update dialog (store.askUpdate): the question, then the download's progress. */
+.dialog-update { width: min(480px, 92vw); }
+.dialog-update .progress-bar { margin-bottom: var(--sp-3); }
+.dialog-update .update-note { margin-bottom: 0; font-size: var(--fs-small); color: var(--text-muted); }
 
 .input {
   height: 32px;

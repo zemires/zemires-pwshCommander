@@ -102,6 +102,8 @@ export type Dialog =
     }
   | { kind: 'settings'; title: string }
   | { kind: 'about'; title: string }
+  /** A new version: Download and install / Skip this version / Later, then the download's progress. */
+  | { kind: 'update'; title: string }
   | {
       kind: 'find'
       title: string

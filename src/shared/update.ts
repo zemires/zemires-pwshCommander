@@ -7,6 +7,8 @@ export type UpdateState =
   | { status: 'idle' }
   | { status: 'checking' }
   | { status: 'none' }
+  /** A newer version is on the server; nothing is downloaded until the user agrees. */
+  | { status: 'available'; version: string }
   | { status: 'downloading'; version: string; percent: number }
   /** Downloaded and verified (SHA-512): a restart, or quitting the app, installs it. */
   | { status: 'ready'; version: string }
@@ -46,6 +48,16 @@ export function resolveFeedUrl(
   return url.href.replace(/\/+$/, '')
 }
 
+/**
+ * Whether a version found by an automatic check is put to the user: not when they skipped that version
+ * (config `skippedUpdate`, kept across runs) or answered "Later" for it in this run (asked again at the next
+ * start). A check the user started asks whatever the version.
+ */
+export function shouldAskUpdate(version: string, o: { manual: boolean; skipped: string; deferred: string }): boolean {
+  if (o.manual) return true
+  return version !== o.skipped && version !== o.deferred
+}
+
 /** One line for the About dialog and the palette's "Check for updates". */
 export function updateText(s: UpdateState): string {
   switch (s.status) {
@@ -57,6 +69,8 @@ export function updateText(s: UpdateState): string {
       return 'Checking for updates…'
     case 'none':
       return 'pwshCommander is up to date.'
+    case 'available':
+      return `Version ${s.version} is available.`
     case 'downloading':
       return `Downloading version ${s.version}… ${s.percent}%`
     case 'ready':

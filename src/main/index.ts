@@ -621,6 +621,7 @@ const updater = new Updater(async () => {
 })
 handle(IPC.updateState, noArgs, () => updater.current)
 handle(IPC.updateCheck, noArgs, () => updater.check())
+handle(IPC.updateDownload, noArgs, () => updater.download())
 handle(IPC.updateInstall, noArgs, () => updater.install())
 
 registerMediaScheme()

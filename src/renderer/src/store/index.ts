@@ -42,6 +42,9 @@ export class Store extends StoreCore {
   toggleJobs = sessions.toggleJobs
   stopJob = sessions.stopJob
   clearJobs = sessions.clearJobs
+  onUpdate = sessions.onUpdate
+  askUpdate = sessions.askUpdate
+  answerUpdate = sessions.answerUpdate
   checkUpdate = sessions.checkUpdate
   installUpdate = sessions.installUpdate
   newSession = sessions.newSession
