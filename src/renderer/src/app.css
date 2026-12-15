@@ -1327,6 +1327,27 @@ kbd {
   user-select: text;
 }
 .viewer-text:focus { border-color: var(--accent); }
+.viewer-bar > .viewer-detach { flex: none; }
+
+/* A viewer in a window of its own (ViewerWindow.tsx): header and bar padded, the content edge to edge. */
+.viewer-window { display: flex; flex-direction: column; height: 100%; background: var(--surface-card); }
+.viewer-window-title {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3) 0;
+  font: var(--text-fs-body);
+  font-weight: var(--fw-semibold);
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.viewer-window .viewer-bar { margin: 0; padding: var(--sp-2) var(--sp-3); }
+.viewer-window .viewer-text,
+.viewer-window .viewer-media { border: 0; border-top: 1px solid var(--border-hairline); border-radius: 0; }
+.viewer-window .viewer-text:focus { border-color: var(--border-hairline); }
+.viewer-window > .dialog-message, .viewer-window .viewer > .dialog-message { padding: var(--sp-3); }
+/* The window has its own close button (and Esc). */
+.viewer-window .dialog-actions { display: none; }
 
 /* Syntax highlighting (highlight.js classes) in the F3 viewer and the agent pane, by config.json syntaxTheme
    (App.tsx sets <html data-syntax>).

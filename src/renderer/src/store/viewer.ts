@@ -42,6 +42,20 @@ export function viewPath(this: Store, path: string, provider: string, size: numb
     .catch((err: Error) => show({ error: err.message }))
 }
 
+/**
+ * The viewer's detach button: its content, with the find box's text, opens in a window of its own (main's
+ * openViewerWindow) and the dialog closes. Only once the content is there (text read, media URL known).
+ */
+export function detachViewer(this: Store, find: string): void {
+  const d = this.state.dialog
+  if (d?.kind !== 'viewer' || d.error) return
+  const media = d.media?.url ? { kind: d.media.kind, url: d.media.url, size: d.media.size } : null
+  if (!media && !d.head) return
+  const content = { title: d.title, head: media ? null : d.head, media, find, syntax: this.state.config.syntaxTheme, psColors: this.state.psColors }
+  this.openDialog(null)
+  window.pc.openViewerWindow(content).catch((err: Error) => this.flash(`Cannot open the viewer window: ${err.message}`))
+}
+
 /** PgUp/PgDn in the viewer: the previous/next file of the panel (folders are skipped). */
 export function viewStep(this: Store, delta: 1 | -1): void {
   // Viewing from the list popup: its previous/next file.

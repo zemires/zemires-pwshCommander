@@ -142,6 +142,7 @@ export class Store extends StoreCore {
   viewItem = viewer.viewItem
   viewPath = viewer.viewPath
   viewStep = viewer.viewStep
+  detachViewer = viewer.detachViewer
   initAgent = agent.initAgent
   onAgentEvent = agent.onAgentEvent
   agentContextText = agent.agentContextText

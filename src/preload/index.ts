@@ -64,6 +64,8 @@ const api: PcApi = {
   agentScriptInfo: (name) => ipcRenderer.invoke(IPC.agentScriptInfo, name),
   openAgentScripts: () => ipcRenderer.invoke(IPC.openAgentScripts),
   openAgentScriptIndex: () => ipcRenderer.invoke(IPC.openAgentScriptIndex),
+  openViewerWindow: (content) => ipcRenderer.invoke(IPC.viewerOpen, content),
+  viewerContent: () => ipcRenderer.invoke(IPC.viewerContent),
 }
 
 contextBridge.exposeInMainWorld('pc', api)

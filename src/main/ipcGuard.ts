@@ -4,7 +4,19 @@
 import { parseAgentConfig, parseDock, type Capabilities } from '../shared/agent'
 import { DROP_CHUNK } from '../shared/drop'
 import { DEFAULT_CONFIG, parseSyntaxTheme, parseToolbarStyle, type Config } from '../shared/config'
-import { OVERWRITE_ANSWERS, type BridgeOp, type IconRequest, type OverwriteAnswer, type PanelSnapshot, type PcDialogValues } from '../shared/protocol'
+import {
+  OVERWRITE_ANSWERS,
+  type BridgeOp,
+  type FileHead,
+  type IconRequest,
+  type OverwriteAnswer,
+  type PanelSnapshot,
+  type PcDialogValues,
+  type PsColorToken,
+  type PsColors,
+} from '../shared/protocol'
+import { MEDIA_SCHEME, type MediaKind } from '../shared/media'
+import type { ViewerContent } from '../shared/ipc'
 
 /** A call whose arguments do not have the expected shape. */
 export class IpcArgError extends TypeError {}
@@ -126,6 +138,48 @@ function boundedStr(v: unknown, max: number, what: string): string {
   const s = str(v)
   if (s.length > max) throw new IpcArgError(`${what} is too long`)
   return s
+}
+
+const MEDIA_KINDS: readonly string[] = ['image', 'video', 'audio']
+const PS_COLOR_TOKENS: readonly string[] = ['command', 'comment', 'keyword', 'string', 'operator', 'variable', 'parameter', 'type', 'number', 'member']
+/** The viewer reads at most 4 MB of a file; UTF-16 text of that size and some room. */
+const VIEWER_TEXT_MAX = 16 * 1024 * 1024
+
+function bool(v: unknown): boolean {
+  if (typeof v !== 'boolean') throw new IpcArgError('Expected a boolean')
+  return v
+}
+
+/**
+ * What an F3 viewer moved into its own window shows: text (a read op's FileHead) or media from a pcmedia:
+ * URL (nothing else may load there), and the syntax colours. Unknown fields are dropped.
+ */
+export function viewerContent(v: unknown): ViewerContent {
+  const o = obj(v)
+  const title = boundedStr(o.title, 32768, 'The title')
+  let head: FileHead | null = null
+  if (o.head !== null && o.head !== undefined) {
+    const h = obj(o.head)
+    const text = h.text === null || h.text === undefined ? null : boundedStr(h.text, VIEWER_TEXT_MAX, 'The text')
+    head = { path: boundedStr(h.path, 32768, 'The path'), size: num(h.size), truncated: bool(h.truncated), binary: bool(h.binary), text }
+  }
+  let media: ViewerContent['media'] = null
+  if (o.media !== null && o.media !== undefined) {
+    const m = obj(o.media)
+    if (typeof m.kind !== 'string' || !MEDIA_KINDS.includes(m.kind)) throw new IpcArgError('Unknown media kind')
+    const url = boundedStr(m.url, 65536, 'The media URL')
+    if (!url.startsWith(`${MEDIA_SCHEME}://file/`)) throw new IpcArgError('Media must come from the pcmedia: scheme')
+    media = { kind: m.kind as MediaKind, url, size: num(m.size) }
+  }
+  if (!head && !media) throw new IpcArgError('The viewer has nothing to show')
+  let psColors: PsColors | null = null
+  if (o.psColors !== null && o.psColors !== undefined) {
+    psColors = {}
+    for (const [k, x] of Object.entries(obj(o.psColors))) {
+      if (PS_COLOR_TOKENS.includes(k)) psColors[k as PsColorToken] = boundedStr(x, 64, 'A colour')
+    }
+  }
+  return { title, head, media, find: boundedStr(o.find ?? '', 4096, 'The find text'), syntax: parseSyntaxTheme(o.syntax), psColors }
 }
 
 /** A new terminal tab's start command (New-PcSession), typed once the session is ready; none when undefined. */
