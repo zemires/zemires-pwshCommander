@@ -3,7 +3,7 @@
 // on the main runspace while PSReadLine waits at the prompt.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
@@ -684,6 +684,52 @@ describe('PwshSession + bridge', () => {
       expect(c.menu).toEqual(startupKeys!.menu)
       await loadKeys('')
     }, 20000)
+
+    it('adds, places and removes hotlist entries, and runs -Items in the pool', async () => {
+      const file = join(dir, 'keys-hotlist.ps1')
+      writeFileSync(
+        file,
+        [
+          "Add-PcHotlistItem 'Logs' 'C:\\logs' -Icon fileText",
+          "Add-PcHotlistItem 'Temp' -Items { [IO.Path]::GetTempPath(); [pscustomobject]@{ Path = 'HKCU:\\Software'; Name = 'Software'; Icon = 'key' } }",
+          "Add-PcHotlistItem 'First' 'C:\\' -Before 'Logs'",
+          "Add-PcHotlistItem 'Gone' 'C:\\gone'",
+          "Remove-PcHotlistItem 'Gone', 'Nope'",
+          "Add-PcHotlistItem 'Both' 'C:\\' -Items { 'x' }",
+          "Add-PcHotlistItem 'Neither'",
+          "Add-PcHotlistItem 'Broken' -Items { throw 'boom' }",
+        ].join('\n'),
+      )
+      const def = await loadKeys(file)
+      expect(def.errors).toEqual([
+        "keys.ps1: Remove-PcHotlistItem: no hotlist entry 'Nope'. (line 5)",
+        "keys.ps1: Add-PcHotlistItem 'Both': give -Path or -Items, not both. (line 6)",
+        "keys.ps1: Add-PcHotlistItem 'Neither': give a -Path or -Items { … }. (line 7)",
+      ])
+      expect(def.hotlist!.map((h) => h.title)).toEqual(['First', 'Logs', 'Temp', 'Broken'])
+      expect(def.hotlist![1]).toMatchObject({ title: 'Logs', path: 'C:\\logs', icon: 'fileText' })
+      const scripts = def.hotlist!.filter((h) => h.script).map((h) => h.script!)
+      const results = await s.request('hotlistItems', { scripts })
+      expect(results).toHaveLength(2)
+      expect(results[0].error).toBeNull()
+      expect(results[0].items[0].path.toLowerCase()).toBe(tmpdir().replace(/[\\/]+$/, '').toLowerCase() + '\\')
+      expect(results[0].items[1]).toEqual({ path: 'HKCU:\\Software', name: 'Software', icon: 'key' })
+      expect(results[1]).toEqual({ items: [], error: 'boom' })
+
+      const cleared = join(dir, 'keys-hotlist-clear.ps1')
+      writeFileSync(cleared, ["Add-PcHotlistItem 'A' 'C:\\'", 'Clear-PcKeys -Hotlist'].join('\n'))
+      expect((await loadKeys(cleared)).hotlist).toEqual([])
+      await loadKeys('')
+    }, 20000)
+
+    it('lists the common folders that exist', async () => {
+      const folders = await s.request('hotlistFolders', { scriptsPath: '' })
+      const home = folders.find((f) => f.group === 'Folders' && f.name === 'Home')
+      expect(home?.path.toLowerCase()).toBe(homedir().toLowerCase())
+      expect(home?.icon).toBe('home')
+      expect(folders.some((f) => f.name === 'Temp' && f.group === 'System')).toBe(true)
+      for (const f of folders) expect(existsSync(f.path)).toBe(true)
+    })
 
     it('sends scriptblocks as text that can call functions defined in the file', async () => {
       const file = join(dir, 'keys-ok.ps1')
@@ -2036,6 +2082,7 @@ describe('plugins', () => {
       ToolbarItems: string[]
       Drives: string[]
       Columns: string[]
+      HotlistItems: string[]
     }
     let tp: string
     const test = async (dir: string): Promise<TestResult> =>
@@ -2056,6 +2103,7 @@ describe('plugins', () => {
         "Add-PcToolbarItem 'Tp button' tp -Icon star",
         "Register-PcDrive TpDrive -List { param($Path) }",
         "Register-PcColumn -Name TpCol -Provider FileSystem -Value { '' }",
+        "Add-PcHotlistItem 'Tp folder' 'C:\\'",
       ])
       expect(await test(d)).toEqual({
         Name: 'Good',
@@ -2069,6 +2117,7 @@ describe('plugins', () => {
         ToolbarItems: ['Tp button'],
         Drives: ['TpDrive'],
         Columns: ['TpCol'],
+        HotlistItems: ['Tp folder'],
       })
     }, 30000)
 

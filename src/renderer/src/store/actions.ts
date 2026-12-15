@@ -44,6 +44,7 @@ export const ACTION_TITLES: Record<string, string> = {
   sortTime: 'Sort by time',
   sortSize: 'Sort by size',
   hotlist: 'Directory hotlist',
+  hotlistAdd: 'Add the current folder to the hotlist (or remove it)',
   back: 'Back (previous folder)',
   forward: 'Forward (next folder)',
   folderHistory: 'Folder history',
@@ -255,12 +256,8 @@ export function createActions(s: Store): Record<string, () => void> {
     toggleView: () => s.toggleView(),
     toolbarStyle: () => s.openDialog({ kind: 'menu', title: 'Toolbar', items: toolbarStyleItems(s), filter: false }),
 
-    hotlist: () => {
-      const side = s.state.active
-      const items: MenuItem[] = s.state.config.hotlist.map((path) => ({ label: path, run: () => void s.load(side, path) }))
-      items.push({ label: 'Edit hotlist in config.json…', run: () => void window.pc.openConfig() })
-      s.openDialog({ kind: 'menu', title: 'Directory hotlist', items, filter: items.length > 8 })
-    },
+    hotlist: () => s.openHotlist(),
+    hotlistAdd: () => void s.toggleHotlist(),
     toggleTerminal: () => s.setFocus(nextFocus(s.state.focus, s.state.config.agentDock !== 'hidden')),
     openConfig: () => void window.pc.openConfig(),
     settings: () => s.openDialog({ kind: 'settings', title: 'Settings' }),

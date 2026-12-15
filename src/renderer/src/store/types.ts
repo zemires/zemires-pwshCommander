@@ -53,6 +53,12 @@ export interface MenuItem {
   hint?: string
   /** An icon left of the label (the drive menu: a plugin drive's -Icon). */
   icon?: ToolbarIcon
+  /** Muted text after the label (the hotlist: a folder's path); the filter matches it too. */
+  detail?: string
+  /** A section title: not selectable, hidden while filtering. */
+  heading?: boolean
+  /** A muted line (loading, an error): not selectable, hidden while filtering. */
+  note?: boolean
   run: () => void
 }
 

@@ -4,6 +4,7 @@ import * as agent from './agent'
 import * as listPopup from './listPopup'
 import * as operations from './operations'
 import * as forms from './forms'
+import * as hotlist from './hotlist'
 import * as panels from './panels'
 import * as sessions from './sessions'
 import * as viewer from './viewer'
@@ -61,6 +62,8 @@ export class Store extends StoreCore {
   goHistory = panels.goHistory
   historyStep = panels.historyStep
   historyMenu = panels.historyMenu
+  openHotlist = hotlist.openHotlist
+  toggleHotlist = hotlist.toggleHotlist
   reload = panels.reload
   reloadOnFocus = panels.reloadOnFocus
   scheduleDriveRefresh = panels.scheduleDriveRefresh

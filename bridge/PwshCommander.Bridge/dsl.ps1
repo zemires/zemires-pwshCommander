@@ -19,6 +19,7 @@ function global:__pcResetKeys {
         commands = [Collections.Generic.List[object]]::new()
         menu     = [Collections.Generic.List[object]]::new()
         toolbar  = [Collections.Generic.List[object]]::new()
+        hotlist  = [Collections.Generic.List[object]]::new()
         errors   = [Collections.Generic.List[string]]::new()
     }
 }
@@ -302,14 +303,56 @@ function global:Remove-PcMenuItem {
 
 <#
 .SYNOPSIS
+Adds an entry to the directory hotlist (Ctrl+D), in its own section after the user's folders. -Path is one
+folder (any provider: C:\Logs, HKCU:\Software, Bookmarks:\). -Items { … } lists entries each time the
+hotlist opens, under the title as a heading: it runs in the listing pool (so it sees the plugin's functions,
+not the user's session), all of them within 3 s, and returns paths, or objects with Path (or FullName) and
+optional Name and Icon; at most 50. -Icon names one of the app's icons (as Add-PcToolbarItem). An entry
+with the title of an existing one replaces it; -Before / -After 'Title' place it next to an existing entry.
+#>
+function global:Add-PcHotlistItem {
+    param(
+        [Parameter(Position = 0)][string]$Title,
+        [Parameter(Position = 1)][string]$Path,
+        [scriptblock]$Items,
+        [string]$Icon,
+        [string]$Before,
+        [string]$After
+    )
+    $what = "Add-PcHotlistItem '$Title'"
+    if (-not $Title) { $__pcKeys.errors.Add('Add-PcHotlistItem: a title is needed.'); return }
+    if ($Before -and $After) { $__pcKeys.errors.Add("${what}: give -Before or -After, not both."); return }
+    if ($Items -and $Path) { $__pcKeys.errors.Add("${what}: give -Path or -Items, not both."); return }
+    $e = if ($Items) { @{ title = $Title; script = $Items.ToString().Trim() } }
+    elseif ($Path -and $Path.Trim()) { @{ title = $Title; path = $Path.Trim() } }
+    else { $__pcKeys.errors.Add("${what}: give a -Path or -Items { … }."); return }
+    if ($Icon) { $e.icon = $Icon }
+    __pcAddListEntry $__pcKeys.hotlist $e $Title $Before $After $what 'hotlist entry'
+}
+
+<#
+.SYNOPSIS
+Removes directory hotlist entries by title, for example ones a plugin adds.
+#>
+function global:Remove-PcHotlistItem {
+    param([Parameter(Mandatory, Position = 0)][string[]]$Title)
+    foreach ($t in $Title) {
+        $i = __pcFindIndex $__pcKeys.hotlist 'title' $t
+        if ($i -ge 0) { $__pcKeys.hotlist.RemoveAt($i) } else { $__pcKeys.errors.Add("Remove-PcHotlistItem: no hotlist entry '$t'.") }
+    }
+}
+
+<#
+.SYNOPSIS
 Drops everything defined so far (the defaults, when called from your keys.ps1): with -Keys, -Commands,
--Menu or -Toolbar only that part.
+-Menu, -Toolbar or -Hotlist only that part.
 #>
 function global:Clear-PcKeys {
-    param([switch]$Keys, [switch]$Commands, [switch]$Menu, [switch]$Toolbar)
-    $all = -not ($Keys -or $Commands -or $Menu -or $Toolbar)
+    param([switch]$Keys, [switch]$Commands, [switch]$Menu, [switch]$Toolbar, [switch]$Hotlist)
+    $all = -not ($Keys -or $Commands -or $Menu -or $Toolbar -or $Hotlist)
     if ($all -or $Keys) { $__pcKeys.keys.Clear() }
     if ($all -or $Commands) { $__pcKeys.commands.Clear() }
     if ($all -or $Menu) { $__pcKeys.menu.Clear() }
     if ($all -or $Toolbar) { $__pcKeys.toolbar.Clear() }
+    if ($all -or $Hotlist) { $__pcKeys.hotlist.Clear() }
 }

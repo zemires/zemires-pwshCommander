@@ -244,6 +244,7 @@ function global:__pcPublishKeys {
         commands = @($__pcKeys.commands)
         menu     = @($__pcKeys.menu)
         toolbar  = @($__pcKeys.toolbar)
+        hotlist  = @($__pcKeys.hotlist)
         errors   = @($__pcKeys.errors)
     }
     [PwshCommander.Bridge.Engine]::SendKeys((ConvertTo-Json $data -Depth 5 -Compress))

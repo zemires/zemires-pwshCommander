@@ -3,6 +3,7 @@ import type { OverwriteAnswer, OverwriteFacts } from '@shared/protocol'
 import { store, type Dialog, type MenuItem } from './store'
 import { useStore } from './useStore'
 import { formatBytes } from './lib/entries'
+import { filterRows } from './lib/hotlist'
 import { Viewer } from './Viewer'
 import { Settings } from './Settings'
 import { About } from './About'
@@ -334,20 +335,31 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
   const [index, setIndex] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const filterRef = useRef<HTMLInputElement>(null)
-  const items = useMemo(() => {
-    const f = filter.toLowerCase()
-    return f ? d.items.filter((i) => i.label.toLowerCase().includes(f)) : d.items
-  }, [d.items, filter])
+  const listRef = useRef<HTMLUListElement>(null)
+  // Best matches first (lib/hotlist filterRows); headings and notes drop out while filtering.
+  const items = useMemo(() => filterRows(d.items, filter), [d.items, filter])
+  const selectable = (i: MenuItem | undefined): boolean => !!i && !i.heading && !i.note
+  // The nearest selectable row from `from` in direction `step` (from itself first), else `fallback`.
+  const nearest = (from: number, step: 1 | -1, fallback: number): number => {
+    for (let n = from; n >= 0 && n < items.length; n += step) if (selectable(items[n])) return n
+    return fallback
+  }
+  // Items can change while open (the hotlist fills in): keep the cursor off headings and inside the list.
+  const current = selectable(items[index]) ? index : nearest(Math.min(index, items.length - 1), 1, nearest(Math.min(index, items.length - 1), -1, -1))
 
   useEffect(() => {
     if (d.filter) filterRef.current?.focus()
     else root.current?.focus()
   }, [d.filter])
 
+  useEffect(() => {
+    listRef.current?.querySelector('li.is-current')?.scrollIntoView({ block: 'nearest' })
+  }, [current])
+
   const choose = (i: MenuItem | undefined): void => {
-    if (!i) return
+    if (!selectable(i)) return
     close()
-    i.run()
+    i!.run()
   }
 
   return (
@@ -356,11 +368,18 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
       tabIndex={-1}
       className="menu"
       onKeyDown={(e) => {
-        if (e.key === 'ArrowDown') setIndex((i) => Math.min(items.length - 1, i + 1))
-        else if (e.key === 'ArrowUp') setIndex((i) => Math.max(0, i - 1))
-        else if (e.key === 'Enter') choose(items[index])
-        else if (e.key === 'Escape') close()
-        else if (!d.filter && e.key.length === 1) {
+        if (e.key === 'ArrowDown') setIndex(nearest(current + 1, 1, current))
+        else if (e.key === 'ArrowUp') setIndex(nearest(current - 1, -1, current))
+        else if (e.key === 'PageDown') setIndex(nearest(Math.min(items.length - 1, current + 10), -1, current))
+        else if (e.key === 'PageUp') setIndex(nearest(Math.max(0, current - 10), 1, current))
+        else if (e.key === 'Enter') choose(items[current])
+        else if (e.key === 'Escape') {
+          // The first Esc clears the filter, the next closes.
+          if (d.filter && filter) {
+            setFilter('')
+            setIndex(0)
+          } else close()
+        } else if (!d.filter && e.key.length === 1) {
           // Drive menu: press the drive letter.
           const hit = items.find((i) => i.label.toLowerCase().startsWith(e.key.toLowerCase()))
           if (hit) choose(hit)
@@ -382,33 +401,44 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
           }}
         />
       )}
-      <ul className="menu-list">
-        {items.map((i, n) => (
-          <li
-            key={i.label + n}
-            className={n === index ? 'is-current' : ''}
-            onMouseEnter={() => setIndex(n)}
-            onMouseDown={() => choose(i)}
-          >
-            {i.icon ? (
-              <span className="menu-label">
-                <span className="menu-icon" aria-hidden="true">
-                  {'glyph' in i.icon ? (
-                    i.icon.glyph
-                  ) : (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                      <path d={i.icon.path} />
-                    </svg>
-                  )}
+      <ul className="menu-list" ref={listRef}>
+        {items.map((i, n) =>
+          i.heading || i.note ? (
+            <li key={i.label + n} className={i.heading ? 'menu-heading' : 'menu-note'}>
+              {i.label}
+            </li>
+          ) : (
+            <li
+              key={i.label + n}
+              className={n === current ? 'is-current' : ''}
+              title={i.detail}
+              onMouseEnter={() => setIndex(n)}
+              onMouseDown={() => choose(i)}
+            >
+              {i.icon ? (
+                <span className="menu-label">
+                  <span className="menu-icon" aria-hidden="true">
+                    {'glyph' in i.icon ? (
+                      i.icon.glyph
+                    ) : (
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d={i.icon.path} />
+                      </svg>
+                    )}
+                  </span>
+                  <span className="menu-text">{i.label}</span>
+                  {i.detail && <span className="menu-detail">{i.detail}</span>}
                 </span>
-                <span>{i.label}</span>
-              </span>
-            ) : (
-              <span>{i.label}</span>
-            )}
-            {i.hint && <kbd>{i.hint}</kbd>}
-          </li>
-        ))}
+              ) : (
+                <span className="menu-label">
+                  <span className="menu-text">{i.label}</span>
+                  {i.detail && <span className="menu-detail">{i.detail}</span>}
+                </span>
+              )}
+              {i.hint && <kbd>{i.hint}</kbd>}
+            </li>
+          ),
+        )}
         {items.length === 0 && <li className="menu-empty">Nothing matches</li>}
       </ul>
     </div>

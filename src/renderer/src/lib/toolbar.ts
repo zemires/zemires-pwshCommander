@@ -119,6 +119,7 @@ export const ACTION_ICONS: Record<string, string> = {
   swapPanels: 'swap',
   openInOther: 'swap',
   hotlist: 'star',
+  hotlistAdd: 'star',
   toggleHidden: 'eye',
   toggleView: 'table',
   view: 'file',

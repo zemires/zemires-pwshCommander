@@ -29,6 +29,8 @@ export interface Config {
   terminalLineHeight: number
   /** Ctrl+D directory hotlist */
   hotlist: string[]
+  /** The hotlist also lists common folders (Documents, Downloads, OneDrive, AppData, PowerShell…). */
+  hotlistFolders: boolean
   /** Names of plugins not to load (Settings → Plugins). */
   disabledPlugins: string[]
   /** Agent providers and model (API keys are in secrets.json, encrypted). */
@@ -72,6 +74,7 @@ export const DEFAULT_CONFIG: Config = {
   terminalFontSize: 13,
   terminalLineHeight: 1,
   hotlist: [],
+  hotlistFolders: true,
   disabledPlugins: [],
   agent: DEFAULT_AGENT,
   agentDock: 'right',
@@ -102,7 +105,8 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     // `fontSize` was the terminal font size before the settings screen existed.
     terminalFontSize: clamp(user.terminalFontSize ?? user.fontSize, LIMITS.terminalFontSize, DEFAULT_CONFIG.terminalFontSize),
     terminalLineHeight: clamp(user.terminalLineHeight, LIMITS.terminalLineHeight, DEFAULT_CONFIG.terminalLineHeight),
-    hotlist: Array.isArray(user.hotlist) ? user.hotlist : DEFAULT_CONFIG.hotlist,
+    hotlist: Array.isArray(user.hotlist) ? user.hotlist.filter((p): p is string => typeof p === 'string' && p.trim() !== '') : DEFAULT_CONFIG.hotlist,
+    hotlistFolders: typeof user.hotlistFolders === 'boolean' ? user.hotlistFolders : DEFAULT_CONFIG.hotlistFolders,
     disabledPlugins: Array.isArray(user.disabledPlugins) ? user.disabledPlugins.filter((n): n is string => typeof n === 'string') : [],
     deleteToRecycleBin: typeof user.deleteToRecycleBin === 'boolean' ? user.deleteToRecycleBin : DEFAULT_CONFIG.deleteToRecycleBin,
     agent: parseAgentConfig(user.agent),
