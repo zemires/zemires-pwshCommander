@@ -147,6 +147,13 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
+  // Back from another app (or restored from the taskbar): the panels show what changed meanwhile.
+  useEffect(() => {
+    const onFocus = (): void => store.reloadOnFocus()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+
   // The window title follows the focused list, session or panel (`windowTitle`); Electron follows
   // document.title.
   useEffect(() => {

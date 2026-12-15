@@ -66,6 +66,7 @@ export async function load(
   opts: { focusName?: string; cd?: boolean; quiet?: boolean; historyIndex?: number } = {},
 ): Promise<boolean> {
   const token = ++this.loadToken[side]
+  this.listedAt[side] = Date.now()
   this.setPanel(side, { loading: true })
   try {
     const l = await window.pc.request('list', { path, format: this.state[side].view === 'format' })
@@ -177,6 +178,27 @@ export function scheduleDriveRefresh(this: Store, side: Side): void {
     void this.reload(side, { keepOnError: true })
   }, ms)
 }
+/** How long after a panel's last listing a focus reload skips it (a prompt's reload, a navigation). */
+export const FOCUS_RELOAD_GAP = 1000
+
+/**
+ * The window got the focus back (from another app, or restored from the taskbar): both panels re-list, so
+ * changes made outside the app show without Ctrl+R. Debounced, since focus can flicker (a native dialog
+ * closing); a panel that is loading, renaming in place, or listed less than FOCUS_RELOAD_GAP ago is skipped.
+ */
+export function reloadOnFocus(this: Store): void {
+  if (this.focusTimer) clearTimeout(this.focusTimer)
+  this.focusTimer = setTimeout(() => {
+    this.focusTimer = null
+    const now = Date.now()
+    for (const side of ['left', 'right'] as const) {
+      const p = this.state[side]
+      if (p.loading || p.renaming || now - this.listedAt[side] < FOCUS_RELOAD_GAP) continue
+      void this.reload(side)
+    }
+  }, 150)
+}
+
 /** Re-list keeping cursor and selection by name. Falls back to the nearest existing parent. */
 export async function reload(this: Store, side: Side, opts: { keepOnError?: boolean } = {}): Promise<void> {
   const p = this.state[side]
@@ -184,6 +206,7 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
   // go-to-folder races the prompt's reload).
   if (!p.path || p.loading) return
   const token = ++this.loadToken[side]
+  this.listedAt[side] = Date.now()
   try {
     const l = await window.pc.request('list', { path: p.path, format: p.view === 'format' })
     if (token !== this.loadToken[side]) return
