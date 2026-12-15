@@ -179,7 +179,15 @@ export function viewerContent(v: unknown): ViewerContent {
       if (PS_COLOR_TOKENS.includes(k)) psColors[k as PsColorToken] = boundedStr(x, 64, 'A colour')
     }
   }
-  return { title, head, media, find: boundedStr(o.find ?? '', 4096, 'The find text'), syntax: parseSyntaxTheme(o.syntax), psColors }
+  return {
+    title,
+    provider: boundedStr(o.provider ?? '', 256, 'The provider'),
+    head,
+    media,
+    find: boundedStr(o.find ?? '', 4096, 'The find text'),
+    syntax: parseSyntaxTheme(o.syntax),
+    psColors,
+  }
 }
 
 /** A new terminal tab's start command (New-PcSession), typed once the session is ready; none when undefined. */

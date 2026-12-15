@@ -43,10 +43,13 @@ export function handleMediaScheme(): void {
           'Content-Length': String(end - start + 1),
           'Content-Range': `bytes ${start}-${end}/${size}`,
           'Accept-Ranges': 'bytes',
+          'Cache-Control': 'no-store',
         },
       })
     }
     const body = Readable.toWeb(createReadStream(path)) as ReadableStream
-    return new Response(body, { headers: { 'Content-Type': type, 'Content-Length': String(size), 'Accept-Ranges': 'bytes' } })
+    return new Response(body, {
+      headers: { 'Content-Type': type, 'Content-Length': String(size), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' },
+    })
   })
 }

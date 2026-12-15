@@ -30,6 +30,17 @@ export function ViewerWindow(): React.JSX.Element {
     return () => style.remove()
   }, [content])
 
+  // The refresh button (F5): main reads the file again; the old content stays until the new one is there.
+  const [reloadError, setReloadError] = useState<string | null>(null)
+  const reload = (): void => {
+    window.pc.viewerReload().then(
+      (c) => {
+        setReloadError(null)
+        setContent(c)
+      },
+      (err: Error) => setReloadError(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')),
+    )
+  }
   const close = (): void => window.close()
   return (
     <div className="viewer-window">
@@ -39,8 +50,9 @@ export function ViewerWindow(): React.JSX.Element {
             {content.title}
           </h1>
           <Viewer
-            d={{ kind: 'viewer', title: content.title, head: content.head, error: null, media: content.media ?? undefined, find: content.find }}
+            d={{ kind: 'viewer', title: content.title, head: content.head, error: reloadError, media: content.media ?? undefined, find: content.find }}
             close={close}
+            reload={content.provider ? reload : undefined}
           />
         </>
       ) : (

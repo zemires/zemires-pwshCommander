@@ -16,6 +16,7 @@ import { ScriptLibrary, scriptsDir } from './agent/scripts'
 import * as v from './ipcGuard'
 import { DropFiles } from './dropFiles'
 import { IPC, type AppInfo, type ViewerContent } from '../shared/ipc'
+import { loadViewer, type ViewerRequest } from '../shared/viewer'
 
 const files = new ConfigFiles(join(app.getPath('appData'), 'pwshCommander'))
 
@@ -52,7 +53,8 @@ app.on('web-contents-created', (_e, contents) => {
 
 /**
  * Only the app's own page may call into main (not a frame, or a page it was somehow navigated to). A viewer
- * window shows the same page but may only ask for its content (IPC.viewerContent): it never reaches pwsh.
+ * window shows the same page but may only ask for its content (IPC.viewerContent) and have main read its own
+ * file again (IPC.viewerReload): it reaches pwsh only for that read.
  */
 function checkSender(e: IpcMainEvent | IpcMainInvokeEvent): void {
   const url = e.senderFrame?.url
@@ -364,11 +366,25 @@ handle(
   ([content]) => tuple(v.viewerContent(content)),
   (content) => openViewerWindow(content),
 )
-// The one call a viewer window may make (checkSender refuses it everything else), and only it.
-ipcMain.handle(IPC.viewerContent, (e) => {
+// The two calls a viewer window may make (checkSender refuses it everything else), and only it: its content,
+// and that content read again (the refresh button), always the file it was opened for.
+const viewerOf = (e: IpcMainInvokeEvent): ViewerContent => {
   const content = viewers.get(e.sender.id)
   if (!content || !v.isAppUrl(e.senderFrame?.url, appPage)) throw new v.IpcArgError('Not a viewer window')
   return content
+}
+ipcMain.handle(IPC.viewerContent, (e) => viewerOf(e))
+ipcMain.handle(IPC.viewerReload, async (e) => {
+  const content = viewerOf(e)
+  if (!content.provider) throw new Error('This view cannot be read again')
+  const session = active()
+  if (!session) throw new Error('No PowerShell session')
+  const request: ViewerRequest = (op, args) => session.request(op, args)
+  const { head, media } = await loadViewer(request, content.title, content.provider, content.media?.size ?? 0)
+  if (head?.binary) throw new Error('The file is binary now')
+  const next = { ...content, head, media }
+  if (viewers.has(e.sender.id)) viewers.set(e.sender.id, next)
+  return next
 })
 
 // Shell icons come from the bridge (SHGetFileInfo inside pwsh): Electron's app.getFileIcon

@@ -19,28 +19,43 @@ function DetachButton({ onClick }: { onClick: () => void }): React.JSX.Element {
   )
 }
 
+/** Reads the file again: a circular arrow. */
+function ReloadButton({ onClick }: { onClick: () => void }): React.JSX.Element {
+  return (
+    <button type="button" className="viewer-find-btn viewer-reload" title="Reload the file (F5)" aria-label="Reload the file" onClick={onClick}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+      </svg>
+    </button>
+  )
+}
+
 /** Images fit the viewer (click for actual size); video and audio play with the native controls. */
 function MediaView({
   title,
   media,
   steps,
   detach,
+  reload,
 }: {
   title: string
   media: NonNullable<ViewerDialog['media']>
   steps: boolean
   detach?: () => void
+  reload?: () => void
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   const [fit, setFit] = useState(true)
   const [info, setInfo] = useState('')
-  const [failed, setFailed] = useState(false)
+  // The URL that failed to load: a reload (new URL) may succeed.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const failed = failedUrl !== null && failedUrl === media.url
   useEffect(() => {
     // Video/audio take focus themselves (Space plays, arrows seek); images leave it on the box.
     const el = box.current?.querySelector<HTMLElement>('video, audio') ?? box.current
     el?.focus()
   }, [media.url])
-  const fail = (): void => setFailed(true)
+  const fail = (): void => setFailedUrl(media.url)
   const hint = media.kind === 'image' ? ' · click: fit / actual size' : ''
   return (
     <>
@@ -50,6 +65,7 @@ function MediaView({
           {formatBytes(media.size)} B{hint}
           {steps ? ' · PgUp/PgDn previous/next file' : ''} · Esc to close
         </p>
+        {reload && media.url && <ReloadButton onClick={reload} />}
         {detach && media.url && <DetachButton onClick={detach} />}
       </div>
       <div ref={box} tabIndex={-1} className={`viewer-media is-${media.kind}${fit ? ' is-fit' : ''}`}>
@@ -190,18 +206,21 @@ function scrollToRange(box: HTMLElement, range: Range): void {
 
 /**
  * The viewer's content. `step` moves to the previous/next file (PgUp/PgDn; none in a window of its own),
- * `detach` shows the button that opens the view in a window of its own.
+ * `detach` shows the button that opens the view in a window of its own, `reload` the one (F5) that reads the
+ * file again (it gets the find box's text, which stays).
  */
 export function Viewer({
   d,
   close,
   step,
   detach,
+  reload,
 }: {
   d: ViewerDialog
   close: () => void
   step?: (delta: 1 | -1) => void
   detach?: (find: string) => void
+  reload?: (find: string) => void
 }): React.JSX.Element {
   const ref = useRef<HTMLPreElement>(null)
   useEffect(() => ref.current?.focus(), [d.head])
@@ -230,6 +249,11 @@ export function Viewer({
         if (text !== null && ((e.ctrlKey && e.key.toLowerCase() === 'f') || e.key === 'F7' || e.key === '/')) {
           e.preventDefault()
           focusFind()
+        } else if (e.key === 'F5' && !e.altKey && !e.ctrlKey && !e.shiftKey) {
+          // F5 reloads the file (never the page, nor F5's copy in the panels behind).
+          e.preventDefault()
+          e.stopPropagation()
+          reload?.(find.query)
         } else if (e.key === 'F3' && e.altKey) {
           // Alt+F3: into a window of its own (as Alt+F3 on a panel item); nothing in that window already.
           e.preventDefault()
@@ -250,8 +274,16 @@ export function Viewer({
       }}
     >
       {d.error && <p className="dialog-message is-error">{d.error}</p>}
-      {!d.error && d.media && (
-        <MediaView key={d.title} title={d.title} media={d.media} steps={step !== undefined} detach={detach && (() => detach(''))} />
+      {/* A failed reload keeps what was shown, with its bar (the reload button), under the error. */}
+      {d.media && (!d.error || d.media.url) && (
+        <MediaView
+          key={d.title}
+          title={d.title}
+          media={d.media}
+          steps={step !== undefined}
+          detach={detach && (() => detach(''))}
+          reload={reload && (() => reload(''))}
+        />
       )}
       {!d.error && !d.media && !d.head && <p className="dialog-message">Loading…</p>}
       {d.head && (
@@ -275,6 +307,7 @@ export function Viewer({
                   onChange={(e) => find.setQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'F3' && e.altKey) return // the viewer's: into its own window
+                    if (e.key === 'F5') return // the viewer's: reload
                     if (e.key === 'Enter' || e.key === 'F3') {
                       e.preventDefault()
                       find.step(e.shiftKey ? -1 : 1)
@@ -320,6 +353,7 @@ export function Viewer({
                 </button>
               </div>
             )}
+            {reload && <ReloadButton onClick={() => reload(find.query)} />}
             {detach && !d.head.binary && <DetachButton onClick={() => detach(find.query)} />}
           </div>
           {d.head.binary ? (
@@ -335,6 +369,11 @@ export function Viewer({
       )}
       {(!d.head || d.head.binary) && (
         <div className="dialog-actions">
+          {reload && (d.error || d.head?.binary) && (
+            <button className="btn" onClick={() => reload(find.query)}>
+              Reload
+            </button>
+          )}
           <button className="btn" onClick={close} autoFocus>
             Close
           </button>

@@ -99,6 +99,8 @@ export type Dialog =
       media?: { kind: MediaKind; url: string | null; size: number }
       /** What the find box starts with (the search of the list it was opened from). */
       find?: string
+      /** The path's provider, so the refresh button reads it the same way again. */
+      provider?: string
     }
   | { kind: 'settings'; title: string }
   | { kind: 'about'; title: string }
