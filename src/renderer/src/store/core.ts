@@ -1,4 +1,4 @@
-import type { PanelSnapshot, PcBinding } from '@shared/protocol'
+import type { HotlistFolder, PanelSnapshot, PcBinding } from '@shared/protocol'
 import { DEFAULT_CONFIG } from '@shared/config'
 import type { LastPaths } from '@shared/ipc'
 import { joinPath, samePath, UP } from '../lib/entries'
@@ -252,6 +252,8 @@ export class StoreCore {
   updateManual = false
   /** The version answered "Later" in this run: asked again at the next start. */
   updateDeferred = ''
+  /** The hotlist's common folders from the last time it opened (shown at once, then refreshed). */
+  hotlistFoldersCache: HotlistFolder[] | null = null
   /** The user chose "Download and install": install once it is downloaded. */
   updateAccepted = false
 

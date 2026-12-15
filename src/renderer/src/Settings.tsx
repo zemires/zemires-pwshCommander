@@ -17,6 +17,7 @@ type FontKeys =
   | 'listFontSize'
   | 'showIcons'
   | 'showHidden'
+  | 'hotlistFolders'
   | 'deleteToRecycleBin'
   | 'terminalFontFamily'
   | 'terminalFontSize'
@@ -70,6 +71,7 @@ const pick = (c: Config): Draft => ({
   listFontSize: c.listFontSize,
   showIcons: c.showIcons,
   showHidden: c.showHidden,
+  hotlistFolders: c.hotlistFolders,
   deleteToRecycleBin: c.deleteToRecycleBin,
   terminalFontFamily: c.terminalFontFamily,
   terminalFontSize: c.terminalFontSize,
@@ -255,6 +257,16 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
               <label className="settings-row">
                 <Mn>&Hidden files and folders</Mn>
                 <input type="checkbox" className="checkbox" data-accel="h" checked={draft.showHidden} onChange={(e) => update('showHidden', e.target.checked)} />
+              </label>
+              <label className="settings-row">
+                <Mn>Common folders in the hot&list</Mn>
+                <input
+                  type="checkbox"
+                  className="checkbox"
+                  data-accel="l"
+                  checked={draft.hotlistFolders}
+                  onChange={(e) => update('hotlistFolders', e.target.checked)}
+                />
               </label>
             </fieldset>
 

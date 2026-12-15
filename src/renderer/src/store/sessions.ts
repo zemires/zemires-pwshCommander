@@ -225,6 +225,10 @@ export function onKeys(this: Store, def: PcKeysDef): void {
     const iconError = t.separator ? null : toolbarIconError(t)
     if (iconError) errors.push(iconError)
   }
+  for (const h of def.hotlist ?? []) {
+    const iconError = toolbarIconError({ title: h.title, icon: h.icon })
+    if (iconError) errors.push(iconError.replace("(toolbar '", "(hotlist '"))
+  }
 
   if (km.map.size > 0) {
     this.baseKeymap = km

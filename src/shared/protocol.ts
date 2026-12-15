@@ -237,6 +237,15 @@ export interface PcToolbarItem extends PcBinding {
   tooltip?: string | null
 }
 
+/** Add-PcHotlistItem: one folder (path), or a scriptblock (script) listing entries each time the hotlist opens. */
+export interface PcHotlistItem {
+  title: string
+  path?: string
+  script?: string
+  /** An icon name (`TOOLBAR_ICONS`) or a character. */
+  icon?: string | null
+}
+
 /**
  * Everything the default keys.ps1 and then the user's defined (Set-PcKey, Add-PcCommand, Add-PcMenuItem,
  * Add-PcToolbarItem and their Remove-), plus their errors.
@@ -251,6 +260,8 @@ export interface PcKeysDef {
   menu: PcMenuItem[]
   /** Missing from a bridge older than the toolbar. */
   toolbar?: PcToolbarItem[]
+  /** Add-PcHotlistItem entries; missing from a bridge older than them. */
+  hotlist?: PcHotlistItem[]
   errors: string[]
 }
 
@@ -325,6 +336,24 @@ export interface BridgeOps {
   dialogOk: { args: { dialog: string; values: PcDialogValues; asJob?: boolean }; reply: { success?: boolean; denied?: boolean; command?: string | null } | null }
   /** The dialog was cancelled: forget it. */
   dialogClose: { args: { dialog: string }; reply: Record<string, never> }
+  /** The hotlist's common folders that exist (known folders, OneDrive, system, PowerShell, source roots). scriptsPath: the agent's scripts folder ('' = default). */
+  hotlistFolders: { args: { scriptsPath?: string }; reply: HotlistFolder[] }
+  /** Runs Add-PcHotlistItem -Items scriptblocks (text) in the background lane, 3 s for all: one result per script. */
+  hotlistItems: { args: { scripts: string[] }; reply: HotlistItemsResult[] }
+}
+
+/** A common folder of the hotlist; icon names a `TOOLBAR_ICONS` entry. */
+export interface HotlistFolder {
+  group: string
+  name: string
+  path: string
+  icon: string
+}
+
+/** What one Add-PcHotlistItem -Items scriptblock gave: entries (name and icon optional), or the error that stopped it. */
+export interface HotlistItemsResult {
+  items: { path: string; name: string | null; icon: string | null }[]
+  error: string | null
 }
 
 export type PcDialogFieldType = 'text' | 'bool' | 'choice' | 'number' | 'path' | 'multiline'

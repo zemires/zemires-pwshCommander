@@ -16,7 +16,8 @@ public sealed record PluginTestResult(
     string[] MenuItems,
     string[] ToolbarItems,
     string[] Drives,
-    string[] Columns);
+    string[] Columns,
+    string[] HotlistItems);
 
 /// <summary>
 /// Test-PcPlugin [-Path] &lt;folder&gt;: checks a plugin as the app would load it, in a runspace of its own (like a
@@ -45,7 +46,7 @@ public sealed class TestPluginCmdlet : PSCmdlet
         $__pcKeys.errors.Clear()
         # Only what the plugin adds or replaces is reported: entries the default set did not have as they are.
         $was = @{}
-        foreach ($list in 'keys', 'commands', 'menu', 'toolbar') {
+        foreach ($list in 'keys', 'commands', 'menu', 'toolbar', 'hotlist') {
             $was[$list] = [Collections.Generic.HashSet[string]]::new([string[]]@($__pcKeys[$list] | ForEach-Object { $_ | ConvertTo-Json -Compress -Depth 5 }))
         }
         __pcImportPlugins @($info)
@@ -62,6 +63,7 @@ public sealed class TestPluginCmdlet : PSCmdlet
             Commands = @(__pcAdded commands name)
             Menu     = @(__pcAdded menu title)
             Toolbar  = @(__pcAdded toolbar title)
+            Hotlist  = @(__pcAdded hotlist title)
             Drives   = @(Get-PSDrive -PSProvider PcScript -ErrorAction Ignore | ForEach-Object Name)
             Columns  = @($__pcTestColumns)
         }
@@ -110,6 +112,7 @@ public sealed class TestPluginCmdlet : PSCmdlet
                     ToolbarItems = Strings(r, "Toolbar"),
                     Drives = Strings(r, "Drives"),
                     Columns = Strings(r, "Columns"),
+                    HotlistItems = Strings(r, "Hotlist"),
                 };
             }
             finally
@@ -127,7 +130,7 @@ public sealed class TestPluginCmdlet : PSCmdlet
     }
 
     private static PluginTestResult Result(PluginInfo info, string[] problems) =>
-        new(info.Name, info.Version, info.Dir, info.Status == "ok" ? "ok" : "skipped", problems, [], [], [], [], [], []);
+        new(info.Name, info.Version, info.Dir, info.Status == "ok" ? "ok" : "skipped", problems, [], [], [], [], [], [], []);
 
     private static string[] Strings(PSObject? o, string name) =>
         o?.Properties[name]?.Value is { } v

@@ -182,7 +182,9 @@ Add-PcMenuItem [[-Title] <string>] [[-Do] <…>] [-Extension <string[]>] [-File]
 Remove-PcMenuItem [-Title] <string[]> [-Provider <string[]>] [-Path <string[]>]
 Add-PcToolbarItem [[-Title] <string>] [[-Do] <…>] [-Icon <string>] [-Tooltip <string>] [-Separator] [-Prompt <string>] [-Edit] [-Silent] [-Terminal] [-Before <title>] [-After <title>]
 Remove-PcToolbarItem [-Title] <string[]>
-Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar]
+Add-PcHotlistItem [-Title] <string> [[-Path] <string>] [-Items <scriptblock>] [-Icon <string>] [-Before <title>] [-After <title>]
+Remove-PcHotlistItem [-Title] <string[]>
+Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist]
 ```
 
 - **Commands** are listed in the command palette by their `-Title`, or else their name.
@@ -201,6 +203,8 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar]
   - things: terminalBox globe cloud git database server monitor package lock unlock key shield user mail
     calendar clock bookmark tag flag heart bell bolt bug wrench rocket layers columns list grid hash help warning
     chat sun moon
+- **Hotlist entries** (`Add-PcHotlistItem`, API 1.1) show in the directory hotlist (Ctrl+D) after the user's folders.
+  See [Hotlist entries](#hotlist-entries-add-pchotlistitem).
 
 #### Scope: `-Provider` and `-Path`
 
@@ -238,7 +242,7 @@ cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPan
 toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow edit copy move rename
 mkdir delete deletePermanent pack unpack drivesLeft drivesRight find openInOther swapPanels back forward
-folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist toggleHidden
+folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd toggleHidden
 toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter contextMenu
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings
@@ -466,6 +470,32 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
 - A value that throws leaves its cell empty; the header is struck through and its tooltip shows the first error.
 - A reload of the plugins replaces all columns; one of the same `-Name` replaces the earlier one.
 
+### Hotlist entries: `Add-PcHotlistItem`
+
+```powershell
+Add-PcHotlistItem 'Build output' 'C:\work\out' -Icon package          # one folder
+Add-PcHotlistItem 'Bookmarks' 'Bookmarks:\' -Icon bookmark             # any provider: a plugin drive, HKCU:\…
+Add-PcHotlistItem 'Repositories' -Icon git -Items {                    # listed each time the hotlist opens
+    Get-ChildItem C:\src -Directory | Where-Object { Test-Path (Join-Path $_.FullName .git) }
+}
+```
+
+Added in API 1.1: a plugin that uses it sets `ApiVersion = '1.1'` and `MinAppVersion` to the first app that has it.
+
+- The directory hotlist (Ctrl+D) shows the user's folders, then these entries, then the common folders (Documents,
+  Downloads, OneDrive, AppData, PowerShell, source roots, registry and certificate jump points; Settings → General
+  can hide them). Typing filters every entry by name and path.
+- `-Path` entries are listed together under "Shortcuts", with the path after the title. Each `-Items` entry gets its
+  own heading (the title) with what the scriptblock returns under it.
+- **`-Items` runs in the listing runspaces**, like a drive's or a column's scriptblocks: it sees the plugin's
+  functions, never the user's session. All `-Items` together stop after 3 seconds; one that fails or is stopped
+  shows its error under its heading. It returns paths (strings, `FileSystemInfo`, `PathInfo`) or objects with `Path`
+  (or `FullName`) and optional `Name` and `Icon`; at most 50 per entry.
+- `-Icon` takes the same names and characters as `Add-PcToolbarItem` (an unknown name is a keys.ps1 problem); without
+  it an entry shows the folder icon.
+- An entry with the title of an existing one replaces it in place; `-Before`/`-After` place it next to another one by
+  title. `Remove-PcHotlistItem` drops entries by title and `Clear-PcKeys -Hotlist` drops them all.
+
 ### Checking a plugin: `Test-PcPlugin`
 
 ```powershell
@@ -485,6 +515,7 @@ MenuItems    : {Checksum (SHA256), Verify checksums}
 ToolbarItems : {Checksums}
 Drives       : {}
 Columns      : {}
+HotlistItems : {}
 ```
 
 - It checks the folder as the app would load it, from anywhere: in the app's terminal or in a pwsh outside it that
@@ -497,7 +528,7 @@ Columns      : {}
   app's default key mappings, so `-Before`/`-After` can name a default entry (your own keys.ps1 is not loaded).
   Every problem the app would report is in `Problems`, with its file and line, and each is also written as a
   warning.
-- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives` and `Columns` list what it adds or replaces (removals are
+- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives`, `Columns` and `HotlistItems` list what it adds or replaces (removals are
   not listed). Its drives exist only in that runspace, its columns are only listed, and an event its top level sends
   to the app (a `New-PcSession`, `Show-PcList` or `Show-PcDialog`; an overwrite question, which is then answered
   Skip) is a problem instead. Anything else the top level does happens for real: files it writes, an

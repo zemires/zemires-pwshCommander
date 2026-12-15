@@ -151,6 +151,17 @@ public static class Engine
             return Background(() => Dialogs.Preview(_lister!, args));
         },
         ["dialogClose"] = m => Task.FromResult<object?>(Dialogs.Close(Str(m, "dialog"))),
+        // The hotlist (Ctrl+D): its common folders, and the entries of plugins' Add-PcHotlistItem -Items in the pool.
+        ["hotlistFolders"] = m =>
+        {
+            var scripts = Str(m, "scriptsPath");
+            return Background(() => Hotlist.Folders(scripts).Select(f => new { group = f.Group, name = f.Name, path = f.Path, icon = f.Icon }).ToList());
+        },
+        ["hotlistItems"] = m =>
+        {
+            var args = m.Clone();
+            return Background(() => Hotlist.Items(_lister!, args));
+        },
     };
 
     /// <summary>Requests for the main runspace: queued for the pipeline thread, which replies (init.ps1, EnterReadLine).</summary>

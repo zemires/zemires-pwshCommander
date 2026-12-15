@@ -126,6 +126,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Ctrl+F5': 'sortTime',
   'Ctrl+F6': 'sortSize',
   'Ctrl+D': 'hotlist',
+  'Ctrl+Shift+D': 'hotlistAdd',
   'Ctrl+H': 'toggleHidden',
   'Ctrl+O': 'toggleTerminal',
   'Ctrl+Shift+P': 'commandPalette',

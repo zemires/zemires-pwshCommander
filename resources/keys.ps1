@@ -7,7 +7,7 @@
 #   Add-PcCommand / Add-PcMenuItem / Add-PcToolbarItem with a name / title used here replace it,
 #   Remove-PcCommand <name>, Remove-PcMenuItem <title> and Remove-PcToolbarItem <title> drop it;
 #   Add-PcMenuItem / Add-PcToolbarItem -Before / -After 'Title' places an entry (or a separator) next to
-#   one of these; Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] drops all of this.
+#   one of these; Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist] drops all of this.
 # Both files are dot-sourced into the pwsh session; run "Reload key mappings" (Ctrl+Shift+P) after editing.
 #
 #   Set-PcKey <chord> <action>                 UI action (list below) or a command from Add-PcCommand
@@ -24,6 +24,8 @@
 #        folder (wildcards * ?), where they win over the same key, command or menu title without them
 #   Add-PcToolbarItem 'Title' <action|{ PowerShell }|-Prompt 'text'> [-Icon name] [-Tooltip 'text']
 #   Add-PcToolbarItem -Separator               toolbar in the title bar; Remove-PcToolbarItem <title>
+#   Add-PcHotlistItem 'Title' <path> [-Icon name]   an entry in the directory hotlist (Ctrl+D);
+#   Add-PcHotlistItem 'Title' -Items { paths }      entries listed each time it opens; Remove-PcHotlistItem <title>
 #
 # Toolbar icons (-Icon; or a character / emoji; UI actions have a default icon):
 #   app:     back forward up home history refresh find filter pack unpack swap star eye table copy move
@@ -44,7 +46,7 @@
 # UI actions: cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
 #   deselectAll reread view viewWindow edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
-#   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
+#   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 #   toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings editAgentInstructions viewAgentInstructions
@@ -72,6 +74,7 @@ Set-PcKey Alt+Down folderHistory
 Set-PcKey Alt+F1 drivesLeft
 Set-PcKey Alt+F2 drivesRight
 Set-PcKey Ctrl+D hotlist
+Set-PcKey Ctrl+Shift+D hotlistAdd           # add the current folder to the hotlist, or remove it
 
 # ---------------------------------------------------------------- selection
 Set-PcKey Ins toggleSelect
