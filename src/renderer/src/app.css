@@ -1260,6 +1260,8 @@ kbd {
 .about-facts a:hover, .about-facts a:focus-visible { text-decoration: underline; }
 .about-facts .about-update { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .about-update .btn { height: 24px; padding: 0 var(--sp-3); font-size: var(--fs-caption); }
+.about-wordmark { align-self: flex-start; display: inline-flex; margin-top: var(--sp-1); color: var(--text-strong); border-radius: 2px; }
+.about-wordmark:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
 .about-copyright { margin: 0; font-size: var(--fs-small); color: var(--text-body); }
 .about-notices { font-size: var(--fs-caption); color: var(--text-muted); }
 .about-notices summary { cursor: pointer; color: var(--text-body); }
