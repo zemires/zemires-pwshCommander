@@ -147,7 +147,8 @@ describe('windowTitle', () => {
     expect(windowTitle({ ...base, panelPath: '', sessionLocation: '' })).toBe('pwshCommander')
   })
 })
-import { mediaType, mediaUrl, mimeFor } from '@shared/media'
+import { mediaType, mediaUrl, mediaVersion, mimeFor, viewerMedia, VIEWER_READ_MAX } from '@shared/media'
+import { loadViewer, type ViewerRequest } from '@shared/viewer'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
 import { findAll, matchFrom, stepMatch } from './textFind'
 import { driveCandidates, driveKey } from './drives'
@@ -271,6 +272,48 @@ describe('media viewer', () => {
     const url = mediaUrl("C:\\My Pics\\50% #1's.png")
     expect(url.startsWith('pcmedia://file/')).toBe(true)
     expect(decodeURIComponent(new URL(url).pathname.slice(1))).toBe("C:\\My Pics\\50% #1's.png")
+  })
+
+  it('versions pcmedia URLs, so a file viewed again is loaded again', () => {
+    const a = mediaUrl('C:\\a.png', mediaVersion())
+    const b = mediaUrl('C:\\a.png', mediaVersion())
+    expect(a).not.toBe(b)
+    // The protocol serves the path only.
+    expect(decodeURIComponent(new URL(a).pathname.slice(1))).toBe('C:\\a.png')
+    expect(new URL(a).searchParams.get('v')).toBeTruthy()
+  })
+
+  it('picks media straight from disk, through the bridge, or text', () => {
+    expect(viewerMedia('C:\\a.PNG', 'FileSystem')).toMatchObject({ type: { kind: 'image' }, direct: true })
+    expect(viewerMedia('C:\\a.heic', 'FileSystem')).toMatchObject({ direct: false })
+    expect(viewerMedia('C:\\z.zip\\a.png', 'Archive')).toMatchObject({ direct: false })
+    expect(viewerMedia('HKCU:\\a.png', 'Registry')).toBeNull()
+    expect(viewerMedia('C:\\a.txt', 'FileSystem')).toBeNull()
+  })
+
+  it('loads the viewer content as it is now', async () => {
+    const calls: string[] = []
+    let size = 42
+    const request: ViewerRequest = ((op: 'read' | 'media', args: { path: string; max?: number }) => {
+      calls.push(`${op} ${args.path}${op === 'read' ? ` ${args.max}` : ''}`)
+      if (op === 'media') return Promise.resolve({ path: 'C:\\tmp\\a.png' })
+      if (size < 0) return Promise.reject(new Error('gone'))
+      return Promise.resolve({ path: args.path, size, truncated: false, binary: false, text: args.max ? 'abc' : '' })
+    }) as ViewerRequest
+    expect(await loadViewer(request, 'C:\\a.txt', 'FileSystem', 3)).toMatchObject({ head: { text: 'abc' }, media: null })
+    // Media: the size as it is now, not the panel's.
+    const direct = await loadViewer(request, 'C:\\a.png', 'FileSystem', 10)
+    expect(direct.media).toMatchObject({ kind: 'image', size: 42 })
+    expect(decodeURIComponent(new URL(direct.media!.url).pathname.slice(1))).toBe('C:\\a.png')
+    size = 50
+    const again = await loadViewer(request, 'C:\\a.png', 'FileSystem', 10)
+    expect(again.media!.url).not.toBe(direct.media!.url)
+    expect(again.media!.size).toBe(50)
+    const zip = await loadViewer(request, 'C:\\z.zip\\a.png', 'Archive', 10)
+    expect(decodeURIComponent(new URL(zip.media!.url).pathname.slice(1))).toBe('C:\\tmp\\a.png')
+    size = -1 // the size cannot be read: the given one stays
+    expect((await loadViewer(request, 'C:\\a.png', 'FileSystem', 10)).media!.size).toBe(10)
+    expect(calls.filter((c) => !c.endsWith(' 0'))).toEqual([`read C:\\a.txt ${VIEWER_READ_MAX}`, 'media C:\\z.zip\\a.png'])
   })
 })
 

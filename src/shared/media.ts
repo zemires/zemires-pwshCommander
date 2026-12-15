@@ -64,7 +64,32 @@ export function mimeFor(extension: string): string {
   return TYPES[extension.replace(/^\./, '').toLowerCase()]?.mime ?? 'application/octet-stream'
 }
 
-/** The URL the viewer loads a local file from. */
-export function mediaUrl(path: string): string {
-  return `${MEDIA_SCHEME}://file/${encodeURIComponent(path)}`
+/**
+ * The URL the viewer loads a local file from. `version` (a new one per open or refresh, `mediaVersion()`)
+ * makes the URL unique: Chromium keeps images by URL whatever the caching headers say, so the same URL
+ * would show a file as it was when first viewed. pcmedia: serves the path only and ignores the query.
+ */
+export function mediaUrl(path: string, version?: string): string {
+  const url = `${MEDIA_SCHEME}://file/${encodeURIComponent(path)}`
+  return version ? `${url}?v=${encodeURIComponent(version)}` : url
+}
+
+let versionSeq = 0
+/** A version for `mediaUrl` that no earlier load in this process had. */
+export function mediaVersion(): string {
+  return `${Date.now().toString(36)}.${(++versionSeq).toString(36)}`
+}
+
+/** The viewer reads at most this much of a text file. */
+export const VIEWER_READ_MAX = 4 * 1024 * 1024
+
+/**
+ * How the viewer shows a path of `provider`: media (images, video, audio of the file system or a zip) or,
+ * when null, text. `direct`: a plain file Chromium shows from disk; otherwise the bridge's `media` op first
+ * extracts the zip entry and/or decodes the image (both cached by the source's size and time stamp).
+ */
+export function viewerMedia(path: string, provider: string): { type: MediaType; direct: boolean } | null {
+  const type = provider === 'FileSystem' || provider === 'Archive' ? mediaType(path) : null
+  if (!type) return null
+  return { type, direct: provider === 'FileSystem' && !type.decode }
 }

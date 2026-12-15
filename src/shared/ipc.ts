@@ -61,15 +61,18 @@ export const IPC = {
   openAgentScriptIndex: 'agent:openScriptIndex',
   viewerOpen: 'viewer:open',
   viewerContent: 'viewer:content',
+  viewerReload: 'viewer:reload',
 } as const
 
 /**
  * What an F3 viewer moved into a window of its own shows: the file (text or media) and the colours its
- * code is highlighted in. The window asks main for it once it has loaded.
+ * code is highlighted in. The window asks main for it once it has loaded, and again for a refresh.
  */
 export interface ViewerContent {
   /** The file's path (a zip entry's virtual path, another provider's path). */
   title: string
+  /** The path's provider (FileSystem, Archive…), for reading it again; '' when unknown (no refresh). */
+  provider: string
   head: FileHead | null
   /** Images, video and audio, from a pcmedia: URL. */
   media: { kind: MediaKind; url: string; size: number } | null
@@ -285,4 +288,6 @@ export interface PcApi {
   openViewerWindow(content: ViewerContent): Promise<void>
   /** In a viewer window: what it shows. Main refuses every other call from such a window. */
   viewerContent(): Promise<ViewerContent>
+  /** In a viewer window: its file read again (through the active session), as it is now. */
+  viewerReload(): Promise<ViewerContent>
 }

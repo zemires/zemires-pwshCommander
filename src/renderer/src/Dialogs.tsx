@@ -31,7 +31,15 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'confirm' && <Confirm d={d} close={close} />}
         {d.kind === 'input' && <Input d={d} close={close} />}
         {d.kind === 'menu' && <Menu d={d} close={close} />}
-        {d.kind === 'viewer' && <Viewer d={d} close={close} step={(delta) => store.viewStep(delta)} detach={(find) => store.detachViewer(find)} />}
+        {d.kind === 'viewer' && (
+          <Viewer
+            d={d}
+            close={close}
+            step={(delta) => store.viewStep(delta)}
+            detach={(find) => store.detachViewer(find)}
+            reload={d.provider ? (find) => store.reloadViewer(find) : undefined}
+          />
+        )}
         {d.kind === 'settings' && <Settings close={close} />}
         {d.kind === 'about' && <About close={close} />}
         {d.kind === 'find' && <FindDialog d={d} close={close} />}
