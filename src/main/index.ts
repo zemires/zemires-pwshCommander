@@ -380,7 +380,7 @@ ipcMain.handle(IPC.viewerReload, async (e) => {
   const session = active()
   if (!session) throw new Error('No PowerShell session')
   const request: ViewerRequest = (op, args) => session.request(op, args)
-  const { head, media } = await loadViewer(request, content.title, content.provider, content.media?.size ?? 0)
+  const { head, media } = await loadViewer(request, content.title, content.provider, content.media?.size ?? 0, content.content === true)
   if (head?.binary) throw new Error('The file is binary now')
   const next = { ...content, head, media }
   if (viewers.has(e.sender.id)) viewers.set(e.sender.id, next)

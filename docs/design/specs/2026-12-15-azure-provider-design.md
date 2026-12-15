@@ -36,7 +36,7 @@ between `Azure:` and disk with the normal F5/F6 dialogs, overwrite questions, pr
 - Shared-key fallback (`listKeys`) when the user lacks a data-plane role.
 - S3; sovereign clouds (only `AzureCloud`); Azure Files, queues, tables; ADLS Gen2 ACLs (HNS accounts are used
   through the Blob API like any other).
-- F4 edit, media preview (images/video) from `Azure:`, drag and drop, clipboard, pack/unpack, find (Alt+F7) in
+- F4 edit, drag and drop, clipboard, pack/unpack, find (Alt+F7) in
   `Azure:`; the agent's change tools (`copy_items`…) on `Azure:` paths. Blob properties dialog (Alt+Enter).
 - Creating or deleting storage accounts, subscriptions, tenants (those levels are read-only).
 
@@ -135,10 +135,11 @@ Users of the hook:
   paths, and import `PcContentStores.ModulePaths` in the thread job so `Azure:` resolves there.
 - **Renderer**: `Listing.content` → `Panel.content`. A panel is *transferable* when its provider is FileSystem or
   `content` is true. `transferDialog` uses `Copy-PcItem`/`Move-PcItem` (and the job variant) when both sides are
-  transferable and no archive is involved; F3 views store files through the `read` op; Space computes folder
-  sizes; delete is permanent (`Remove-Item -Recurse`); F7 and Shift+F6 use `New-Item`/`Rename-Item` (already the
-  non-FileSystem path). Paste, drag, pack, find, F4, clipboard, media preview stay FileSystem-only, with their
-  existing messages.
+  transferable and no archive is involved; F3 views store files through the `read` op, and images, video and
+  audio through the `media` op, which downloads the file to the view cache first (added after the first review);
+  Space computes folder sizes; delete is permanent (`Remove-Item -Recurse`); F7 and Shift+F6 use
+  `New-Item`/`Rename-Item` (already the non-FileSystem path). Paste, drag, pack, find, F4, clipboard stay
+  FileSystem-only, with their existing messages.
 
 This is a new public API: plugin API **1.2** (docs/plugins.md, "Added in API 1.2").
 

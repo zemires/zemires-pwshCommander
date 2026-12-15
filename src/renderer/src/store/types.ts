@@ -109,6 +109,8 @@ export type Dialog =
       find?: string
       /** The path's provider, so the refresh button reads it the same way again. */
       provider?: string
+      /** The path is in a content store (Azure:…): media are downloaded by the bridge first. */
+      content?: boolean
     }
   | { kind: 'settings'; title: string }
   | { kind: 'about'; title: string }

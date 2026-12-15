@@ -3148,6 +3148,19 @@ describe('content stores', () => {
     expect(cut.truncated).toBe(true)
   }, 20000)
 
+  it('media of a store file is a downloaded local copy, cached by size', async () => {
+    await evaluate(`${mem}::Put('md\\pic.png', 'png bytes')`)
+    const a = (await s.request('media', { path: 'Mem:\\md\\pic.png', decode: false })).path
+    expect(a).toMatch(/pwshCommander\\view\\[0-9A-F]{16}\\pic\.png$/)
+    expect(readFileSync(a, 'utf8')).toBe('png bytes')
+    expect((await s.request('media', { path: 'Mem:\\md\\pic.png', decode: false })).path).toBe(a)
+    await evaluate(`${mem}::Put('md\\pic.png', 'other png bytes')`)
+    const b = (await s.request('media', { path: 'Mem:\\md\\pic.png', decode: false })).path
+    expect(b).not.toBe(a)
+    expect(readFileSync(b, 'utf8')).toBe('other png bytes')
+    await expect(s.request('media', { path: 'Mem:\\md', decode: false })).rejects.toThrow(/Not a file/)
+  }, 20000)
+
   it('dirSize of a store folder equals the store’s FolderSize', async () => {
     await evaluate(`${mem}::Put('sz\\a.txt', '12345'); ${mem}::Put('sz\\sub\\b.txt', '123')`)
     const r = (await s.request('dirSize', { path: 'Mem:\\sz' })) as { size: number }

@@ -527,6 +527,46 @@ internal sealed class Lister : IDisposable
         return Head(full, len, buf, read);
     }
 
+    /// <summary>
+    /// For the media viewer: a local copy of a content store's file (%TEMP%\pwshCommander\view, cached by path,
+    /// size and time stamp), or null when the path is not in a content store (file system, zip: Media handles it).
+    /// </summary>
+    public string? StoreLocal(string path)
+    {
+        // Disk paths (C:\…, \\server\…) and zip entries are Media's own; a missing one is its "Not a file".
+        if (Path.IsPathFullyQualified(path)) return null;
+        if (ArchivePath.TrySplit(path, out _, out var inner) && inner.Length > 0) return null;
+        var (_, store, storePath) = ResolveTarget(path);
+        if (store is null) return null;
+        using var cts = new CancellationTokenSource(StoreTimeout);
+        var stat = store.Stat(storePath!, cts.Token);
+        if (stat is null || stat.IsFolder) throw new InvalidOperationException("Not a file: " + path);
+        var name = Path.GetFileName(storePath!.TrimEnd('\\', '/'));
+        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) name = "file" + Path.GetExtension(name);
+        var key = $"{path}|{stat.Length}|{stat.LastWriteUtc?.Ticks ?? 0}".ToLowerInvariant();
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(key)))[..16];
+        var dir = Path.Combine(Path.GetTempPath(), "pwshCommander", "view", hash);
+        var target = Path.Combine(dir, name);
+        if (File.Exists(target)) return target;
+        Directory.CreateDirectory(dir);
+        var part = target + ".part";
+        try
+        {
+            using (var src = store.OpenRead(storePath, cts.Token))
+            using (var dst = File.Create(part))
+                src.CopyTo(dst);
+            File.Move(part, target, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(part); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
+        // Downloaded content, as a browser would mark it (Mark of the Web, internet zone).
+        try { File.WriteAllText(target + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        return target;
+    }
+
     /// <summary>How long a viewer read or a folder size may take in a content store.</summary>
     private static readonly TimeSpan StoreTimeout = TimeSpan.FromMinutes(5);
 
