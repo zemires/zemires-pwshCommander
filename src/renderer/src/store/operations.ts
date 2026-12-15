@@ -81,6 +81,16 @@ export function copyPaths(this: Store): void {
   )
 }
 
+/** Double click on a panel's path header: that path as text on the clipboard, as displayed. */
+export function copyPanelPath(this: Store, side: Side): void {
+  const path = this.state[side].path
+  if (!path) return
+  navigator.clipboard.writeText(path).then(
+    () => this.flash(`Copied ${path}`),
+    (e: Error) => this.flash(e.message),
+  )
+}
+
 /**
  * Ctrl+V: files and folders on the clipboard are copied (moved after Ctrl+X/Cut) into the active panel's
  * folder. Anything else on the clipboard is pasted as text on the command line, as before.
