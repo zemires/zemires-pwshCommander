@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppInfo } from '@shared/ipc'
 import { updateText } from '@shared/update'
+import { ZemiresWordmark } from './design-system/ZemiresWordmark'
 import { store } from './store'
 import { useStore } from './useStore'
 
@@ -94,6 +95,17 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
         </dd>
       </dl>
 
+      <a
+        className="about-wordmark"
+        href={SITE}
+        title="www.zemires.io"
+        onClick={(e) => {
+          e.preventDefault()
+          void window.pc.openUrl(SITE)
+        }}
+      >
+        <ZemiresWordmark height={22} />
+      </a>
       <p className="about-copyright">© 2026 zemires GmbH. Free for personal use under the PolyForm Noncommercial License 1.0.0; use at work needs a business licence.</p>
       <details className="about-notices">
         <summary>Third-party notices</summary>
