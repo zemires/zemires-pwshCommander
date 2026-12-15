@@ -95,6 +95,8 @@ export interface Listing {
   columns?: PluginColumn[] | null
   /** Some cells were not computed: too many items, or the columns ran out of time. */
   columnsCut?: boolean
+  /** The folder's provider registered a content store (API 1.2): copy, move, view and folder sizes work on its items. */
+  content?: boolean
 }
 
 /** A drive's operations: F8 (remove), Shift+F6 (rename), F7 (newItem), F5 (copy). */
@@ -278,6 +280,8 @@ export interface PluginInfo {
   source: 'shipped' | 'user'
   status: 'ok' | 'disabled' | 'overridden' | 'skipped'
   message: string | null
+  /** Full paths of the binary modules the plugin imports (manifest Modules, API 1.2). */
+  modules?: string[]
 }
 
 /** Requests the app sends, keyed by op, with their reply payloads. */

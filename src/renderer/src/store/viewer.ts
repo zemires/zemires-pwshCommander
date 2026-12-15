@@ -14,7 +14,7 @@ export function viewItem(this: Store, inWindow = false): void {
   const p = this.panel()
   const e = this.cursorEntry()
   if (!e || e === UP || e.d) return
-  this.viewPath(joinPath(p.path, e.n), p.provider, e.s, undefined, inWindow)
+  this.viewPath(joinPath(p.path, e.n), p.provider, e.s, undefined, inWindow, p.content)
 }
 
 /**
@@ -22,21 +22,22 @@ export function viewItem(this: Store, inWindow = false): void {
  * `find` is what the text find box starts with. With `inWindow` no dialog opens: once the content is read
  * (or the media extracted/decoded), it opens in a window of its own. Every open reads the file as it is now
  * (`loadViewer`: media get a new URL version, so Chromium does not show an image as it was viewed before).
+ * `content`: the path is in a content store (Azure:…), whose images, video and audio the bridge downloads first.
  */
-export function viewPath(this: Store, path: string, provider: string, size: number, find?: string, inWindow = false): void {
-  const load = loadViewer(viewerRequest, path, provider, size)
+export function viewPath(this: Store, path: string, provider: string, size: number, find?: string, inWindow = false, content = false): void {
+  const load = loadViewer(viewerRequest, path, provider, size, content)
   if (inWindow) {
     load.then(
       ({ head, media }) => {
         if (head?.binary) this.flash('Binary file: use F4 or Enter to open it with another program')
-        else this.openViewerWindow({ title: path, provider, head, media, find: find ?? '' })
+        else this.openViewerWindow({ title: path, provider, content, head, media, find: find ?? '' })
       },
       (err: Error) => this.flash(`Cannot view ${path}: ${err.message}`),
     )
     return
   }
-  const kind = viewerMedia(path, provider)?.type.kind
-  this.openDialog({ kind: 'viewer', title: path, head: null, error: null, find, provider, ...(kind ? { media: { kind, url: null, size } } : {}) })
+  const kind = viewerMedia(path, provider, content)?.type.kind
+  this.openDialog({ kind: 'viewer', title: path, head: null, error: null, find, provider, content, ...(kind ? { media: { kind, url: null, size } } : {}) })
   this.showViewerLoad(load, find)
 }
 
@@ -47,7 +48,7 @@ export function viewPath(this: Store, path: string, provider: string, size: numb
 export function reloadViewer(this: Store, find: string): void {
   const d = this.state.dialog
   if (d?.kind !== 'viewer' || !d.provider) return
-  this.showViewerLoad(loadViewer(viewerRequest, d.title, d.provider, d.media?.size ?? 0), find)
+  this.showViewerLoad(loadViewer(viewerRequest, d.title, d.provider, d.media?.size ?? 0, d.content), find)
 }
 
 /** Puts a viewer load into the open viewer dialog, unless it closed or another file is being viewed since. */
@@ -64,7 +65,7 @@ export function showViewerLoad(this: Store, load: Promise<Awaited<ReturnType<typ
 }
 
 /** Opens viewer content in a window of its own (main's openViewerWindow), with the app's syntax colours. */
-export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'head' | 'media' | 'find'>): void {
+export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find'>): void {
   const content: ViewerContent = { ...c, syntax: this.state.config.syntaxTheme, psColors: this.state.psColors }
   window.pc.openViewerWindow(content).catch((err: Error) => this.flash(`Cannot open the viewer window: ${err.message}`))
 }
@@ -79,7 +80,7 @@ export function detachViewer(this: Store, find: string): void {
   const media = d.media?.url ? { kind: d.media.kind, url: d.media.url, size: d.media.size } : null
   if (!media && (!d.head || d.head.binary)) return
   this.openDialog(null)
-  this.openViewerWindow({ title: d.title, provider: d.provider ?? '', head: media ? null : d.head, media, find })
+  this.openViewerWindow({ title: d.title, provider: d.provider ?? '', content: d.content, head: media ? null : d.head, media, find })
 }
 
 /** PgUp/PgDn in the viewer: the previous/next file of the panel (folders are skipped). */

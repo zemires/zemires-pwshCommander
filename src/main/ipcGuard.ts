@@ -182,6 +182,7 @@ export function viewerContent(v: unknown): ViewerContent {
   return {
     title,
     provider: boundedStr(o.provider ?? '', 256, 'The provider'),
+    ...(o.content === true ? { content: true } : {}),
     head,
     media,
     find: boundedStr(o.find ?? '', 4096, 'The find text'),

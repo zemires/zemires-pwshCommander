@@ -112,8 +112,24 @@ $script: variable. Skipped plugins are reported with their reason.
 function global:__pcImportPlugins([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
     # Register-PcDrive notes each drive here; plugin drives nobody registered again are dropped afterwards.
     $global:__pcDrivesRegistered = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $global:__pcModulesNow = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     try { __pcImportPluginList $Plugins }
     finally {
+        # A module of a plugin that is not loaded now (disabled, removed): drop its drives and unload it, so
+        # enabling it again initializes its provider afresh (and its default drives come back).
+        if ($global:__pcModuleProviders) {
+            foreach ($__pcM in @($global:__pcModuleProviders.Keys)) {
+                if ($__pcModulesNow.Contains($__pcM)) { continue }
+                foreach ($__pcPn in $global:__pcModuleProviders[$__pcM]) {
+                    foreach ($__pcD in @(Get-PSDrive -PSProvider $__pcPn -Scope Global -ErrorAction Ignore)) { Remove-PSDrive -Name $__pcD.Name -Scope Global -Force -ErrorAction Ignore }
+                }
+                Get-Module | Where-Object { $_.Path -eq $__pcM } | Remove-Module -Force -ErrorAction Ignore
+                # Its content stores too (Start-PcJob imports the modules of registered stores).
+                [PwshCommander.Bridge.PcContentStores]::Unregister($__pcM)
+                $global:__pcModuleProviders.Remove($__pcM)
+            }
+        }
+        Remove-Variable -Scope Global -Name __pcModulesNow -ErrorAction Ignore
         foreach ($__pcD in @(Get-PSDrive -PSProvider PcScript -Scope Global -ErrorAction Ignore)) {
             if (-not $__pcDrivesRegistered.Contains($__pcD.Name)) { Remove-PSDrive -Name $__pcD.Name -Scope Global -Force -ErrorAction Ignore }
         }
@@ -129,6 +145,15 @@ function global:__pcImportPluginList([PwshCommander.Bridge.PluginInfo[]]$Plugins
         foreach ($__pcA in $__pcP.Assemblies) {
             try { Add-Type -LiteralPath $__pcA -ErrorAction Stop }
             catch { $__pcKeys.errors.Add("plugin $($__pcP.Name): $(Split-Path -Leaf $__pcA): $($_.Exception.Message)"); $__pcOk = $false }
+        }
+        foreach ($__pcMod in $__pcP.Modules) {
+            try {
+                Import-Module -Name $__pcMod -Global -ErrorAction Stop
+                if (-not $global:__pcModuleProviders) { $global:__pcModuleProviders = @{} }
+                $global:__pcModuleProviders[$__pcMod] = @(Get-PSProvider | Where-Object { $_.ImplementingType.Assembly.Location -eq $__pcMod } | ForEach-Object Name)
+                [void]$__pcModulesNow.Add($__pcMod)
+            }
+            catch { $__pcKeys.errors.Add("plugin $($__pcP.Name): $(Split-Path -Leaf $__pcMod): $($_.Exception.Message)"); $__pcOk = $false }
         }
         if (-not $__pcOk) { continue }
         $global:PcPlugin = $__pcP

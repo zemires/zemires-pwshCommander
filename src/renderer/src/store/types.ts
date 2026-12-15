@@ -19,6 +19,8 @@ export interface Panel {
   archive: string
   /** A plugin drive's name, operations and refresh interval (Register-PcDrive), else null. */
   pcDrive: PcDriveInfo | null
+  /** A content-store drive (Listing.content): copy, move, view and size work like on files. */
+  content: boolean
   /** Plugin columns (Register-PcColumn) of the normal view, after Ext. */
   columns: PluginColumn[]
   /** Some of their cells were not computed (too many items, or too slow). */
@@ -107,6 +109,8 @@ export type Dialog =
       find?: string
       /** The path's provider, so the refresh button reads it the same way again. */
       provider?: string
+      /** The path is in a content store (Azure:…): media are downloaded by the bridge first. */
+      content?: boolean
     }
   | { kind: 'settings'; title: string }
   | { kind: 'about'; title: string }
@@ -281,6 +285,7 @@ export const emptyPanel = (): Panel => ({
   parent: null,
   archive: '',
   pcDrive: null,
+  content: false,
   columns: [],
   columnsCut: false,
   raw: [],

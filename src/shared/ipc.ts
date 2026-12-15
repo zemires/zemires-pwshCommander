@@ -73,6 +73,8 @@ export interface ViewerContent {
   title: string
   /** The path's provider (FileSystem, Archive…), for reading it again; '' when unknown (no refresh). */
   provider: string
+  /** The path is in a content store (Azure:…), whose media the bridge downloads first; for reading it again. */
+  content?: boolean
   head: FileHead | null
   /** Images, video and audio, from a pcmedia: URL. */
   media: { kind: MediaKind; url: string; size: number } | null

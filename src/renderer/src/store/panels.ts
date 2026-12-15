@@ -1,6 +1,7 @@
 import type { Entry } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import { findMatch, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
+import { transferable } from '../lib/transfer'
 import { driveKey } from '../lib/drives'
 import { focusAfter, historyEntries, moveTo, stepIndex, visit, without } from '../lib/history'
 import { keyHints } from '../lib/keys'
@@ -85,6 +86,7 @@ export async function load(
       parent: l.parent,
       archive: l.archive ?? '',
       pcDrive: l.pcDrive ?? null,
+      content: l.content ?? false,
       columns: l.columns ?? [],
       columnsCut: l.columnsCut ?? false,
       raw: l.items,
@@ -227,6 +229,7 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
       provider: l.provider,
       archive: l.archive ?? '',
       pcDrive: l.pcDrive ?? null,
+      content: l.content ?? false,
       columns: l.columns ?? [],
       columnsCut: l.columnsCut ?? false,
       dirSizes: keepExisting(cur.dirSizes, l.items),
@@ -428,7 +431,7 @@ export function applyFilter(this: Store, side: Side, filter: string): void {
 export function calcDirSize(this: Store, side: Side, index: number): void {
   const p = this.state[side]
   const e = p.entries[index]
-  if (!e || e === UP || !e.d || (p.provider !== 'FileSystem' && p.provider !== 'Archive') || p.dirSizes.get(e.n) === null) return
+  if (!e || e === UP || !e.d || (!transferable(p) && p.provider !== 'Archive') || p.dirSizes.get(e.n) === null) return
   const dir = p.path
   const put = (size: number | null | undefined): void => {
     const cur = this.state[side]

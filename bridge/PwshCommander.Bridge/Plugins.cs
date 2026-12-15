@@ -7,7 +7,7 @@ namespace PwshCommander.Bridge;
 /// <summary>
 /// A plugin package found in a plugins folder: a folder with plugin.psd1 and its entry script.
 /// Status: ok (to load), disabled (disabledPlugins), overridden (a user plugin of the same name replaces this
-/// shipped one) or skipped (Message says why). EntryScript and Assemblies are full paths.
+/// shipped one) or skipped (Message says why). EntryScript, Assemblies and Modules are full paths.
 /// </summary>
 public sealed record PluginInfo(
     string Name,
@@ -19,7 +19,8 @@ public sealed record PluginInfo(
     string[] Assemblies,
     string Source,
     string Status,
-    string? Message);
+    string? Message,
+    string[] Modules);
 
 /// <summary>
 /// Finds plugin packages in the shipped and the user's plugins folder and decides which load. The main session,
@@ -93,13 +94,27 @@ public static class Plugins
         Engine.SendPlugins(list);
     }
 
+    /// <summary>
+    /// Whether a provider comes from a module a loaded plugin brings (its manifest's Modules): its drives are in the
+    /// drive list, and a folder it cannot list shows its error instead of an empty listing.
+    /// </summary>
+    public static bool BringsProvider(System.Management.Automation.ProviderInfo? provider)
+    {
+        if (provider is null) return false;
+        var files = new[] { provider.ImplementingType?.Assembly.Location, provider.Module?.Path }
+            .Where(f => !string.IsNullOrEmpty(f)).ToArray();
+        if (files.Length == 0) return false;
+        return Current.Where(p => p.Status == "ok").SelectMany(p => p.Modules)
+            .Any(m => files.Any(f => string.Equals(Path.GetFullPath(m), Path.GetFullPath(f!), StringComparison.OrdinalIgnoreCase)));
+    }
+
     /// <summary>The plugins the pool was opened with; the first pool opens with none.</summary>
     private static string _stamp = "";
 
     /// <summary>Identifies the loaded plugins: folder, version and the last write of their entry and assemblies.</summary>
     private static string Stamp(PluginInfo[] list) => string.Join("\n", list.Where(p => p.Status == "ok").Select(p =>
         p.Dir.ToLowerInvariant() + "|" + p.Version + "|" +
-        string.Join(",", p.Assemblies.Prepend(p.EntryScript).Select(f => File.GetLastWriteTimeUtc(f).Ticks))));
+        string.Join(",", p.Assemblies.Concat(p.Modules).Prepend(p.EntryScript).Select(f => File.GetLastWriteTimeUtc(f).Ticks))));
 
     /// <summary>
     /// PowerShell for the administrator helper's start: the DSL, the loader and the plugins of the folders and
@@ -132,7 +147,7 @@ public static class Plugins
             catch (Exception ex)
             {
                 // One unreadable folder must not hide the others.
-                result.Add(new(Path.GetFileName(dir), "", "", "", dir, "", [], source, "skipped", ex.Message));
+                result.Add(new(Path.GetFileName(dir), "", "", "", dir, "", [], source, "skipped", ex.Message, []));
             }
         }
         return result;
@@ -142,7 +157,7 @@ public static class Plugins
     {
         var folder = Path.GetFileName(dir);
         PluginInfo Skip(string name, string why, Hashtable? m = null) =>
-            new(name, Str(m, "Version"), Str(m, "Description"), Str(m, "Author"), dir, "", [], source, "skipped", why);
+            new(name, Str(m, "Version"), Str(m, "Description"), Str(m, "Author"), dir, "", [], source, "skipped", why, []);
 
         Hashtable m;
         try
@@ -190,8 +205,16 @@ public static class Plugins
             assemblies.Add(path);
         }
 
+        var modules = new List<string>();
+        foreach (var mod in Strings(m, "Modules"))
+        {
+            var path = Path.GetFullPath(Path.Combine(dir, mod));
+            if (!File.Exists(path)) return Skip(name, $"Module {mod} not found.", m);
+            modules.Add(path);
+        }
+
         var status = off.Contains(name) ? "disabled" : "ok";
-        return new PluginInfo(name, Str(m, "Version"), Str(m, "Description"), Str(m, "Author"), dir, entry, assemblies.ToArray(), source, status, null);
+        return new PluginInfo(name, Str(m, "Version"), Str(m, "Description"), Str(m, "Author"), dir, entry, assemblies.ToArray(), source, status, null, modules.ToArray());
     }
 
     private static string Str(Hashtable? m, string key) => m?[key] is { } v ? (v.ToString() ?? "").Trim() : "";

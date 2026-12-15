@@ -84,12 +84,13 @@ export function mediaVersion(): string {
 export const VIEWER_READ_MAX = 4 * 1024 * 1024
 
 /**
- * How the viewer shows a path of `provider`: media (images, video, audio of the file system or a zip) or,
- * when null, text. `direct`: a plain file Chromium shows from disk; otherwise the bridge's `media` op first
- * extracts the zip entry and/or decodes the image (both cached by the source's size and time stamp).
+ * How the viewer shows a path of `provider`: media (images, video, audio of the file system, a zip or a content
+ * store such as Azure:, `content`) or, when null, text. `direct`: a plain file Chromium shows from disk; otherwise
+ * the bridge's `media` op first downloads the store's file or extracts the zip entry and/or decodes the image
+ * (all cached by the source's size and time stamp).
  */
-export function viewerMedia(path: string, provider: string): { type: MediaType; direct: boolean } | null {
-  const type = provider === 'FileSystem' || provider === 'Archive' ? mediaType(path) : null
+export function viewerMedia(path: string, provider: string, content = false): { type: MediaType; direct: boolean } | null {
+  const type = provider === 'FileSystem' || provider === 'Archive' || content ? mediaType(path) : null
   if (!type) return null
   return { type, direct: provider === 'FileSystem' && !type.decode }
 }

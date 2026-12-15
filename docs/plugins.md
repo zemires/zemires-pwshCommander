@@ -87,6 +87,7 @@ A PowerShell data file (`@{ … }`). It is read without running anything, so it 
 | `MinAppVersion` | no | The oldest pwshCommander it runs on, such as `'0.8.0'`. Development builds (`0.0.0-…`) skip this check. |
 | `EntryScript` | yes | The script to load, relative to the folder. |
 | `Assemblies` | no | .NET assemblies to load first, relative to the folder: `Assemblies = @('lib\Tool.dll')`. |
+| `Modules` | no | Binary PowerShell modules (API 1.2), relative to the folder: `Modules = @('lib\My.Provider.dll')`. Imported with `Import-Module -Global` before the entry script: providers and cmdlets. |
 
 ## How a plugin is loaded
 
@@ -121,7 +122,7 @@ Each plugin's entry script runs in a scope of its own:
 ### `$PcPlugin`
 
 While its entry script loads, `$PcPlugin` describes the plugin: `Name`, `Version`, `Description`, `Author`,
-`Dir` (its folder), `EntryScript`, `Assemblies`, `Source` (`shipped` or `user`). It is removed afterwards, so copy
+`Dir` (its folder), `EntryScript`, `Assemblies`, `Modules`, `Source` (`shipped` or `user`). It is removed afterwards, so copy
 what functions need later:
 
 ```powershell
@@ -149,6 +150,27 @@ Therefore:
 
 `Assemblies` are loaded with `Add-Type` before the entry script. A failure is reported and skips the plugin. .NET
 cannot unload an assembly, so replacing a DLL takes effect in a new session (a new terminal tab or a restart).
+`Add-Type` registers no provider or cmdlet: a DLL that holds a `[CmdletProvider]` or cmdlets goes in `Modules`.
+
+### Modules
+
+Added in API 1.2: a plugin that uses it sets `ApiVersion = '1.2'` and `MinAppVersion` to the first app that has it.
+
+`Modules` are binary PowerShell modules (a DLL with cmdlets or a `NavigationCmdletProvider`), imported with
+`Import-Module -Global` after the assemblies and before the entry script, in the same three places as the entry
+script (the terminal session, every listing runspace, the administrator helper). So a provider's drives, such as
+`Mem:`, list in the panels and work in the terminal.
+
+- A module that is missing makes the plugin `skipped` (`Module <name> not found.`); one that fails to import is
+  reported with its file name and skips the plugin. A module with a Mark of the Web is refused like any plugin file
+  (`Unblock-File`).
+- A drive the provider creates by itself (`InitializeDefaultDrives`) is removed when the plugin is disabled or gone
+  after a reload, and the module is unloaded, so enabling it again creates the drive afresh.
+- .NET cannot unload the assembly itself: a rebuilt DLL takes effect in a new session, as for `Assemblies`.
+- `Test-PcPlugin` lists the providers a plugin's modules bring in `Providers`.
+- The drives of a provider a loaded plugin's `Modules` bring are in the drive menu (Alt+F1/F2), and a folder of it
+  that lists no items but has errors fails with the first error (shown in the panel) instead of looking empty. This
+  needs the `Modules` entry to name the DLL itself, not a `.psd1` that wraps it.
 
 ## API reference (ApiVersion 1)
 
@@ -496,6 +518,86 @@ Added in API 1.1: a plugin that uses it sets `ApiVersion = '1.1'` and `MinAppVer
 - An entry with the title of an existing one replaces it in place; `-Before`/`-After` place it next to another one by
   title. `Remove-PcHotlistItem` drops entries by title and `Clear-PcKeys -Hotlist` drops them all.
 
+### Content stores (API 1.2): `IPcContentStore`
+
+Added in API 1.2: a plugin that uses it sets `ApiVersion = '1.2'` and `MinAppVersion` to the first app that has it.
+
+A provider in a plugin's `Modules` (a `NavigationCmdletProvider`) can hand its content to the app, so its items are
+copied and moved like files. It implements `PwshCommander.Bridge.IPcContentStore` (the module compiles against
+`PwshCommander.Bridge.dll` without shipping it: the app has loaded it already) and registers it in its `Start`:
+
+```csharp
+using PwshCommander.Bridge;
+
+public sealed record PcEntry(string Name, bool IsFolder, long Length, DateTime? LastWriteUtc);   // in the bridge
+
+public interface IPcContentStore                                                                  // in the bridge
+{
+    PcEntry? Stat(string path, CancellationToken ct);              // the item, or null; Stat("") is the root folder
+    IEnumerable<PcEntry> Children(string path, CancellationToken ct);
+    Stream OpenRead(string path, CancellationToken ct);
+    void Write(string path, Stream source, long length, DateTime? lastWriteUtc, Action<long> progress, CancellationToken ct);
+    void CreateFolder(string path, CancellationToken ct);
+    void Delete(string path, bool recurse, CancellationToken ct);
+    bool TryCopyWithin(string source, string destination, CancellationToken ct);
+    long? FolderSize(string path, CancellationToken ct);           // null: cannot tell cheaply
+}
+
+[CmdletProvider("MyStore", ProviderCapabilities.None)]
+public class MyStoreProvider : NavigationCmdletProvider
+{
+    protected override ProviderInfo Start(ProviderInfo info)
+    {
+        PcContentStores.Register("MyStore", new MyStore(), typeof(MyStoreProvider).Assembly.Location, icon: "cloud");
+        return base.Start(info);
+    }
+    // … the provider's own members (drives, items, children)
+}
+```
+
+- `PcContentStores.Register(providerName, store, modulePath, icon)` keeps one store per provider name
+  (case-insensitive) for the whole pwsh process; registering the name again replaces it, so a module imported in
+  several runspaces may register in each. `modulePath` is the module's DLL (imported again where the app needs the
+  provider elsewhere); `icon` is a toolbar icon name for the drive. `PcContentStores.TryGet`, `Names`, `ModulePaths`
+  and `Icon(providerName)` read the registry. When the plugin is disabled or removed, the app unloads its module and
+  drops its stores (`PcContentStores.Unregister(modulePath)`).
+- Paths are the provider's paths without the drive (`MyStore:\a\b.txt` → `a\b.txt`; the drive root, if any, stays in
+  front), with `\` between names; `Stat("")` returns the store's root folder. Every call gets the command's
+  `CancellationToken`, cancelled when it is stopped (Ctrl+C, a job's cancel).
+- `Children` lists one level for copies, moves and folder sizes. When it cannot give every child (names its paths
+  cannot address, say), throw: the app then copies nothing of that source and reports the error, rather than moving
+  a folder it could only copy in part.
+- `Write` gets a stream of known length and reports the bytes written so far (`progress`, from any thread); the
+  target may exist when the user chose to overwrite it. A `Write` that throws leaves the target as the store left
+  it, and the app removes it if it did not exist before. `lastWriteUtc`, when known, is the source's time. (Files
+  written to disk go to a temporary file next to the target first, so a failed copy never leaves half a file.)
+- `CreateFolder` may do nothing in a store without empty folders (blob prefixes, say): a copy then creates the
+  folder's files as usual. After a copy, a folder the copy created that `Stat` no longer finds (it stayed empty)
+  gets one warning per command, `empty folders are not kept by Blob Storage: <path>`, and a move leaves its
+  source folder in place.
+- `TryCopyWithin` copies one file inside the store without the bytes passing through pwsh (a server-side copy);
+  return false to have the app stream it instead.
+- The methods run on the calling thread (a pipeline thread or a listing request thread), for any runspace of the
+  process (the terminal, the listing runspaces, thread jobs); they must never touch a runspace. Keep the store's
+  state thread-safe.
+
+What the app then offers: `Copy-PcItem` and `Move-PcItem` take the provider's paths on either side, to and from disk
+and within the store, with the same rules as between folders (an existing folder receives the items, one item gets a
+new name, several make a folder; existing files are asked about, `-Force` overwrites; progress follows the bytes; a
+move deletes from the source exactly the files it copied, then the folders left empty, never a whole store folder at
+once). A command whose sources mix disk and store paths runs every source through the store path, so disk-to-disk
+behaviour does not apply to its disk sources either: they are copied file by file (a move copies, then deletes,
+instead of renaming on the same volume).
+
+#### Shipped: Azure
+
+`resources/plugins/Azure` (source in `plugins/Azure`, built by `pnpm bridge`) is a complete example of a plugin that
+uses `Modules` and a content store: Azure Blob Storage as the `Azure:` drive, `Azure:\<tenant>\<subscription>\<account>\<container>\<blob>`.
+It signs in with your existing `Connect-AzAccount` or `az login` (a separate token helper process, so no Azure SDK
+assembly loads into your pwsh) and shows the sign-in message when neither has a valid sign-in. Its entry script adds the
+`azure-signin` command ("Sign in to Azure…", typed visibly in the terminal), the menu entries "Copy URL" (blob and
+container URLs, never with a query) and "Sign in to Azure…" for Azure panels, and a hotlist entry `Azure`.
+
 ### Checking a plugin: `Test-PcPlugin`
 
 ```powershell
@@ -516,6 +618,7 @@ ToolbarItems : {Checksums}
 Drives       : {}
 Columns      : {}
 HotlistItems : {}
+Providers    : {}
 ```
 
 - It checks the folder as the app would load it, from anywhere: in the app's terminal or in a pwsh outside it that
@@ -528,7 +631,7 @@ HotlistItems : {}
   app's default key mappings, so `-Before`/`-After` can name a default entry (your own keys.ps1 is not loaded).
   Every problem the app would report is in `Problems`, with its file and line, and each is also written as a
   warning.
-- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives`, `Columns` and `HotlistItems` list what it adds or replaces (removals are
+- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives`, `Columns`, `HotlistItems` and `Providers` (the providers its `Modules` bring, API 1.2) list what it adds or replaces (removals are
   not listed). Its drives exist only in that runspace, its columns are only listed, and an event its top level sends
   to the app (a `New-PcSession`, `Show-PcList` or `Show-PcDialog`; an overwrite question, which is then answered
   Skip) is a problem instead. Anything else the top level does happens for real: files it writes, an

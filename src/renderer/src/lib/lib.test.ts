@@ -288,6 +288,9 @@ describe('media viewer', () => {
     expect(viewerMedia('C:\\a.heic', 'FileSystem')).toMatchObject({ direct: false })
     expect(viewerMedia('C:\\z.zip\\a.png', 'Archive')).toMatchObject({ direct: false })
     expect(viewerMedia('HKCU:\\a.png', 'Registry')).toBeNull()
+    // A content store's file (Azure:…) is downloaded by the bridge first.
+    expect(viewerMedia('Azure:\\t\\s\\a\\c\\a.png', 'Azure', true)).toMatchObject({ type: { kind: 'image' }, direct: false })
+    expect(viewerMedia('Azure:\\t\\s\\a\\c\\a.txt', 'Azure', true)).toBeNull()
     expect(viewerMedia('C:\\a.txt', 'FileSystem')).toBeNull()
   })
 

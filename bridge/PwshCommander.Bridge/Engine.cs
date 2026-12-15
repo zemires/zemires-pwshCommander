@@ -106,8 +106,16 @@ public static class Engine
             return Background(() => _lister!.DirSize(path));
         },
         ["icons"] = m => Boxed(_icons!.Get(Required(m, "items").Clone())),
-        // A local file for the media viewer: extracted from a zip and/or decoded (HEIC, TIFF) on its own thread.
-        ["media"] = m => Boxed((_media ??= new Media()).Get(Str(m, "path"), Bool(m, "decode"))),
+        // A local file for the media viewer: downloaded from a content store (in the background lane), extracted
+        // from a zip and/or decoded (HEIC, TIFF) on its own thread.
+        ["media"] = m =>
+        {
+            var path = Str(m, "path");
+            var decode = Bool(m, "decode");
+            return Background(() => _lister!.StoreLocal(path) ?? path)
+                .ContinueWith(t => Boxed((_media ??= new Media()).Get((string)t.Result!, decode)), TaskScheduler.Default)
+                .Unwrap();
+        },
         // The Windows (Explorer) context menu; its own STA thread, so it works while a command runs.
         ["shellMenu"] = m =>
         {

@@ -50,6 +50,10 @@ jobs:
           pnpm lint
           pnpm test
 
+      # The Azure plugin builds against the bridge; its unit tests need no Azure access.
+      - name: Azure plugin tests
+        run: dotnet test plugins/Azure/PwshCommander.Azure.Tests -c Release
+
       # Real pwsh under ConPTY with the built bridge (the runner has PowerShell 7). The suite takes 2–4 minutes.
       # A hang can block Node itself, past vitest's test timeouts: the step limit ends it early, and the verbose
       # reporter logs each test as it finishes (the default one prints nothing until the single test file ends),

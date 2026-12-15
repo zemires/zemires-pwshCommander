@@ -13,7 +13,7 @@
   },
   "scripts": {
     "postinstall": "node node_modules/electron/install.js",
-    "bridge": "dotnet build bridge/PwshCommander.Bridge/PwshCommander.Bridge.csproj -c Release -o resources/bridge --nologo -v q",
+    "bridge": "dotnet build bridge/PwshCommander.Bridge/PwshCommander.Bridge.csproj -c Release -o resources/bridge --nologo -v q && dotnet build plugins/Azure/PwshCommander.Azure/PwshCommander.Azure.csproj -c Release -o resources/plugins/Azure --nologo -v q",
     "dev": "pnpm bridge && electron-vite dev",
     "build": "pnpm bridge && electron-vite build",
     "start": "electron-vite preview",

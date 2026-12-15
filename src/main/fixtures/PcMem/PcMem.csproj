@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test fixture (not shipped): the PcMem provider and content store, built by session.int.test.ts (buildMemStore).
+       net8.0-windows because the bridge it references targets it. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>PcMem</AssemblyName>
+    <RootNamespace>PcMemTest</RootNamespace>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Provided by the hosting pwsh at runtime, as for the bridge. -->
+    <PackageReference Include="System.Management.Automation" Version="7.4.22">
+      <PrivateAssets>all</PrivateAssets>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+    <!-- Loaded by pwsh already (init.ps1): compile against it, never copy it. -->
+    <ProjectReference Include="..\..\..\..\bridge\PwshCommander.Bridge\PwshCommander.Bridge.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

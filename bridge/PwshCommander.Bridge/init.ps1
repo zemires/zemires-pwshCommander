@@ -159,18 +159,27 @@ function global:Start-PcJob {
     # into archives, which Convert-Path cannot resolve.
     if ($Operation -notin 'Recycle', 'Delete') {
         if (-not $Destination) { throw "$Operation needs a destination." }
-        $resolve = { param($p) $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p) }
+        # A path of a content store's provider (API 1.2) stays a PowerShell path (drive:\path), made absolute.
+        $resolve = {
+            param($p)
+            $prov = $null; $drv = $null
+            $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p, [ref]$prov, [ref]$drv)
+            if ($prov -and [PwshCommander.Bridge.PcContentStores]::TryGet($prov.Name, [ref]$null) -and $drv) { $drv.Name + ':\' + $full.TrimStart('\') } else { $full }
+        }
         $paths = @(foreach ($p in $LiteralPath) { & $resolve $p })
         $Destination = & $resolve $Destination
         $what = if ($paths.Count -eq 1) { Split-Path -Leaf $paths[0] } else { "$($paths.Count) items" }
         $name = "$Operation $what → $Destination"
         $policy = [PwshCommander.Bridge.OverwritePolicy]::new([bool]$Force, $name)
         $module = (Get-Module PwshCommander.Bridge).Path
-        Start-ThreadJob -Name $name -ArgumentList $Operation, $paths, $Destination, $module, $policy -ScriptBlock {
-            param([string]$Operation, [string[]]$Paths, [string]$Destination, [string]$Module, $Policy)
+        $storeModules = @([PwshCommander.Bridge.PcContentStores]::ModulePaths)
+        Start-ThreadJob -Name $name -ArgumentList $Operation, $paths, $Destination, $module, $policy, $storeModules -ScriptBlock {
+            param([string]$Operation, [string[]]$Paths, [string]$Destination, [string]$Module, $Policy, [string[]]$StoreModules)
             $ProgressPreference = 'Continue'
             # The assembly is already loaded in this process; importing only makes its cmdlets visible here.
             Import-Module $Module
+            # The providers of content stores (Mem:, Azure:), so their paths resolve in this runspace.
+            foreach ($m in $StoreModules) { Import-Module -Name $m -Global -ErrorAction SilentlyContinue }
             switch ($Operation) {
                 'Copy' { Copy-PcItem -LiteralPath $Paths -Destination $Destination -Policy $Policy }
                 'Move' { Move-PcItem -LiteralPath $Paths -Destination $Destination -Policy $Policy }
@@ -295,7 +304,7 @@ $global:__pcLoadKeys = {
     }
     finally { [PwshCommander.Bridge.PcColumns]::Commit() }
     Get-Variable -Scope 0 -Name '__pc*' |
-        Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys', '__pcRunStatements', '__pcShippedPluginsPath', '__pcPluginsPath', '__pcDisabledPlugins' |
+        Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys', '__pcRunStatements', '__pcShippedPluginsPath', '__pcPluginsPath', '__pcDisabledPlugins', '__pcModuleProviders' |
         Remove-Variable -Scope 0 -ErrorAction SilentlyContinue
     __pcPublishKeys
     __pcPublishColors
