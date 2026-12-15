@@ -12,6 +12,7 @@ import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
 import * as ps from '../renderer/src/lib/ps'
 import { toolbarIconError } from '../renderer/src/lib/toolbar'
 import { q } from '../renderer/src/lib/ps'
+import { startFakeAzure, TEST_TOKEN } from './fixtures/fakeAzure'
 
 const bridgeDir = resolve(__dirname, '../../resources/bridge')
 const hasGit = ((): boolean => {
@@ -3134,4 +3135,145 @@ describe('content stores', () => {
     expect(j.errors).toBe(0)
     expect(readFileSync(p('jobout', 'j.txt'), 'utf8')).toBe('job bytes')
   }, 40000)
+})
+
+// The shipped Azure plugin (resources/plugins/Azure, built by pnpm bridge) against the loopback fake of ARM and the
+// Blob service (fixtures/fakeAzure.ts), with the test token.
+describe('azure', () => {
+  let s: PwshSession
+  let fake: Awaited<ReturnType<typeof startFakeAzure>>
+  let root: string
+  let n = 0
+  const acct = 'Azure:\\contoso.com\\Sub A\\acct'
+  const c1 = `${acct}\\c1`
+  const typed = (script: string) => s.request('run', { kind: 'typed', script })
+  const names = (l: Listing): [string, boolean][] => l.items.map((i): [string, boolean] => [i.n, i.d]).sort((a, b) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1))
+
+  async function evaluate(expr: string): Promise<string> {
+    const file = join(root, `eval-${++n}.txt`)
+    await s.request('run', { kind: 'silent', script: `$(${expr}) | Out-String | Set-Content -LiteralPath ${q(file)}` })
+    return readFileSync(file, 'utf8').trim()
+  }
+
+  beforeAll(async () => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'pwshcmd-azure-')))
+    fake = await startFakeAzure()
+    fake.state.put('acct', 'c1', 'dir/x.txt', 'x')
+    fake.state.put('acct', 'c1', 'f.txt', 'hello')
+    fake.state.put('acct', 'c1', 'a[1].txt', 'w')
+    // Containers exist before the first listing: a listing under 5 s old answers whether a path exists.
+    fake.state.put('acct', 'same', 'a', 'blob')
+    fake.state.put('acct', 'same', 'a/x', 'below')
+    for (let i = 1; i <= 5; i++) fake.state.put('acct', 'many', `b${i}.txt`, String(i))
+    const saved = { arm: process.env.PWSHCMD_AZURE_ARM_URL, token: process.env.PWSHCMD_AZURE_TEST_TOKEN }
+    process.env.PWSHCMD_AZURE_ARM_URL = `${fake.url}/arm/`
+    process.env.PWSHCMD_AZURE_TEST_TOKEN = TEST_TOKEN
+    try {
+      s = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30 })
+      const hello = waitFor(s, 'hello', 30000)
+      const plugins = waitFor(s, 'plugins', 30000)
+      await s.start()
+      await hello
+      await plugins
+    } finally {
+      for (const [k, v] of [['PWSHCMD_AZURE_ARM_URL', saved.arm], ['PWSHCMD_AZURE_TEST_TOKEN', saved.token]] as const)
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+    }
+  }, 120000)
+
+  afterAll(async () => {
+    s?.dispose()
+    await fake?.close()
+    try {
+      rmSync(root, { recursive: true, force: true })
+    } catch {
+      // pwsh may still hold its folder
+    }
+  })
+
+  it('lists every level', async () => {
+    const top = await s.request('list', { path: 'Azure:\\' })
+    expect(top).toMatchObject({ provider: 'Azure', path: 'Azure:\\', parent: null })
+    expect(names(top)).toEqual([['contoso.com', true]])
+    expect(names(await s.request('list', { path: 'Azure:\\contoso.com' }))).toEqual([['Sub A', true]])
+    expect(names(await s.request('list', { path: 'Azure:\\contoso.com\\Sub A' }))).toEqual([
+      ['acct', true],
+      ['hns', true],
+    ])
+    expect(names(await s.request('list', { path: acct }))).toEqual([
+      ['c1', true],
+      ['many', true],
+      ['same', true],
+    ])
+    expect((await s.request('list', { path: 'Azure:\\contoso.com' })).parent).toBe('Azure:\\')
+    const l = await s.request('list', { path: c1 })
+    expect(l).toMatchObject({ provider: 'Azure', path: c1, parent: acct })
+    expect(names(l)).toEqual([
+      ['a[1].txt', false],
+      ['dir', true],
+      ['f.txt', false],
+    ])
+    const f = l.items.find((i) => i.n === 'f.txt')!
+    expect(f.s).toBe(5)
+    expect(Math.abs(f.m - Date.now())).toBeLessThan(10 * 60_000)
+  }, 30000)
+
+  it('cd and gci in the terminal', async () => {
+    expect((await typed(`cd ${q(c1)}`))?.success).toBe(true)
+    try {
+      expect(await evaluate('(Get-Location).Path')).toBe(c1)
+      expect(await evaluate("(gci).Name -join ','")).toBe('dir,a[1].txt,f.txt')
+      expect(await evaluate("(gci dir).Name -join ','")).toBe('x.txt')
+      expect(await evaluate("(gci -LiteralPath f.txt).Length")).toBe('5')
+    } finally {
+      await typed(`cd ${q(root)}`)
+    }
+  }, 30000)
+
+  it('lists and gets an item with wildcard characters', async () => {
+    expect((await s.request('list', { path: c1 })).items.some((i) => i.n === 'a[1].txt' && !i.d)).toBe(true)
+    expect(await evaluate(`(Get-Item -LiteralPath ${q(`${c1}\\a[1].txt`)}).Name`)).toBe('a[1].txt')
+    expect(await evaluate(`Test-Path -LiteralPath ${q(`${c1}\\a[1].txt`)}`)).toBe('True')
+    expect(await evaluate(`Test-Path -LiteralPath ${q(`${c1}\\nope.txt`)}`)).toBe('False')
+  }, 30000)
+
+  it('shows a blob and a folder of the same name', async () => {
+    expect(names(await s.request('list', { path: `${acct}\\same` }))).toEqual([
+      ['a', false],
+      ['a', true],
+    ])
+    expect(names(await s.request('list', { path: `${acct}\\same\\a` }))).toEqual([['x', false]])
+  }, 30000)
+
+  it('pages large folders', async () => {
+    fake.state.maxResults = 2
+    try {
+      const before = fake.state.requests.length
+      const l = await s.request('list', { path: `${acct}\\many` })
+      expect(l.items.map((i) => i.n).sort()).toEqual(['b1.txt', 'b2.txt', 'b3.txt', 'b4.txt', 'b5.txt'])
+      expect(fake.state.requests.slice(before).filter((r) => r.url.includes('/many?') && r.url.includes('marker=')).length).toBeGreaterThanOrEqual(2)
+    } finally {
+      fake.state.maxResults = 5000
+    }
+  }, 30000)
+
+  it('explains a missing data role', async () => {
+    fake.state.failNext(403, 'AuthorizationPermissionMismatch')
+    await expect(s.request('list', { path: c1 })).rejects.toThrow(/Storage Blob Data Reader/)
+    // The next listing works again.
+    expect((await s.request('list', { path: c1 })).items.length).toBeGreaterThan(0)
+  }, 30000)
+
+  it('shows the format view of Azure items', async () => {
+    const l = await s.request('list', { path: c1, format: true })
+    expect(l.format?.columns.map((c) => c.label)).toEqual(['Name', 'Kind', 'Length', 'LastWriteTime', 'Location', 'Sku', 'AccessTier', 'ContentType'])
+    const f = l.items.findIndex((i) => i.n === 'f.txt')
+    expect(l.items[f].f?.slice(0, 3)).toEqual(['f.txt', 'Blob', '5'])
+  }, 30000)
+
+  it('the Azure drive is in the drive list', async () => {
+    const drives = (await s.request('drives', {})) as DriveInfo[]
+    expect(drives.find((d) => d.name === 'Azure')).toMatchObject({ provider: 'Azure', path: 'Azure:\\', description: 'Azure Blob Storage' })
+  }, 30000)
 })

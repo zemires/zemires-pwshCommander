@@ -32,9 +32,10 @@ internal sealed class Lister : IDisposable
         $items = @(Microsoft.PowerShell.Management\Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue -ErrorVariable gciErr)
         # A plugin drive whose -List failed: its message, rather than an empty folder.
         if ($r.Provider.Name -eq 'PcScript' -and $items.Count -eq 0 -and $gciErr.Count -gt 0) { throw $gciErr[0] }
-        # A content store's folder (API 1.2) the same way: its provider's message, rather than an empty folder.
+        # A content store's folder (API 1.2), or one of a provider a plugin's module brings, the same way: its
+        # provider's message, rather than an empty folder.
         $content = [PwshCommander.Bridge.PcContentStores]::TryGet($r.Provider.Name, [ref]$null)
-        if ($content -and $items.Count -eq 0 -and $gciErr.Count -gt 0) { throw $gciErr[0] }
+        if (($content -or [PwshCommander.Bridge.Plugins]::BringsProvider($r.Provider)) -and $items.Count -eq 0 -and $gciErr.Count -gt 0) { throw $gciErr[0] }
         [pscustomobject]@{
             Content  = $content
             Path     = $path
@@ -48,7 +49,7 @@ internal sealed class Lister : IDisposable
 
     private const string DrivesScript = """
         param($stores)
-        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias','Network','PcScript' -or $_.Provider.Name -in $stores } |
+        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias','Network','PcScript' -or $_.Provider.Name -in $stores -or [PwshCommander.Bridge.Plugins]::BringsProvider($_.Provider) } |
             ForEach-Object {
                 [pscustomobject]@{
                     name = $_.Name; root = $_.Root; provider = $_.Provider.Name

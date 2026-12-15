@@ -1,4 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The table view of Azure: items (PwshCommander.Azure.Item): Get-ChildItem in the terminal and the panel's format
+     view. One view for every level; a column a kind does not have stays empty. -->
 <Configuration>
-  <ViewDefinitions />
+  <ViewDefinitions>
+    <View>
+      <Name>PwshCommander.Azure.Item</Name>
+      <ViewSelectedBy>
+        <TypeName>PwshCommander.Azure.Item</TypeName>
+      </ViewSelectedBy>
+      <TableControl>
+        <TableHeaders>
+          <TableColumnHeader><Label>Name</Label><Width>30</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Kind</Label><Width>14</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Length</Label><Width>12</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>LastWriteTime</Label><Width>16</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Location</Label><Width>11</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Sku</Label><Width>12</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>AccessTier</Label><Width>10</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>ContentType</Label><Alignment>Left</Alignment></TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem><PropertyName>Name</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Kind</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Length</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.LastWriteTime) { $_.LastWriteTime.ToString('g') }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Location</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Sku</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>AccessTier</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>ContentType</PropertyName></TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
+    </View>
+  </ViewDefinitions>
 </Configuration>

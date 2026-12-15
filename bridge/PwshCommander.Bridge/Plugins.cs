@@ -94,6 +94,20 @@ public static class Plugins
         Engine.SendPlugins(list);
     }
 
+    /// <summary>
+    /// Whether a provider comes from a module a loaded plugin brings (its manifest's Modules): its drives are in the
+    /// drive list, and a folder it cannot list shows its error instead of an empty listing.
+    /// </summary>
+    public static bool BringsProvider(System.Management.Automation.ProviderInfo? provider)
+    {
+        if (provider is null) return false;
+        var files = new[] { provider.ImplementingType?.Assembly.Location, provider.Module?.Path }
+            .Where(f => !string.IsNullOrEmpty(f)).ToArray();
+        if (files.Length == 0) return false;
+        return Current.Where(p => p.Status == "ok").SelectMany(p => p.Modules)
+            .Any(m => files.Any(f => string.Equals(Path.GetFullPath(m), Path.GetFullPath(f!), StringComparison.OrdinalIgnoreCase)));
+    }
+
     /// <summary>The plugins the pool was opened with; the first pool opens with none.</summary>
     private static string _stamp = "";
 

@@ -1,0 +1,330 @@
+using PwshCommander.Azure.Rest;
+
+namespace PwshCommander.Azure;
+
+/// <summary>
+/// What the Azure: drive shows, one catalog per process (<see cref="Shared"/>, used by the main session, every
+/// listing runspace and thread jobs alike; thread-safe, no lock held during a request).
+/// <list type="bullet">
+/// <item><see cref="List"/> always asks Azure; it rebuilds the name → id lookups of that level (tenants by default
+/// domain, subscriptions by folder name, accounts by name) and keeps the items as the folder's listing.</item>
+/// <item><see cref="Find"/> answers from the parent's listing when it is at most <see cref="Fresh"/> old, else with
+/// one request (two for a blob path: its folder, then the blob).</item>
+/// <item>Virtual folders (<see cref="AddVirtualFolder"/>) are merged into listings until Azure shows a blob below
+/// them.</item>
+/// </list>
+/// A path that names both a blob and a folder (blob <c>a</c> next to <c>a/x</c>) is the folder for
+/// <see cref="Find"/>, so it can be entered; listings show both.
+/// </summary>
+public sealed class AzureCatalog
+{
+    public static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5);
+
+    static readonly Lazy<AzureCatalog> shared = new(() => new AzureCatalog(new ArmClient(), new BlobClient(), TimeProvider.System));
+
+    public static AzureCatalog Shared => shared.Value;
+
+    readonly ArmClient arm;
+    readonly BlobClient blobs;
+    readonly TimeProvider clock;
+    readonly object gate = new();
+
+    IReadOnlyList<TenantInfo>? tenants;
+    /// <summary>Subscriptions by tenant id, with their folder names.</summary>
+    readonly Dictionary<string, IReadOnlyList<(string Folder, SubscriptionInfo Sub)>> subscriptions = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Accounts by "tenant id|subscription id".</summary>
+    readonly Dictionary<string, IReadOnlyList<AccountInfo>> accounts = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The last listing of each folder (<see cref="Key"/>).</summary>
+    readonly Dictionary<string, (DateTimeOffset At, IReadOnlyList<AzureItem> Items)> listings = new(StringComparer.Ordinal);
+    /// <summary>Virtual folders by container (<see cref="Key"/> of the container): their blob paths.</summary>
+    readonly Dictionary<string, HashSet<string>> virtualFolders = new(StringComparer.Ordinal);
+
+    public AzureCatalog(ArmClient arm, BlobClient blobs, TimeProvider clock)
+    {
+        this.arm = arm;
+        this.blobs = blobs;
+        this.clock = clock;
+    }
+
+    /// <summary>Tenants, subscriptions, accounts and containers compare without case (Azure's names do);
+    /// blob names with it.</summary>
+    static string Key(AzurePath p) =>
+        $"{p.Tenant}\\{p.Subscription}\\{p.Account}\\{p.Container}".ToLowerInvariant() + "|" + p.BlobPath;
+
+    static string ContainerKey(AzurePath p) => Key(p with { BlobPath = "" });
+
+    static StringComparison Comparison(AzureLevel childLevel) =>
+        childLevel == AzureLevel.Blob ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+    public static string TenantFolder(TenantInfo t) => string.IsNullOrEmpty(t.DefaultDomain) ? t.Id : t.DefaultDomain;
+
+    // ---- listings
+
+    /// <summary>The children of a folder, always from Azure. Children whose names a path cannot address (empty,
+    /// <c>.</c>, <c>..</c>, with <c>\</c>) are left out, with one <paramref name="warn"/> per listing.</summary>
+    public IReadOnlyList<AzureItem> List(AzurePath p, CancellationToken ct, Action<string>? warn = null)
+    {
+        IReadOnlyList<AzureItem> items = p.Level switch
+        {
+            AzureLevel.Root => ListTenants(ct),
+            AzureLevel.Tenant => ListSubscriptions(p, ct),
+            AzureLevel.Subscription => ListAccounts(p, ct),
+            AzureLevel.Account => ListContainers(p, ct),
+            _ => ListFolder(p, ct, warn),
+        };
+        lock (gate) listings[Key(p)] = (clock.GetUtcNow(), items);
+        return items;
+    }
+
+    IReadOnlyList<AzureItem> ListTenants(CancellationToken ct)
+    {
+        var list = arm.Tenants(ct);
+        lock (gate) tenants = list;
+        return list.Select(t => new AzureItem
+        {
+            Name = TenantFolder(t), PSIsContainer = true, Kind = "Tenant", DisplayName = t.DisplayName, TenantId = t.Id,
+        }).ToList();
+    }
+
+    IReadOnlyList<AzureItem> ListSubscriptions(AzurePath p, CancellationToken ct)
+    {
+        var tenant = Tenant(p.Tenant, ct);
+        var named = Folders(arm.Subscriptions(tenant.Id, ct));
+        lock (gate) subscriptions[tenant.Id] = named;
+        return named.Select(s => new AzureItem
+        {
+            Name = s.Folder, PSIsContainer = true, Kind = "Subscription", DisplayName = s.Sub.DisplayName,
+            SubscriptionId = s.Sub.Id, State = s.Sub.State, TenantId = tenant.Id,
+        }).ToList();
+    }
+
+    static IReadOnlyList<(string Folder, SubscriptionInfo Sub)> Folders(IReadOnlyList<SubscriptionInfo> subs)
+    {
+        var counts = subs.GroupBy(s => s.DisplayName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        return subs.Select(s => (AzureNames.SubscriptionFolder(s.DisplayName, s.Id, counts[s.DisplayName] > 1), s)).ToList();
+    }
+
+    IReadOnlyList<AzureItem> ListAccounts(AzurePath p, CancellationToken ct)
+    {
+        var (tenant, sub) = ResolveSubscription(p, ct);
+        var list = arm.Accounts(tenant.Id, sub.Id, ct);
+        lock (gate) accounts[tenant.Id + "|" + sub.Id] = list;
+        return list.Select(a => new AzureItem
+        {
+            Name = a.Name, PSIsContainer = true, Kind = "StorageAccount", Location = a.Location, Sku = a.Sku,
+            AccountKind = a.Kind, HnsEnabled = a.HnsEnabled, BlobEndpoint = AzureRequestException.WithoutQuery(a.BlobEndpoint),
+        }).ToList();
+    }
+
+    IReadOnlyList<AzureItem> ListContainers(AzurePath p, CancellationToken ct)
+    {
+        var (tenant, _, acct) = Resolve(p, ct);
+        return blobs.ListContainers(acct, tenant.Id, ct).Select(c => new AzureItem
+        {
+            Name = c.Name, PSIsContainer = true, Kind = "Container", LastWriteTime = AzureItem.Local(c.LastModifiedUtc),
+            PublicAccess = c.PublicAccess, LeaseState = c.LeaseState, Url = TryUrl(() => BlobClient.ContainerUrl(acct, c.Name)),
+        }).ToList();
+    }
+
+    IReadOnlyList<AzureItem> ListFolder(AzurePath p, CancellationToken ct, Action<string>? warn)
+    {
+        var (tenant, _, acct) = Resolve(p, ct);
+        var prefix = p.BlobPrefix;
+        var folders = new Dictionary<string, AzureItem>(StringComparer.Ordinal);
+        var files = new List<AzureItem>();
+        var skipped = 0;
+        foreach (var page in blobs.ListBlobs(acct, tenant.Id, p.Container, prefix, "/", null, ct))
+        {
+            foreach (var pre in page.Prefixes)
+            {
+                var name = pre.StartsWith(prefix, StringComparison.Ordinal) ? pre[prefix.Length..].TrimEnd('/') : "";
+                if (!Usable(name)) { skipped++; continue; }
+                folders.TryAdd(name, AzureItem.Folder(name));
+            }
+            foreach (var b in page.Blobs)
+            {
+                var name = b.Name.StartsWith(prefix, StringComparison.Ordinal) ? b.Name[prefix.Length..] : "";
+                if (!Usable(name)) { skipped++; continue; }
+                // A hierarchical-namespace directory: the folder of that name (with its prefix, or empty).
+                if (b.IsDirectoryMarker) folders[name] = AzureItem.Folder(name, AzureItem.Local(b.LastModifiedUtc));
+                else files.Add(BlobItem(acct, p.Container, b, name));
+            }
+        }
+        if (skipped > 0)
+            warn?.Invoke($"{skipped} item(s) in Azure:\\{p.ToProviderPath()} have names an Azure: path cannot address (empty, \".\", \"..\" or with \"\\\") and are not shown.");
+
+        lock (gate)
+        {
+            if (virtualFolders.TryGetValue(ContainerKey(p), out var set))
+            {
+                // A folder Azure shows now has a blob below it: no longer virtual.
+                set.RemoveWhere(v => folders.ContainsKey(v.StartsWith(prefix, StringComparison.Ordinal) ? v[prefix.Length..] : "\0"));
+                foreach (var v in set)
+                {
+                    if (!v.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                    var first = v[prefix.Length..].Split('/')[0];
+                    if (first.Length > 0) folders.TryAdd(first, AzureItem.Folder(first));
+                }
+            }
+        }
+
+        return folders.Values.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            .Concat(files.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    static bool Usable(string name) => name.Length > 0 && name is not "." and not ".." && name.IndexOf('\\') < 0 && name.IndexOf('/') < 0;
+
+    static string? TryUrl(Func<Uri> url)
+    {
+        try { return url().AbsoluteUri; }
+        catch (AzureRequestException) { return null; }
+    }
+
+    static AzureItem BlobItem(AccountInfo acct, string container, BlobInfo b, string name) => new()
+    {
+        Name = name, PSIsContainer = false, Kind = "Blob", Length = b.Length, LastWriteTime = AzureItem.Local(b.LastModifiedUtc),
+        ContentType = b.ContentType, AccessTier = b.AccessTier, BlobType = b.BlobType, ETag = b.ETag,
+        Url = TryUrl(() => BlobClient.BlobUrl(acct, container, b.Name)),
+    };
+
+    // ---- one item
+
+    /// <summary>The item at a path, or null when there is none.</summary>
+    public AzureItem? Find(AzurePath p, CancellationToken ct)
+    {
+        if (p.Level == AzureLevel.Root) return new AzureItem { Name = "Azure", PSIsContainer = true, Kind = "Root" };
+        var parent = p.Parent;
+        var name = ChildName(p);
+        lock (gate)
+            if (listings.TryGetValue(Key(parent), out var l) && clock.GetUtcNow() - l.At <= Fresh)
+                return Pick(l.Items, name, p.Level);
+        try
+        {
+            if (p.Level != AzureLevel.Blob) return Pick(List(parent, ct), name, p.Level);
+            return FindBlobPath(p, name, ct);
+        }
+        catch (AzureRequestException e) when (e.Status == 404 || e.Code == "UnsupportedName") { return null; }
+    }
+
+    AzureItem? FindBlobPath(AzurePath p, string name, CancellationToken ct)
+    {
+        if (IsVirtual(p)) return AzureItem.Folder(name);
+        var (tenant, _, acct) = Resolve(p, ct);
+        var page = blobs.ListBlobs(acct, tenant.Id, p.Container, p.BlobPrefix, "/", null, ct)
+            .FirstOrDefault(pg => pg.Prefixes.Count + pg.Blobs.Count > 0);
+        if (page != null) return AzureItem.Folder(name);
+        var props = blobs.GetProperties(acct, tenant.Id, p.Container, p.BlobPath, ct);
+        if (props == null) return null;
+        return props.IsDirectoryMarker ? AzureItem.Folder(name, AzureItem.Local(props.LastModifiedUtc)) : BlobItem(acct, p.Container, props, name);
+    }
+
+    static string ChildName(AzurePath p) => p.Level switch
+    {
+        AzureLevel.Tenant => p.Tenant,
+        AzureLevel.Subscription => p.Subscription,
+        AzureLevel.Account => p.Account,
+        AzureLevel.Container => p.Container,
+        _ => p.BlobPath[(p.BlobPath.LastIndexOf('/') + 1)..],
+    };
+
+    /// <summary>The child of that name; a folder before a blob of the same name.</summary>
+    static AzureItem? Pick(IReadOnlyList<AzureItem> items, string name, AzureLevel level)
+    {
+        var cmp = Comparison(level);
+        return items.Where(i => string.Equals(i.Name, name, cmp)).OrderBy(i => i.PSIsContainer ? 0 : 1).FirstOrDefault();
+    }
+
+    /// <summary>Drops a folder's listing (after a write into it), so <see cref="Find"/> asks Azure.</summary>
+    public void Forget(AzurePath parent)
+    {
+        lock (gate) listings.Remove(Key(parent));
+    }
+
+    // ---- virtual folders
+
+    /// <summary>A folder below a container that exists only here until a blob lands in it.</summary>
+    public void AddVirtualFolder(AzurePath p)
+    {
+        if (p.Level != AzureLevel.Blob) throw new ArgumentException("A virtual folder lies below a container.", nameof(p));
+        lock (gate)
+        {
+            var key = ContainerKey(p);
+            if (!virtualFolders.TryGetValue(key, out var set)) virtualFolders[key] = set = new HashSet<string>(StringComparer.Ordinal);
+            set.Add(p.BlobPath);
+            for (var q = p; q.Level == AzureLevel.Blob; q = q.Parent) listings.Remove(Key(q.Parent));
+        }
+    }
+
+    /// <summary>Whether a virtual folder is at the path or below it.</summary>
+    bool IsVirtual(AzurePath p)
+    {
+        lock (gate)
+            return virtualFolders.TryGetValue(ContainerKey(p), out var set) &&
+                   set.Any(v => v == p.BlobPath || v.StartsWith(p.BlobPrefix, StringComparison.Ordinal));
+    }
+
+    // ---- name → id
+
+    /// <summary>The tenant, subscription and account of a path at an account or below.</summary>
+    public (TenantInfo Tenant, SubscriptionInfo Subscription, AccountInfo Account) Resolve(AzurePath p, CancellationToken ct)
+    {
+        if (p.Level < AzureLevel.Account) throw new ArgumentException("The path does not name a storage account.", nameof(p));
+        var (tenant, sub) = ResolveSubscription(p, ct);
+        var key = tenant.Id + "|" + sub.Id;
+        AccountInfo? Lookup()
+        {
+            lock (gate)
+                return accounts.TryGetValue(key, out var list) ? list.FirstOrDefault(a => a.Name.Equals(p.Account, StringComparison.OrdinalIgnoreCase)) : null;
+        }
+        var acct = Lookup();
+        if (acct == null)
+        {
+            var list = arm.Accounts(tenant.Id, sub.Id, ct);
+            lock (gate) accounts[key] = list;
+            acct = Lookup() ?? throw NotFound("storage account", p.Account);
+        }
+        return (tenant, sub, acct);
+    }
+
+    /// <summary>The tenant and subscription of a path at a subscription or below.</summary>
+    public (TenantInfo Tenant, SubscriptionInfo Subscription) ResolveSubscription(AzurePath p, CancellationToken ct)
+    {
+        if (p.Level < AzureLevel.Subscription) throw new ArgumentException("The path does not name a subscription.", nameof(p));
+        var tenant = Tenant(p.Tenant, ct);
+        SubscriptionInfo? Lookup()
+        {
+            lock (gate)
+                return subscriptions.TryGetValue(tenant.Id, out var list)
+                    ? list.Where(s => s.Folder.Equals(p.Subscription, StringComparison.OrdinalIgnoreCase)).Select(s => s.Sub).FirstOrDefault()
+                    : null;
+        }
+        var sub = Lookup();
+        if (sub == null)
+        {
+            var named = Folders(arm.Subscriptions(tenant.Id, ct));
+            lock (gate) subscriptions[tenant.Id] = named;
+            sub = Lookup() ?? throw NotFound("subscription", p.Subscription);
+        }
+        return (tenant, sub);
+    }
+
+    TenantInfo Tenant(string folder, CancellationToken ct)
+    {
+        TenantInfo? Lookup()
+        {
+            lock (gate) return tenants?.FirstOrDefault(t => TenantFolder(t).Equals(folder, StringComparison.OrdinalIgnoreCase));
+        }
+        var tenant = Lookup();
+        if (tenant == null)
+        {
+            var list = arm.Tenants(ct);
+            lock (gate) tenants = list;
+            tenant = Lookup() ?? throw NotFound("tenant", folder);
+        }
+        return tenant;
+    }
+
+    static AzureRequestException NotFound(string what, string name) =>
+        new(404, "PathNotFound", $"PathNotFound: there is no {what} \"{name}\" on the Azure: drive.");
+}
