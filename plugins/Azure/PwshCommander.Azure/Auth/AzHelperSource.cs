@@ -28,6 +28,7 @@ public sealed class AzHelperSource : ITokenSource, IDisposable
     bool az;
     int nextId;
     DateTimeOffset? crashedAt;
+    DateTimeOffset? startedAt;
     string? crashReason;
     bool disposed;
 
@@ -86,12 +87,31 @@ public sealed class AzHelperSource : ITokenSource, IDisposable
             if (reply == null) throw new TokenUnavailableException(crashReason ?? "the Az token helper stopped");
             if (reply.Token is { Length: > 0 } token && reply.ExpiresOn is { } expires) return new AzureToken(token, expires);
             if (reply.NoAz) { az = false; throw new TokenUnavailableException(reply.Error ?? "Az.Accounts is not installed"); }
-            // A failed request: the helper's in-memory context may be older than a sign-in made since in the terminal,
-            // so the next request starts a new helper, which reads the context Az saved.
-            Stop();
-            throw new TokenUnavailableException(reply.Error ?? "Get-AzAccessToken failed");
+            var error = reply.Error ?? "Get-AzAccessToken failed";
+            var noContext = IsNoContext(error);
+            // No context: the helper's in-memory context may be older than a sign-in made since in the terminal, so the
+            // next request starts a new helper, which reads the context Az saved. Tenant errors (MFA, Conditional
+            // Access, unknown tenant) keep the helper.
+            if (ShouldRestart(noContext, DateTimeOffset.UtcNow, startedAt)) Stop();
+            throw new TokenUnavailableException(error) { NoContext = noContext };
         }
     }
+
+    static readonly TimeSpan StaleContextGap = TimeSpan.FromSeconds(60);
+
+    /// <summary>Az has no sign-in at all (as opposed to one that fails for a tenant: AADSTS errors).</summary>
+    internal static bool IsNoContext(string error) =>
+        !error.Contains("AADSTS", StringComparison.OrdinalIgnoreCase) &&
+        (error.Contains("Run Connect-AzAccount to login", StringComparison.OrdinalIgnoreCase) ||
+         error.Contains("credentials have not been set up", StringComparison.OrdinalIgnoreCase) ||
+         error.Contains("No account found in the context", StringComparison.OrdinalIgnoreCase) ||
+         error.Contains("No Azure context", StringComparison.OrdinalIgnoreCase) ||
+         error.Contains("context is empty", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>A failed request restarts the helper only for a missing context, and only when the helper is older
+    /// than a minute, so failing tenants never cost a restart per listing.</summary>
+    internal static bool ShouldRestart(bool noContext, DateTimeOffset now, DateTimeOffset? startedAt) =>
+        noContext && (startedAt is not { } s || now - s >= StaleContextGap);
 
     void EnsureStarted(CancellationToken ct)
     {
@@ -139,6 +159,7 @@ public sealed class AzHelperSource : ITokenSource, IDisposable
 
         process = p;
         lines = channel;
+        startedAt = DateTimeOffset.UtcNow;
         AzHelperReply? ready;
         try { ready = ReadReply(r => r.Ready, ct); }
         catch (OperationCanceledException) { Stop(); throw; }

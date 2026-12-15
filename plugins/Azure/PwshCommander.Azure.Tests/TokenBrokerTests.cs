@@ -148,6 +148,18 @@ public class TokenBrokerTests
     }
 
     [Fact]
+    public void SignInMessageNamesAutosaveWhenAzHasNoContext()
+    {
+        var clock = new FakeTimeProvider();
+        var az = new FakeSource(clock, "Az") { Throw = new TokenUnavailableException("Run Connect-AzAccount to login.") { NoContext = true } };
+        var cli = new FakeSource(clock, "Azure CLI") { Fail = true };
+        var broker = new TokenBroker(new ITokenSource[] { az, cli }, clock);
+        var e = Assert.Throws<AzureSignInException>(() => broker.GetToken("contoso.com", Arm, CancellationToken.None));
+        Assert.Equal("Azure sign-in for contoso.com has expired or is missing: run Connect-AzAccount -Tenant contoso.com (or az login --tenant contoso.com), then Ctrl+R." +
+            " If you signed in with Connect-AzAccount in another session, Az context autosave may be off: run Enable-AzContextAutosave, or az login.", e.Message);
+    }
+
+    [Fact]
     public void NoSourcesIsASignInError()
     {
         var broker = new TokenBroker(Array.Empty<ITokenSource>(), new FakeTimeProvider());

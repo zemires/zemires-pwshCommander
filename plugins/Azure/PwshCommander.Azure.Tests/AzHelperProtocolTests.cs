@@ -39,6 +39,26 @@ public class AzHelperProtocolTests
     [InlineData("{not json")]
     public void IgnoresOtherLines(string line) => Assert.Null(AzHelperSource.ParseLine(line));
 
+    [Theory]
+    [InlineData("Run Connect-AzAccount to login.", true)]
+    [InlineData("Your Azure credentials have not been set up or have expired, please run Connect-AzAccount to set up your Azure credentials.", true)]
+    [InlineData("No account found in the context. Please login using Connect-AzAccount.", true)]
+    [InlineData("AADSTS50076: Due to a configuration change made by your administrator, you must use multi-factor authentication. Run Connect-AzAccount to login.", false)]
+    [InlineData("AADSTS90002: Tenant 'x' not found.", false)]
+    [InlineData("AADSTS53003: Access has been blocked by Conditional Access policies.", false)]
+    public void TellsNoContextFromTenantErrors(string error, bool noContext) =>
+        Assert.Equal(noContext, AzHelperSource.IsNoContext(error));
+
+    [Fact]
+    public void RestartsOnlyForAStaleContext()
+    {
+        var now = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
+        Assert.False(AzHelperSource.ShouldRestart(false, now, now.AddMinutes(-10))); // tenant error: keep the helper
+        Assert.False(AzHelperSource.ShouldRestart(true, now, now.AddSeconds(-30)));  // no context, helper is fresh
+        Assert.True(AzHelperSource.ShouldRestart(true, now, now.AddSeconds(-60)));   // no context, helper a minute old
+        Assert.True(AzHelperSource.ShouldRestart(true, now, null));
+    }
+
     [Fact]
     public void FormatsRequests()
     {

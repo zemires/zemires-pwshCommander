@@ -17,12 +17,24 @@ public interface ITokenSource
 }
 
 /// <summary>A source cannot give a token (not installed, not signed in). The reason never holds a token.</summary>
-public sealed class TokenUnavailableException(string reason) : Exception(reason);
-
-/// <summary>Every source failed for a tenant: the message says how to sign in.</summary>
-public sealed class AzureSignInException(string tenantLabel)
-    : Exception($"Azure sign-in for {tenantLabel} has expired or is missing: run Connect-AzAccount -Tenant {tenantLabel} (or az login --tenant {tenantLabel}), then Ctrl+R.")
+public sealed class TokenUnavailableException(string reason) : Exception(reason)
 {
+    /// <summary>The source has no sign-in at all (Az: no context), not just none for this tenant.</summary>
+    public bool NoContext { get; init; }
+}
+
+/// <summary>Every source failed for a tenant: the message says how to sign in, and with <paramref name="noContext"/>
+/// (Az has no context) that Az context autosave may be off.</summary>
+public sealed class AzureSignInException(string tenantLabel, bool noContext = false)
+    : Exception(Text(tenantLabel, noContext))
+{
+    internal const string AutosaveHint =
+        " If you signed in with Connect-AzAccount in another session, Az context autosave may be off: run Enable-AzContextAutosave, or az login.";
+
+    static string Text(string tenant, bool noContext) =>
+        $"Azure sign-in for {tenant} has expired or is missing: run Connect-AzAccount -Tenant {tenant} (or az login --tenant {tenant}), then Ctrl+R." +
+        (noContext ? AutosaveHint : "");
+
     public string TenantLabel { get; } = tenantLabel;
 
     /// <summary>Why each source failed ("Az: …", "Azure CLI: …"), for diagnostics; not part of the message.</summary>

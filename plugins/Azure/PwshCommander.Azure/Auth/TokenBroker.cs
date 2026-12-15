@@ -111,6 +111,7 @@ public sealed class TokenBroker
     AzureToken Fetch(string? tenantId, string resource)
     {
         var reasons = new List<string>();
+        var noContext = false;
         var first = preferred;
         for (var n = 0; n < sources.Count; n++)
         {
@@ -125,8 +126,9 @@ public sealed class TokenBroker
             catch (Exception ex)
             {
                 reasons.Add($"{source.Name}: {ex.Message}");
+                if (ex is TokenUnavailableException { NoContext: true }) noContext = true;
             }
         }
-        throw new AzureSignInException(Label(tenantId)) { Reasons = reasons };
+        throw new AzureSignInException(Label(tenantId), noContext) { Reasons = reasons };
     }
 }
