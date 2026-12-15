@@ -13,6 +13,8 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.0.2" />
     <ProjectReference Include="..\PwshCommander.Azure\PwshCommander.Azure.csproj" />
+    <!-- AzureStore implements the bridge's IPcContentStore: the tests load the bridge dll (pwsh provides it in the app). -->
+    <ProjectReference Include="..\..\..\bridge\PwshCommander.Bridge\PwshCommander.Bridge.csproj" />
   </ItemGroup>
 
 </Project>

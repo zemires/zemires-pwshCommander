@@ -242,6 +242,17 @@ public sealed class AzureCatalog
         lock (gate) listings.Remove(Key(parent));
     }
 
+    /// <summary>Drops the listings of a path and of every folder above it (after a write or a delete there: a
+    /// folder that came or went by it changes its parent's listing too).</summary>
+    public void ForgetUp(AzurePath p)
+    {
+        lock (gate)
+        {
+            listings.Remove(Key(p));
+            for (var q = p; q.Level != AzureLevel.Root; q = q.Parent) listings.Remove(Key(q.Parent));
+        }
+    }
+
     // ---- virtual folders
 
     /// <summary>A folder below a container that exists only here until a blob lands in it.</summary>
@@ -254,6 +265,18 @@ public sealed class AzureCatalog
             if (!virtualFolders.TryGetValue(key, out var set)) virtualFolders[key] = set = new HashSet<string>(StringComparer.Ordinal);
             set.Add(p.BlobPath);
             for (var q = p; q.Level == AzureLevel.Blob; q = q.Parent) listings.Remove(Key(q.Parent));
+        }
+    }
+
+    /// <summary>Removes the virtual folders at a path and below it (the folder was deleted or renamed).</summary>
+    public void RemoveVirtualFolders(AzurePath p)
+    {
+        lock (gate)
+        {
+            if (p.Level < AzureLevel.Container) return;
+            if (p.Level == AzureLevel.Container) { virtualFolders.Remove(ContainerKey(p)); return; }
+            if (virtualFolders.TryGetValue(ContainerKey(p), out var set))
+                set.RemoveWhere(v => v == p.BlobPath || v.StartsWith(p.BlobPrefix, StringComparison.Ordinal));
         }
     }
 

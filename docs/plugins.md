@@ -567,7 +567,9 @@ public class MyStoreProvider : NavigationCmdletProvider
   target may exist when the user chose to overwrite it. A `Write` that throws leaves the target as the store left
   it, and the app removes it if it did not exist before. `lastWriteUtc`, when known, is the source's time.
 - `CreateFolder` may do nothing in a store without empty folders (blob prefixes, say): a copy then creates the
-  folder's files as usual.
+  folder's files as usual. After a copy, a folder the copy created that `Stat` no longer finds (it stayed empty)
+  gets one warning per command, `empty folders are not kept by Blob Storage: <path>`, and a move leaves its
+  source folder in place.
 - `TryCopyWithin` copies one file inside the store without the bytes passing through pwsh (a server-side copy);
   return false to have the app stream it instead.
 - The methods run on the pipeline thread of the command that uses them, in any runspace of the process (the

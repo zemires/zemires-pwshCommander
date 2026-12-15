@@ -1,8 +1,10 @@
+using System.Collections;
 using System.Collections.ObjectModel;
 using System.Management.Automation;
 using System.Management.Automation.Provider;
 using PwshCommander.Azure.Auth;
 using PwshCommander.Azure.Rest;
+using PwshCommander.Bridge;
 
 namespace PwshCommander.Azure;
 
@@ -26,6 +28,16 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
     static AzureCatalog Catalog => AzureCatalog.Shared;
 
     protected override void StopProcessing() => stop.Cancel();
+
+    /// <summary>Registers the content store, so Copy-PcItem/Move-PcItem, jobs, the viewer and folder sizes work on
+    /// Azure: (registering again replaces it).</summary>
+    protected override ProviderInfo Start(ProviderInfo providerInfo)
+    {
+        PcContentStores.Register(ProviderName, AzureStore.Shared, typeof(AzureProvider).Assembly.Location, "cloud");
+        return base.Start(providerInfo);
+    }
+
+    static AzureStore Store => AzureStore.Shared;
 
     protected override Collection<PSDriveInfo> InitializeDefaultDrives() =>
         new() { new PSDriveInfo(ProviderName, ProviderInfo, "", "Azure Blob Storage", null) };
@@ -141,6 +153,128 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
         return o;
     }
 
+    // ---- changes (through the content store)
+
+    /// <summary>New-Item -ItemType Directory: a container at an account, a directory on a hierarchical-namespace
+    /// account, else a virtual folder that a copy then fills.</summary>
+    protected override void NewItem(string path, string itemTypeName, object newItemValue)
+    {
+        var p = Parse(path);
+        if (!string.IsNullOrEmpty(itemTypeName) && !itemTypeName.Equals("Directory", StringComparison.OrdinalIgnoreCase) &&
+            !itemTypeName.Equals("Container", StringComparison.OrdinalIgnoreCase))
+        {
+            WriteError(new ErrorRecord(new PSNotSupportedException(
+                    "New-Item on the Azure: drive makes folders and containers only (-ItemType Directory); copy files there with Copy-PcItem."),
+                "AzureNewItemType", ErrorCategory.InvalidArgument, path));
+            return;
+        }
+        if (!ShouldProcess(Display(p), "Create folder")) return;
+        var made = Guarded(path, () =>
+        {
+            Store.NewFolder(p.ToProviderPath(), keepVirtual: true, Ct);
+            return true;
+        }, false);
+        if (!made) return;
+        var name = GetChildName(path);
+        var item = p.Level == AzureLevel.Container ? new AzureItem { Name = name, PSIsContainer = true, Kind = "Container" } : AzureItem.Folder(name);
+        WriteItemObject(Wrap(item), p.ToProviderPath(), true);
+    }
+
+    protected override void RemoveItem(string path, bool recurse)
+    {
+        var p = Parse(path);
+        if (!ShouldProcess(Display(p), "Remove")) return;
+        Guarded(path, () =>
+        {
+            Store.Delete(p.ToProviderPath(), recurse, Ct);
+            return true;
+        }, false);
+    }
+
+    /// <summary>Rename-Item: a copy inside Azure, then the source is deleted (blob storage has no rename).</summary>
+    protected override void RenameItem(string path, string newName)
+    {
+        var p = Parse(path);
+        if (string.IsNullOrEmpty(newName) || newName.IndexOfAny(['\\', '/']) >= 0 || newName is "." or "..")
+        {
+            WriteError(new ErrorRecord(new ArgumentException($"Not a name: '{newName}'."), "AzureRenameName", ErrorCategory.InvalidArgument, path));
+            return;
+        }
+        if (p.Level != AzureLevel.Blob)
+        {
+            WriteError(new ErrorRecord(new PSNotSupportedException("Only blobs and folders can be renamed on the Azure: drive."),
+                "AzureRenameLevel", ErrorCategory.InvalidOperation, path));
+            return;
+        }
+        var target = p.Parent.Child(newName);
+        if (!ShouldProcess(Display(p), $"Rename to {newName}")) return;
+        Transfer(path, p, target, move: true, recurse: true);
+    }
+
+    protected override void CopyItem(string path, string copyPath, bool recurse)
+    {
+        var p = Parse(path);
+        var target = Destination(p, copyPath);
+        if (target == null || !ShouldProcess(Display(p), $"Copy to {Display(target)}")) return;
+        Transfer(path, p, target, move: false, recurse);
+    }
+
+    protected override void MoveItem(string path, string destination)
+    {
+        var p = Parse(path);
+        var target = Destination(p, destination);
+        if (target == null || !ShouldProcess(Display(p), $"Move to {Display(target)}")) return;
+        Transfer(path, p, target, move: true, recurse: true);
+    }
+
+    /// <summary>Copy-Item's destination: an existing folder receives the item under its name; else the path
+    /// itself.</summary>
+    AzurePath? Destination(AzurePath source, string destination)
+    {
+        var d = Parse(destination);
+        var existing = Guarded(destination, () => Catalog.Find(d, Ct), null);
+        if (failed) return null;
+        if (existing?.PSIsContainer == true) d = d.Child(GetChildName(source.ToProviderPath()));
+        return d;
+    }
+
+    void Transfer(string path, AzurePath source, AzurePath target, bool move, bool recurse)
+    {
+        if (source.Level != AzureLevel.Blob || target.Level != AzureLevel.Blob)
+        {
+            WriteError(new ErrorRecord(new PSNotSupportedException("Copying and moving on the Azure: drive works on blobs and folders inside containers."),
+                "AzureTransferLevel", ErrorCategory.InvalidOperation, path));
+            return;
+        }
+        if (string.Equals(Key(source), Key(target), StringComparison.Ordinal) || Key(target).StartsWith(Key(source) + "/", StringComparison.Ordinal))
+        {
+            WriteError(new ErrorRecord(new IOException($"Cannot copy or move {Display(source)} onto itself or into itself."),
+                "AzureIntoItself", ErrorCategory.InvalidOperation, path));
+            return;
+        }
+        var existing = Guarded(path, () => Catalog.Find(target, Ct), null);
+        if (failed) return;
+        if (existing != null && !Force.IsPresent)
+        {
+            WriteError(new ErrorRecord(new IOException($"An item already exists at {Display(target)} (use -Force to replace a blob)."),
+                "AzureTargetExists", ErrorCategory.ResourceExists, path));
+            return;
+        }
+        var done = Guarded(path, () =>
+        {
+            Store.Copy(source, target, recurse, Ct);
+            if (move) Store.Delete(source.ToProviderPath(), recurse: true, Ct);
+            return true;
+        }, false);
+        if (done && Guarded(path, () => Catalog.Find(target, Ct), null) is { } item)
+            WriteItemObject(Wrap(item), target.ToProviderPath(), item.PSIsContainer);
+    }
+
+    static string Display(AzurePath p) => "Azure:\\" + p.ToProviderPath();
+
+    /// <summary>Account and container without case, the blob path with it.</summary>
+    static string Key(AzurePath p) => $"{p.Tenant}\\{p.Subscription}\\{p.Account}\\{p.Container}".ToLowerInvariant() + "|" + p.BlobPath;
+
     // ---- errors
 
     /// <summary>An Azure error was written during this call (no second "not found" for it).</summary>
@@ -152,7 +286,7 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
     {
         try { return call(); }
         catch (OperationCanceledException) when (Ct.IsCancellationRequested) { return fallback; }
-        catch (Exception ex) when (ex is AzureSignInException or AzureRequestException)
+        catch (Exception ex) when (ex is AzureSignInException or AzureRequestException or NotSupportedException or IOException)
         {
             failed = true;
             WriteError(Record(ex, path));
@@ -166,13 +300,40 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
         AzureRequestException { Status: 403 } => new ErrorRecord(ex, "AzurePermissionDenied", ErrorCategory.PermissionDenied, path),
         AzureRequestException { Status: 404 } => new ErrorRecord(ex, "AzureNotFound", ErrorCategory.ObjectNotFound, path),
         AzureRequestException { Status: 0 } => new ErrorRecord(ex, "AzureConnection", ErrorCategory.ConnectionError, path),
+        NotSupportedException => new ErrorRecord(ex, "AzureNotSupported", ErrorCategory.NotImplemented, path),
+        IOException => new ErrorRecord(ex, "AzureIO", ErrorCategory.WriteError, path),
         _ => new ErrorRecord(ex, "AzureRequest", ErrorCategory.InvalidOperation, path),
     };
 
-    // ---- content (reading arrives with the content store)
+    // ---- content (read-only: lines of text, read in 8 MiB ranges as they are needed)
 
-    public IContentReader GetContentReader(string path) =>
-        throw new PSNotSupportedException("Get-Content is not supported on the Azure: drive yet.");
+    public IContentReader? GetContentReader(string path)
+    {
+        var p = Parse(path);
+        var stream = Guarded(path, () => Store.OpenRead(p.ToProviderPath(), Ct), null);
+        return stream == null ? null : new LineReader(stream);
+    }
+
+    /// <summary>Get-Content's reader: lines (UTF-8 unless a byte order mark says otherwise), as many as asked for
+    /// (all for 0 or less).</summary>
+    sealed class LineReader(Stream stream) : IContentReader
+    {
+        readonly StreamReader reader = new(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+
+        public IList Read(long readCount)
+        {
+            var lines = new List<string>();
+            string? line;
+            while ((readCount <= 0 || lines.Count < readCount) && (line = reader.ReadLine()) != null) lines.Add(line);
+            return lines;
+        }
+
+        public void Seek(long offset, SeekOrigin origin) => throw new PSNotSupportedException("Seeking is not supported on the Azure: drive.");
+
+        public void Close() => reader.Dispose();
+
+        public void Dispose() => reader.Dispose();
+    }
 
     public object? GetContentReaderDynamicParameters(string path) => null;
 

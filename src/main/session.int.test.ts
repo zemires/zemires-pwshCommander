@@ -3165,6 +3165,8 @@ describe('azure', () => {
     fake.state.put('acct', 'same', 'a', 'blob')
     fake.state.put('acct', 'same', 'a/x', 'below')
     for (let i = 1; i <= 5; i++) fake.state.put('acct', 'many', `b${i}.txt`, String(i))
+    for (const c of ['up', 'job', 'ow', 'mv', 'del', 'f7', 'empty', 'ren', 'rd', 'size', 'odd']) fake.state.container('acct', c)
+    fake.state.container('hns', 'h1')
     const saved = { arm: process.env.PWSHCMD_AZURE_ARM_URL, token: process.env.PWSHCMD_AZURE_TEST_TOKEN }
     process.env.PWSHCMD_AZURE_ARM_URL = `${fake.url}/arm/`
     process.env.PWSHCMD_AZURE_TEST_TOKEN = TEST_TOKEN
@@ -3201,7 +3203,7 @@ describe('azure', () => {
       ['acct', true],
       ['hns', true],
     ])
-    expect(names(await s.request('list', { path: acct }))).toEqual([
+    expect(names(await s.request('list', { path: acct })).filter(([n]) => ['c1', 'many', 'same'].includes(n))).toEqual([
       ['c1', true],
       ['many', true],
       ['same', true],
@@ -3284,5 +3286,167 @@ describe('azure', () => {
   it('the Azure drive is in the drive list', async () => {
     const drives = (await s.request('drives', {})) as DriveInfo[]
     expect(drives.find((d) => d.name === 'Azure')).toMatchObject({ provider: 'Azure', path: 'Azure:\\', description: 'Azure Blob Storage' })
+  }, 30000)
+
+  // ---- changes through the content store (Copy-PcItem/Move-PcItem, jobs, the provider's item cmdlets)
+
+  const disk = (...parts: string[]): string => join(root, 'disk', ...parts)
+  /** Writes files (relative path → content) below the disk folder; a path ending in / is an empty folder. */
+  const files = (tree: Record<string, string>): void => {
+    for (const [rel, content] of Object.entries(tree)) {
+      if (rel.endsWith('/')) {
+        mkdirSync(disk(rel), { recursive: true })
+        continue
+      }
+      mkdirSync(dirname(disk(rel)), { recursive: true })
+      writeFileSync(disk(rel), content)
+    }
+  }
+  const blob = (container: string, name: string, account = 'acct'): string | undefined =>
+    fake.state.accounts.get(account)?.get(container)?.get(name)?.data.toString('utf8')
+  const blobNames = (container: string, account = 'acct'): string[] => [...(fake.state.accounts.get(account)?.get(container)?.keys() ?? [])].sort()
+
+  async function answering<T>(answer: OverwriteAnswer, run: () => Promise<T>): Promise<{ result: T; asked: Extract<BridgeEvent, { t: 'overwrite' }>[] }> {
+    const asked: Extract<BridgeEvent, { t: 'overwrite' }>[] = []
+    const on = (e: BridgeEvent): void => {
+      if (e.t !== 'overwrite') return
+      asked.push(e)
+      void s.request('overwrite', { ask: e.ask, answer })
+    }
+    s.on('event', on)
+    try {
+      return { result: await run(), asked }
+    } finally {
+      s.off('event', on)
+    }
+  }
+
+  it('copies a folder from disk into a container and back', async () => {
+    files({ 'tree/a.txt': 'alpha', 'tree/sub/b.txt': 'beta' })
+    expect((await typed(`Copy-PcItem -LiteralPath ${q(disk('tree'))} -Destination ${q(`${acct}\\up`)}`))?.success).toBe(true)
+    expect(blob('up', 'tree/a.txt')).toBe('alpha')
+    expect(blob('up', 'tree/sub/b.txt')).toBe('beta')
+    expect(fake.state.accounts.get('acct')!.get('up')!.get('tree/a.txt')!.contentType).toBe('text/plain')
+    mkdirSync(disk('back'), { recursive: true })
+    expect((await typed(`Copy-PcItem -LiteralPath ${q(`${acct}\\up\\tree`)} -Destination ${q(disk('back'))}`))?.success).toBe(true)
+    expect(readFileSync(disk('back', 'tree', 'a.txt'), 'utf8')).toBe('alpha')
+    expect(readFileSync(disk('back', 'tree', 'sub', 'b.txt'), 'utf8')).toBe('beta')
+  }, 30000)
+
+  it('copies as a job', async () => {
+    files({ 'jobs/j.txt': 'job bytes' })
+    const done = new Promise<{ state: string; errors: number }>((res, rej) => {
+      const timer = setTimeout(() => rej(new Error('job timeout')), 25000)
+      const on = (e: BridgeEvent): void => {
+        const j = e.t === 'jobs' ? e.jobs.find((x) => x.name.startsWith('Copy j.txt') && !['Running', 'NotStarted'].includes(x.state)) : undefined
+        if (!j) return
+        clearTimeout(timer)
+        s.off('event', on)
+        res(j)
+      }
+      s.on('event', on)
+    })
+    expect((await typed(`Start-PcJob Copy ${q(disk('jobs', 'j.txt'))} ${q(`${acct}\\job`)}`))?.success).toBe(true)
+    const j = await done
+    expect(j).toMatchObject({ state: 'Completed', errors: 0 })
+    expect(blob('job', 'j.txt')).toBe('job bytes')
+  }, 40000)
+
+  it('asks before overwriting a blob', async () => {
+    files({ 'ow/a.txt': 'newer' })
+    fake.state.put('acct', 'ow', 'a.txt', 'old')
+    const cmd = `Copy-PcItem -LiteralPath ${q(disk('ow', 'a.txt'))} -Destination ${q(`${acct}\\ow`)}`
+    const skipped = await answering('skip', () => typed(cmd))
+    expect(skipped.result?.success).toBe(true)
+    expect(skipped.asked.map((e) => [e.target, e.src.size, e.dst.size])).toEqual([[`${acct}\\ow\\a.txt`, 5, 3]])
+    expect(blob('ow', 'a.txt')).toBe('old')
+    const forced = await answering('cancel', () => typed(`${cmd} -Force`))
+    expect(forced.asked).toEqual([])
+    expect(blob('ow', 'a.txt')).toBe('newer')
+  }, 30000)
+
+  it('moves a file from disk into Azure', async () => {
+    files({ 'mv/m.txt': 'moved' })
+    expect((await typed(`Move-PcItem -LiteralPath ${q(disk('mv', 'm.txt'))} -Destination ${q(`${acct}\\mv`)}`))?.success).toBe(true)
+    expect(blob('mv', 'm.txt')).toBe('moved')
+    expect(existsSync(disk('mv', 'm.txt'))).toBe(false)
+  }, 30000)
+
+  it('deletes a folder', async () => {
+    fake.state.put('acct', 'del', 'd/a.txt', 'a')
+    fake.state.put('acct', 'del', 'd/e/b.txt', 'b')
+    fake.state.put('acct', 'del', 'keep.txt', 'k')
+    expect((await typed(`Remove-Item -LiteralPath ${q(`${acct}\\del\\d`)} -Recurse -Force`))?.success).toBe(true)
+    expect(blobNames('del')).toEqual(['keep.txt'])
+    expect(names(await s.request('list', { path: `${acct}\\del` }))).toEqual([['keep.txt', false]])
+  }, 30000)
+
+  it('F7 makes a virtual folder that a copy then fills', async () => {
+    expect((await typed(`New-Item -ItemType Directory -Path ${q(`${acct}\\f7\\v`)} | Out-Null`))?.success).toBe(true)
+    expect(blobNames('f7')).toEqual([])
+    expect(names(await s.request('list', { path: `${acct}\\f7` }))).toEqual([['v', true]])
+    files({ 'f7/x.txt': 'filled' })
+    expect((await typed(`Copy-PcItem -LiteralPath ${q(disk('f7', 'x.txt'))} -Destination ${q(`${acct}\\f7\\v`)}`))?.success).toBe(true)
+    expect(blob('f7', 'v/x.txt')).toBe('filled')
+    expect(names(await s.request('list', { path: `${acct}\\f7\\v` }))).toEqual([['x.txt', false]])
+  }, 30000)
+
+  it('F7 on an HNS account makes a directory', async () => {
+    const h1 = 'Azure:\\contoso.com\\Sub A\\hns\\h1'
+    expect((await typed(`New-Item -ItemType Directory -Path ${q(`${h1}\\dir`)} | Out-Null`))?.success).toBe(true)
+    const marker = fake.state.accounts.get('hns')!.get('h1')!.get('dir')!
+    expect(marker.data.length).toBe(0)
+    expect(marker.metadata.hdi_isfolder).toBe('true')
+    expect(names(await s.request('list', { path: h1 }))).toEqual([['dir', true]])
+  }, 30000)
+
+  it('empty folder copied into a flat account warns', async () => {
+    files({ 'e/full/x.txt': 'x', 'e/empty/': '' })
+    const warned = await evaluate(`Copy-PcItem -LiteralPath ${q(disk('e'))} -Destination ${q(`${acct}\\empty`)} -WarningVariable w 3>$null; $w -join '|'`)
+    expect(warned).toBe(`empty folders are not kept by Blob Storage: ${acct}\\empty\\e\\empty`)
+    expect(blobNames('empty')).toEqual(['e/full/x.txt'])
+    // A move leaves the folder that was not kept on disk.
+    files({ 'm2/full/y.txt': 'y', 'm2/empty/': '' })
+    await evaluate(`Move-PcItem -LiteralPath ${q(disk('m2'))} -Destination ${q(`${acct}\\empty`)} 3>$null`)
+    expect(blob('empty', 'm2/full/y.txt')).toBe('y')
+    expect(existsSync(disk('m2', 'full', 'y.txt'))).toBe(false)
+    expect(existsSync(disk('m2', 'empty'))).toBe(true)
+  }, 30000)
+
+  it('renames a blob', async () => {
+    fake.state.put('acct', 'ren', 'old.txt', 'r')
+    fake.state.put('acct', 'ren', 'd/x.txt', 'x')
+    const before = fake.state.requests.length
+    expect((await typed(`Rename-Item -LiteralPath ${q(`${acct}\\ren\\old.txt`)} -NewName new.txt`))?.success).toBe(true)
+    expect((await typed(`Rename-Item -LiteralPath ${q(`${acct}\\ren\\d`)} -NewName e`))?.success).toBe(true)
+    expect(blobNames('ren')).toEqual(['e/x.txt', 'new.txt'])
+    expect(blob('ren', 'new.txt')).toBe('r')
+    // Copied by Azure (Put Blob From URL), not through this machine.
+    expect(fake.state.requests.slice(before).filter((r) => r.method === 'GET' && r.url.includes('/ren/'))).toEqual([])
+  }, 30000)
+
+  it('reads the head of a blob (F3)', async () => {
+    fake.state.put('acct', 'rd', 'f.txt', 'hello azure\nline 2')
+    const r = (await s.request('read', { path: `${acct}\\rd\\f.txt`, max: 1000 })) as { text: string; truncated: boolean; size: number }
+    expect(r).toMatchObject({ text: 'hello azure\nline 2', truncated: false, size: 18 })
+    expect(await evaluate(`(Get-Content -LiteralPath ${q(`${acct}\\rd\\f.txt`)}) -join '|'`)).toBe('hello azure|line 2')
+  }, 30000)
+
+  it('folder size', async () => {
+    fake.state.put('acct', 'size', 'a.txt', '12345')
+    fake.state.put('acct', 'size', 'sub/b.txt', '123')
+    expect(((await s.request('dirSize', { path: `${acct}\\size` })) as { size: number }).size).toBe(8)
+  }, 30000)
+
+  it('round-trips odd names', async () => {
+    files({ 'odd/a b#%+.txt': 'odd', 'odd/ü.txt': 'umlaut' })
+    const r = await typed(`Copy-PcItem -LiteralPath ${q(disk('odd', 'a b#%+.txt'))},${q(disk('odd', 'ü.txt'))} -Destination ${q(`${acct}\\odd`)}`)
+    expect(r?.success).toBe(true)
+    expect(blobNames('odd')).toEqual(['a b#%+.txt', 'ü.txt'])
+    mkdirSync(disk('oddback'), { recursive: true })
+    const back = await typed(`Copy-PcItem -LiteralPath ${q(`${acct}\\odd\\a b#%+.txt`)},${q(`${acct}\\odd\\ü.txt`)} -Destination ${q(disk('oddback'))}`)
+    expect(back?.success).toBe(true)
+    expect(readFileSync(disk('oddback', 'a b#%+.txt'), 'utf8')).toBe('odd')
+    expect(readFileSync(disk('oddback', 'ü.txt'), 'utf8')).toBe('umlaut')
   }, 30000)
 })

@@ -74,7 +74,12 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
         public bool Link { get; } = link;
         /// <summary>Copied (a file) or created (a folder).</summary>
         public bool Done { get; set; }
+        /// <summary>A folder this transfer created with <see cref="IPcContentStore.CreateFolder"/>.</summary>
+        public bool Created { get; set; }
     }
+
+    /// <summary>Created folders the destination store did not keep (empty ones in Blob Storage), for one warning.</summary>
+    private readonly List<string> _notKept = [];
 
     private readonly List<Work> _work = [];
     private readonly List<(StorePath src, int first, int count)> _roots = [];
@@ -213,7 +218,11 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
                     {
                         var at = w.Dst.Store.Stat(w.Dst.Path, Ct);
                         if (at is { IsFolder: false }) throw new IOException("A file of that name exists: " + w.Dst.Display);
-                        if (at is null) w.Dst.Store.CreateFolder(w.Dst.Path, Ct);
+                        if (at is null)
+                        {
+                            w.Dst.Store.CreateFolder(w.Dst.Path, Ct);
+                            w.Created = true;
+                        }
                         if (w.Link) ok = false;
                         else w.Done = true;
                         continue;
@@ -243,10 +252,38 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
                     cmdlet.Fail(w.Src.Display, ex);
                 }
             }
+            if (!Kept(first, count)) ok = false;
             if (ok) complete.Add(root.Path);
         }
+        if (_notKept.Count > 0)
+            cmdlet.WriteWarning("empty folders are not kept by Blob Storage: " + _notKept[0] +
+                                (_notKept.Count > 1 ? $" (and {_notKept.Count - 1} more)" : ""));
         cmdlet.Report(Status(), "", 100, force: true);
         return complete;
+    }
+
+    /// <summary>
+    /// Whether every folder this root's copy created is still there once its files are in: a store without lasting
+    /// empty folders (a flat Blob Storage account) keeps none that stayed empty. Such a folder counts as not copied,
+    /// so a move leaves its source in place.
+    /// </summary>
+    private bool Kept(int first, int count)
+    {
+        var all = true;
+        for (var i = first; i < first + count; i++)
+        {
+            var w = _work[i];
+            if (!w.IsDir || !w.Created || w.Dst.IsFileSystem || Stopping) continue;
+            try
+            {
+                if (w.Dst.Store.Stat(w.Dst.Path, Ct) is { IsFolder: true }) continue;
+            }
+            catch (Exception ex) when (ex is not PipelineStoppedException and not OperationCanceledException) { continue; }
+            w.Done = false;
+            all = false;
+            _notKept.Add(w.Dst.Display);
+        }
+        return all;
     }
 
     private static ItemFacts Facts(long size, DateTime? utc) =>
