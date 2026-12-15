@@ -33,6 +33,7 @@ export const IPC = {
   saveLastPaths: 'state:saveLastPaths',
   about: 'app:about',
   openUrl: 'app:openUrl',
+  openNotices: 'app:openNotices',
   updateState: 'update:state',
   updateCheck: 'update:check',
   updateDownload: 'update:download',
@@ -196,6 +197,8 @@ export interface PcApi {
   about(): Promise<AppInfo>
   /** Open an http(s) link in the default browser. */
   openUrl(url: string): Promise<void>
+  /** Open the third-party notices: the app's (THIRD_PARTY_NOTICES.txt) or Chromium's (LICENSES.chromium.html). */
+  openNotices(which: 'app' | 'chromium'): Promise<void>
   /** Windows shell icons as data URLs, keyed like the requests ("" when there is none). */
   icons(requests: IconRequest[]): Promise<Record<string, string>>
   /** Open %APPDATA%\pwshCommander\keys.ps1 in the default editor. */

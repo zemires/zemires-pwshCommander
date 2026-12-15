@@ -181,4 +181,6 @@ pwshCommander is **source-available**, not open source.
 
 Contributions are welcome under a CLA, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+pwshCommander ships third-party open-source software under its own licenses: see [THIRD_PARTY_NOTICES.txt](resources/THIRD_PARTY_NOTICES.txt), and for Electron's Chromium (BSD, LGPL-2.1 for FFmpeg, MPL-2.0 and others) `LICENSES.chromium.html` in the installation folder. The About dialog opens both.
+
 © 2026 zemires GmbH

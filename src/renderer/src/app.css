@@ -1268,6 +1268,7 @@ kbd {
 .about-notices ul { margin: var(--sp-2) 0; padding-left: var(--sp-4); }
 .about-notices li span { color: var(--text-faint); }
 .about-notices p { margin: 0; }
+.about-notices p.about-notice-links { display: flex; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
 
 .viewer-media {
   flex: 1;

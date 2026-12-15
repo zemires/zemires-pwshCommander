@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { PwshSession } from './session'
 import { handleMediaScheme, registerMediaScheme } from './media'
@@ -338,6 +338,24 @@ handle(
   async (url) => {
     if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) links can be opened')
     await shell.openExternal(url)
+  },
+)
+
+// Third-party notices: ours (pnpm notices, an extra resource) or Electron's Chromium list, which sits next
+// to the executable (electron.exe under node_modules when unpackaged).
+handle(
+  IPC.openNotices,
+  ([which]) => tuple(v.str(which)),
+  async (which) => {
+    const file =
+      which === 'chromium'
+        ? join(dirname(process.execPath), 'LICENSES.chromium.html')
+        : which === 'app'
+          ? join(resourcesDir(), 'THIRD_PARTY_NOTICES.txt')
+          : null
+    if (!file) throw new Error('Unknown notices')
+    const error = await shell.openPath(file)
+    if (error) throw new Error(error)
   },
 )
 
