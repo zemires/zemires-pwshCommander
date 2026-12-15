@@ -42,17 +42,21 @@ public static class Engine
     public static void Connect(string pipeName, SessionState globalSessionState, string location, string psVersion)
     {
         if (_pipe is not null) return;
-        _pipe = JsonLines.Connect(pipeName, 5000);
+        var pipe = JsonLines.Connect(pipeName, 5000);
+        location = Paths.Plain(location);
+        _lastLocation = location;
+        // The app drops a connection whose first message is not this hello. Other threads send as soon as _pipe is
+        // set (the Network drive's scan, started by Import-Module, sends 'network'), so the hello goes out first.
+        pipe.TrySend(new { t = "hello", pid = Environment.ProcessId, psVersion, location });
+        _pipe = pipe;
         _lister = new Lister();
         _icons = new Icons();
         Jobs.Init(o => _pipe?.TrySend(o));
         Progress.Init(o => _pipe?.TrySend(o));
         Selection.Register(globalSessionState.PSVariable);
-        location = Paths.Plain(location);
-        _lastLocation = location;
-        // When the app goes away, operations waiting for an overwrite answer stop.
-        _pipe.StartReading("pwshCommander pipe reader", OnMessage, OnBadMessage, Overwrite.CancelAll);
-        _pipe.TrySend(new { t = "hello", pid = Environment.ProcessId, psVersion, location });
+        // When the app goes away, operations waiting for an overwrite answer stop. Requests the app sends after the
+        // hello wait in the pipe until here, where the lister they need exists.
+        pipe.StartReading("pwshCommander pipe reader", OnMessage, OnBadMessage, Overwrite.CancelAll);
         ThreadPool.QueueUserWorkItem(_ => _lister.WarmUp());
     }
 
