@@ -1,5 +1,6 @@
 import type { DriveInfo, OverwriteAnswer } from '@shared/protocol'
 import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'
+import { storeOps, type TransferSide } from '../lib/transfer'
 import * as ps from '../lib/ps'
 import { parentOf, planDrop, virtualDropTitle } from '../lib/drop'
 import { DROP_CHUNK } from '@shared/drop'
@@ -55,7 +56,7 @@ export function transfer(this: Store, kind: 'copy' | 'move'): void {
     })
   }
   if (destPanel.pcDrive) return this.flash(`${destPanel.pcDrive.name}: files cannot be copied or moved into a plugin drive`)
-  this.transferDialog(kind, names, this.pathsArg(names), src.provider, destPanel.path, destPanel.provider, (script) =>
+  this.transferDialog(kind, names, this.pathsArg(names), src, destPanel.path, destPanel, (script) =>
     this.runOnSelection(side, script),
   )
 }
@@ -154,7 +155,7 @@ export function dropFiles(this: Store, side: Side, paths: string[], intoName: st
     src !== null && src.paths.length === paths.length && src.paths.every((x, i) => samePath(x, paths[i])) ? src.side : null
   // All paths inline: $selPaths is the panel's selection, not what was dropped.
   const arg = ps.pathsArg(plan.names, plan.paths, false, Infinity)
-  this.transferDialog(move ? 'move' : 'copy', plan.names, arg, 'FileSystem', dest, p.provider, (script) => {
+  this.transferDialog(move ? 'move' : 'copy', plan.names, arg, { provider: 'FileSystem' }, dest, p, (script) => {
     if (fromPanel) this.runOnSelection(fromPanel, script)
     else void this.run(script)
   })
@@ -218,16 +219,19 @@ export function transferDialog(
   kind: 'copy' | 'move',
   names: string[],
   arg: string,
-  srcProvider: string,
+  srcSide: TransferSide,
   dest: string,
-  destProvider: string,
+  destSide: TransferSide,
   run: (script: string) => void,
 ): void {
   const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
-  const fs = srcProvider === 'FileSystem'
+  const ops = storeOps(srcSide, destSide)
+  // Copy-PcItem/Move-PcItem: files, and content-store drives on either side.
+  const fs = srcSide.provider === 'FileSystem' || ops === 'store'
+  const srcProvider = srcSide.provider
   // Into or out of a zip archive: the bridge's archive cmdlets, whose destination is always a folder.
   const archive = (to: string): boolean => srcProvider === 'Archive' || ps.isArchivePath(to)
-  const viaArchive = srcProvider === 'Archive' || destProvider === 'Archive'
+  const viaArchive = ops === 'archive'
   this.openDialog({
     kind: 'input',
     title: kind === 'copy' ? `Copy ${what}` : `Move / rename ${what}`,

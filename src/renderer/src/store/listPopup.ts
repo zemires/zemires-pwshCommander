@@ -175,7 +175,7 @@ export function listAction(this: Store, action: string): boolean {
       const names = items.map((it) => splitPath(it.p)[1])
       const paths = items.map((it) => it.p)
       const dest = this.panel()
-      this.transferDialog(action, names, ps.pathsArg(names, paths, false), this.listProvider(items), dest.path, dest.provider, (script) =>
+      this.transferDialog(action, names, ps.pathsArg(names, paths, false), { provider: this.listProvider(items) }, dest.path, dest, (script) =>
         this.listRun(script, items, action === 'move'),
       )
       return true
