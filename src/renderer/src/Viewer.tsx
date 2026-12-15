@@ -11,7 +11,7 @@ type Highlighted = import('./lib/highlight').Highlighted
 /** Opens the view in a window of its own: a box with an arrow out of it. */
 function DetachButton({ onClick }: { onClick: () => void }): React.JSX.Element {
   return (
-    <button type="button" className="viewer-find-btn viewer-detach" title="Open in its own window" aria-label="Open in its own window" onClick={onClick}>
+    <button type="button" className="viewer-find-btn viewer-detach" title="Open in its own window (Alt+F3)" aria-label="Open in its own window" onClick={onClick}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
       </svg>
@@ -230,6 +230,10 @@ export function Viewer({
         if (text !== null && ((e.ctrlKey && e.key.toLowerCase() === 'f') || e.key === 'F7' || e.key === '/')) {
           e.preventDefault()
           focusFind()
+        } else if (e.key === 'F3' && e.altKey) {
+          // Alt+F3: into a window of its own (as Alt+F3 on a panel item); nothing in that window already.
+          e.preventDefault()
+          detach?.(find.query)
         } else if (e.key === 'F3' && find.count > 0) {
           // As in TC's lister: F3 / Shift+F3 find the next / previous match once there is a search.
           e.preventDefault()
@@ -270,6 +274,7 @@ export function Viewer({
                   value={find.query}
                   onChange={(e) => find.setQuery(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.key === 'F3' && e.altKey) return // the viewer's: into its own window
                     if (e.key === 'Enter' || e.key === 'F3') {
                       e.preventDefault()
                       find.step(e.shiftKey ? -1 : 1)

@@ -95,6 +95,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
   F2: 'reread',
   'Ctrl+R': 'reread',
   F3: 'view',
+  'Alt+F3': 'viewWindow',
   F4: 'edit',
   F5: 'copy',
   F6: 'move',

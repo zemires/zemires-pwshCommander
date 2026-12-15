@@ -13,6 +13,7 @@ import type { Store } from './index'
 /** Labels for the command palette. */
 export const ACTION_TITLES: Record<string, string> = {
   view: 'View file',
+  viewWindow: 'View file in its own window',
   edit: 'Edit file',
   copy: 'Copy',
   move: 'Move / rename',
@@ -167,6 +168,7 @@ export function createActions(s: Store): Record<string, () => void> {
     },
 
     view: () => s.viewItem(),
+    viewWindow: () => s.viewItem(true),
     edit: () => {
       const e = s.cursorEntry()
       if (!e || e === UP || e.d) return

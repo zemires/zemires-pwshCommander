@@ -153,6 +153,11 @@ export function listAction(this: Store, action: string): boolean {
       this.viewPath(cur.p, itemProvider(cur.p, l.provider), cur.s, l.find)
       return true
     }
+    case 'viewWindow': {
+      if (!cur?.p || cur.d) return true
+      this.viewPath(cur.p, itemProvider(cur.p, l.provider), cur.s, l.find, true)
+      return true
+    }
     case 'edit': {
       if (!cur?.p || cur.d) return true
       if (itemProvider(cur.p, l.provider) !== 'FileSystem') {

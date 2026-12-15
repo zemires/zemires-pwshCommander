@@ -43,7 +43,7 @@
 #
 # UI actions: cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
-#   deselectAll reread view edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
+#   deselectAll reread view viewWindow edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
@@ -96,6 +96,7 @@ Set-PcKey Ctrl+Num- deselectAll
 Set-PcKey F2 reread
 Set-PcKey Ctrl+R reread
 Set-PcKey F3 view
+Set-PcKey Alt+F3 viewWindow
 Set-PcKey F4 edit
 Set-PcKey F5 copy
 Set-PcKey F6 move
