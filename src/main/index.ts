@@ -594,12 +594,18 @@ on(
 )
 
 let dragIcon: NativeImage | undefined
-/** The image under the pointer while dragging files out: the app mark, small. */
+/**
+ * The image under the pointer while dragging files out: the app mark, small. Electron refuses to start a
+ * drag with an empty image, so a missing icon.png falls back to icon.ico, then to a 1×1 pixel.
+ */
 function getDragIcon(): NativeImage {
   if (!dragIcon) {
-    const png = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'), 'icon.png')
-    const img = nativeImage.createFromPath(png)
-    dragIcon = img.isEmpty() ? img : img.resize({ width: 32, height: 32 })
+    const dir = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
+    let img = nativeImage.createFromPath(join(dir, 'icon.png'))
+    if (img.isEmpty()) img = nativeImage.createFromPath(appIcon())
+    dragIcon = img.isEmpty()
+      ? nativeImage.createFromBitmap(Buffer.alloc(4), { width: 1, height: 1 })
+      : img.resize({ width: 32, height: 32 })
   }
   return dragIcon
 }
@@ -615,7 +621,11 @@ ipcMain.on(IPC.startDrag, (e, ...args: unknown[]) => {
     console.error(`IPC ${IPC.startDrag} refused:`, (err as Error).message)
     return
   }
-  e.sender.startDrag({ file: paths[0], files: paths, icon: getDragIcon() })
+  try {
+    e.sender.startDrag({ file: paths[0], files: paths, icon: getDragIcon() })
+  } catch (err) {
+    console.error(`IPC ${IPC.startDrag} failed:`, (err as Error).message)
+  }
 })
 
 /** Waits until a process has exited (or the timeout passes). */
