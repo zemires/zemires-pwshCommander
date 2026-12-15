@@ -124,6 +124,8 @@ function global:__pcImportPlugins([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
                     foreach ($__pcD in @(Get-PSDrive -PSProvider $__pcPn -Scope Global -ErrorAction Ignore)) { Remove-PSDrive -Name $__pcD.Name -Scope Global -Force -ErrorAction Ignore }
                 }
                 Get-Module | Where-Object { $_.Path -eq $__pcM } | Remove-Module -Force -ErrorAction Ignore
+                # Its content stores too (Start-PcJob imports the modules of registered stores).
+                [PwshCommander.Bridge.PcContentStores]::Unregister($__pcM)
                 $global:__pcModuleProviders.Remove($__pcM)
             }
         }

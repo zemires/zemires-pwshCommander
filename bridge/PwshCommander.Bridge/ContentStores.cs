@@ -9,12 +9,14 @@ public sealed record PcEntry(string Name, bool IsFolder, long Length, DateTime? 
 /// The content behind a PowerShell provider, so its items take part in Copy-PcItem/Move-PcItem (and, through the
 /// app, in viewing and folder sizes) like files (plugin API 1.2). Paths are provider paths as the provider's drive
 /// sees them, without the drive (<c>Mem:\in\a.txt</c> → <c>in\a.txt</c>; the drive's root is <c>''</c>), with
-/// <c>\</c> between names. Methods are called on the pipeline thread of the command that uses the store, from any
-/// runspace of the process (also thread jobs); a store keeps its state thread-safe.
+/// <c>\</c> between names. Methods run on the calling thread (a pipeline thread or a listing request thread), from
+/// any runspace of the process (also thread jobs); they must never touch a runspace. A store keeps its state
+/// thread-safe.
 /// </summary>
 public interface IPcContentStore
 {
-    /// <summary>The item at a provider path (as the provider's drive sees it, without the drive), or null.</summary>
+    /// <summary>The item at a provider path (as the provider's drive sees it, without the drive), or null.
+    /// <c>Stat("")</c> is the store's root folder.</summary>
     PcEntry? Stat(string path, CancellationToken ct);
 
     /// <summary>The children of a folder (one level).</summary>
@@ -67,6 +69,17 @@ public static class PcContentStores
         ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
         ArgumentNullException.ThrowIfNull(store);
         Stores[providerName] = new Registration(store, modulePath ?? "", icon);
+    }
+
+    /// <summary>
+    /// Removes the stores a module registered (the plugin loader, when it unloads a plugin's module), so neither
+    /// transfers, jobs nor the drive menu use a store of a plugin that is no longer loaded.
+    /// </summary>
+    public static void Unregister(string modulePath)
+    {
+        if (string.IsNullOrEmpty(modulePath)) return;
+        foreach (var (name, r) in Stores.ToArray())
+            if (string.Equals(r.ModulePath, modulePath, StringComparison.OrdinalIgnoreCase)) Stores.TryRemove(name, out _);
     }
 
     public static bool TryGet(string providerName, out IPcContentStore store)
@@ -130,22 +143,37 @@ internal sealed class FileSystemStore : IPcContentStore
     public Stream OpenRead(string path, CancellationToken ct) =>
         new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
 
+    /// <summary>
+    /// Writes into a temporary file next to the target (<c>&lt;name&gt;.pcpart-&lt;guid&gt;</c>) and moves it over
+    /// the target only once every byte is there, so a copy that fails midway leaves an existing file as it was
+    /// (and no temporary file).
+    /// </summary>
     public void Write(string path, Stream source, long length, DateTime? lastWriteUtc, Action<long> progress, CancellationToken ct)
     {
-        using (var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1))
+        var temp = Path.Combine(Path.GetDirectoryName(path) ?? "", Path.GetFileName(path) + ".pcpart-" + Guid.NewGuid().ToString("N"));
+        try
         {
-            var buffer = new byte[Buffer];
-            long written = 0;
-            int n;
-            while ((n = source.Read(buffer, 0, buffer.Length)) > 0)
+            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1))
             {
-                ct.ThrowIfCancellationRequested();
-                output.Write(buffer, 0, n);
-                written += n;
-                progress(written);
+                var buffer = new byte[Buffer];
+                long written = 0;
+                int n;
+                while ((n = source.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    output.Write(buffer, 0, n);
+                    written += n;
+                    progress(written);
+                }
             }
+            if (lastWriteUtc is { } t) File.SetLastWriteTimeUtc(temp, DateTime.SpecifyKind(t, DateTimeKind.Utc));
+            File.Move(temp, path, overwrite: true);
         }
-        if (lastWriteUtc is { } t) File.SetLastWriteTimeUtc(path, DateTime.SpecifyKind(t, DateTimeKind.Utc));
+        catch
+        {
+            try { File.Delete(temp); } catch { /* keep the error that stopped the copy */ }
+            throw;
+        }
     }
 
     public void CreateFolder(string path, CancellationToken ct)

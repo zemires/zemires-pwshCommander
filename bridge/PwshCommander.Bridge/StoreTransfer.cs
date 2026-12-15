@@ -99,8 +99,11 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
     }
 
     /// <summary>
-    /// Moves: copies, then deletes what was copied (a source copied completely as a whole; otherwise each copied
-    /// file, and folders left empty). Skipped and failed files stay in the source, as do the folders holding them.
+    /// Moves: copies, then deletes what was copied. A folder on disk copied completely goes as a whole; any other
+    /// source (a store's, or a folder on disk copied in part) loses exactly the files copied, then the folders left
+    /// empty, bottom-up. A store's recursive delete would also remove what its walk could not see (names it cannot
+    /// address) or what arrived during the copy. Skipped and failed files stay in the source, as do the folders
+    /// holding them.
     /// </summary>
     public void Move(List<(StorePath src, StorePath dst)> pairs)
     {
@@ -116,7 +119,7 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
         foreach (var (src, first, count) in _roots)
         {
             if (Stopping) break;
-            if (complete.Contains(src.Path))
+            if (src.IsFileSystem && complete.Contains(src.Path))
             {
                 try { src.Store.Delete(src.Path, recurse: true, Ct); }
                 catch (OperationCanceledException) when (Stopping) { break; }
@@ -160,6 +163,9 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
         foreach (var (src, dst) in pairs)
         {
             if (Stopping) return;
+            // A source whose walk fails (a folder it cannot read, names its store cannot address) is not copied at
+            // all: its items planned so far are dropped.
+            var planned = _work.Count;
             try
             {
                 if (src.SameAs(dst)) throw new IOException("Source and destination are the same: " + src.Display);
@@ -177,7 +183,11 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
                 _roots.Add((src, first, _work.Count - first));
             }
             catch (OperationCanceledException) when (Stopping) { return; }
-            catch (Exception ex) when (ex is not PipelineStoppedException) { cmdlet.Fail(src.Display, ex); }
+            catch (Exception ex) when (ex is not PipelineStoppedException)
+            {
+                _work.RemoveRange(planned, _work.Count - planned);
+                cmdlet.Fail(src.Display, ex);
+            }
         }
     }
 
@@ -307,7 +317,9 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
         try
         {
             using var input = w.Src.Store.OpenRead(w.Src.Path, Ct);
-            w.Dst.Store.Write(w.Dst.Path, input, w.Size, w.Time, n =>
+            // The length now, not the planned one: a file that grew since the walk would be cut off.
+            var length = input.CanSeek ? input.Length : w.Size;
+            w.Dst.Store.Write(w.Dst.Path, input, length, w.Time, n =>
             {
                 Interlocked.Exchange(ref _done, start + Math.Min(n, w.Size));
                 // WriteProgress only from the pipeline thread; a store may report from its own threads.

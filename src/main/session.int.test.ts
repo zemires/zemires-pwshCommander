@@ -2,7 +2,7 @@
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs'
+import { appendFileSync, chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -2918,11 +2918,18 @@ describe('plugin modules', () => {
 
   it('removes the drive of a disabled module plugin and brings it back', async () => {
     const probe = "try { Get-PSDrive Mem -ErrorAction Stop | Out-Null; 'yes' } catch { 'no' }"
+    // Its content store goes too: jobs import only the modules of stores still registered.
+    const store = "'{0}|{1}' -f [PwshCommander.Bridge.PcContentStores]::TryGet('PcMem', [ref]$null), @([PwshCommander.Bridge.PcContentStores]::ModulePaths).Count"
     expect(await evaluate(probe)).toBe('yes')
+    expect(await evaluate(store)).toBe('True|1')
     await reload(['Mem'])
     expect(await evaluate(probe)).toBe('no')
+    expect(await evaluate(store)).toBe('False|0')
+    const drives = (await s.request('drives', {})) as { name: string }[]
+    expect(drives.some((d) => d.name === 'Mem')).toBe(false)
     await reload([])
     expect(await evaluate(probe)).toBe('yes')
+    expect(await evaluate(store)).toBe('True|1')
   }, 40000)
 })
 
@@ -3005,6 +3012,39 @@ describe('content stores', () => {
     expect(await memText('in\\tree\\sub\\b.txt')).toBe('beta')
     expect(bars.some((b) => b.activity === 'Copying')).toBe(true)
   }, 30000)
+
+  it('copies the whole of a file that grew after planning', async () => {
+    files({ 'grow/a.txt': 'first', 'grow/b.txt': 'short' })
+    await evaluate(`${mem}::Folder('gr'); ${mem}::WriteDelayMs = 400`)
+    let grown = false
+    // The first progress comes as a.txt is copied (slowly): the walk is done, b.txt's planned size is 5.
+    const on = (e: BridgeEvent): void => {
+      if (grown || e.t !== 'progress' || !e.bars.some((b) => b.activity === 'Copying')) return
+      grown = true
+      appendFileSync(p('grow', 'b.txt'), ' and longer')
+    }
+    s.on('event', on)
+    const r = await typed(`Copy-PcItem -LiteralPath ${q(p('grow'))} -Destination Mem:\\gr`).finally(() => s.off('event', on))
+    await evaluate(`${mem}::WriteDelayMs = 0`)
+    expect(r?.success).toBe(true)
+    expect(grown).toBe(true)
+    expect(await memText('gr\\grow\\b.txt')).toBe('short and longer')
+    expect(await evaluate(`${mem}::Length('gr\\grow\\b.txt')`)).toBe('16')
+  }, 30000)
+
+  it('a failed overwrite on disk keeps the old file, and a failed new file leaves nothing', async () => {
+    files({ 'brk/broken.bin': 'original' })
+    await evaluate(`${mem}::Put('brk\\broken.bin', 'replacement')`)
+    const msg = await evaluate(
+      `Copy-PcItem -LiteralPath Mem:\\brk\\broken.bin -Destination ${q(p('brk'))} -Force -ErrorAction SilentlyContinue -ErrorVariable e; $e[0].Exception.Message`,
+    )
+    expect(msg).toContain('Mem read failed midway')
+    expect(readFileSync(p('brk', 'broken.bin'), 'utf8')).toBe('original')
+    expect(readdirSync(p('brk'))).toEqual(['broken.bin'])
+    mkdirSync(p('brk2'), { recursive: true })
+    await evaluate(`Copy-PcItem -LiteralPath Mem:\\brk\\broken.bin -Destination ${q(p('brk2'))} -ErrorAction SilentlyContinue`)
+    expect(readdirSync(p('brk2'))).toEqual([])
+  }, 20000)
 
   it('copies from a store to disk and sets the time', async () => {
     await evaluate(`${mem}::Put('out\\t.txt', 'timed', [datetime]::new(2021, 2, 3, 4, 5, 6, [DateTimeKind]::Utc))`)
@@ -3165,7 +3205,7 @@ describe('azure', () => {
     fake.state.put('acct', 'same', 'a', 'blob')
     fake.state.put('acct', 'same', 'a/x', 'below')
     for (let i = 1; i <= 5; i++) fake.state.put('acct', 'many', `b${i}.txt`, String(i))
-    for (const c of ['up', 'job', 'ow', 'mv', 'del', 'f7', 'empty', 'ren', 'rd', 'size', 'odd', 'pm']) fake.state.container('acct', c)
+    for (const c of ['up', 'job', 'ow', 'mv', 'del', 'f7', 'empty', 'ren', 'rd', 'size', 'odd', 'pm', 'skip']) fake.state.container('acct', c)
     fake.state.container('hns', 'h1')
     const saved = { arm: process.env.PWSHCMD_AZURE_ARM_URL, token: process.env.PWSHCMD_AZURE_TEST_TOKEN }
     process.env.PWSHCMD_AZURE_ARM_URL = `${fake.url}/arm/`
@@ -3423,6 +3463,19 @@ describe('azure', () => {
     expect(readFileSync(disk('pmout', 'a', 'sub', 'x.txt'), 'utf8')).toBe('x')
     expect(blobNames('pm')).toEqual(['a/sub', 'a/y.txt'])
     expect(blob('pm', 'a/sub')).toBe('blob of the folder’s name')
+  }, 30000)
+
+  it('a move out of Azure refuses a folder with names it cannot address and deletes nothing', async () => {
+    // "f//x" has an empty segment: no Azure: path reaches it, so the walk cannot copy it.
+    fake.state.put('acct', 'skip', 'f//x', 'unreachable')
+    fake.state.put('acct', 'skip', 'f/a.txt', 'a')
+    mkdirSync(disk('skipout'), { recursive: true })
+    const msg = await evaluate(
+      `Move-PcItem -LiteralPath ${q(`${acct}\\skip\\f`)} -Destination ${q(disk('skipout'))} -ErrorAction SilentlyContinue -ErrorVariable e; $e[0].Exception.Message`,
+    )
+    expect(msg).toContain('cannot address and cannot be copied')
+    expect(msg).not.toContain('http')
+    expect(blobNames('skip')).toEqual(['f//x', 'f/a.txt'])
   }, 30000)
 
   it('renames a blob', async () => {

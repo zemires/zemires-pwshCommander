@@ -47,6 +47,32 @@ namespace PcMemTest
         /// <summary>Each Write waits this long first (so progress shows), stopping early when cancelled.</summary>
         public static int WriteDelayMs;
 
+        /// <summary>The length each Write was given, by path (tests: a file that grew after planning).</summary>
+        public static readonly Dictionary<string, long> Lengths = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+
+        public static long Length(string path)
+        {
+            lock (Gate) return Lengths.TryGetValue(Norm(path), out var n) ? n : -1;
+        }
+
+        /// <summary>A stream that gives its bytes, then fails as a broken connection does (files named broken.bin).</summary>
+        private sealed class Breaking : MemoryStream
+        {
+            public Breaking(byte[] data) : base(data, false) { }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                var n = base.Read(buffer, offset, count);
+                return n > 0 ? n : throw new IOException("Mem read failed midway");
+            }
+
+            public override int Read(Span<byte> buffer)
+            {
+                var n = base.Read(buffer);
+                return n > 0 ? n : throw new IOException("Mem read failed midway");
+            }
+        }
+
         internal static string Norm(string path) => (path ?? "").Replace('/', '\\').Trim('\\');
 
         private static string Parent(string p)
@@ -128,7 +154,7 @@ namespace PcMemTest
             lock (Gate)
             {
                 if (!Tree.TryGetValue(Norm(path), out var n) || n.IsFolder) throw new ItemNotFoundException("Not found: " + path);
-                return new MemoryStream(n.Data, false);
+                return Norm(path).EndsWith("broken.bin", StringComparison.OrdinalIgnoreCase) ? new Breaking(n.Data) : new MemoryStream(n.Data, false);
             }
         }
 
@@ -142,6 +168,7 @@ namespace PcMemTest
             var p = Norm(path);
             lock (Gate)
             {
+                Lengths[p] = length;
                 if (Tree.TryGetValue(p, out var n) && n.IsFolder) throw new IOException("A folder of that name exists: " + path);
                 EnsureParents(p);
                 Tree[p] = new Node { Data = buffer.ToArray(), Time = lastWriteUtc ?? DateTime.UtcNow };
