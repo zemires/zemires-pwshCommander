@@ -95,8 +95,10 @@ export async function startFakeAzure(): Promise<{ url: string; state: FakeState;
       try {
         handle(req, res, Buffer.concat(chunks))
       } catch (e) {
+        // The details go to the test's output, not to the client.
+        console.error('fakeAzure:', e)
         res.writeHead(500, { 'content-type': 'text/plain' })
-        res.end(String(e))
+        res.end('Internal error')
       }
     })
   })
