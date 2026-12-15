@@ -20,7 +20,7 @@
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
     <!-- Also shipped with pwsh on Windows; used to turn shell icons into PNGs. -->
-    <PackageReference Include="System.Drawing.Common" Version="8.0.11">
+    <PackageReference Include="System.Drawing.Common" Version="8.0.34">
       <PrivateAssets>all</PrivateAssets>
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
