@@ -1,0 +1,38 @@
+# Dependabot: weekly version updates, grouped to keep the PR count low.
+# Dependencies are pinned to exact versions (no ^ / ~), so Dependabot raises the pinned version.
+version: 2
+updates:
+  - package-ecosystem: npm # pnpm (pnpm-lock.yaml)
+    directory: /
+    schedule:
+      interval: weekly
+    versioning-strategy: increase
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Electron majors change Chromium and Node; upgrade them on purpose, not from a bot.
+      - dependency-name: electron
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: nuget
+    directory: /bridge/PwshCommander.Bridge
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    ignore:
+      # Compile-time references only (ExcludeAssets=runtime): the hosting pwsh provides them.
+      # They must stay at the oldest supported PowerShell 7.4 / .NET 8 line.
+      - dependency-name: System.Management.Automation
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: System.Drawing.Common
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions # actions are pinned to commit SHAs
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

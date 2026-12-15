@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/zemires/zemires-pwshCommander/security/advisories/new
+    about: Please report security issues privately, never in a public issue.
+  - name: Commercial licence
+    url: https://github.com/zemires/zemires-pwshCommander/blob/main/COMMERCIAL.md
+    about: Questions about licences for commercial use.
