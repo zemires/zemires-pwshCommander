@@ -397,6 +397,51 @@ public class AzureStoreTests
         Assert.Single(w.BlobRequests, r => r.Method == HttpMethod.Delete && Query(r, "restype") == "container");
     }
 
+    /// <summary>The first page of a container listing (no marker) comes back empty with a NextMarker, as Azure
+    /// may answer; the page after it is the real listing.</summary>
+    static HttpResponseMessage? EmptyFirstPage(HttpRequestMessage req, string prefix)
+    {
+        var q = System.Web.HttpUtility.ParseQueryString(req.RequestUri!.Query);
+        if (q["comp"] != "list" || q["restype"] != "container" || q["marker"] != null || (q["prefix"] ?? "") != prefix) return null;
+        return FakeHandler.Text(HttpStatusCode.OK, "<EnumerationResults><Blobs /><NextMarker>m1</NextMarker></EnumerationResults>");
+    }
+
+    [Fact]
+    public void AnEmptyFirstPageDoesNotMakeAContainerEmpty()
+    {
+        var w = new World();
+        w.Put("acct", "a", "a");
+        w.Hook = (req, _) => EmptyFirstPage(req, "");
+        Assert.Throws<IOException>(() => w.Store.Delete(Flat, recurse: false, default));
+        Assert.DoesNotContain(w.BlobRequests, r => r.Method == HttpMethod.Delete);
+        Assert.Equal(2, w.BlobRequests.Count(r => Query(r, "comp") == "list"));
+    }
+
+    [Fact]
+    public void AnEmptyFirstPageDoesNotMakeAMovedDirectoryEmpty()
+    {
+        var w = new World();
+        w.Put("hns", "d", "", folder: true);
+        w.Put("hns", "d/a.txt", "a");
+        var s = AzurePath.Parse($@"{Hns}\d");
+        var copied = w.Store.Copy(s, AzurePath.Parse($@"{Hns}\moved"), recurse: true, default);
+        w.Put("hns", "d/late.txt", "late");
+        w.Hook = (req, _) => EmptyFirstPage(req, "d/");
+        w.Store.DeleteCopied(s, copied, default);
+        Assert.Equal(new[] { "hns/c1/d", "hns/c1/d/late.txt" },
+            w.Blobs.Keys.Where(k => k.StartsWith("hns/c1/d", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void TheStoreWalkFailsOnNamesItCannotAddress()
+    {
+        var w = new World();
+        w.Put("acct", "f//x", "unreachable");
+        w.Put("acct", "f/a.txt", "a");
+        var e = Assert.Throws<IOException>(() => w.Store.Children($@"{Flat}\f", default).ToList());
+        Assert.Equal(@"1 items in Azure:\contoso.com\Sub A\acct\c1\f have names Azure: cannot address and cannot be copied", e.Message);
+    }
+
     [Fact]
     public void HnsNewFolderLeavesAnExistingDirectoryAndRefusesAFile()
     {

@@ -63,7 +63,18 @@ public sealed class AzureStore : IPcContentStore
 
     public PcEntry? Stat(string path, CancellationToken ct) => catalog.Find(P(path), ct) is { } i ? Entry(i) : null;
 
-    public IEnumerable<PcEntry> Children(string path, CancellationToken ct) => catalog.List(P(path), ct).Select(Entry);
+    /// <summary>
+    /// The children, for transfers and folder sizes: a folder holding blobs whose names no Azure: path can address
+    /// (an empty segment as in <c>dir//x</c>, a <c>dir/sub/</c> placeholder, <c>.</c>, <c>..</c>, <c>\</c>) fails
+    /// with an <see cref="IOException"/>, since they could be neither copied nor counted (a move would leave the
+    /// source incomplete without saying so). Listings (panel, gci) show the rest with one warning instead.
+    /// </summary>
+    public IEnumerable<PcEntry> Children(string path, CancellationToken ct)
+    {
+        var p = P(path);
+        return catalog.List(p, ct, skipped: n =>
+            throw new IOException($"{n} items in {Display(p)} have names Azure: cannot address and cannot be copied")).Select(Entry);
+    }
 
     public Stream OpenRead(string path, CancellationToken ct)
     {
@@ -193,7 +204,7 @@ public sealed class AzureStore : IPcContentStore
         {
             if (p.Level == AzureLevel.Container)
             {
-                if (!recurse && blobs.ListBlobs(acct, tenant, p.Container, "", null, null, ct, maxResults: 1).First().Blobs.Count > 0)
+                if (!recurse && AnyBlob(acct, tenant, p.Container, "", ct))
                     throw new IOException("The folder is not empty: " + Display(p));
                 blobs.DeleteContainer(acct, tenant, p.Container, ct);
                 return;
@@ -225,6 +236,11 @@ public sealed class AzureStore : IPcContentStore
     }
 
     static int Depth(string name) => name.Count(c => c == '/');
+
+    /// <summary>Whether any blob lies under the prefix. Azure may answer a page with no blobs and a NextMarker, so
+    /// pages are read (one result each) until a blob shows or no marker is left.</summary>
+    bool AnyBlob(AccountInfo acct, string tenant, string container, string prefix, CancellationToken ct) =>
+        blobs.ListBlobs(acct, tenant, container, prefix, null, null, ct, maxResults: 1).Any(page => page.Blobs.Count > 0);
 
     void DeleteBlob(AccountInfo acct, string tenant, string container, string blob, CancellationToken ct)
     {
@@ -311,7 +327,7 @@ public sealed class AzureStore : IPcContentStore
             {
                 ct.ThrowIfCancellationRequested();
                 var dir = s with { BlobPath = name };
-                if (blobs.ListBlobs(acct, tenant, s.Container, dir.BlobPrefix, null, null, ct, maxResults: 1).First().Blobs.Count > 0) continue;
+                if (AnyBlob(acct, tenant, s.Container, dir.BlobPrefix, ct)) continue;
                 DeleteBlob(acct, tenant, s.Container, name, ct);
             }
         }
@@ -382,8 +398,9 @@ public sealed class AzureStore : IPcContentStore
             }
         }
 
+        /// <summary>A dropped connection, or a read that got no data for <see cref="BlobClient.ReadIdleTimeout"/>.</summary>
         static bool Dropped(Exception e) =>
-            e is IOException or HttpRequestException || e is AzureRequestException { Status: 0, Code: "ConnectionFailed" };
+            e is IOException or HttpRequestException || e is AzureRequestException { Status: 0, Code: "ConnectionFailed" or "Timeout" };
 
         static void Close(ref Stream? s)
         {

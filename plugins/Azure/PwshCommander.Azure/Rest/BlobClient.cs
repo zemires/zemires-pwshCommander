@@ -15,6 +15,9 @@ public sealed class BlobClient
     readonly AzureHttp http;
     readonly bool testMode;
 
+    /// <summary>How long a read of a range may wait for data before the response is ended (tests shorten it).</summary>
+    internal TimeSpan ReadIdleTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     public BlobClient(AzureHttp? http = null, bool? testMode = null)
     {
         this.http = http ?? AzureHttp.Shared;
@@ -129,7 +132,10 @@ public sealed class BlobClient
     }
 
     /// <summary>The bytes [offset, offset + count) as a stream; disposing it ends the response. The 30 s cover the
-    /// headers; a read that drops later throws from the stream (the caller retries the range).</summary>
+    /// headers; a read that drops later throws from the stream (the caller retries the range). A read stops when
+    /// <paramref name="ct"/> is cancelled (<see cref="OperationCanceledException"/>) or when no data comes for
+    /// <see cref="ReadIdleTimeout"/> (<see cref="AzureRequestException"/> "Timeout"): the response is ended, which
+    /// unblocks it.</summary>
     public Stream OpenRange(AccountInfo acct, string tenantId, string container, string blob, long offset, long count, CancellationToken ct = default)
     {
         var url = Blob(acct, container, blob);
@@ -139,7 +145,7 @@ public sealed class BlobClient
             req.Headers.Range = new RangeHeaderValue(offset, offset + count - 1);
             return req;
         }, tenantId, ct, HttpCompletionOption.ResponseHeadersRead);
-        try { return new ResponseStream(response, response.Content.ReadAsStream(ct)); }
+        try { return new ResponseStream(response, response.Content.ReadAsStream(ct), ct, ReadIdleTimeout, url); }
         catch { response.Dispose(); throw; }
     }
 
@@ -268,25 +274,88 @@ public sealed class BlobClient
         }
     }
 
-    /// <summary>The response body; disposing it disposes the response too.</summary>
-    sealed class ResponseStream(HttpResponseMessage response, Stream inner) : Stream
+    /// <summary>The response body; disposing it disposes the response too. Cancelling the token, or a read that gets
+    /// no data for the idle time, ends the response, so a read blocked on a stalled connection returns (throws).</summary>
+    sealed class ResponseStream : Stream
     {
+        readonly HttpResponseMessage response;
+        readonly Stream inner;
+        readonly CancellationToken ct;
+        readonly TimeSpan idle;
+        readonly Uri url;
+        readonly CancellationTokenRegistration cancel;
+        readonly Timer timer;
+        volatile bool timedOut;
+        int ended;
+
+        public ResponseStream(HttpResponseMessage response, Stream inner, CancellationToken ct, TimeSpan idle, Uri url)
+        {
+            this.response = response;
+            this.inner = inner;
+            this.ct = ct;
+            this.idle = idle;
+            this.url = url;
+            timer = new Timer(_ => { timedOut = true; End(); }, null, Timeout.Infinite, Timeout.Infinite);
+            cancel = ct.Register(End);
+        }
+
+        /// <summary>Ends the response (once): a pending read on it fails.</summary>
+        void End()
+        {
+            if (Interlocked.Exchange(ref ended, 1) != 0) return;
+            try { inner.Dispose(); } catch { /* ending only */ }
+            try { response.Dispose(); } catch { /* ending only */ }
+        }
+
+        int Guard(Func<int> read)
+        {
+            ct.ThrowIfCancellationRequested();
+            timer.Change(idle, Timeout.InfiniteTimeSpan);
+            int n;
+            try { n = read(); }
+            catch (Exception) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
+            catch (Exception) when (timedOut) { throw Timedout(); }
+            finally { timer.Change(Timeout.Infinite, Timeout.Infinite); }
+            if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
+            if (timedOut) throw Timedout();
+            return n;
+        }
+
+        AzureRequestException Timedout() =>
+            new(0, "Timeout", $"Timeout: Azure sent no data for {Math.Max(1, (int)idle.TotalSeconds)} seconds (GET {AzureRequestException.WithoutQuery(url)}).");
+
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => throw new NotSupportedException();
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override void Flush() { }
-        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
-        public override int Read(Span<byte> buffer) => inner.Read(buffer);
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => inner.ReadAsync(buffer, ct);
+        public override int Read(byte[] buffer, int offset, int count) => Guard(() => inner.Read(buffer, offset, count));
+        public override int Read(Span<byte> buffer)
+        {
+            // A span cannot be captured by the lambda: read into a pooled array of its size.
+            var count = buffer.Length;
+            var rent = System.Buffers.ArrayPool<byte>.Shared.Rent(count);
+            try
+            {
+                var n = Guard(() => inner.Read(rent, 0, count));
+                rent.AsSpan(0, n).CopyTo(buffer);
+                return n;
+            }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(rent); }
+        }
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { inner.Dispose(); response.Dispose(); }
+            if (disposing)
+            {
+                cancel.Dispose();
+                timer.Dispose();
+                End();
+            }
             base.Dispose(disposing);
         }
     }

@@ -128,6 +128,21 @@ public class TokenBrokerTests
     }
 
     [Fact]
+    public void AValidTokenOutlivesAFailedRefresh()
+    {
+        var (clock, source, broker) = Make();
+        var first = broker.GetToken(null, Arm, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(59)); // 1 min left: a request waits for the refresh
+        source.Fail = true;
+        Assert.Equal(first, broker.GetToken(null, Arm, CancellationToken.None)); // the refresh failed; the token still works
+        Assert.Equal(first, broker.GetToken(null, Arm, CancellationToken.None)); // within the 5 s the failure is remembered
+        Assert.Equal(2, source.Calls);
+        clock.Advance(TimeSpan.FromSeconds(46)); // 14 s left: too little to hand out
+        Assert.Throws<AzureSignInException>(() => broker.GetToken(null, Arm, CancellationToken.None));
+        Assert.Equal(3, source.Calls);
+    }
+
+    [Fact]
     public void FailureOfOneTenantLeavesOthersWorking()
     {
         var (_, source, broker) = Make();

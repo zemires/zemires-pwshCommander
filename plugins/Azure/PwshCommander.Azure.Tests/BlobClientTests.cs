@@ -76,6 +76,69 @@ public class BlobClientTests
         Assert.Equal("hello", new StreamReader(s).ReadToEnd());
     }
 
+    /// <summary>A response body that sends nothing: Read waits until the stream is disposed (then fails), or gives
+    /// up after 10 s with 0 so a test that is never unblocked does not hang.</summary>
+    sealed class Stalled : Stream
+    {
+        readonly ManualResetEventSlim disposed = new(false);
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => Wait();
+        public override int Read(Span<byte> buffer) => Wait();
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => Task.FromResult(Wait());
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => new(Wait());
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        int Wait()
+        {
+            if (disposed.Wait(TimeSpan.FromSeconds(10))) throw new ObjectDisposedException(nameof(Stalled));
+            return 0;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            disposed.Set();
+            base.Dispose(disposing);
+        }
+    }
+
+    static (BlobClient client, Stalled body) StalledRange(TimeSpan idle)
+    {
+        var body = new Stalled();
+        var (http, _, _) = Fakes.Http((_, _) => new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new StreamContent(body) });
+        return (new BlobClient(http, false) { ReadIdleTimeout = idle }, body);
+    }
+
+    [Fact]
+    public void CancellingUnblocksAStalledRangeRead()
+    {
+        var (client, _) = StalledRange(TimeSpan.FromMinutes(1));
+        using var cts = new CancellationTokenSource();
+        using var s = client.OpenRange(Acct, "t", "c", "b", 0, 10, cts.Token);
+        cts.CancelAfter(200);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.ThrowsAny<OperationCanceledException>(() => s.Read(new byte[10], 0, 10));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
+    }
+
+    [Fact]
+    public void AStalledRangeReadTimesOut()
+    {
+        var (client, _) = StalledRange(TimeSpan.FromMilliseconds(200));
+        using var s = client.OpenRange(Acct, "t", "c", "b", 0, 10);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var e = Assert.Throws<AzureRequestException>(() => s.Read(new byte[10], 0, 10));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
+        Assert.Equal((0, "Timeout"), (e.Status, e.Code));
+        Assert.DoesNotContain("?", e.Message);
+    }
+
     [Fact]
     public void PutBlobSendsBodyAndMetadata_AndResendsAfter401()
     {

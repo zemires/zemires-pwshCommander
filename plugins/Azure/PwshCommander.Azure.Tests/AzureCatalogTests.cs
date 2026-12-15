@@ -91,6 +91,18 @@ public class AzureCatalogTests
     }
 
     [Fact]
+    public void ASubscriptionWithoutANameIsNamedByItsId()
+    {
+        var subs = new[]
+        {
+            new SubscriptionInfo("eeeeeeee-5555", null!, "Enabled", "t1"),
+            new SubscriptionInfo("ffffffff-6666", null!, "Enabled", "t1"),
+            new SubscriptionInfo("aaaaaaaa-1111", "Dev", "Enabled", "t1"),
+        };
+        Assert.Equal(new[] { "eeeeeeee-5555", "ffffffff-6666", "Dev" }, AzureCatalog.Folders(subs).Select(f => f.Folder));
+    }
+
+    [Fact]
     public void SubscriptionWithSeparatorsInItsNameCanBeEntered()
     {
         var w = new World { SubsJson = "{\"value\":[{\"subscriptionId\":\"dddddddd-4444\",\"displayName\":\"A/B\\\\C:D\"}]}" };

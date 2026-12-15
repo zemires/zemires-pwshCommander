@@ -533,7 +533,7 @@ public sealed record PcEntry(string Name, bool IsFolder, long Length, DateTime? 
 
 public interface IPcContentStore                                                                  // in the bridge
 {
-    PcEntry? Stat(string path, CancellationToken ct);              // the item, or null
+    PcEntry? Stat(string path, CancellationToken ct);              // the item, or null; Stat("") is the root folder
     IEnumerable<PcEntry> Children(string path, CancellationToken ct);
     Stream OpenRead(string path, CancellationToken ct);
     void Write(string path, Stream source, long length, DateTime? lastWriteUtc, Action<long> progress, CancellationToken ct);
@@ -559,26 +559,35 @@ public class MyStoreProvider : NavigationCmdletProvider
   (case-insensitive) for the whole pwsh process; registering the name again replaces it, so a module imported in
   several runspaces may register in each. `modulePath` is the module's DLL (imported again where the app needs the
   provider elsewhere); `icon` is a toolbar icon name for the drive. `PcContentStores.TryGet`, `Names`, `ModulePaths`
-  and `Icon(providerName)` read the registry.
+  and `Icon(providerName)` read the registry. When the plugin is disabled or removed, the app unloads its module and
+  drops its stores (`PcContentStores.Unregister(modulePath)`).
 - Paths are the provider's paths without the drive (`MyStore:\a\b.txt` → `a\b.txt`; the drive root, if any, stays in
-  front), with `\` between names. Every call gets the command's `CancellationToken`, cancelled when it is stopped
-  (Ctrl+C, a job's cancel).
+  front), with `\` between names; `Stat("")` returns the store's root folder. Every call gets the command's
+  `CancellationToken`, cancelled when it is stopped (Ctrl+C, a job's cancel).
+- `Children` lists one level for copies, moves and folder sizes. When it cannot give every child (names its paths
+  cannot address, say), throw: the app then copies nothing of that source and reports the error, rather than moving
+  a folder it could only copy in part.
 - `Write` gets a stream of known length and reports the bytes written so far (`progress`, from any thread); the
   target may exist when the user chose to overwrite it. A `Write` that throws leaves the target as the store left
-  it, and the app removes it if it did not exist before. `lastWriteUtc`, when known, is the source's time.
+  it, and the app removes it if it did not exist before. `lastWriteUtc`, when known, is the source's time. (Files
+  written to disk go to a temporary file next to the target first, so a failed copy never leaves half a file.)
 - `CreateFolder` may do nothing in a store without empty folders (blob prefixes, say): a copy then creates the
   folder's files as usual. After a copy, a folder the copy created that `Stat` no longer finds (it stayed empty)
   gets one warning per command, `empty folders are not kept by Blob Storage: <path>`, and a move leaves its
   source folder in place.
 - `TryCopyWithin` copies one file inside the store without the bytes passing through pwsh (a server-side copy);
   return false to have the app stream it instead.
-- The methods run on the pipeline thread of the command that uses them, in any runspace of the process (the
-  terminal, the listing runspaces, thread jobs): keep the store's state thread-safe.
+- The methods run on the calling thread (a pipeline thread or a listing request thread), for any runspace of the
+  process (the terminal, the listing runspaces, thread jobs); they must never touch a runspace. Keep the store's
+  state thread-safe.
 
 What the app then offers: `Copy-PcItem` and `Move-PcItem` take the provider's paths on either side, to and from disk
 and within the store, with the same rules as between folders (an existing folder receives the items, one item gets a
 new name, several make a folder; existing files are asked about, `-Force` overwrites; progress follows the bytes; a
-move deletes from the source only what was copied).
+move deletes from the source exactly the files it copied, then the folders left empty, never a whole store folder at
+once). A command whose sources mix disk and store paths runs every source through the store path, so disk-to-disk
+behaviour does not apply to its disk sources either: they are copied file by file (a move copies, then deletes,
+instead of renaming on the same volume).
 
 #### Shipped: Azure
 

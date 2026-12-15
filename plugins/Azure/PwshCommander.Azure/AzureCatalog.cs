@@ -62,8 +62,9 @@ public sealed class AzureCatalog
     // ---- listings
 
     /// <summary>The children of a folder, always from Azure. Children whose names a path cannot address (empty,
-    /// <c>.</c>, <c>..</c>, with <c>\</c>) are left out, with one <paramref name="warn"/> per listing.</summary>
-    public IReadOnlyList<AzureItem> List(AzurePath p, CancellationToken ct, Action<string>? warn = null)
+    /// <c>.</c>, <c>..</c>, with <c>\</c>) are left out, with one <paramref name="warn"/> per listing; when
+    /// <paramref name="skipped"/> is given, it gets their number instead (and may throw: the listing then fails).</summary>
+    public IReadOnlyList<AzureItem> List(AzurePath p, CancellationToken ct, Action<string>? warn = null, Action<int>? skipped = null)
     {
         IReadOnlyList<AzureItem> items = p.Level switch
         {
@@ -71,7 +72,7 @@ public sealed class AzureCatalog
             AzureLevel.Tenant => ListSubscriptions(p, ct),
             AzureLevel.Subscription => ListAccounts(p, ct),
             AzureLevel.Account => ListContainers(p, ct),
-            _ => ListFolder(p, ct, warn),
+            _ => ListFolder(p, ct, warn, skipped),
         };
         lock (gate) listings[Key(p)] = (clock.GetUtcNow(), items);
         return items;
@@ -99,10 +100,13 @@ public sealed class AzureCatalog
         }).ToList();
     }
 
-    static IReadOnlyList<(string Folder, SubscriptionInfo Sub)> Folders(IReadOnlyList<SubscriptionInfo> subs)
+    /// <summary>The subscriptions' folder names: the display name (with the id's start when two share it), or the id
+    /// for a subscription without one.</summary>
+    internal static IReadOnlyList<(string Folder, SubscriptionInfo Sub)> Folders(IReadOnlyList<SubscriptionInfo> subs)
     {
-        var counts = subs.GroupBy(s => s.DisplayName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
-        return subs.Select(s => (AzureNames.SubscriptionFolder(s.DisplayName, s.Id, counts[s.DisplayName] > 1), s)).ToList();
+        static string Name(SubscriptionInfo s) => string.IsNullOrEmpty(s.DisplayName) ? s.Id : s.DisplayName;
+        var counts = subs.GroupBy(Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        return subs.Select(s => (AzureNames.SubscriptionFolder(Name(s), s.Id, counts[Name(s)] > 1), s)).ToList();
     }
 
     IReadOnlyList<AzureItem> ListAccounts(AzurePath p, CancellationToken ct)
@@ -127,7 +131,7 @@ public sealed class AzureCatalog
         }).ToList();
     }
 
-    IReadOnlyList<AzureItem> ListFolder(AzurePath p, CancellationToken ct, Action<string>? warn)
+    IReadOnlyList<AzureItem> ListFolder(AzurePath p, CancellationToken ct, Action<string>? warn, Action<int>? onSkipped)
     {
         var (tenant, _, acct) = Resolve(p, ct);
         var prefix = p.BlobPrefix;
@@ -151,7 +155,8 @@ public sealed class AzureCatalog
                 else files.Add(BlobItem(acct, p.Container, b, name));
             }
         }
-        if (skipped > 0)
+        if (skipped > 0 && onSkipped != null) onSkipped(skipped);
+        else if (skipped > 0)
             warn?.Invoke($"{skipped} item(s) in Azure:\\{p.ToProviderPath()} have names an Azure: path cannot address (empty, \".\", \"..\" or with \"\\\") and are not shown.");
 
         lock (gate)

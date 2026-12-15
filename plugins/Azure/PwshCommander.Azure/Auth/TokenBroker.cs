@@ -5,12 +5,15 @@ namespace PwshCommander.Azure.Auth;
 /// <summary>Access tokens per (tenant, resource), one broker per process (<see cref="Shared"/>).
 /// Sources are tried in order, the one that worked last first. Under 10 minutes left a token is refreshed in the
 /// background while requests keep it; under 2 minutes a request waits for the new one. When every source fails,
-/// that key fails for 5 seconds without asking again (<see cref="AzureSignInException"/>).</summary>
+/// a token with more than 15 seconds left is still handed out; without one, that key fails for 5 seconds without
+/// asking again (<see cref="AzureSignInException"/>).</summary>
 public sealed class TokenBroker
 {
     static readonly TimeSpan EarlyRefresh = TimeSpan.FromMinutes(10);
     static readonly TimeSpan BlockingRefresh = TimeSpan.FromMinutes(2);
     static readonly TimeSpan FailureMemory = TimeSpan.FromSeconds(5);
+    /// <summary>A token with more life than this is handed out even when its refresh failed.</summary>
+    static readonly TimeSpan StillValid = TimeSpan.FromSeconds(15);
 
     static readonly Lazy<TokenBroker> shared = new(() => new TokenBroker(SourcesFor(Endpoints.Environment()), TimeProvider.System));
 
@@ -70,6 +73,8 @@ public sealed class TokenBroker
                     if (e.Inflight == null && !failing) e.Inflight = Start(key, e, tenantId, resource);
                     return t.Value;
                 }
+                // A refresh failed a moment ago: the token still works for now.
+                if (e.Inflight == null && failing && left > StillValid) return t.Value;
             }
             if (e.Inflight == null && failing) throw new AzureSignInException(Label(tenantId));
             task = e.Inflight ??= Start(key, e, tenantId, resource);
@@ -77,6 +82,10 @@ public sealed class TokenBroker
         task.Wait(ct);
         var r = task.Result;
         if (r.Token is { } token) return token.Value;
+        // The refresh failed, but a token that has life left is still good.
+        lock (gate)
+            if (entries.TryGetValue(Key(tenantId, resource), out var e) && e.Token is { } old && old.ExpiresOn - clock.GetUtcNow() > StillValid)
+                return old.Value;
         throw r.Error ?? new AzureSignInException(Label(tenantId));
     }
 
