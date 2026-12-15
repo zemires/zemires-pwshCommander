@@ -30,6 +30,9 @@ extraResources:
     to: bridge
   - from: resources/icon.ico
     to: icon.ico
+  # The image under the pointer when files are dragged out of a panel (src/main/index.ts getDragIcon).
+  - from: resources/icon.png
+    to: icon.png
   # Default key mappings and menu; copied to %APPDATA%\pwshCommander\keys.ps1 on first start.
   - from: resources/keys.ps1
     to: keys.ps1
