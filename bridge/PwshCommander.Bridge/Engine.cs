@@ -431,10 +431,12 @@ public static class Engine
     {
         // Listings from now on wait for the new pool, so none runs with the old plugins (their functions, which
         // plugin columns call, and drives).
-        _lister?.Reloading();
+        var lister = _lister;
+        if (lister is null) return;
+        var generation = lister.Reloading();
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            try { _lister?.Reload(); }
+            try { lister.Reload(generation); }
             catch (Exception ex) { _pipe?.TrySend(new { t = "log", level = "error", message = "Reloading the listing pool failed: " + ex.Message }); }
         });
     }
