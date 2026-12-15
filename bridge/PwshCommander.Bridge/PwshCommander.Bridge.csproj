@@ -15,7 +15,7 @@
 
   <ItemGroup>
     <!-- Provided by the hosting pwsh at runtime: compile against it, never ship it. -->
-    <PackageReference Include="System.Management.Automation" Version="7.4.6">
+    <PackageReference Include="System.Management.Automation" Version="7.4.22">
       <PrivateAssets>all</PrivateAssets>
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
