@@ -8,7 +8,7 @@
 
 **Tech Stack:** PowerShell DSL (`dsl.ps1`), TypeScript renderer, vitest.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-plugin-tools-design.md`, "Scoped actions — `-Provider` on the keys DSL"; issue #20.
+**Spec:** `docs/design/specs/2026-12-13-plugin-tools-design.md`, "Scoped actions — `-Provider` on the keys DSL"; issue #20.
 
 ## Global Constraints
 

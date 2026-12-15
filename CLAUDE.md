@@ -160,7 +160,7 @@ Behavior:
 
 ## Plugins
 
-Design: `docs/superpowers/specs/2026-12-13-plugin-tools-design.md` (issues #18–#23; plans in `docs/superpowers/plans/2026-12-14-plugin-api-*.md`). Phase 1 (#18) is the loader.
+Design: `docs/design/specs/2026-12-13-plugin-tools-design.md` (issues #18–#23; plans in `docs/design/plans/2026-12-14-plugin-api-*.md`). Phase 1 (#18) is the loader.
 
 - A plugin is a folder with `plugin.psd1` (`Name` — letters, digits, `.`, `_`, `-` —, `Version`, `Description`, `Author`, `MinAppVersion`, `ApiVersion`, `EntryScript`, optional `Assemblies`) and its entry `.ps1`. Shipped: `resources/plugins/` (extra resource `plugins`, replaced on update; `PWSHCMD_SHIPPED_PLUGINS` / `SessionOptions.shippedPluginsPath` overrides it). User: `%APPDATA%\pwshCommander\plugins\` (`ConfigFiles.pluginsDir`, `PWSHCMD_PLUGINS`). A user plugin with the same Name (case-insensitive) overrides the shipped one (status `overridden`), even when the user's copy is skipped or disabled.
 - `Plugins.Discover` (`Plugins.cs`, no runspace: `Parser.ParseFile` + `SafeGetValue`) decides each plugin's status: `ok`, `disabled` (`disabledPlugins`, passed as `PWSHCMD_DISABLED_PLUGINS`, `|`-joined), `overridden` or `skipped` with a message: manifest errors, any file with a Mark of the Web (hint: `Unblock-File`; no trust prompt otherwise), `ApiVersion` major ≠ `Plugins.ApiMajor` (1), `MinAppVersion` above the app (skipped for `0.0.0-*` dev/CI builds), a missing entry script or assembly. Sorted by name, shipped before user.
@@ -269,7 +269,7 @@ Each terminal starts with one line from `init.ps1` (source: `bridge/PwshCommande
 
 ## Agent
 
-Design: `docs/superpowers/specs/2026-12-13-agent-design.md` (phases 1–5; phase 5 is GitHub sign-in for GitHub Models: GitHub offers no public Copilot chat API, so there is no Copilot provider).
+Design: `docs/design/specs/2026-12-13-agent-design.md` (phases 1–5; phase 5 is GitHub sign-in for GitHub Models: GitHub offers no public Copilot chat API, so there is no Copilot provider).
 
 - **Main** (`src/main/agent/`) owns the network and the keys.
   - `service.ts` (`AgentService`) runs one conversation, `loop.ts` (`AgentChat`): steps, cancel, reset (a generation counter, so an unwinding run never writes into a new conversation), trimming.
@@ -342,6 +342,7 @@ Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are 
 ## Conventions
 
 - Licensing: source-available under PolyForm Noncommercial 1.0.0 (`LICENSE`, with the `Required Notice` line) plus a commercial licence (`COMMERCIAL.md`: prices, who needs one). Keep README's License section, `COMMERCIAL.md`, the About dialog's copyright line and `package.json` `license` in step. External contributions need the CLA (`CONTRIBUTING.md`).
+- Design specs go in `docs/design/specs/` and implementation plans in `docs/design/plans/` (`YYYY-MM-DD-<topic>.md`), never `docs/superpowers/`; this overrides the default locations of the brainstorming and writing-plans skills.
 - Pin exact dependency versions (no `^` / `~`).
 - `node-pty` is external in the main build and ships N-API prebuilds, so no compiler is needed.
 - The bridge compiles against `System.Management.Automation` and `System.Drawing.Common` with `ExcludeAssets=runtime`, because the hosting pwsh provides both. It targets `net8.0-windows` with `UseWPF` for WIC decoding (pwsh on Windows ships WPF); WPF projects drop `System.IO` from the implicit usings, so the csproj adds it back.

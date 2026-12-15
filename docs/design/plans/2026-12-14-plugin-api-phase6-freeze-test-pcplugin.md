@@ -8,7 +8,7 @@
 
 **Tech Stack:** C# bridge, PowerShell (dsl.ps1, plugins.ps1, init.ps1, pool.ps1), vitest integration tests.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-plugin-tools-design.md` ("Documentation and testing", "Calls made during review": ApiVersion 1). Issue #23 (`.issues/open/23-plugin-api-v1-freeze-docs-sample-plugin-test-pcplugin.md`).
+**Spec:** `docs/design/specs/2026-12-13-plugin-tools-design.md` ("Documentation and testing", "Calls made during review": ApiVersion 1). Issue #23 (`.issues/open/23-plugin-api-v1-freeze-docs-sample-plugin-test-pcplugin.md`).
 
 ## Global Constraints
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** C# bridge (net8.0-windows, System.Management.Automation), TypeScript (Electron main, React renderer), vitest (unit + integration with real pwsh).
 
-**Spec:** `docs/superpowers/specs/2026-12-13-plugin-tools-design.md` ("Lists, terminals, columns"; anti-goals; constraints). Issue #22 (`.issues/open/22-plugin-api-show-pclist-actions-new-pcsession-command-register-pccolumn.md`).
+**Spec:** `docs/design/specs/2026-12-13-plugin-tools-design.md` ("Lists, terminals, columns"; anti-goals; constraints). Issue #22 (`.issues/open/22-plugin-api-show-pclist-actions-new-pcsession-command-register-pccolumn.md`).
 
 ## Global Constraints
 

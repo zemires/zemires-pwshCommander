@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, Electron 45 (`safeStorage`, `net`-free global `fetch`), vitest. No new dependencies.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-agent-design.md`
+**Spec:** `docs/design/specs/2026-12-13-agent-design.md`
 
 ## Global Constraints
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** C# net8.0-windows bridge, PowerShell 7.4, Electron/TypeScript, React, vitest.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-plugin-tools-design.md` (section "Plugin package"), GitHub issue #18.
+**Spec:** `docs/design/specs/2026-12-13-plugin-tools-design.md` (section "Plugin package"), GitHub issue #18.
 
 Later phases (#19 drives, #20 scoped keys, #21 dialogs, #22 list actions/sessions/columns, #23 freeze and docs) get their own plan files once this phase is merged into the branch; they build on the names produced here.
 

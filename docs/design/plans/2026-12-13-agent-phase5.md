@@ -8,7 +8,7 @@
 
 **Tech Stack:** Electron main (fetch), React renderer, vitest with `testServer.ts`.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-agent-design.md` ("Phase 5: GitHub sign-in").
+**Spec:** `docs/design/specs/2026-12-13-agent-design.md` ("Phase 5: GitHub sign-in").
 
 ## Global Constraints
 
