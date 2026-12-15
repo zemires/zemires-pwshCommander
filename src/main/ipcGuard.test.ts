@@ -25,6 +25,31 @@ describe('IPC sender check', () => {
 })
 
 describe('IPC argument shapes', () => {
+  it('viewerContent: text or pcmedia: media, known colour tokens only', () => {
+    const head = { path: 'C:\\a.ps1', size: 3, truncated: false, binary: false, text: 'abc' }
+    expect(v.viewerContent({ title: 'C:\\a.ps1', head, media: null, find: 'b', syntax: 'vs', psColors: { command: '\x1b[93m', evil: 'x' }, extra: 1 })).toEqual({
+      title: 'C:\\a.ps1',
+      head,
+      media: null,
+      find: 'b',
+      syntax: 'vs',
+      psColors: { command: '\x1b[93m' },
+    })
+    const media = { kind: 'image', url: 'pcmedia://file/C%3A%5Ca.png', size: 10 }
+    expect(v.viewerContent({ title: 'a.png', head: null, media, syntax: 'nope' })).toEqual({
+      title: 'a.png',
+      head: null,
+      media,
+      find: '',
+      syntax: 'powershell',
+      psColors: null,
+    })
+    expect(() => v.viewerContent({ title: 'a.png', media: { ...media, url: 'file:///C:/a.png' } })).toThrow(/pcmedia/)
+    expect(() => v.viewerContent({ title: 'a.png', media: { ...media, kind: 'pdf' } })).toThrow(v.IpcArgError)
+    expect(() => v.viewerContent({ title: 'a' })).toThrow(/nothing to show/)
+    expect(() => v.viewerContent({ title: 'a', head: { ...head, binary: 'no' } })).toThrow(v.IpcArgError)
+  })
+
   it('takes an optional start command of at most 32768 characters', () => {
     expect(v.optCommand(undefined)).toBeUndefined()
     expect(v.optCommand('Get-Date')).toBe('Get-Date')

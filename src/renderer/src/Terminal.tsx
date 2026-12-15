@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Terminal as XTerm, type ITheme } from '@xterm/xterm'
+import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
@@ -11,31 +11,9 @@ import { tabTitle } from './lib/sessions'
 import { dropText } from './lib/terminalDrop'
 import { dropEffectFor } from './lib/drop'
 import { TOOLBAR_ICONS } from './lib/toolbar'
+import { THEME } from './lib/theme'
 
-// zemires palette for ANSI: warm near-black canvas, cyan stays the brightest accent.
-export const THEME: ITheme = {
-  background: '#141210',
-  foreground: '#c9c7c4',
-  cursor: '#00b6f1',
-  cursorAccent: '#141210',
-  selectionBackground: 'rgba(0, 182, 241, 0.30)',
-  black: '#28211f',
-  red: '#f07468',
-  green: '#5cbf8a',
-  yellow: '#e0a548',
-  blue: '#7aa2ff',
-  magenta: '#b597ff',
-  cyan: '#00b6f1',
-  white: '#c9c7c4',
-  brightBlack: '#89817b',
-  brightRed: '#ff7a7a',
-  brightGreen: '#6cc77e',
-  brightYellow: '#ffd93d',
-  brightBlue: '#9bb8ff',
-  brightMagenta: '#ff4e9b',
-  brightCyan: '#33c6f4',
-  brightWhite: '#f1f2f2',
-}
+export { THEME }
 
 // Installed Nerd Font variants supply prompt glyphs (oh-my-posh, starship) after the chosen font.
 export const FALLBACK =

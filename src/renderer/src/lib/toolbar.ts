@@ -122,6 +122,7 @@ export const ACTION_ICONS: Record<string, string> = {
   toggleHidden: 'eye',
   toggleView: 'table',
   view: 'file',
+  viewWindow: 'file',
   edit: 'edit',
   copy: 'copy',
   move: 'move',

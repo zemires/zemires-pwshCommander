@@ -1,5 +1,6 @@
-import type { BridgeEvent, BridgeOp, BridgeOps, IconRequest, OverwriteAnswer, PanelSnapshot } from './protocol'
-import type { Config } from './config'
+import type { BridgeEvent, BridgeOp, BridgeOps, FileHead, IconRequest, OverwriteAnswer, PanelSnapshot, PsColors } from './protocol'
+import type { Config, SyntaxTheme } from './config'
+import type { MediaKind } from './media'
 import type { UpdateState } from './update'
 import type { AgentEvent, Capabilities } from './agent'
 
@@ -56,7 +57,26 @@ export const IPC = {
   agentScriptInfo: 'agent:scriptInfo',
   openAgentScripts: 'agent:openScripts',
   openAgentScriptIndex: 'agent:openScriptIndex',
+  viewerOpen: 'viewer:open',
+  viewerContent: 'viewer:content',
 } as const
+
+/**
+ * What an F3 viewer moved into a window of its own shows: the file (text or media) and the colours its
+ * code is highlighted in. The window asks main for it once it has loaded.
+ */
+export interface ViewerContent {
+  /** The file's path (a zip entry's virtual path, another provider's path). */
+  title: string
+  head: FileHead | null
+  /** Images, video and audio, from a pcmedia: URL. */
+  media: { kind: MediaKind; url: string; size: number } | null
+  /** The find box's text. */
+  find: string
+  syntax: SyntaxTheme
+  /** The session's PSReadLine colours, for the 'powershell' syntax theme. */
+  psColors: PsColors | null
+}
 
 /** Versions shown in the About dialog. */
 export interface AppInfo {
@@ -255,4 +275,8 @@ export interface PcApi {
   /** Opens the script folder (created when missing) / scripts.md. */
   openAgentScripts(): Promise<void>
   openAgentScriptIndex(): Promise<void>
+  /** Opens an F3 viewer's content in a window of its own. */
+  openViewerWindow(content: ViewerContent): Promise<void>
+  /** In a viewer window: what it shows. Main refuses every other call from such a window. */
+  viewerContent(): Promise<ViewerContent>
 }

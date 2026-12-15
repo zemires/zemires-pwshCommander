@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { PwshSession } from './session'
 import { handleMediaScheme, registerMediaScheme } from './media'
@@ -15,7 +15,7 @@ import { GithubSignIn, loginKey } from './agent/github'
 import { ScriptLibrary, scriptsDir } from './agent/scripts'
 import * as v from './ipcGuard'
 import { DropFiles } from './dropFiles'
-import { IPC, type AppInfo } from '../shared/ipc'
+import { IPC, type AppInfo, type ViewerContent } from '../shared/ipc'
 
 const files = new ConfigFiles(join(app.getPath('appData'), 'pwshCommander'))
 
@@ -50,10 +50,14 @@ app.on('web-contents-created', (_e, contents) => {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
 })
 
-/** Only the app's own page may call into main (not a frame, or a page it was somehow navigated to). */
+/**
+ * Only the app's own page may call into main (not a frame, or a page it was somehow navigated to). A viewer
+ * window shows the same page but may only ask for its content (IPC.viewerContent): it never reaches pwsh.
+ */
 function checkSender(e: IpcMainEvent | IpcMainInvokeEvent): void {
   const url = e.senderFrame?.url
   if (!v.isAppUrl(url, appPage)) throw new v.IpcArgError(`IPC from an unexpected page: ${url ?? '(none)'}`)
+  if (viewers.has(e.sender.id)) throw new v.IpcArgError('IPC from a viewer window')
 }
 
 /**
@@ -87,6 +91,8 @@ const noArgs = (): [] => []
 const tuple = <T extends unknown[]>(...a: T): T => a
 
 let win: BrowserWindow | null = null
+/** F3 viewers moved into windows of their own: what each shows, by its web contents' id. */
+const viewers = new Map<number, ViewerContent>()
 /** All pwsh sessions (terminal tabs), by id. Bridge requests go to the active one. */
 const sessions = new Map<number, PwshSession>()
 let nextId = 1
@@ -131,6 +137,8 @@ function createWindow(): void {
   win.on('closed', () => {
     disposeAll()
     win = null
+    // Viewer windows belong to the app window: they go with it.
+    for (const w of BrowserWindow.getAllWindows()) if (viewers.has(w.webContents.id)) w.close()
   })
 
   // Dev tools stay reachable without an app menu.
@@ -143,6 +151,43 @@ function createWindow(): void {
 
   if (appPage.devUrl) void win.loadURL(appPage.devUrl)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+/**
+ * An F3 viewer in a window of its own: the app's page with `#viewer`, which renders only the viewer and asks
+ * for its content (IPC.viewerContent). It opens over the app window, a little offset per window.
+ */
+function openViewerWindow(content: ViewerContent): void {
+  const width = 1000
+  const height = 760
+  const at = win?.getBounds()
+  const offset = 24 * (viewers.size % 8)
+  const w = new BrowserWindow({
+    width,
+    height,
+    minWidth: 360,
+    minHeight: 240,
+    ...(at ? { x: Math.round(at.x + (at.width - width) / 2) + offset, y: Math.round(at.y + (at.height - height) / 2) + offset } : {}),
+    show: false,
+    backgroundColor: '#141210',
+    title: basename(content.title.replace(/[\\/]+$/, '')) || content.title,
+    icon: appIcon(),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: false,
+      spellcheck: false,
+    },
+  })
+  const id = w.webContents.id
+  viewers.set(id, content)
+  w.on('closed', () => viewers.delete(id))
+  w.once('ready-to-show', () => w.show())
+  if (appPage.devUrl) void w.loadURL(`${appPage.devUrl}#viewer`)
+  else void w.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'viewer' })
 }
 
 /** A folder for a new session to start in: cwd if it is an existing folder, else home. */
@@ -295,6 +340,18 @@ handle(
     await shell.openExternal(url)
   },
 )
+
+handle(
+  IPC.viewerOpen,
+  ([content]) => tuple(v.viewerContent(content)),
+  (content) => openViewerWindow(content),
+)
+// The one call a viewer window may make (checkSender refuses it everything else), and only it.
+ipcMain.handle(IPC.viewerContent, (e) => {
+  const content = viewers.get(e.sender.id)
+  if (!content || !v.isAppUrl(e.senderFrame?.url, appPage)) throw new v.IpcArgError('Not a viewer window')
+  return content
+})
 
 // Shell icons come from the bridge (SHGetFileInfo inside pwsh): Electron's app.getFileIcon
 // returns a generic file icon for folders on Windows.

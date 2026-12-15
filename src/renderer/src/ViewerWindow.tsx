@@ -1,0 +1,51 @@
+import { useEffect, useState } from 'react'
+import type { ViewerContent } from '@shared/ipc'
+import { Viewer } from './Viewer'
+import { ansiVars, psSyntaxCss } from './lib/ansi'
+import { baseName } from './lib/drop'
+import { THEME } from './lib/theme'
+
+/**
+ * An F3 viewer moved into a window of its own (index.html#viewer, opened by main): the path as its header,
+ * the viewer's bar (size, language, find box) and the content filling the rest of the window. It shows what
+ * main hands it and talks to nothing else: no store, no session.
+ */
+export function ViewerWindow(): React.JSX.Element {
+  const [content, setContent] = useState<ViewerContent | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    window.pc.viewerContent().then(setContent, (err: Error) => setError(err.message))
+  }, [])
+  useEffect(() => {
+    if (!content) return
+    document.title = baseName(content.title) || content.title
+    // The same syntax colours as the app window (App.tsx).
+    const root = document.documentElement
+    root.dataset.syntax = content.syntax
+    for (const [k, v] of Object.entries(ansiVars(THEME))) root.style.setProperty(k, v)
+    const style = document.createElement('style')
+    style.id = 'ps-syntax'
+    style.textContent = content.psColors ? psSyntaxCss(content.psColors) : ''
+    document.head.append(style)
+    return () => style.remove()
+  }, [content])
+
+  const close = (): void => window.close()
+  return (
+    <div className="viewer-window">
+      {content ? (
+        <>
+          <h1 className="viewer-window-title" title={content.title}>
+            {content.title}
+          </h1>
+          <Viewer
+            d={{ kind: 'viewer', title: content.title, head: content.head, error: null, media: content.media ?? undefined, find: content.find }}
+            close={close}
+          />
+        </>
+      ) : (
+        <p className="dialog-message">{error ?? 'Loading…'}</p>
+      )}
+    </div>
+  )
+}

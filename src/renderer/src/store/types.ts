@@ -56,6 +56,9 @@ export interface MenuItem {
   run: () => void
 }
 
+/** The F3 viewer dialog. */
+export type ViewerDialog = Extract<Dialog, { kind: 'viewer' }>
+
 export type Dialog =
   | {
       kind: 'confirm'

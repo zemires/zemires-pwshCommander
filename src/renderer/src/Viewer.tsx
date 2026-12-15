@@ -1,0 +1,345 @@
+// The F3 viewer: text (highlighted, with find) and media. Shown in a dialog (Dialogs.tsx) or, moved out with
+// its detach button, in a window of its own (ViewerWindow.tsx). It imports no store, so that window can use it.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ViewerDialog } from './store/types'
+import { formatBytes } from './lib/entries'
+import { languageFor } from './lib/languages'
+import { FIND_LIMIT, findAll, matchFrom, stepMatch } from './lib/textFind'
+
+type Highlighted = import('./lib/highlight').Highlighted
+
+/** Opens the view in a window of its own: a box with an arrow out of it. */
+function DetachButton({ onClick }: { onClick: () => void }): React.JSX.Element {
+  return (
+    <button type="button" className="viewer-find-btn viewer-detach" title="Open in its own window (Alt+F3)" aria-label="Open in its own window" onClick={onClick}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+      </svg>
+    </button>
+  )
+}
+
+/** Images fit the viewer (click for actual size); video and audio play with the native controls. */
+function MediaView({
+  title,
+  media,
+  steps,
+  detach,
+}: {
+  title: string
+  media: NonNullable<ViewerDialog['media']>
+  steps: boolean
+  detach?: () => void
+}): React.JSX.Element {
+  const box = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState(true)
+  const [info, setInfo] = useState('')
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    // Video/audio take focus themselves (Space plays, arrows seek); images leave it on the box.
+    const el = box.current?.querySelector<HTMLElement>('video, audio') ?? box.current
+    el?.focus()
+  }, [media.url])
+  const fail = (): void => setFailed(true)
+  const hint = media.kind === 'image' ? ' · click: fit / actual size' : ''
+  return (
+    <>
+      <div className="viewer-bar">
+        <p className="viewer-meta">
+          {info && `${info} · `}
+          {formatBytes(media.size)} B{hint}
+          {steps ? ' · PgUp/PgDn previous/next file' : ''} · Esc to close
+        </p>
+        {detach && media.url && <DetachButton onClick={detach} />}
+      </div>
+      <div ref={box} tabIndex={-1} className={`viewer-media is-${media.kind}${fit ? ' is-fit' : ''}`}>
+        {failed ? (
+          <p className="dialog-message">
+            This {media.kind} cannot be shown here (format or codec not supported). Enter opens it with its program.
+          </p>
+        ) : !media.url ? (
+          <p className="dialog-message">Loading…</p>
+        ) : media.kind === 'image' ? (
+          <img
+            src={media.url}
+            alt={title}
+            draggable={false}
+            onClick={() => setFit((f) => !f)}
+            onLoad={(e) => setInfo(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)}
+            onError={fail}
+          />
+        ) : media.kind === 'video' ? (
+          <video
+            src={media.url}
+            controls
+            autoPlay
+            onLoadedMetadata={(e) => setInfo(`${e.currentTarget.videoWidth} × ${e.currentTarget.videoHeight} · ${duration(e.currentTarget.duration)}`)}
+            onError={fail}
+          />
+        ) : (
+          <audio src={media.url} controls autoPlay onLoadedMetadata={(e) => setInfo(duration(e.currentTarget.duration))} onError={fail} />
+        )}
+      </div>
+    </>
+  )
+}
+
+function duration(seconds: number): string {
+  if (!Number.isFinite(seconds)) return ''
+  const s = Math.round(seconds)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`
+}
+
+interface TextFind {
+  query: string
+  setQuery: (q: string) => void
+  /** Matches found (at most FIND_LIMIT), the current one's index (-1: none) and whether the limit cut them off. */
+  count: number
+  current: number
+  capped: boolean
+  step: (dir: 1 | -1) => void
+}
+
+/**
+ * Find in the viewer's text. Matches are marked with the CSS Custom Highlight API (`::highlight(viewer-find)`),
+ * so the DOM, plain or highlight.js markup, is never changed. Offsets count in the text as the element holds
+ * it: highlight.js markup is parsed as HTML, which turns CRLF and lone CR into LF.
+ */
+function useTextFind(
+  pre: React.RefObject<HTMLPreElement | null>,
+  text: string | null,
+  markup: boolean,
+  initial = '',
+): TextFind {
+  // `text` is the file the index belongs to: another file (PgUp/PgDn) starts again at its first match.
+  const [search, setSearch] = useState({ query: initial, index: 0, text: null as string | null })
+  const domText = useMemo(() => (text === null ? '' : markup ? text.replace(/\r\n?/g, '\n') : text), [text, markup])
+  const starts = useMemo(() => findAll(domText, search.query), [domText, search.query])
+  const index = search.text === text ? search.index : 0
+  const current = index < starts.length ? index : starts.length ? 0 : -1
+  // Where a changed query continues from: the current match, so typing more keeps it while it still matches.
+  const anchor = useRef(0)
+  const ranges = useRef<Range[]>([])
+  useEffect(() => {
+    const el = pre.current
+    ranges.current = el ? rangesAt(el, starts, search.query.length) : []
+    if (ranges.current.length === 0) return
+    CSS.highlights.set('viewer-find', new Highlight(...ranges.current))
+    return () => {
+      CSS.highlights.delete('viewer-find')
+    }
+  }, [pre, starts, search.query, markup])
+  useEffect(() => {
+    const range = ranges.current[current]
+    if (!range) return
+    anchor.current = starts[current]
+    const mark = new Highlight(range)
+    mark.priority = 1
+    CSS.highlights.set('viewer-find-current', mark)
+    if (pre.current) scrollToRange(pre.current, range)
+    return () => {
+      CSS.highlights.delete('viewer-find-current')
+    }
+  }, [pre, starts, current, markup])
+  return {
+    query: search.query,
+    setQuery: (query) => setSearch({ query, index: matchFrom(findAll(domText, query), anchor.current), text }),
+    count: starts.length,
+    current,
+    capped: starts.length >= FIND_LIMIT,
+    step: (dir) => setSearch((s) => ({ ...s, index: stepMatch(starts.length, current, dir), text })),
+  }
+}
+
+/** DOM ranges for matches of `length` at `starts` (ascending) in the text nodes under `root`. */
+function rangesAt(root: Node, starts: readonly number[], length: number): Range[] {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode() as Text | null
+  let base = 0
+  // Moves to the node holding `offset`: a start belongs to the node it begins, an end to the node it closes.
+  const seek = (offset: number, end: boolean): boolean => {
+    while (node && (end ? base + node.length < offset : base + node.length <= offset)) {
+      base += node.length
+      node = walker.nextNode() as Text | null
+    }
+    return node !== null
+  }
+  const out: Range[] = []
+  for (const s of starts) {
+    if (!seek(s, false) || !node) break
+    const r = new Range()
+    r.setStart(node, s - base)
+    if (!seek(s + length, true) || !node) break
+    r.setEnd(node, s + length - base)
+    out.push(r)
+  }
+  return out
+}
+
+/** Scrolls `box` so the range shows, a third down and in from the left, if it is out of view. */
+function scrollToRange(box: HTMLElement, range: Range): void {
+  const r = range.getBoundingClientRect()
+  const b = box.getBoundingClientRect()
+  const margin = 24
+  if (r.top < b.top + margin || r.bottom > b.bottom - margin) box.scrollTop += r.top - b.top - b.height / 3
+  if (r.left < b.left + margin || r.right > b.right - margin) box.scrollLeft += r.left - b.left - b.width / 3
+}
+
+/**
+ * The viewer's content. `step` moves to the previous/next file (PgUp/PgDn; none in a window of its own),
+ * `detach` shows the button that opens the view in a window of its own.
+ */
+export function Viewer({
+  d,
+  close,
+  step,
+  detach,
+}: {
+  d: ViewerDialog
+  close: () => void
+  step?: (delta: 1 | -1) => void
+  detach?: (find: string) => void
+}): React.JSX.Element {
+  const ref = useRef<HTMLPreElement>(null)
+  useEffect(() => ref.current?.focus(), [d.head])
+  // Highlighting loads with its module on first use; the plain text shows until it is ready.
+  const text = d.head && !d.head.binary ? d.head.text : null
+  const [hl, setHl] = useState<{ text: string; result: Highlighted | null } | null>(null)
+  useEffect(() => {
+    if (text === null || !languageFor(d.title)) return
+    let live = true
+    void import('./lib/highlight').then((m) => live && setHl({ text, result: m.highlight(text, d.title) }))
+    return () => {
+      live = false
+    }
+  }, [text, d.title])
+  const shown = hl && hl.text === text ? hl.result : null
+  const find = useTextFind(ref, text, shown !== null, d.find)
+  const findBox = useRef<HTMLInputElement>(null)
+  const focusFind = (): void => {
+    findBox.current?.focus()
+    findBox.current?.select()
+  }
+  return (
+    <div
+      className="viewer"
+      onKeyDown={(e) => {
+        if (text !== null && ((e.ctrlKey && e.key.toLowerCase() === 'f') || e.key === 'F7' || e.key === '/')) {
+          e.preventDefault()
+          focusFind()
+        } else if (e.key === 'F3' && e.altKey) {
+          // Alt+F3: into a window of its own (as Alt+F3 on a panel item); nothing in that window already.
+          e.preventDefault()
+          detach?.(find.query)
+        } else if (e.key === 'F3' && find.count > 0) {
+          // As in TC's lister: F3 / Shift+F3 find the next / previous match once there is a search.
+          e.preventDefault()
+          find.step(e.shiftKey ? -1 : 1)
+        } else if (e.key === 'Escape' || e.key === 'F3' || e.key === 'q') {
+          e.preventDefault()
+          close()
+        } else if (step && (e.key === 'PageDown' || e.key === 'PageUp')) {
+          // Like TC's lister: the next/previous file of the panel. In text, PgUp/PgDn scroll.
+          if (!d.media && d.head && !d.head.binary) return
+          e.preventDefault()
+          step(e.key === 'PageDown' ? 1 : -1)
+        }
+      }}
+    >
+      {d.error && <p className="dialog-message is-error">{d.error}</p>}
+      {!d.error && d.media && (
+        <MediaView key={d.title} title={d.title} media={d.media} steps={step !== undefined} detach={detach && (() => detach(''))} />
+      )}
+      {!d.error && !d.media && !d.head && <p className="dialog-message">Loading…</p>}
+      {d.head && (
+        <>
+          <div className="viewer-bar">
+            <p className="viewer-meta">
+              {formatBytes(d.head.size)} B{d.head.truncated ? ' · showing the first 4 MB' : ''}
+              {shown ? ` · ${shown.language}` : ''}
+              {' · '}Esc to close
+            </p>
+            {!d.head.binary && (
+              <div className="viewer-find" role="search">
+                <input
+                  ref={findBox}
+                  className="input"
+                  type="search"
+                  placeholder="Find (Ctrl+F)"
+                  aria-label="Find in file"
+                  spellCheck={false}
+                  value={find.query}
+                  onChange={(e) => find.setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'F3' && e.altKey) return // the viewer's: into its own window
+                    if (e.key === 'Enter' || e.key === 'F3') {
+                      e.preventDefault()
+                      find.step(e.shiftKey ? -1 : 1)
+                    } else if (e.key === 'Escape' && find.query) {
+                      e.preventDefault()
+                      find.setQuery('')
+                      ref.current?.focus()
+                    } else if (e.key === 'Escape') return // closes the viewer
+                    else if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+                      e.preventDefault()
+                      e.currentTarget.select()
+                    }
+                    // Typed characters (q, /, PgUp…) belong to the box, not to the viewer's keys.
+                    e.stopPropagation()
+                  }}
+                />
+                <span className="viewer-find-count" aria-live="polite">
+                  {find.query ? (find.count ? `${find.current + 1} / ${find.count}${find.capped ? '+' : ''}` : '0 / 0') : ''}
+                </span>
+                <button
+                  type="button"
+                  className="viewer-find-btn"
+                  title="Previous match (Shift+Enter, Shift+F3)"
+                  aria-label="Previous match"
+                  disabled={find.count === 0}
+                  onClick={() => find.step(-1)}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m6 15 6-6 6 6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="viewer-find-btn"
+                  title="Next match (Enter, F3)"
+                  aria-label="Next match"
+                  disabled={find.count === 0}
+                  onClick={() => find.step(1)}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+              </div>
+            )}
+            {detach && !d.head.binary && <DetachButton onClick={() => detach(find.query)} />}
+          </div>
+          {d.head.binary ? (
+            <p className="dialog-message">Binary file. Use F4 or Enter to open it with another program.</p>
+          ) : shown ? (
+            <pre ref={ref} tabIndex={0} className="viewer-text hljs" dangerouslySetInnerHTML={{ __html: shown.html }} />
+          ) : (
+            <pre ref={ref} tabIndex={0} className="viewer-text">
+              {d.head.text}
+            </pre>
+          )}
+        </>
+      )}
+      {(!d.head || d.head.binary) && (
+        <div className="dialog-actions">
+          <button className="btn" onClick={close} autoFocus>
+            Close
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
