@@ -19,6 +19,10 @@ public sealed class AzureHttp
 
     public static AzureHttp Shared => shared.Value;
 
+    /// <summary>30 s, plus 1 s per 64 KiB of request body (a slow upload is not a dead connection).</summary>
+    internal static TimeSpan TimeoutFor(long? bodyLength) =>
+        RequestTimeout + TimeSpan.FromSeconds((bodyLength ?? 0) / 65536.0);
+
     readonly HttpClient client;
     readonly TokenBroker tokens;
 
@@ -51,7 +55,7 @@ public sealed class AzureHttp
             HttpResponseMessage response;
             using (var cts = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                cts.CancelAfter(RequestTimeout);
+                cts.CancelAfter(TimeoutFor(request.Content?.Headers.ContentLength));
                 try
                 {
                     response = client.SendAsync(request, opt, cts.Token).GetAwaiter().GetResult();
@@ -59,7 +63,7 @@ public sealed class AzureHttp
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     throw new AzureRequestException(0, "Timeout",
-                        $"Timeout: Azure did not answer within {(int)RequestTimeout.TotalSeconds} seconds ({method} {AzureRequestException.WithoutQuery(uri)}).");
+                        $"Timeout: Azure did not answer within {(int)TimeoutFor(request.Content?.Headers.ContentLength).TotalSeconds} seconds ({method} {AzureRequestException.WithoutQuery(uri)}).");
                 }
                 catch (HttpRequestException ex)
                 {

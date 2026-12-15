@@ -75,4 +75,12 @@ public class AzureHttpTests
         var e = Assert.Throws<AzureRequestException>(() => http.Send(() => Get("https://management.azure.com/x"), null, AzureHttp.ManagementResource, default));
         Assert.Equal("AuthorizationFailed: no access", e.Message);
     }
+
+    [Fact]
+    public void TimeoutGrowsWithBodyLength()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(30), AzureHttp.TimeoutFor(null));
+        Assert.Equal(TimeSpan.FromSeconds(30), AzureHttp.TimeoutFor(0));
+        Assert.Equal(TimeSpan.FromSeconds(30 + 128), AzureHttp.TimeoutFor(8L * 1024 * 1024)); // Put Blob max / one block
+    }
 }

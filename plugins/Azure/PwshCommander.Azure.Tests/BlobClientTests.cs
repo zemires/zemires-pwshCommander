@@ -145,4 +145,45 @@ public class BlobClientTests
         new BlobClient(http, true).DeleteBlob(Fakes.Account("http://127.0.0.1:9/acct/"), "t", "c", "d/x");
         Assert.Equal("http://127.0.0.1:9/acct/c/d/x", handler.Requests[0].Url.AbsoluteUri);
     }
+
+    [Theory]
+    [InlineData("d/../x")]
+    [InlineData("..")]
+    [InlineData("./a")]
+    [InlineData("a/.")]
+    public void DotSegmentsAreRefused(string blob)
+    {
+        var e = Assert.Throws<AzureRequestException>(() => BlobClient.BlobUrl(Acct, "c", blob));
+        Assert.Equal("UnsupportedName", e.Code);
+        Assert.Equal(0, e.Status);
+        Assert.Throws<AzureRequestException>(() => BlobClient.ContainerUrl(Acct, ".."));
+        Assert.Throws<AzureRequestException>(() => BlobClient.BlobUrl(Acct, "..", "x"));
+    }
+
+    [Fact]
+    public void TrailingAndInnerDotsAreKept()
+    {
+        Assert.Equal("https://acct.blob.core.windows.net/c/a.", BlobClient.BlobUrl(Acct, "c", "a.").AbsoluteUri);
+        Assert.Equal("https://acct.blob.core.windows.net/c/a..b", BlobClient.BlobUrl(Acct, "c", "a..b").AbsoluteUri);
+    }
+
+    [Fact]
+    public void PutBlockSendsExactlyLengthBytesFromTheCurrentPosition_AlsoOnRetry()
+    {
+        var (http, _, handler) = Fakes.Http((_, n) => n == 1 ? new HttpResponseMessage(HttpStatusCode.Unauthorized) : new HttpResponseMessage(HttpStatusCode.Created));
+        using var file = new MemoryStream(Encoding.ASCII.GetBytes("0123456789ABCDEF"));
+        file.Position = 4;
+        new BlobClient(http, false).PutBlock(Acct, "t", "c", "b", "AAAA", file, 6);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.All(handler.Requests, r => Assert.Equal("456789", r.Body));
+    }
+
+    [Fact]
+    public void PutBlobSendsExactlyLength()
+    {
+        var (http, _, handler) = Fakes.Http((_, _) => new HttpResponseMessage(HttpStatusCode.Created));
+        using var file = new MemoryStream(Encoding.ASCII.GetBytes("abcdefghij"));
+        new BlobClient(http, false).PutBlob(Acct, "t", "c", "b", file, 3, "text/plain");
+        Assert.Equal("abc", handler.Requests[0].Body);
+    }
 }

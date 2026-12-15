@@ -24,12 +24,27 @@ public sealed class BlobClient
     // ---- URLs
 
     /// <summary>The URL of a container (no query).</summary>
-    public static Uri ContainerUrl(AccountInfo acct, string container) =>
-        new($"{Root(acct)}/{Uri.EscapeDataString(container)}");
+    public static Uri ContainerUrl(AccountInfo acct, string container)
+    {
+        CheckName(container);
+        return new($"{Root(acct)}/{Uri.EscapeDataString(container)}");
+    }
 
     /// <summary>The URL of a blob (no query): each segment escaped, the slashes between them kept.</summary>
-    public static Uri BlobUrl(AccountInfo acct, string container, string blob) =>
-        new($"{Root(acct)}/{Uri.EscapeDataString(container)}/{string.Join('/', blob.Split('/').Select(Uri.EscapeDataString))}");
+    public static Uri BlobUrl(AccountInfo acct, string container, string blob)
+    {
+        CheckName(container);
+        CheckName(blob);
+        return new($"{Root(acct)}/{Uri.EscapeDataString(container)}/{string.Join('/', blob.Split('/').Select(Uri.EscapeDataString))}");
+    }
+
+    /// <summary>A segment of <c>.</c> or <c>..</c> would be collapsed by <see cref="Uri"/> and address another object.</summary>
+    static void CheckName(string name)
+    {
+        if (name.Split('/').Any(seg => seg is "." or ".."))
+            throw new AzureRequestException(0, "UnsupportedName",
+                $"UnsupportedName: \"{name}\" has a \".\" or \"..\" path segment, which Azure Blob Storage URLs cannot address.");
+    }
 
     static string Root(AccountInfo acct) => acct.BlobEndpoint.AbsoluteUri.TrimEnd('/');
 
@@ -218,17 +233,36 @@ public sealed class BlobClient
 
     static HttpContent Body(Stream s, long start, long length)
     {
-        s.Position = start;
-        var c = new BorrowedContent(s);
-        c.Headers.ContentLength = length;
+        var c = new ExactContent(s, start, length);
         c.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         return c;
     }
 
-    /// <summary>A stream body that leaves the caller's stream open when the request is disposed.</summary>
-    sealed class BorrowedContent(Stream stream) : StreamContent(stream)
+    /// <summary>Exactly <c>length</c> bytes of the caller's stream from <c>start</c> (read again from there for every
+    /// send, so the 401 retry sends the same bytes); the stream stays open and may hold more.</summary>
+    sealed class ExactContent(Stream stream, long start, long length) : HttpContent
     {
-        protected override void Dispose(bool disposing) { }
+        protected override bool TryComputeLength(out long l) { l = length; return true; }
+
+        protected override void SerializeToStream(Stream target, TransportContext? context, CancellationToken ct) =>
+            SerializeToStreamAsync(target, context, ct).GetAwaiter().GetResult();
+
+        protected override Task SerializeToStreamAsync(Stream target, TransportContext? context) =>
+            SerializeToStreamAsync(target, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(Stream target, TransportContext? context, CancellationToken ct)
+        {
+            stream.Position = start;
+            var buffer = new byte[81920];
+            var left = length;
+            while (left > 0)
+            {
+                var n = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, left)), ct).ConfigureAwait(false);
+                if (n == 0) throw new IOException("The content stream ended before the stated length.");
+                await target.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
+                left -= n;
+            }
+        }
     }
 
     /// <summary>The response body; disposing it disposes the response too.</summary>
