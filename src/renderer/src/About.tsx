@@ -8,18 +8,27 @@ import { useStore } from './useStore'
 const LOGO = new URL('./design-system/assets/zemires_icon.svg', import.meta.url).href
 const SITE = 'https://www.zemires.io'
 
-/** Open-source parts shipped with the app, and their licenses. */
+/**
+ * Open-source parts shipped with the app, and their licenses. The full texts are in THIRD_PARTY_NOTICES.txt
+ * (pnpm notices) and Chromium's LICENSES.chromium.html, both opened from the dialog.
+ */
 const NOTICES: [string, string][] = [
   ['Electron', 'MIT'],
+  ['Chromium, in Electron', 'BSD-3-Clause and others; FFmpeg (ffmpeg.dll): LGPL-2.1; parts MPL-2.0'],
   ['React', 'MIT'],
   ['xterm.js', 'MIT'],
   ['node-pty', 'MIT'],
+  ['winpty, © Ryan Prichard', 'MIT'],
   ['highlight.js', 'BSD-3-Clause'],
   ['react-markdown, remark-gfm, unified, micromark and their packages', 'MIT'],
   ['@ungap/structured-clone', 'ISC'],
-  ['electron-updater', 'MIT'],
-  ['Stack Sans Text font', 'SIL Open Font License 1.1'],
+  ['electron-updater and its packages', 'MIT, ISC, BlueOak-1.0.0, Python-2.0'],
+  ['Stack Sans Text font, © 2025 The Stack Sans Project Authors', 'SIL Open Font License 1.1'],
 ]
+
+function openNotices(which: 'app' | 'chromium'): void {
+  window.pc.openNotices(which).catch((e: unknown) => store.flash(`Cannot open the notices: ${String(e)}`))
+}
 
 export function About({ close }: { close: () => void }): React.JSX.Element {
   const [info, setInfo] = useState<AppInfo | null>(null)
@@ -116,6 +125,14 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
             </li>
           ))}
         </ul>
+        <p className="about-notice-links">
+          <button className="btn" onClick={() => openNotices('app')}>
+            Full license texts…
+          </button>
+          <button className="btn" onClick={() => openNotices('chromium')}>
+            Chromium licenses…
+          </button>
+        </p>
         <p>
           PowerShell and Windows are trademarks of Microsoft Corporation. Total Commander is a trademark of Christian
           Ghisler; pwshCommander follows its keyboard layout and is not affiliated with it.

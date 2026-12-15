@@ -22,7 +22,8 @@
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",
     "test:int": "pnpm bridge && vitest run --config vitest.int.config.ts",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "notices": "node scripts/notices.ts"
   },
   "dependencies": {
     "electron-updater": "6.8.11",

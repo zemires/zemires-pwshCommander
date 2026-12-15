@@ -28,6 +28,7 @@ const api: PcApi = {
   saveLastPaths: (paths) => ipcRenderer.send(IPC.saveLastPaths, paths),
   about: () => ipcRenderer.invoke(IPC.about),
   openUrl: (url) => ipcRenderer.invoke(IPC.openUrl, url),
+  openNotices: (which) => ipcRenderer.invoke(IPC.openNotices, which),
   icons: (requests) => ipcRenderer.invoke(IPC.icons, requests),
   openKeys: () => ipcRenderer.invoke(IPC.openKeys),
   openPlugins: () => ipcRenderer.invoke(IPC.openPlugins),
