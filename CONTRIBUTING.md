@@ -6,9 +6,14 @@ Thank you for helping. Bug reports, ideas and pull requests are welcome.
 
 pwshCommander is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE) and is also sold under a commercial licence (see [COMMERCIAL.md](COMMERCIAL.md)). So that zemires GmbH can offer both, every contributor signs a **Contributor License Agreement (CLA)** once. You keep the copyright of your work; the CLA grants zemires the right to distribute it under both licences.
 
-<!-- TODO: set up the CLA (text and CLA Assistant); until then, external pull requests cannot be merged. -->
+<!-- TODO: set up the CLA (text and CLA Assistant), then replace the paragraph below with:
+     "The CLA check runs on your first pull request and asks you to sign it with your GitHub account." -->
 
-The CLA check runs on your first pull request and asks you to sign it with your GitHub account.
+**The CLA is not available yet, so pull requests from outside contributors cannot be merged for now.** Issues, bug reports and ideas are very welcome in the meantime. This section will say how to sign once the CLA is in place.
+
+## Code of conduct and security
+
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Please report security issues privately, never in a public issue: see [SECURITY.md](SECURITY.md).
 
 ## How to contribute
 

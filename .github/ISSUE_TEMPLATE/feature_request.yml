@@ -1,0 +1,21 @@
+name: Feature request
+description: An idea for pwshCommander
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The task or problem, as you would describe it to a colleague.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How could it work?
+      description: Keys, menus, commands, or how Total Commander or another tool does it.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds you use today
+      description: e.g. a keys.ps1 binding, a plugin or a PowerShell command.
