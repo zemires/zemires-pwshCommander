@@ -9,6 +9,7 @@ import { chord, keyHints, TERMINAL_KEYS } from './lib/keys'
 import { fontStack } from './lib/layout'
 import { tabTitle } from './lib/sessions'
 import { dropText } from './lib/terminalDrop'
+import { dropEffectFor } from './lib/drop'
 import { TOOLBAR_ICONS } from './lib/toolbar'
 
 // zemires palette for ANSI: warm near-black canvas, cyan stays the brightest accent.
@@ -307,11 +308,14 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
 
       // Files dropped on the terminal (Explorer, our panels): their paths at the cursor, as Windows Terminal
       // does. term.paste brackets them when PSReadLine asked for it, so nothing runs; the user goes on typing.
+      // Copy or link, whichever the source allows; never move, which would tell the source to delete its item.
       const hasFiles = (ev: DragEvent): boolean => ev.dataTransfer?.types.includes('Files') === true
       const onDragOver = (ev: DragEvent): void => {
         if (!hasFiles(ev)) return
+        const effect = dropEffectFor(ev.dataTransfer!.effectAllowed, 'copy', true)
+        if (!effect) return
         ev.preventDefault()
-        ev.dataTransfer!.dropEffect = 'copy'
+        ev.dataTransfer!.dropEffect = effect
         el.classList.add('is-drop-target')
       }
       const onDragLeave = (ev: DragEvent): void => {

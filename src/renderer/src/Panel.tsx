@@ -18,7 +18,7 @@ import {
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { formatColumns, listMetrics } from './lib/layout'
 import { altSearchChar, keyHints } from './lib/keys'
-import { splitDrop } from './lib/drop'
+import { dropEffectFor, splitDrop } from './lib/drop'
 
 const OVERSCAN = 6
 
@@ -60,11 +60,14 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const hasFiles = (ev: React.DragEvent): boolean => canDrop && ev.dataTransfer.types.includes('Files')
   const onDragOver = (ev: React.DragEvent): void => {
     if (!hasFiles(ev)) return
+    const effect = dropEffectFor(ev.dataTransfer.effectAllowed, ev.shiftKey ? 'move' : 'copy')
+    if (!effect) return
     ev.preventDefault()
     // Shift = move. The move cursor only where the source allows it (Explorer does); our own drags
-    // (webContents.startDrag) allow copy/link only, and 'move' would refuse the drop. The badge shows it anyway.
-    const move = ev.shiftKey
-    ev.dataTransfer.dropEffect = move && allowsMove(ev.dataTransfer.effectAllowed) ? 'move' : 'copy'
+    // (webContents.startDrag) allow copy/link only, so they keep the copy cursor (the badge says move).
+    // A source that allows only move (some apps' documents) moves.
+    ev.dataTransfer.dropEffect = effect
+    const move = dropMoves(ev)
     const i = dropIndex(ev.target)
     if (i !== dropRow) setDropRow(i)
     if (move !== dropMove) setDropMove(move)
@@ -79,7 +82,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     // Files without a path are virtual (Outlook attachments): saved from their content.
     const { paths, virtual } = splitDrop(Array.from(ev.dataTransfer.files), (f) => window.pc.pathForFile(f))
     const i = dropIndex(ev.target)
-    store.dropFiles(side, paths, i >= 0 ? p.entries[i].n : undefined, ev.shiftKey, virtual)
+    store.dropFiles(side, paths, i >= 0 ? p.entries[i].n : undefined, dropMoves(ev), virtual)
   }
 
   useLayoutEffect(() => {
@@ -379,9 +382,9 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   )
 }
 
-/** Whether a drag's source allows a move (Explorer: copyMove/all; Electron's file drag: copyLink). */
-function allowsMove(effectAllowed: string): boolean {
-  return effectAllowed === 'all' || effectAllowed === 'uninitialized' || /move/i.test(effectAllowed)
+/** Whether a drop on a panel moves: Shift held, or a source that allows nothing but a move. */
+function dropMoves(ev: React.DragEvent): boolean {
+  return ev.shiftKey || dropEffectFor(ev.dataTransfer.effectAllowed, 'copy') === 'move'
 }
 
 /** Filter: number of shown items; search: whether the text matches anything. */
