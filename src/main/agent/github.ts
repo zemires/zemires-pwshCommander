@@ -8,7 +8,7 @@ import type { Fetch } from './providers/types'
 import type { SecretStore } from './secrets'
 
 /** Client ID of the GitHub App used for sign-in ('' = this build has none: tokens are stored by hand). */
-export const GITHUB_CLIENT_ID = ''
+export const GITHUB_CLIENT_ID = 'Iv23lic0Zi4r4x0v7508'
 
 export interface GithubEndpoints {
   /** github.com: the device code and token requests, and the page where the user enters the code. */
