@@ -1,13 +1,15 @@
 ; electron-builder's NSIS include (electron-builder.yml `nsis.include`).
-; pwshCommander hosts PowerShell 7 (pwsh.exe on PATH, 7.4 or later: the bridge targets .NET 8 and
-; System.Management.Automation 7.4). The installer checks for it at start; when it is missing or too old,
+; pwshCommander hosts PowerShell 7 (pwsh.exe on PATH, 7.4.6 or later: the bridge targets .NET 8 and is
+; compiled against System.Management.Automation 7.4.x, whose reference assembly has version 7.4.6.500; an
+; older pwsh provides an older one, which .NET refuses to bind the bridge to). Keep PWSH_MIN_VERSION in step with the
+; csproj's package. The installer checks for it at start; when it is missing or too old,
 ; a page before the others says so, with the download link and the winget command. Installing goes on
 ; either way: the app works once PowerShell is installed. Silent runs (the automatic updater) show nothing.
 
 !ifndef BUILD_UNINSTALLER
   !include WordFunc.nsh
 
-  !define PWSH_MIN_VERSION "7.4.0"
+  !define PWSH_MIN_VERSION "7.4.6"
   !define PWSH_URL "https://aka.ms/powershell"
   !define PWSH_WINGET "winget install --id Microsoft.PowerShell --source winget"
 

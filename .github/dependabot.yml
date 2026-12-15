@@ -23,7 +23,8 @@ updates:
     open-pull-requests-limit: 3
     ignore:
       # Compile-time references only (ExcludeAssets=runtime): the hosting pwsh provides them.
-      # They must stay at the oldest supported PowerShell 7.4 / .NET 8 line.
+      # They must stay at the oldest supported PowerShell 7.4 / .NET 8 line. A patch bump can raise the
+      # reference assembly's version (7.4.22 has 7.4.6.500): keep installer.nsh's PWSH_MIN_VERSION in step.
       - dependency-name: System.Management.Automation
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: System.Drawing.Common
