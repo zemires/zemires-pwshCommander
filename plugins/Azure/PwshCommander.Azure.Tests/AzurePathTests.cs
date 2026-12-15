@@ -41,6 +41,18 @@ public class AzurePathTests
         var id = "1234abcd-0000-0000-0000-000000000000";
         Assert.Equal("Prod", AzureNames.SubscriptionFolder("Prod", id, false));
         Assert.Equal("Prod (1234abcd)", AzureNames.SubscriptionFolder("Prod", id, true));
-        Assert.Equal("a/b (1234abcd)", AzureNames.SubscriptionFolder("a/b", id, false));
+        Assert.Equal("a_b (1234abcd)", AzureNames.SubscriptionFolder("a/b", id, false));
+        Assert.Equal("a_b_c_d (1234abcd)", AzureNames.SubscriptionFolder(@"a\b:c/d", id, false));
+        Assert.Equal("a*b (1234abcd)", AzureNames.SubscriptionFolder("a*b", id, false));
+        Assert.Equal(id, AzureNames.SubscriptionFolder("", id, false));
+        // Every folder name parses back as one segment.
+        Assert.Equal(AzureLevel.Subscription, AzurePath.Parse(@"t\" + AzureNames.SubscriptionFolder(@"x/y\z:", id, false)).Level);
+    }
+
+    [Fact]
+    public void PathSafeNames()
+    {
+        Assert.Equal("contoso.com", AzureNames.PathSafe("contoso.com"));
+        Assert.Equal("a_b_c_d", AzureNames.PathSafe(@"a/b\c:d"));
     }
 }

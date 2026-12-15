@@ -168,6 +168,9 @@ script (the terminal session, every listing runspace, the administrator helper).
   after a reload, and the module is unloaded, so enabling it again creates the drive afresh.
 - .NET cannot unload the assembly itself: a rebuilt DLL takes effect in a new session, as for `Assemblies`.
 - `Test-PcPlugin` lists the providers a plugin's modules bring in `Providers`.
+- The drives of a provider a loaded plugin's `Modules` bring are in the drive menu (Alt+F1/F2), and a folder of it
+  that lists no items but has errors fails with the first error (shown in the panel) instead of looking empty. This
+  needs the `Modules` entry to name the DLL itself, not a `.psd1` that wraps it.
 
 ## API reference (ApiVersion 1)
 

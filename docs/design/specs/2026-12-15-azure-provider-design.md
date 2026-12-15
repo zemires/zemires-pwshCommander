@@ -169,8 +169,9 @@ a query), "Sign in to Azure…"; `Add-PcHotlistItem 'Azure' 'Azure:\' -Icon clou
 **Path model** (`AzurePath`): parse `tenant\subscription\account\container\blob…` into a level
 (Root, Tenant, Subscription, Account, Container, Folder/Blob). Names shown:
 - tenant: its `defaultDomain` (unique, path-safe; the display name is a column),
-- subscription: its display name; duplicates in one tenant, or names with `\` `/` `:` `*` `?`, get
-  ` (<first 8 of the id>)`,
+- subscription: its display name made path-safe (`\` `/` `:` become `_`, so the folder is one path segment);
+  duplicates in one tenant, and names that were changed or have `*` `?`, get ` (<first 8 of the id>)`; a tenant's
+  default domain gets the same path-safe treatment,
 - account, container: their names; blob path segments as stored.
 Name → id lookups are cached and rebuilt by each listing of that level.
 

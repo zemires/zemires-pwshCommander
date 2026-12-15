@@ -62,6 +62,19 @@ public static class AzureNames
 
     public static bool IsSafe(string name) => name.IndexOfAny(Unsafe) < 0;
 
-    public static string SubscriptionFolder(string displayName, string id, bool duplicate) =>
-        duplicate || !IsSafe(displayName) ? $"{displayName} ({(id.Length > 8 ? id[..8] : id)})" : displayName;
+    static readonly char[] Separators = { '\\', '/', ':' };
+
+    /// <summary>A label taken from a display name as one path segment: <c>\</c>, <c>/</c> and <c>:</c> become <c>_</c>.</summary>
+    public static string PathSafe(string name) =>
+        name.IndexOfAny(Separators) < 0 ? name : string.Concat(name.Select(c => Array.IndexOf(Separators, c) >= 0 ? '_' : c));
+
+    /// <summary>A subscription's folder: its display name made path-safe, with <c> (&lt;first 8 of the id&gt;)</c>
+    /// when that changed it, when it has <c>*</c> or <c>?</c>, or when another subscription of the tenant has the same
+    /// name. No name at all: the id.</summary>
+    public static string SubscriptionFolder(string displayName, string id, bool duplicate)
+    {
+        if (string.IsNullOrEmpty(displayName)) return id;
+        var safe = PathSafe(displayName);
+        return duplicate || !IsSafe(displayName) ? $"{safe} ({(id.Length > 8 ? id[..8] : id)})" : safe;
+    }
 }

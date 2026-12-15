@@ -3265,6 +3265,15 @@ describe('azure', () => {
     expect((await s.request('list', { path: c1 })).items.length).toBeGreaterThan(0)
   }, 30000)
 
+  it('gets a new token after a 401 and lists', async () => {
+    const before = fake.state.requests.length
+    fake.state.unauthorizedOnce()
+    expect(names(await s.request('list', { path: `${acct}\\many` })).length).toBe(5)
+    // The refused request (the first after unauthorizedOnce) was sent again.
+    const [refused, retried] = fake.state.requests.slice(before, before + 2)
+    expect(retried).toEqual(refused)
+  }, 30000)
+
   it('shows the format view of Azure items', async () => {
     const l = await s.request('list', { path: c1, format: true })
     expect(l.format?.columns.map((c) => c.label)).toEqual(['Name', 'Kind', 'Length', 'LastWriteTime', 'Location', 'Sku', 'AccessTier', 'ContentType'])

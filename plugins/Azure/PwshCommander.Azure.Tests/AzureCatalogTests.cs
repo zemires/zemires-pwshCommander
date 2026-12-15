@@ -84,10 +84,21 @@ public class AzureCatalogTests
                        "{\"subscriptionId\":\"cccccccc-3333\",\"displayName\":\"Prod\"},{\"subscriptionId\":\"dddddddd-4444\",\"displayName\":\"A/B\"}]}",
         };
         var names = w.Catalog.List(AzurePath.Parse("contoso.com"), default).Select(i => i.Name).ToList();
-        Assert.Equal(new[] { "Dev (aaaaaaaa)", "dev (bbbbbbbb)", "Prod", "A/B (dddddddd)" }, names);
+        Assert.Equal(new[] { "Dev (aaaaaaaa)", "dev (bbbbbbbb)", "Prod", "A_B (dddddddd)" }, names);
         // The folder name resolves back to its subscription.
         var (_, sub) = w.Catalog.ResolveSubscription(AzurePath.Parse(@"contoso.com\dev (bbbbbbbb)"), default);
         Assert.Equal("bbbbbbbb-2222", sub.Id);
+    }
+
+    [Fact]
+    public void SubscriptionWithSeparatorsInItsNameCanBeEntered()
+    {
+        var w = new World { SubsJson = "{\"value\":[{\"subscriptionId\":\"dddddddd-4444\",\"displayName\":\"A/B\\\\C:D\"}]}" };
+        var folder = w.Catalog.List(AzurePath.Parse("contoso.com"), default).Single().Name;
+        Assert.Equal("A_B_C_D (dddddddd)", folder);
+        var (_, sub) = w.Catalog.ResolveSubscription(AzurePath.Parse(@"contoso.com\" + folder), default);
+        Assert.Equal("dddddddd-4444", sub.Id);
+        Assert.Equal(new[] { "acct" }, w.Catalog.List(AzurePath.Parse(@"contoso.com\" + folder), default).Select(i => i.Name));
     }
 
     [Fact]

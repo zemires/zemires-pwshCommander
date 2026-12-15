@@ -35,7 +35,7 @@ internal sealed class Lister : IDisposable
         # A content store's folder (API 1.2), or one of a provider a plugin's module brings, the same way: its
         # provider's message, rather than an empty folder.
         $content = [PwshCommander.Bridge.PcContentStores]::TryGet($r.Provider.Name, [ref]$null)
-        if (($content -or [PwshCommander.Bridge.Plugins]::BringsProvider($r.Provider)) -and $items.Count -eq 0 -and $gciErr.Count -gt 0) { throw $gciErr[0] }
+        if ($items.Count -eq 0 -and $gciErr.Count -gt 0 -and ($content -or [PwshCommander.Bridge.Plugins]::BringsProvider($r.Provider))) { throw $gciErr[0] }
         [pscustomobject]@{
             Content  = $content
             Path     = $path

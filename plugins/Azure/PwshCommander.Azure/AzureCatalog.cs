@@ -56,7 +56,8 @@ public sealed class AzureCatalog
     static StringComparison Comparison(AzureLevel childLevel) =>
         childLevel == AzureLevel.Blob ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
-    public static string TenantFolder(TenantInfo t) => string.IsNullOrEmpty(t.DefaultDomain) ? t.Id : t.DefaultDomain;
+    /// <summary>A tenant's folder: its default domain (made path-safe, though domains are), else its id.</summary>
+    public static string TenantFolder(TenantInfo t) => string.IsNullOrEmpty(t.DefaultDomain) ? t.Id : AzureNames.PathSafe(t.DefaultDomain);
 
     // ---- listings
 
