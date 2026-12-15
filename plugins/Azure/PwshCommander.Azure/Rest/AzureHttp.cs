@@ -1,0 +1,80 @@
+using System.Net.Http.Headers;
+using PwshCommander.Azure.Auth;
+
+namespace PwshCommander.Azure.Rest;
+
+/// <summary>The one place requests leave from: bearer token per (tenant, resource), the pinned storage API version,
+/// 30 s per request, one retry after a 401 (with a new token), and every failure as an
+/// <see cref="AzureRequestException"/>. A sign-in problem passes through as <see cref="AzureSignInException"/>.
+/// One <see cref="HttpClient"/> per process, redirects off.</summary>
+public sealed class AzureHttp
+{
+    public const string ManagementResource = "https://management.azure.com/";
+    public const string StorageResource = "https://storage.azure.com/";
+    public const string StorageVersion = "2025-01-05";
+    public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
+    static readonly Lazy<AzureHttp> shared = new(() =>
+        new AzureHttp(new SocketsHttpHandler { AllowAutoRedirect = false }, TokenBroker.Shared));
+
+    public static AzureHttp Shared => shared.Value;
+
+    readonly HttpClient client;
+    readonly TokenBroker tokens;
+
+    public AzureHttp(HttpMessageHandler handler, TokenBroker tokens)
+    {
+        client = new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+        this.tokens = tokens;
+    }
+
+    /// <summary>A token for a header that needs one besides the request's own (copy source).</summary>
+    internal string Token(string? tenantId, string resource, CancellationToken ct) => tokens.GetToken(tenantId, resource, ct);
+
+    /// <summary>Sends the request <paramref name="make"/> builds (called again for the retry, so a body must be
+    /// re-created from something seekable). Returns a successful response; the caller disposes it. With
+    /// <see cref="HttpCompletionOption.ResponseHeadersRead"/> the 30 s cover getting the headers only.</summary>
+    public HttpResponseMessage Send(Func<HttpRequestMessage> make, string? tenantId, string resource, CancellationToken ct,
+        HttpCompletionOption opt = HttpCompletionOption.ResponseContentRead)
+    {
+        var storage = string.Equals(resource, StorageResource, StringComparison.OrdinalIgnoreCase);
+        for (var attempt = 0; ; attempt++)
+        {
+            var token = tokens.GetToken(tenantId, resource, ct);
+            using var request = make();
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (storage) request.Headers.TryAddWithoutValidation("x-ms-version", StorageVersion);
+            else request.Headers.Accept.ParseAdd("application/json");
+            var method = request.Method.Method;
+            var uri = request.RequestUri ?? new Uri("about:blank");
+
+            HttpResponseMessage response;
+            using (var cts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                cts.CancelAfter(RequestTimeout);
+                try
+                {
+                    response = client.SendAsync(request, opt, cts.Token).GetAwaiter().GetResult();
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new AzureRequestException(0, "Timeout",
+                        $"Timeout: Azure did not answer within {(int)RequestTimeout.TotalSeconds} seconds ({method} {AzureRequestException.WithoutQuery(uri)}).");
+                }
+                catch (HttpRequestException ex)
+                {
+                    throw new AzureRequestException(0, "ConnectionFailed",
+                        AzureRequestException.Sanitize($"ConnectionFailed: could not reach Azure ({method} {AzureRequestException.WithoutQuery(uri)}): {ex.Message}"));
+                }
+                if (response.IsSuccessStatusCode) return response;
+                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized && attempt == 0)
+                {
+                    response.Dispose();
+                    tokens.Invalidate(tenantId, resource);
+                    continue;
+                }
+                throw AzureRequestException.From(response, method, uri, cts.Token);
+            }
+        }
+    }
+}

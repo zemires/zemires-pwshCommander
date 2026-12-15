@@ -1,0 +1,256 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Xml.Linq;
+
+namespace PwshCommander.Azure.Rest;
+
+/// <summary>The Blob service REST API of one storage account (Azure AD bearer tokens). Every call takes the account
+/// (its endpoint comes from ARM) and the tenant whose token is used. Streams given to the put calls must be seekable:
+/// a request is built again for the retry after a 401, so the body is read again from where it started, and must hold
+/// exactly the stated length from there. The caller's stream is never disposed.</summary>
+public sealed class BlobClient
+{
+    readonly AzureHttp http;
+    readonly bool testMode;
+
+    public BlobClient(AzureHttp? http = null, bool? testMode = null)
+    {
+        this.http = http ?? AzureHttp.Shared;
+        this.testMode = testMode ?? Endpoints.TestMode;
+    }
+
+    // ---- URLs
+
+    /// <summary>The URL of a container (no query).</summary>
+    public static Uri ContainerUrl(AccountInfo acct, string container) =>
+        new($"{Root(acct)}/{Uri.EscapeDataString(container)}");
+
+    /// <summary>The URL of a blob (no query): each segment escaped, the slashes between them kept.</summary>
+    public static Uri BlobUrl(AccountInfo acct, string container, string blob) =>
+        new($"{Root(acct)}/{Uri.EscapeDataString(container)}/{string.Join('/', blob.Split('/').Select(Uri.EscapeDataString))}");
+
+    static string Root(AccountInfo acct) => acct.BlobEndpoint.AbsoluteUri.TrimEnd('/');
+
+    static Uri WithQuery(Uri url, params (string key, string? value)[] query)
+    {
+        var parts = query.Where(q => q.value != null).Select(q => $"{q.key}={Uri.EscapeDataString(q.value!)}").ToList();
+        return parts.Count == 0 ? url : new Uri($"{url.AbsoluteUri}?{string.Join('&', parts)}");
+    }
+
+    Uri Service(AccountInfo acct)
+    {
+        if (!ArmClient.EndpointAllowed(acct.BlobEndpoint, testMode))
+            throw new AzureRequestException(0, "InsecureEndpoint", $"InsecureEndpoint: the blob endpoint of {acct.Name} is not https.");
+        return new Uri(Root(acct) + "/");
+    }
+
+    Uri Container(AccountInfo acct, string container) { Service(acct); return ContainerUrl(acct, container); }
+
+    Uri Blob(AccountInfo acct, string container, string blob) { Service(acct); return BlobUrl(acct, container, blob); }
+
+    HttpResponseMessage Send(Func<HttpRequestMessage> make, string tenantId, CancellationToken ct,
+        HttpCompletionOption opt = HttpCompletionOption.ResponseContentRead) =>
+        http.Send(make, tenantId, AzureHttp.StorageResource, ct, opt);
+
+    HttpResponseMessage Send(HttpMethod method, Uri url, string tenantId, CancellationToken ct) =>
+        Send(() => new HttpRequestMessage(method, url), tenantId, ct);
+
+    // ---- listings
+
+    /// <summary>Every container of the account (all pages, read as the caller enumerates).</summary>
+    public IEnumerable<ContainerInfo> ListContainers(AccountInfo acct, string tenantId, CancellationToken ct = default)
+    {
+        var service = Service(acct);
+        string? marker = null;
+        do
+        {
+            var url = WithQuery(service, ("comp", "list"), ("marker", marker));
+            ContainerPage page;
+            using (var r = Send(HttpMethod.Get, url, tenantId, ct))
+            using (var s = r.Content.ReadAsStream(ct))
+                page = BlobXml.ParseContainers(s);
+            foreach (var c in page.Containers) yield return c;
+            marker = page.NextMarker;
+        } while (marker != null);
+    }
+
+    /// <summary>One page after the other of a listing (prefixes = folders, blobs, with metadata so directory markers
+    /// show). <paramref name="marker"/> resumes after an earlier page.</summary>
+    public IEnumerable<BlobPage> ListBlobs(AccountInfo acct, string tenantId, string container, string prefix,
+        string? delimiter = "/", string? marker = null, CancellationToken ct = default)
+    {
+        var baseUrl = Container(acct, container);
+        do
+        {
+            var url = WithQuery(baseUrl, ("restype", "container"), ("comp", "list"),
+                ("prefix", string.IsNullOrEmpty(prefix) ? null : prefix), ("delimiter", string.IsNullOrEmpty(delimiter) ? null : delimiter),
+                ("marker", marker), ("include", "metadata"));
+            BlobPage page;
+            using (var r = Send(HttpMethod.Get, url, tenantId, ct))
+            using (var s = r.Content.ReadAsStream(ct))
+                page = BlobXml.ParseBlobs(s);
+            yield return page;
+            marker = page.NextMarker;
+        } while (marker != null);
+    }
+
+    // ---- one blob
+
+    /// <summary>The blob's properties, or null when there is no such blob (or container).</summary>
+    public BlobInfo? GetProperties(AccountInfo acct, string tenantId, string container, string blob, CancellationToken ct = default)
+    {
+        var url = Blob(acct, container, blob);
+        try
+        {
+            using var r = Send(HttpMethod.Head, url, tenantId, ct);
+            var h = r.Content.Headers;
+            var folder = r.Headers.TryGetValues("x-ms-meta-hdi_isfolder", out var m) && m.Any(v => v.Equals("true", StringComparison.OrdinalIgnoreCase));
+            return new BlobInfo(blob, h.ContentLength ?? 0, h.LastModified?.UtcDateTime ?? default, h.ContentType?.ToString(),
+                Header(r, "x-ms-access-tier"), Header(r, "x-ms-blob-type") ?? "BlockBlob", r.Headers.ETag?.Tag ?? "", folder);
+        }
+        catch (AzureRequestException e) when (e.Status == 404) { return null; }
+    }
+
+    /// <summary>The bytes [offset, offset + count) as a stream; disposing it ends the response. The 30 s cover the
+    /// headers; a read that drops later throws from the stream (the caller retries the range).</summary>
+    public Stream OpenRange(AccountInfo acct, string tenantId, string container, string blob, long offset, long count, CancellationToken ct = default)
+    {
+        var url = Blob(acct, container, blob);
+        var response = Send(() =>
+        {
+            var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Range = new RangeHeaderValue(offset, offset + count - 1);
+            return req;
+        }, tenantId, ct, HttpCompletionOption.ResponseHeadersRead);
+        try { return new ResponseStream(response, response.Content.ReadAsStream(ct)); }
+        catch { response.Dispose(); throw; }
+    }
+
+    /// <summary>Put Blob: the whole blob in one request (up to 8 MiB; larger goes through blocks).</summary>
+    public void PutBlob(AccountInfo acct, string tenantId, string container, string blob, Stream content, long length,
+        string contentType, IDictionary<string, string>? metadata = null, CancellationToken ct = default)
+    {
+        var url = Blob(acct, container, blob);
+        var start = Start(content);
+        using var _ = Send(() =>
+        {
+            var req = new HttpRequestMessage(HttpMethod.Put, url) { Content = Body(content, start, length) };
+            req.Headers.TryAddWithoutValidation("x-ms-blob-type", "BlockBlob");
+            req.Headers.TryAddWithoutValidation("x-ms-blob-content-type", string.IsNullOrEmpty(contentType) ? "application/octet-stream" : contentType);
+            if (metadata != null)
+                foreach (var (k, v) in metadata) req.Headers.TryAddWithoutValidation("x-ms-meta-" + k, v);
+            return req;
+        }, tenantId, ct);
+    }
+
+    /// <summary>Put Block: one block of a blob not yet committed. All ids of a blob must have the same length.</summary>
+    public void PutBlock(AccountInfo acct, string tenantId, string container, string blob, string blockId, Stream content,
+        int length, CancellationToken ct = default)
+    {
+        var url = WithQuery(Blob(acct, container, blob), ("comp", "block"), ("blockid", blockId));
+        var start = Start(content);
+        using var _ = Send(() => new HttpRequestMessage(HttpMethod.Put, url) { Content = Body(content, start, length) }, tenantId, ct);
+    }
+
+    /// <summary>Put Block List: commits the blocks, in this order.</summary>
+    public void PutBlockList(AccountInfo acct, string tenantId, string container, string blob, IReadOnlyList<string> ids,
+        string contentType, CancellationToken ct = default)
+    {
+        var url = WithQuery(Blob(acct, container, blob), ("comp", "blocklist"));
+        var xml = new XDocument(new XElement("BlockList", ids.Select(id => new XElement("Latest", id)))).ToString(SaveOptions.DisableFormatting);
+        var bytes = Encoding.UTF8.GetBytes(xml);
+        using var _ = Send(() =>
+        {
+            var req = new HttpRequestMessage(HttpMethod.Put, url) { Content = new ByteArrayContent(bytes) };
+            req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml");
+            req.Headers.TryAddWithoutValidation("x-ms-blob-content-type", string.IsNullOrEmpty(contentType) ? "application/octet-stream" : contentType);
+            return req;
+        }, tenantId, ct);
+    }
+
+    public void DeleteBlob(AccountInfo acct, string tenantId, string container, string blob, CancellationToken ct = default)
+    {
+        using var _ = Send(HttpMethod.Delete, Blob(acct, container, blob), tenantId, ct);
+    }
+
+    public void CreateContainer(AccountInfo acct, string tenantId, string container, CancellationToken ct = default)
+    {
+        var url = WithQuery(Container(acct, container), ("restype", "container"));
+        using var _ = Send(() => new HttpRequestMessage(HttpMethod.Put, url) { Content = new ByteArrayContent([]) }, tenantId, ct);
+    }
+
+    public void DeleteContainer(AccountInfo acct, string tenantId, string container, CancellationToken ct = default)
+    {
+        var url = WithQuery(Container(acct, container), ("restype", "container"));
+        using var _ = Send(HttpMethod.Delete, url, tenantId, ct);
+    }
+
+    /// <summary>Put Blob From URL: the service reads <paramref name="source"/> (a blob of any account the token of
+    /// <paramref name="sourceTenant"/> may read) and writes the blob; nothing passes through this machine.</summary>
+    public void CopyFromUrl(AccountInfo acct, string tenantId, string container, string blob, Uri source, string? sourceTenant,
+        CancellationToken ct = default)
+    {
+        var url = Blob(acct, container, blob);
+        var from = AzureRequestException.WithoutQuery(source);
+        using var _ = Send(() =>
+        {
+            var req = new HttpRequestMessage(HttpMethod.Put, url) { Content = new ByteArrayContent([]) };
+            req.Headers.TryAddWithoutValidation("x-ms-blob-type", "BlockBlob");
+            req.Headers.TryAddWithoutValidation("x-ms-copy-source", from);
+            req.Headers.TryAddWithoutValidation("x-ms-copy-source-authorization",
+                "Bearer " + http.Token(sourceTenant ?? tenantId, AzureHttp.StorageResource, ct));
+            return req;
+        }, tenantId, ct);
+    }
+
+    // ---- helpers
+
+    static string? Header(HttpResponseMessage r, string name) =>
+        r.Headers.TryGetValues(name, out var v) ? v.FirstOrDefault() : null;
+
+    static long Start(Stream s)
+    {
+        if (!s.CanSeek) throw new ArgumentException("The content stream must be seekable (a request may be sent again).", nameof(s));
+        return s.Position;
+    }
+
+    static HttpContent Body(Stream s, long start, long length)
+    {
+        s.Position = start;
+        var c = new BorrowedContent(s);
+        c.Headers.ContentLength = length;
+        c.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        return c;
+    }
+
+    /// <summary>A stream body that leaves the caller's stream open when the request is disposed.</summary>
+    sealed class BorrowedContent(Stream stream) : StreamContent(stream)
+    {
+        protected override void Dispose(bool disposing) { }
+    }
+
+    /// <summary>The response body; disposing it disposes the response too.</summary>
+    sealed class ResponseStream(HttpResponseMessage response, Stream inner) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override int Read(Span<byte> buffer) => inner.Read(buffer);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => inner.ReadAsync(buffer, ct);
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { inner.Dispose(); response.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+}
