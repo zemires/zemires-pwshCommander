@@ -3062,6 +3062,16 @@ describe('content stores', () => {
     expect(msg).toContain('Cannot copy a folder into itself')
   }, 20000)
 
+  it('refuses a case-only move within a case-insensitive store instead of losing the item', async () => {
+    const folder = await evaluate("Move-PcItem -LiteralPath Mem:\\docs -Destination Mem:\\DOCS -ErrorAction SilentlyContinue -ErrorVariable e; $e[0].Exception.Message")
+    expect(folder).toContain('Cannot move a folder into itself')
+    expect(await evaluate(`${mem}::Exists('docs\\a.txt')`)).toBe('True')
+    expect(await evaluate(`${mem}::Exists('docs\\docs')`)).toBe('False')
+    const file = await evaluate("Move-PcItem -LiteralPath Mem:\\hello.txt -Destination Mem:\\HELLO.txt -Force -ErrorAction SilentlyContinue -ErrorVariable e; $e[0].Exception.Message")
+    expect(file).toContain('Source and destination are the same')
+    expect(await memText('hello.txt')).toBe('Hi')
+  }, 20000)
+
   it('still refuses providers without a store', async () => {
     const msg = await evaluate("Copy-PcItem -LiteralPath Env:\\PATH -Destination Mem:\\ -ErrorAction SilentlyContinue -ErrorVariable e; $e[0].Exception.Message")
     expect(msg).toContain('works on files and folders')

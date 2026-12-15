@@ -11,8 +11,18 @@ internal sealed record StorePath(IPcContentStore Store, string Provider, string 
 {
     public bool IsFileSystem => Store is FileSystemStore;
 
-    /// <summary>The file system ignores case; other stores (blob names…) do not.</summary>
-    private StringComparison Comparison => IsFileSystem ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    /// <summary>
+    /// The safety checks (same item, folder into itself) ignore case in every store: a store cannot say whether it
+    /// does, and refusing a case-sensitive store's distinct names is harmless, while missing a case-insensitive
+    /// store's same item would copy it onto itself and then delete it.
+    /// </summary>
+    private const StringComparison Comparison = StringComparison.OrdinalIgnoreCase;
+
+    /// <summary>
+    /// Both paths in the same store, by provider name: a store registered again between resolving the paths and
+    /// copying is still the same store.
+    /// </summary>
+    public bool SameStore(StorePath other) => string.Equals(Provider, other.Provider, StringComparison.OrdinalIgnoreCase);
 
     private string Trimmed => Path.TrimEnd('\\');
 
@@ -36,11 +46,11 @@ internal sealed record StorePath(IPcContentStore Store, string Provider, string 
         }
     }
 
-    public bool SameAs(StorePath other) => ReferenceEquals(Store, other.Store) && string.Equals(Trimmed, other.Trimmed, Comparison);
+    public bool SameAs(StorePath other) => SameStore(other) && string.Equals(Trimmed, other.Trimmed, Comparison);
 
     /// <summary>Below <paramref name="folder"/> in the same store.</summary>
     public bool Inside(StorePath folder) =>
-        ReferenceEquals(Store, folder.Store) && (folder.Trimmed.Length == 0 ? Trimmed.Length > 0 : Trimmed.StartsWith(folder.Trimmed + "\\", Comparison));
+        SameStore(folder) && (folder.Trimmed.Length == 0 ? Trimmed.Length > 0 : Trimmed.StartsWith(folder.Trimmed + "\\", Comparison));
 
     private static string Join(string parent, string name) => parent.Length == 0 ? name : parent.TrimEnd('\\') + "\\" + name;
 }
@@ -245,7 +255,7 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
     private void CopyFile(Work w, bool existed)
     {
         var start = _done;
-        if (ReferenceEquals(w.Src.Store, w.Dst.Store) && w.Src.Store.TryCopyWithin(w.Src.Path, w.Dst.Path, Ct))
+        if (w.Src.SameStore(w.Dst) && w.Src.Store.TryCopyWithin(w.Src.Path, w.Dst.Path, Ct))
         {
             _done = start + w.Size;
             return;
