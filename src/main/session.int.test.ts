@@ -159,17 +159,38 @@ describe('PwshSession + bridge', () => {
   }, 20000)
 
   it('redraws the prompt after a silent request when PSReadLine’s prompt row lies below the buffer', async () => {
+    // Fails within the test's time with what the terminal shows, so a hang on CI says where it stopped.
+    const within = async <T,>(what: string, p: Promise<T>, ms = 8000): Promise<T> => {
+      const start = out.length
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        return await Promise.race([
+          p,
+          new Promise<never>((_, rej) => {
+            timer = setTimeout(() => rej(new Error(`${what}: no reply in ${ms} ms; terminal since:\n${JSON.stringify(out.slice(start).slice(-3000))}`)), ms)
+          }),
+        ])
+      } finally {
+        clearTimeout(timer)
+      }
+    }
     // As after the terminal got shorter before PSReadLine noticed: InvokePrompt() would throw.
-    await s.request('run', {
-      kind: 'silent',
-      script:
-        "$t = [Microsoft.PowerShell.PSConsoleReadLine]; $f = [Reflection.BindingFlags]'NonPublic,Static,Instance'; " +
-        '$rl = $t.GetField(\'_singleton\', $f).GetValue($null); $t.GetField(\'_initialY\', $f).SetValue($rl, [Console]::BufferHeight + 3)',
-    })
-    const r = await s.request('run', {
-      kind: 'typed',
-      script: "if ($Error | Where-Object { \"$_\" -match 'InvokePrompt' }) { throw 'InvokePrompt failed' }",
-    })
+    await within(
+      'the silent request',
+      s.request('run', {
+        kind: 'silent',
+        script:
+          "$t = [Microsoft.PowerShell.PSConsoleReadLine]; $f = [Reflection.BindingFlags]'NonPublic,Static,Instance'; " +
+          '$rl = $t.GetField(\'_singleton\', $f).GetValue($null); $t.GetField(\'_initialY\', $f).SetValue($rl, [Console]::BufferHeight + 3)',
+      }),
+    )
+    const r = await within(
+      'the typed request after it',
+      s.request('run', {
+        kind: 'typed',
+        script: "if ($Error | Where-Object { \"$_\" -match 'InvokePrompt' }) { throw 'InvokePrompt failed' }",
+      }),
+    )
     expect(r?.success).toBe(true)
   }, 20000)
 
