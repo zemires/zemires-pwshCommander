@@ -515,6 +515,66 @@ Added in API 1.1: a plugin that uses it sets `ApiVersion = '1.1'` and `MinAppVer
 - An entry with the title of an existing one replaces it in place; `-Before`/`-After` place it next to another one by
   title. `Remove-PcHotlistItem` drops entries by title and `Clear-PcKeys -Hotlist` drops them all.
 
+### Content stores (API 1.2): `IPcContentStore`
+
+Added in API 1.2: a plugin that uses it sets `ApiVersion = '1.2'` and `MinAppVersion` to the first app that has it.
+
+A provider in a plugin's `Modules` (a `NavigationCmdletProvider`) can hand its content to the app, so its items are
+copied and moved like files. It implements `PwshCommander.Bridge.IPcContentStore` (the module compiles against
+`PwshCommander.Bridge.dll` without shipping it: the app has loaded it already) and registers it in its `Start`:
+
+```csharp
+using PwshCommander.Bridge;
+
+public sealed record PcEntry(string Name, bool IsFolder, long Length, DateTime? LastWriteUtc);   // in the bridge
+
+public interface IPcContentStore                                                                  // in the bridge
+{
+    PcEntry? Stat(string path, CancellationToken ct);              // the item, or null
+    IEnumerable<PcEntry> Children(string path, CancellationToken ct);
+    Stream OpenRead(string path, CancellationToken ct);
+    void Write(string path, Stream source, long length, DateTime? lastWriteUtc, Action<long> progress, CancellationToken ct);
+    void CreateFolder(string path, CancellationToken ct);
+    void Delete(string path, bool recurse, CancellationToken ct);
+    bool TryCopyWithin(string source, string destination, CancellationToken ct);
+    long? FolderSize(string path, CancellationToken ct);           // null: cannot tell cheaply
+}
+
+[CmdletProvider("MyStore", ProviderCapabilities.None)]
+public class MyStoreProvider : NavigationCmdletProvider
+{
+    protected override ProviderInfo Start(ProviderInfo info)
+    {
+        PcContentStores.Register("MyStore", new MyStore(), typeof(MyStoreProvider).Assembly.Location, icon: "cloud");
+        return base.Start(info);
+    }
+    // … the provider's own members (drives, items, children)
+}
+```
+
+- `PcContentStores.Register(providerName, store, modulePath, icon)` keeps one store per provider name
+  (case-insensitive) for the whole pwsh process; registering the name again replaces it, so a module imported in
+  several runspaces may register in each. `modulePath` is the module's DLL (imported again where the app needs the
+  provider elsewhere); `icon` is a toolbar icon name for the drive. `PcContentStores.TryGet`, `Names`, `ModulePaths`
+  and `Icon(providerName)` read the registry.
+- Paths are the provider's paths without the drive (`MyStore:\a\b.txt` → `a\b.txt`; the drive root, if any, stays in
+  front), with `\` between names. Every call gets the command's `CancellationToken`, cancelled when it is stopped
+  (Ctrl+C, a job's cancel).
+- `Write` gets a stream of known length and reports the bytes written so far (`progress`, from any thread); the
+  target may exist when the user chose to overwrite it. A `Write` that throws leaves the target as the store left
+  it, and the app removes it if it did not exist before. `lastWriteUtc`, when known, is the source's time.
+- `CreateFolder` may do nothing in a store without empty folders (blob prefixes, say): a copy then creates the
+  folder's files as usual.
+- `TryCopyWithin` copies one file inside the store without the bytes passing through pwsh (a server-side copy);
+  return false to have the app stream it instead.
+- The methods run on the pipeline thread of the command that uses them, in any runspace of the process (the
+  terminal, the listing runspaces, thread jobs): keep the store's state thread-safe.
+
+What the app then offers: `Copy-PcItem` and `Move-PcItem` take the provider's paths on either side, to and from disk
+and within the store, with the same rules as between folders (an existing folder receives the items, one item gets a
+new name, several make a folder; existing files are asked about, `-Force` overwrites; progress follows the bytes; a
+move deletes from the source only what was copied).
+
 ### Checking a plugin: `Test-PcPlugin`
 
 ```powershell

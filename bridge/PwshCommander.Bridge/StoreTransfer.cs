@@ -1,0 +1,272 @@
+using System.Management.Automation;
+
+namespace PwshCommander.Bridge;
+
+/// <summary>
+/// A path in a content store: the store, its provider's name, the store path (a full path for the file system, a
+/// provider path without the drive otherwise) and the path as errors and overwrite questions show it
+/// (<c>Mem:\in\a.txt</c>, or the file-system path).
+/// </summary>
+internal sealed record StorePath(IPcContentStore Store, string Provider, string Path, string Display)
+{
+    public bool IsFileSystem => Store is FileSystemStore;
+
+    /// <summary>The file system ignores case; other stores (blob names…) do not.</summary>
+    private StringComparison Comparison => IsFileSystem ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private string Trimmed => Path.TrimEnd('\\');
+
+    /// <summary>The last name; '' for a drive or store root.</summary>
+    public string Name => IsFileSystem ? System.IO.Path.GetFileName(Trimmed) : Trimmed[(Trimmed.LastIndexOf('\\') + 1)..];
+
+    public StorePath Child(string name) => this with { Path = Join(Path, name), Display = Join(Display, name) };
+
+    /// <summary>The folder above, or null at a root.</summary>
+    public StorePath? Parent
+    {
+        get
+        {
+            string? parent = IsFileSystem ? System.IO.Path.GetDirectoryName(Trimmed) : Trimmed.LastIndexOf('\\') is var i and >= 0 ? Trimmed[..i] : null;
+            if (string.IsNullOrEmpty(parent)) return null;
+            var d = Display.TrimEnd('\\');
+            var j = d.LastIndexOf('\\');
+            var display = j < 0 ? d : d[..j];
+            if (display.EndsWith(':')) display += "\\";
+            return this with { Path = parent, Display = display };
+        }
+    }
+
+    public bool SameAs(StorePath other) => ReferenceEquals(Store, other.Store) && string.Equals(Trimmed, other.Trimmed, Comparison);
+
+    /// <summary>Below <paramref name="folder"/> in the same store.</summary>
+    public bool Inside(StorePath folder) =>
+        ReferenceEquals(Store, folder.Store) && (folder.Trimmed.Length == 0 ? Trimmed.Length > 0 : Trimmed.StartsWith(folder.Trimmed + "\\", Comparison));
+
+    private static string Join(string parent, string name) => parent.Length == 0 ? name : parent.TrimEnd('\\') + "\\" + name;
+}
+
+/// <summary>
+/// Copy-PcItem/Move-PcItem when a path is in a registered content store: the same tree walk, merging, overwrite
+/// questions, byte progress and stop handling as between folders on disk, over <see cref="IPcContentStore"/> on
+/// both sides (<see cref="FileSystemStore"/> for disk). Within one store each file is first offered to
+/// <see cref="IPcContentStore.TryCopyWithin"/>. A move copies, then deletes from the source what was copied.
+/// </summary>
+internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
+{
+    private sealed class Work(StorePath src, StorePath dst, bool isDir, long size, DateTime? time, bool link = false)
+    {
+        public StorePath Src { get; } = src;
+        public StorePath Dst { get; } = dst;
+        public bool IsDir { get; } = isDir;
+        public long Size { get; } = size;
+        public DateTime? Time { get; } = time;
+        /// <summary>A junction or folder link on disk: created empty, not followed.</summary>
+        public bool Link { get; } = link;
+        /// <summary>Copied (a file) or created (a folder).</summary>
+        public bool Done { get; set; }
+    }
+
+    private readonly List<Work> _work = [];
+    private readonly List<(StorePath src, int first, int count)> _roots = [];
+    private readonly int _thread = Environment.CurrentManagedThreadId;
+    private bool _move;
+    private long _total;
+    private long _done;
+
+    private CancellationToken Ct => cmdlet.Token;
+    private bool Stopping => cmdlet.Stopping;
+
+    /// <summary>Copies files and folder trees; returns the sources (store paths) copied completely.</summary>
+    public HashSet<string> Copy(List<(StorePath src, StorePath dst)> pairs)
+    {
+        Plan(pairs);
+        return Run();
+    }
+
+    /// <summary>
+    /// Moves: copies, then deletes what was copied (a source copied completely as a whole; otherwise each copied
+    /// file, and folders left empty). Skipped and failed files stay in the source, as do the folders holding them.
+    /// </summary>
+    public void Move(List<(StorePath src, StorePath dst)> pairs)
+    {
+        _move = true;
+        HashSet<string> complete;
+        OverwriteCancelledException? cancelled = null;
+        try { complete = Copy(pairs); }
+        catch (OverwriteCancelledException ex)
+        {
+            cancelled = ex;
+            complete = [];
+        }
+        foreach (var (src, first, count) in _roots)
+        {
+            if (Stopping) break;
+            if (complete.Contains(src.Path))
+            {
+                try { src.Store.Delete(src.Path, recurse: true, Ct); }
+                catch (OperationCanceledException) when (Stopping) { break; }
+                catch (Exception ex) when (ex is not PipelineStoppedException) { cmdlet.Fail(src.Display, ex); }
+            }
+            else RemoveCopied(first, count);
+        }
+        if (cancelled is not null) throw cancelled;
+    }
+
+    private void RemoveCopied(int first, int count)
+    {
+        var kept = new List<StorePath>();
+        for (var i = first + count - 1; i >= first; i--)
+        {
+            if (Stopping) return;
+            var w = _work[i];
+            if (!w.Done || (w.IsDir && kept.Any(k => k.Inside(w.Src))))
+            {
+                kept.Add(w.Src);
+                continue;
+            }
+            try { w.Src.Store.Delete(w.Src.Path, recurse: false, Ct); }
+            catch (OperationCanceledException) when (Stopping) { return; }
+            catch (Exception ex) when (ex is not PipelineStoppedException)
+            {
+                kept.Add(w.Src);
+                cmdlet.Fail(w.Src.Display, ex);
+            }
+        }
+    }
+
+    private void Plan(List<(StorePath src, StorePath dst)> pairs)
+    {
+        foreach (var (src, dst) in pairs)
+        {
+            if (Stopping) return;
+            try
+            {
+                if (src.SameAs(dst)) throw new IOException("Source and destination are the same: " + src.Display);
+                var e = src.Store.Stat(src.Path, Ct) ?? throw new ItemNotFoundException("Not found: " + src.Display);
+                if (!e.IsFolder)
+                {
+                    _roots.Add((src, _work.Count, 1));
+                    _work.Add(new Work(src, dst, false, e.Length, e.LastWriteUtc));
+                    continue;
+                }
+                if (dst.Inside(src)) throw new InvalidOperationException($"Cannot {(_move ? "move" : "copy")} a folder into itself: " + src.Display);
+                var first = _work.Count;
+                _work.Add(new Work(src, dst, true, 0, null));
+                Walk(src, dst);
+                _roots.Add((src, first, _work.Count - first));
+            }
+            catch (OperationCanceledException) when (Stopping) { return; }
+            catch (Exception ex) when (ex is not PipelineStoppedException) { cmdlet.Fail(src.Display, ex); }
+        }
+    }
+
+    private void Walk(StorePath src, StorePath dst)
+    {
+        foreach (var e in src.Store.Children(src.Path, Ct))
+        {
+            if (Stopping) return;
+            var s = src.Child(e.Name);
+            var d = dst.Child(e.Name);
+            if (e.IsFolder)
+            {
+                // Junctions and folder symlinks are not followed (loops, double counting).
+                var link = s.IsFileSystem && FileSystemStore.IsLink(s.Path);
+                _work.Add(new Work(s, d, true, 0, null, link));
+                if (!link) Walk(s, d);
+                else cmdlet.WriteWarning($"Not followed (junction or link): {s.Display}");
+            }
+            else _work.Add(new Work(s, d, false, e.Length, e.LastWriteUtc));
+            if (_work.Count % 500 == 0) cmdlet.Report($"Counting… {_work.Count} items", e.Name, 0);
+        }
+    }
+
+    private string Status() => $"{PcTransferCmdlet.Size(_done)} of {PcTransferCmdlet.Size(_total)}";
+    private int Percent() => _total == 0 ? 0 : (int)(100 * _done / _total);
+
+    private HashSet<string> Run()
+    {
+        _total = _work.Sum(w => w.Size);
+        var complete = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (root, first, count) in _roots)
+        {
+            var ok = true;
+            // Below a folder that could not be created nothing is copied (each child would fail the same way).
+            StorePath? blocked = null;
+            for (var i = first; i < first + count; i++)
+            {
+                if (Stopping) return complete;
+                var w = _work[i];
+                if (blocked is not null && w.Dst.Inside(blocked)) continue;
+                try
+                {
+                    if (w.IsDir)
+                    {
+                        var at = w.Dst.Store.Stat(w.Dst.Path, Ct);
+                        if (at is { IsFolder: false }) throw new IOException("A file of that name exists: " + w.Dst.Display);
+                        if (at is null) w.Dst.Store.CreateFolder(w.Dst.Path, Ct);
+                        if (w.Link) ok = false;
+                        else w.Done = true;
+                        continue;
+                    }
+                    cmdlet.Report(Status(), w.Src.Name, Percent());
+                    var existing = w.Dst.Store.Stat(w.Dst.Path, Ct);
+                    if (existing is { IsFolder: true }) throw new IOException("A folder of that name exists: " + w.Dst.Display);
+                    if (existing is not null)
+                    {
+                        if (w.Src.SameAs(w.Dst)) throw new IOException("Source and destination are the same file: " + w.Src.Display);
+                        if (!cmdlet.ShouldOverwrite(w.Dst.Display, Facts(w.Size, w.Time), Facts(existing.Length, existing.LastWriteUtc)))
+                        {
+                            ok = false;
+                            _done += w.Size;
+                            continue;
+                        }
+                    }
+                    CopyFile(w, existed: existing is not null);
+                    w.Done = true;
+                }
+                catch (OverwriteCancelledException) { throw; }
+                catch (OperationCanceledException) when (Stopping) { return complete; }
+                catch (Exception ex) when (ex is not PipelineStoppedException)
+                {
+                    ok = false;
+                    if (w.IsDir) blocked = w.Dst;
+                    cmdlet.Fail(w.Src.Display, ex);
+                }
+            }
+            if (ok) complete.Add(root.Path);
+        }
+        cmdlet.Report(Status(), "", 100, force: true);
+        return complete;
+    }
+
+    private static ItemFacts Facts(long size, DateTime? utc) =>
+        new(size, utc is { } t ? new DateTimeOffset(DateTime.SpecifyKind(t, DateTimeKind.Utc)) : null);
+
+    private void CopyFile(Work w, bool existed)
+    {
+        var start = _done;
+        if (ReferenceEquals(w.Src.Store, w.Dst.Store) && w.Src.Store.TryCopyWithin(w.Src.Path, w.Dst.Path, Ct))
+        {
+            _done = start + w.Size;
+            return;
+        }
+        var ok = false;
+        try
+        {
+            using var input = w.Src.Store.OpenRead(w.Src.Path, Ct);
+            w.Dst.Store.Write(w.Dst.Path, input, w.Size, w.Time, n =>
+            {
+                Interlocked.Exchange(ref _done, start + Math.Min(n, w.Size));
+                // WriteProgress only from the pipeline thread; a store may report from its own threads.
+                if (Environment.CurrentManagedThreadId == _thread) cmdlet.Report(Status(), w.Src.Name, Percent());
+            }, Ct);
+            ok = true;
+        }
+        finally
+        {
+            // A target that did not exist before goes again; an existing one stays as the store left it.
+            if (!ok && !existed) try { w.Dst.Store.Delete(w.Dst.Path, recurse: false, CancellationToken.None); } catch { /* keep the error that stopped the copy */ }
+        }
+        _done = start + w.Size;
+    }
+}

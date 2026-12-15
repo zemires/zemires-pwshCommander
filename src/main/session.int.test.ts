@@ -2,7 +2,7 @@
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -2816,15 +2816,16 @@ describe('plugins', () => {
   })
 })
 
-/** Compiles the PcMem test provider (src/main/fixtures/MemStore.cs) into <dir>/PcMem.dll with the pwsh on PATH. */
+/**
+ * Builds the PcMem test provider and content store (src/main/fixtures/PcMem, against the bridge project) and copies
+ * PcMem.dll to <dir>. The build output stays in the fixture's bin folder, so later runs are incremental.
+ */
 function buildMemStore(dir: string): string {
   mkdirSync(dir, { recursive: true })
+  const project = resolve(__dirname, 'fixtures/PcMem/PcMem.csproj')
+  execFileSync('dotnet', ['build', project, '-c', 'Release', '--nologo', '-v', 'q'], { stdio: 'pipe' })
   const out = join(dir, 'PcMem.dll')
-  const src = resolve(__dirname, 'fixtures/MemStore.cs')
-  // No -ReferencedAssemblies here: it replaces Add-Type's default references (the runtime and System.Management.Automation),
-  // and CoreLib cannot be added back by hand. Task 2 needs PwshCommander.Bridge.dll too and must find a way.
-  const script = `Add-Type -TypeDefinition (Get-Content -Raw -LiteralPath ${q(src)}) -OutputAssembly ${q(out)}`
-  execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'pipe' })
+  cpSync(resolve(__dirname, 'fixtures/PcMem/bin/Release/net8.0-windows/PcMem.dll'), out)
   return out
 }
 
@@ -2922,4 +2923,147 @@ describe('plugin modules', () => {
     await reload([])
     expect(await evaluate(probe)).toBe('yes')
   }, 40000)
+})
+
+// Content stores (API 1.2): Copy-PcItem/Move-PcItem between disk and a provider that registered an IPcContentStore
+// (the PcMem fixture, drive Mem:), and within one store.
+describe('content stores', () => {
+  let s: PwshSession
+  let root: string
+  let n = 0
+  const mem = '[PcMemTest.PcMemStore]'
+  const p = (...parts: string[]): string => join(root, 'disk', ...parts)
+  const typed = (script: string) => s.request('run', { kind: 'typed', script })
+  /** Writes files (relative path → content) below the disk folder. */
+  const files = (tree: Record<string, string>): void => {
+    for (const [rel, content] of Object.entries(tree)) {
+      mkdirSync(dirname(p(rel)), { recursive: true })
+      writeFileSync(p(rel), content)
+    }
+  }
+
+  async function evaluate(expr: string): Promise<string> {
+    const file = join(root, `eval-${++n}.txt`)
+    await s.request('run', { kind: 'silent', script: `$(${expr}) | Out-String | Set-Content -LiteralPath ${q(file)}` })
+    return readFileSync(file, 'utf8').trim()
+  }
+  const memText = (path: string): Promise<string> => evaluate(`${mem}::Text(${q(path)})`)
+
+  /** Answers each overwrite question with answer; returns the questions. */
+  async function answering<T>(answer: OverwriteAnswer, run: () => Promise<T>): Promise<{ result: T; asked: Extract<BridgeEvent, { t: 'overwrite' }>[] }> {
+    const asked: Extract<BridgeEvent, { t: 'overwrite' }>[] = []
+    const on = (e: BridgeEvent): void => {
+      if (e.t !== 'overwrite') return
+      asked.push(e)
+      void s.request('overwrite', { ask: e.ask, answer })
+    }
+    s.on('event', on)
+    try {
+      return { result: await run(), asked }
+    } finally {
+      s.off('event', on)
+    }
+  }
+
+  beforeAll(async () => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'pwshcmd-stores-')))
+    const user = join(root, 'user')
+    const plugin = join(user, 'Mem')
+    mkdirSync(plugin, { recursive: true })
+    buildMemStore(plugin)
+    writeFileSync(join(plugin, 'plugin.psd1'), "@{\r\n  Name = 'Mem'\r\n  Version = '1.0.0'\r\n  ApiVersion = '1.2'\r\n  EntryScript = 'entry.ps1'\r\n  Modules = @('PcMem.dll')\r\n}\r\n")
+    writeFileSync(join(plugin, 'entry.ps1'), '')
+    mkdirSync(join(root, 'shipped'))
+    s = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30, shippedPluginsPath: join(root, 'shipped'), pluginsPath: user })
+    const hello = waitFor(s, 'hello', 30000)
+    const plugins = waitFor(s, 'plugins', 30000)
+    await s.start()
+    await hello
+    await plugins
+  }, 120000)
+
+  afterAll(() => {
+    s?.dispose()
+    try {
+      rmSync(root, { recursive: true, force: true })
+    } catch {
+      // the fixture dll stays loaded in pwsh until it exits
+    }
+  })
+
+  it('copies a folder tree from disk into a store', async () => {
+    files({ 'tree/a.txt': 'alpha', 'tree/sub/b.txt': 'beta' })
+    await evaluate(`${mem}::Folder('in'); ${mem}::WriteDelayMs = 400`)
+    const bars: ProgressBar[] = []
+    const on = (e: BridgeEvent): void => void (e.t === 'progress' && bars.push(...e.bars))
+    s.on('event', on)
+    const r = await typed(`Copy-PcItem -LiteralPath ${q(p('tree'))} -Destination Mem:\\in`).finally(() => s.off('event', on))
+    await evaluate(`${mem}::WriteDelayMs = 0`)
+    expect(r?.success).toBe(true)
+    expect(await memText('in\\tree\\a.txt')).toBe('alpha')
+    expect(await memText('in\\tree\\sub\\b.txt')).toBe('beta')
+    expect(bars.some((b) => b.activity === 'Copying')).toBe(true)
+  }, 30000)
+
+  it('copies from a store to disk and sets the time', async () => {
+    await evaluate(`${mem}::Put('out\\t.txt', 'timed', [datetime]::new(2021, 2, 3, 4, 5, 6, [DateTimeKind]::Utc))`)
+    mkdirSync(p('out'), { recursive: true })
+    const r = await typed(`Copy-PcItem -LiteralPath Mem:\\out\\t.txt -Destination ${q(p('out'))}`)
+    expect(r?.success).toBe(true)
+    expect(readFileSync(p('out', 't.txt'), 'utf8')).toBe('timed')
+    expect(statSync(p('out', 't.txt')).mtime.toISOString()).toBe('2021-02-03T04:05:06.000Z')
+  }, 20000)
+
+  it('asks before overwriting a store file', async () => {
+    files({ 'ow/a.txt': 'newer' })
+    await evaluate(`${mem}::Put('ow\\a.txt', 'old')`)
+    const cmd = `Copy-PcItem -LiteralPath ${q(p('ow', 'a.txt'))} -Destination Mem:\\ow`
+    const skipped = await answering('skip', () => typed(cmd))
+    expect(skipped.result?.success).toBe(true)
+    expect(skipped.asked.map((e) => [e.target, e.src.size, e.dst.size])).toEqual([['Mem:\\ow\\a.txt', 5, 3]])
+    expect(await memText('ow\\a.txt')).toBe('old')
+    const forced = await answering('cancel', () => typed(`${cmd} -Force`))
+    expect(forced.asked).toEqual([])
+    expect(await memText('ow\\a.txt')).toBe('newer')
+  }, 20000)
+
+  it('moves from disk into a store and removes only what was copied', async () => {
+    files({ 'm/src/a.txt': 'new', 'm/src/b.txt': 'new', 'm/src/sub/c.txt': 'new' })
+    await evaluate(`${mem}::Put('mv\\src\\a.txt', 'old')`)
+    const { result, asked } = await answering('skip', () => typed(`Move-PcItem -LiteralPath ${q(p('m', 'src'))} -Destination Mem:\\mv`))
+    expect(result?.success).toBe(true)
+    expect(asked.map((e) => e.target)).toEqual(['Mem:\\mv\\src\\a.txt'])
+    expect(await memText('mv\\src\\a.txt')).toBe('old')
+    expect(await memText('mv\\src\\b.txt')).toBe('new')
+    expect(await memText('mv\\src\\sub\\c.txt')).toBe('new')
+    expect(existsSync(p('m', 'src', 'a.txt'))).toBe(true)
+    expect(existsSync(p('m', 'src', 'b.txt'))).toBe(false)
+    expect(existsSync(p('m', 'src', 'sub'))).toBe(false)
+  }, 20000)
+
+  it('moves from a store to disk', async () => {
+    await evaluate(`${mem}::Put('gone\\x.txt', 'x')`)
+    const r = await typed(`Move-PcItem -LiteralPath Mem:\\gone -Destination ${q(p('back'))}`)
+    expect(r?.success).toBe(true)
+    expect(readFileSync(p('back', 'x.txt'), 'utf8')).toBe('x')
+    expect(await evaluate(`${mem}::Exists('gone')`)).toBe('False')
+  }, 20000)
+
+  it('copies within one store with TryCopyWithin', async () => {
+    const before = Number(await evaluate(`${mem}::CopiesWithin`))
+    const r = await typed('Copy-PcItem -LiteralPath Mem:\\docs -Destination Mem:\\copy')
+    expect(r?.success).toBe(true)
+    expect(Number(await evaluate(`${mem}::CopiesWithin`))).toBe(before + 1)
+    expect(await evaluate(`${mem}::Exists('copy\\a.txt')`)).toBe('True')
+  }, 20000)
+
+  it('refuses a store folder into itself', async () => {
+    const msg = await evaluate("Copy-PcItem -LiteralPath Mem:\\docs -Destination Mem:\\docs\\inner -ErrorAction SilentlyContinue -ErrorVariable e; $e[0].Exception.Message")
+    expect(msg).toContain('Cannot copy a folder into itself')
+  }, 20000)
+
+  it('still refuses providers without a store', async () => {
+    const msg = await evaluate("Copy-PcItem -LiteralPath Env:\\PATH -Destination Mem:\\ -ErrorAction SilentlyContinue -ErrorVariable e; $e[0].Exception.Message")
+    expect(msg).toContain('works on files and folders')
+  }, 20000)
 })

@@ -7,7 +7,9 @@ namespace PwshCommander.Bridge;
 /// Base of Copy-PcItem and Move-PcItem: file-system copy and move whose existing targets are asked about in
 /// the app, file by file (Overwrite / Skip / Overwrite all / Skip all / Cancel), or overwritten with -Force.
 /// The destination works as for Copy-Item -Recurse: an existing folder receives the items; otherwise one item
-/// gets that path (copy or move under a new name), several items a new folder of that name.
+/// gets that path (copy or move under a new name), several items a new folder of that name. Paths of a provider
+/// with a registered content store (<see cref="PcContentStores"/>) work too, to and from disk and within the store
+/// (<see cref="StoreTransfer"/>); between folders on disk nothing changes.
 /// </summary>
 public abstract class PcTransferCmdlet : PSCmdlet
 {
@@ -26,45 +28,58 @@ public abstract class PcTransferCmdlet : PSCmdlet
     [Parameter(DontShow = true)]
     public OverwritePolicy? Policy { get; set; }
 
-    private readonly List<string> _sources = [];
+    private readonly List<StorePath> _sources = [];
+    private readonly CancellationTokenSource _cts = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private long _lastProgress = -1000;
     protected OverwritePolicy Overwrites = null!;
 
     protected abstract string Activity { get; }
 
+    /// <summary>Cancelled when the command is stopped: passed to every content-store call.</summary>
+    internal CancellationToken Token => _cts.Token;
+
     protected override void ProcessRecord()
     {
         foreach (var p in LiteralPath)
         {
-            try { _sources.Add(FileSystemPath(p)); }
+            try { _sources.Add(Resolve(p)); }
             catch (Exception ex) { Fail(p, ex); }
         }
     }
+
+    protected override void StopProcessing() => _cts.Cancel();
 
     protected override void EndProcessing()
     {
         Overwrites = Policy ?? new OverwritePolicy();
         if (Force) Overwrites.Force = true;
         Overwrites.Stopping = () => Stopping;
-        string dest;
-        try { dest = FileSystemPath(Destination); }
+        StorePath target;
+        try { target = Resolve(Destination); }
         catch (Exception ex)
         {
             Fail(Destination, ex);
             return;
         }
         if (_sources.Count == 0) return;
+        if (!target.IsFileSystem || _sources.Any(s => !s.IsFileSystem))
+        {
+            EndStores(target);
+            return;
+        }
+        var dest = target.Path;
+        var sources = _sources.ConvertAll(s => s.Path);
         try
         {
             var destIsDir = Directory.Exists(dest);
-            if (!destIsDir && _sources.Count > 1)
+            if (!destIsDir && sources.Count > 1)
             {
                 Directory.CreateDirectory(dest);
                 destIsDir = true;
             }
             var pairs = new List<(string src, string dst)>();
-            foreach (var s in _sources)
+            foreach (var s in sources)
             {
                 var name = System.IO.Path.GetFileName(s.TrimEnd('\\'));
                 if (name.Length == 0)
@@ -87,15 +102,70 @@ public abstract class PcTransferCmdlet : PSCmdlet
 
     protected abstract void Transfer(List<(string src, string dst)> pairs);
 
-    private string FileSystemPath(string path)
+    /// <summary>A transfer that involves a content store (on either side or both).</summary>
+    private protected abstract void TransferStores(List<(StorePath src, StorePath dst)> pairs);
+
+    /// <summary>The destination rules of <see cref="EndProcessing"/>, over content stores.</summary>
+    private void EndStores(StorePath dest)
     {
-        var p = SessionState.Path.GetUnresolvedProviderPathFromPSPath(path, out var provider, out _);
-        if (provider.Name != "FileSystem")
-            throw new ArgumentException($"{MyInvocation.MyCommand.Name} works on files and folders; for the {provider.Name} provider use Copy-Item or Move-Item: {path}");
-        return System.IO.Path.GetFullPath(p);
+        try
+        {
+            var ct = Token;
+            var destIsDir = dest.Store.Stat(dest.Path, ct)?.IsFolder == true;
+            if (!destIsDir && _sources.Count > 1)
+            {
+                dest.Store.CreateFolder(dest.Path, ct);
+                destIsDir = true;
+            }
+            var pairs = new List<(StorePath src, StorePath dst)>();
+            foreach (var s in _sources)
+            {
+                var name = s.Name;
+                if (name.Length == 0)
+                {
+                    Fail(s.Display, new InvalidOperationException("Cannot copy or move a drive root: " + s.Display));
+                    continue;
+                }
+                pairs.Add((s, destIsDir ? dest.Child(name) : dest));
+            }
+            if (!destIsDir && dest.Parent is { } parent && parent.Store.Stat(parent.Path, ct) is null) parent.Store.CreateFolder(parent.Path, ct);
+            TransferStores(pairs);
+        }
+        catch (OverwriteCancelledException ex) { Cancelled(ex); }
+        catch (OperationCanceledException) when (Stopping) { }
+        catch (Exception ex) when (ex is not PipelineStoppedException) { Fail(dest.Display, ex); }
+        finally
+        {
+            WriteProgress(new ProgressRecord(1, Activity, "Done") { RecordType = ProgressRecordType.Completed });
+        }
     }
 
-    protected void Fail(string target, Exception ex)
+    /// <summary>
+    /// A path as a store path: the file system (a full path), or a provider with a registered content store (its
+    /// provider path, without the drive). Other providers are refused.
+    /// </summary>
+    private StorePath Resolve(string path)
+    {
+        var p = SessionState.Path.GetUnresolvedProviderPathFromPSPath(path, out var provider, out var drive);
+        if (provider.Name == "FileSystem")
+        {
+            var full = System.IO.Path.GetFullPath(p);
+            return new StorePath(FileSystemStore.Instance, provider.Name, full, full);
+        }
+        if (PcContentStores.TryGet(provider.Name, out var store))
+        {
+            var rel = p.Replace('/', '\\').Trim('\\');
+            var root = (drive?.Root ?? "").Replace('/', '\\').Trim('\\');
+            if (root.Length > 0 && (string.Equals(rel, root, StringComparison.OrdinalIgnoreCase) || rel.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)))
+                rel = rel[root.Length..].TrimStart('\\');
+            else if (root.Length > 0) drive = null;
+            var display = drive is null ? $"{provider.Name}::{p}" : $"{drive.Name}:\\{rel}";
+            return new StorePath(store, provider.Name, p.Replace('/', '\\').Trim('\\'), display);
+        }
+        throw new ArgumentException($"{MyInvocation.MyCommand.Name} works on files and folders; for the {provider.Name} provider use Copy-Item or Move-Item: {path}");
+    }
+
+    protected internal void Fail(string target, Exception ex)
     {
         if (ex is AggregateException { InnerExceptions.Count: 1 } a) ex = a.InnerExceptions[0];
         var category = ex is UnauthorizedAccessException ? ErrorCategory.PermissionDenied : ErrorCategory.WriteError;
@@ -106,7 +176,7 @@ public abstract class PcTransferCmdlet : PSCmdlet
     protected void Cancelled(OverwriteCancelledException ex) =>
         WriteError(new ErrorRecord(ex, "PcTransferCancelled", ErrorCategory.OperationStopped, null));
 
-    protected void Report(string status, string current, int percent, bool force = false)
+    protected internal void Report(string status, string current, int percent, bool force = false)
     {
         var now = _clock.ElapsedMilliseconds;
         if (!force && now - _lastProgress < 200) return;
@@ -121,9 +191,13 @@ public abstract class PcTransferCmdlet : PSCmdlet
         path.TrimEnd('\\').StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Asks (or not) about an existing target file; throws on Cancel.</summary>
-    protected bool ShouldOverwrite(string src, string dst)
+    protected bool ShouldOverwrite(string src, string dst) =>
+        ShouldOverwrite(dst, ItemFacts.Of(new FileInfo(src)), ItemFacts.Of(new FileInfo(dst)));
+
+    /// <summary>Asks (or not) about an existing target, shown as <paramref name="target"/>; throws on Cancel.</summary>
+    internal bool ShouldOverwrite(string target, ItemFacts source, ItemFacts existing)
     {
-        var choice = Overwrites.Decide(dst, ItemFacts.Of(new FileInfo(src)), ItemFacts.Of(new FileInfo(dst)));
+        var choice = Overwrites.Decide(target, source, existing);
         if (choice == OverwriteChoice.Cancel) throw new OverwriteCancelledException();
         return choice == OverwriteChoice.Overwrite;
     }
@@ -271,7 +345,7 @@ public abstract class PcTransferCmdlet : PSCmdlet
         File.SetAttributes(w.Dst, File.GetAttributes(w.Src));
     }
 
-    private static string Size(long n) =>
+    internal static string Size(long n) =>
         n >= 1L << 30 ? $"{n / (double)(1L << 30):0.0} GB" : n >= 1 << 20 ? $"{n / (double)(1 << 20):0.0} MB" : n >= 1 << 10 ? $"{n / 1024.0:0} KB" : $"{n} B";
 }
 
@@ -285,6 +359,8 @@ public sealed class CopyPcItemCommand : PcTransferCmdlet
     protected override string Activity => "Copying";
 
     protected override void Transfer(List<(string src, string dst)> pairs) => CopyTrees(pairs);
+
+    private protected override void TransferStores(List<(StorePath src, StorePath dst)> pairs) => new StoreTransfer(this).Copy(pairs);
 }
 
 /// <summary>
@@ -299,6 +375,8 @@ public sealed class MovePcItemCommand : PcTransferCmdlet
 
     private int _done;
     private int _total;
+
+    private protected override void TransferStores(List<(StorePath src, StorePath dst)> pairs) => new StoreTransfer(this).Move(pairs);
 
     protected override void Transfer(List<(string src, string dst)> pairs)
     {
