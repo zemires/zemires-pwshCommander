@@ -9,7 +9,6 @@ import type { Store } from './index'
 
 /** The bridge's read and media ops, through the active session. */
 const viewerRequest: ViewerRequest = (op, args) => window.pc.request(op, args)
-
 /** F3: the cursor file as text, or as an image, video or audio player. Alt+F3 (`inWindow`): in its own window. */
 export function viewItem(this: Store, inWindow = false): void {
   const p = this.panel()

@@ -15,11 +15,17 @@ export interface ViewerLoad {
  * The content of `path` (of `provider`) as it is now: the text's head, or media from a pcmedia: URL with a new
  * version, so Chromium loads it again (it keeps images by URL). Plain files load straight from disk; zip entries
  * are extracted and HEIC/TIFF decoded by the bridge first, cached there by the source's size and time stamp.
- * `size` is shown for media (the bridge reports none).
+ * Media show the file's current size (a `read` of no bytes), not the one the panel listed; `size` is the fallback.
  */
 export async function loadViewer(request: ViewerRequest, path: string, provider: string, size: number): Promise<ViewerLoad> {
   const m = viewerMedia(path, provider)
   if (!m) return { head: await request('read', { path, max: VIEWER_READ_MAX }), media: null }
-  const file = m.direct ? path : (await request('media', { path, decode: m.type.decode })).path
-  return { head: null, media: { kind: m.type.kind, url: mediaUrl(file, mediaVersion()), size } }
+  const [file, now] = await Promise.all([
+    m.direct ? path : request('media', { path, decode: m.type.decode }).then((r) => r.path),
+    request('read', { path, max: 0 }).then(
+      (h) => h.size,
+      () => null,
+    ),
+  ])
+  return { head: null, media: { kind: m.type.kind, url: mediaUrl(file, mediaVersion()), size: now ?? size } }
 }
