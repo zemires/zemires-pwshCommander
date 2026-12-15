@@ -831,6 +831,7 @@ kbd {
 }
 .dialog-viewer { width: min(1100px, 94vw); height: 76vh; }
 .dialog-title {
+  flex: none;
   margin: 0 0 var(--sp-3);
   font: var(--text-fs-body);
   font-weight: var(--fw-semibold);
@@ -842,7 +843,7 @@ kbd {
 .dialog-message { margin: 0 0 var(--sp-4); color: var(--text-body); }
 .dialog-message.is-error { color: var(--status-crit); }
 .dialog-label { display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: var(--fs-small); }
-.dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-4); }
+.dialog-actions { display: flex; flex: none; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-4); }
 .dialog-detail {
   margin: 0 0 var(--sp-4);
   padding: var(--sp-2) var(--sp-3);
@@ -997,7 +998,10 @@ kbd {
 .overwrite-time { color: var(--text-muted); }
 .overwrite-newer { color: var(--text-accent); }
 
-.settings { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* min-height: 0 lets the form shrink to the dialog's max-height, so .settings-body scrolls
+   instead of the content spilling out of the dialog (#85). */
+.settings { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; }
+.settings-body > * { flex: none; }
 .settings-group {
   margin: 0;
   padding: var(--sp-2) var(--sp-3) var(--sp-3);
