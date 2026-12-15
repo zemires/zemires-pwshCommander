@@ -50,11 +50,15 @@ jobs:
           pnpm lint
           pnpm test
 
-      # Real pwsh under ConPTY with the built bridge (the runner has PowerShell 7).
+      # Real pwsh under ConPTY with the built bridge (the runner has PowerShell 7). The suite takes 2–4 minutes.
+      # A hang can block Node itself, past vitest's test timeouts: the step limit ends it early, and the verbose
+      # reporter logs each test as it finishes (the default one prints nothing until the single test file ends),
+      # so the last line names where it stopped.
       - name: Integration tests
+        timeout-minutes: 15
         run: |
           $PSVersionTable.PSVersion.ToString()
-          pnpm test:int
+          pnpm test:int --reporter=verbose
 
       # The packaged app without the installer: proves the build and electron-builder config still work.
       - name: Build app

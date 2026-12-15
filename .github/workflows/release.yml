@@ -89,11 +89,13 @@ jobs:
           pnpm lint
           pnpm test
 
-      # Real pwsh under ConPTY with the built bridge (the runner has PowerShell 7).
+      # Real pwsh under ConPTY with the built bridge (the runner has PowerShell 7). As in ci.yml: a step limit
+      # for a hang, and each test logged as it finishes.
       - name: Integration tests
+        timeout-minutes: 15
         run: |
           $PSVersionTable.PSVersion.ToString()
-          pnpm test:int
+          pnpm test:int --reporter=verbose
 
       # The Caskaydia Cove webfont is local-only, so the build warns that its URL stays unresolved.
       - name: Build installer
