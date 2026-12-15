@@ -8,6 +8,7 @@ import { useStore } from './useStore'
 import { chord, keyHints, TERMINAL_KEYS } from './lib/keys'
 import { fontStack } from './lib/layout'
 import { tabTitle } from './lib/sessions'
+import { dropText } from './lib/terminalDrop'
 import { TOOLBAR_ICONS } from './lib/toolbar'
 
 // zemires palette for ANSI: warm near-black canvas, cyan stays the brightest accent.
@@ -303,6 +304,45 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
       }
       el.addEventListener('contextmenu', onContextMenu)
       cleanups.push(() => el.removeEventListener('contextmenu', onContextMenu))
+
+      // Files dropped on the terminal (Explorer, our panels): their paths at the cursor, as Windows Terminal
+      // does. term.paste brackets them when PSReadLine asked for it, so nothing runs; the user goes on typing.
+      const hasFiles = (ev: DragEvent): boolean => ev.dataTransfer?.types.includes('Files') === true
+      const onDragOver = (ev: DragEvent): void => {
+        if (!hasFiles(ev)) return
+        ev.preventDefault()
+        ev.dataTransfer!.dropEffect = 'copy'
+        el.classList.add('is-drop-target')
+      }
+      const onDragLeave = (ev: DragEvent): void => {
+        if (!el.contains(ev.relatedTarget as Node | null)) el.classList.remove('is-drop-target')
+      }
+      const onDrop = (ev: DragEvent): void => {
+        el.classList.remove('is-drop-target')
+        if (!hasFiles(ev)) return
+        ev.preventDefault()
+        const files = Array.from(ev.dataTransfer!.files)
+        const paths = files.map((f) => window.pc.pathForFile(f)).filter((x) => x !== '')
+        if (paths.length < files.length) {
+          const n = files.length - paths.length
+          store.flash(n === 1 ? `"${files.find((f) => !window.pc.pathForFile(f))?.name}" has no path on disk: left out` : `${n} items have no path on disk: left out`)
+        }
+        store.setFocus('terminal')
+        term.focus()
+        if (paths.length === 0) return
+        const b = term.buffer.active
+        const x = b.cursorX
+        const before = x === 0 ? '' : (b.getLine(b.baseY + b.cursorY)?.getCell(x - 1)?.getChars() || ' ')
+        term.paste(dropText(paths, before))
+      }
+      el.addEventListener('dragover', onDragOver)
+      el.addEventListener('dragleave', onDragLeave)
+      el.addEventListener('drop', onDrop)
+      cleanups.push(() => {
+        el.removeEventListener('dragover', onDragOver)
+        el.removeEventListener('dragleave', onDragLeave)
+        el.removeEventListener('drop', onDrop)
+      })
 
       let raf = 0
       const ro = new ResizeObserver(() => {
