@@ -700,26 +700,30 @@ describe('PwshSession + bridge', () => {
           "Add-PcHotlistItem 'Broken' -Items { throw 'boom' }",
         ].join('\n'),
       )
-      const def = await loadKeys(file)
-      expect(def.errors).toEqual([
-        "keys.ps1: Remove-PcHotlistItem: no hotlist entry 'Nope'. (line 5)",
-        "keys.ps1: Add-PcHotlistItem 'Both': give -Path or -Items, not both. (line 6)",
-        "keys.ps1: Add-PcHotlistItem 'Neither': give a -Path or -Items { … }. (line 7)",
-      ])
-      expect(def.hotlist!.map((h) => h.title)).toEqual(['First', 'Logs', 'Temp', 'Broken'])
-      expect(def.hotlist![1]).toMatchObject({ title: 'Logs', path: 'C:\\logs', icon: 'fileText' })
-      const scripts = def.hotlist!.filter((h) => h.script).map((h) => h.script!)
-      const results = await s.request('hotlistItems', { scripts })
-      expect(results).toHaveLength(2)
-      expect(results[0].error).toBeNull()
-      expect(results[0].items[0].path.toLowerCase()).toBe(tmpdir().replace(/[\\/]+$/, '').toLowerCase() + '\\')
-      expect(results[0].items[1]).toEqual({ path: 'HKCU:\\Software', name: 'Software', icon: 'key' })
-      expect(results[1]).toEqual({ items: [], error: 'boom' })
+      try {
+        const def = await loadKeys(file)
+        expect(def.errors).toEqual([
+          "keys.ps1: Remove-PcHotlistItem: no hotlist entry 'Nope'. (line 5)",
+          "keys.ps1: Add-PcHotlistItem 'Both': give -Path or -Items, not both. (line 6)",
+          "keys.ps1: Add-PcHotlistItem 'Neither': give a -Path or -Items { … }. (line 7)",
+        ])
+        expect(def.hotlist!.map((h) => h.title)).toEqual(['First', 'Logs', 'Temp', 'Broken'])
+        expect(def.hotlist![1]).toMatchObject({ title: 'Logs', path: 'C:\\logs', icon: 'fileText' })
+        const scripts = def.hotlist!.filter((h) => h.script).map((h) => h.script!)
+        const results = await s.request('hotlistItems', { scripts })
+        expect(results).toHaveLength(2)
+        expect(results[0].error).toBeNull()
+        // TEMP may be an 8.3 short path (C:\Users\RUNNER~1\…) where .NET gives the long one: compare real paths.
+        expect(realpathSync.native(results[0].items[0].path).toLowerCase()).toBe(realpathSync.native(tmpdir()).toLowerCase())
+        expect(results[0].items[1]).toEqual({ path: 'HKCU:\\Software', name: 'Software', icon: 'key' })
+        expect(results[1]).toEqual({ items: [], error: 'boom' })
 
-      const cleared = join(dir, 'keys-hotlist-clear.ps1')
-      writeFileSync(cleared, ["Add-PcHotlistItem 'A' 'C:\\'", 'Clear-PcKeys -Hotlist'].join('\n'))
-      expect((await loadKeys(cleared)).hotlist).toEqual([])
-      await loadKeys('')
+        const cleared = join(dir, 'keys-hotlist-clear.ps1')
+        writeFileSync(cleared, ["Add-PcHotlistItem 'A' 'C:\\'", 'Clear-PcKeys -Hotlist'].join('\n'))
+        expect((await loadKeys(cleared)).hotlist).toEqual([])
+      } finally {
+        await loadKeys('')
+      }
     }, 20000)
 
     it('lists the common folders that exist', async () => {
