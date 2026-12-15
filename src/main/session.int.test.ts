@@ -1958,20 +1958,23 @@ describe('plugins', () => {
     }, 30000)
 
     it('returns at the budget even when a value blocks, without tying up the pool', async () => {
+      // The value blocks for 8 s and the column budget is 2 s: under 6 s means the listing did not wait for the
+      // value, with room for a slow CI runner (four parallel listings took 4.4 s there).
+      const limit = 6000
       const block = join(root, 'block')
       let started = Date.now()
       const l = await s.request('list', { path: block })
-      expect(Date.now() - started).toBeLessThan(4000)
+      expect(Date.now() - started).toBeLessThan(limit)
       expect(l.columnsCut).toBe(true)
       expect(l.items[0].c).toEqual([''])
       // Listing it again while the first value still blocks does not start another one.
       started = Date.now()
       await Promise.all([1, 2, 3, 4].map(() => s.request('list', { path: block })))
-      expect(Date.now() - started).toBeLessThan(4000)
+      expect(Date.now() - started).toBeLessThan(limit)
       // The pool still lists other folders at once.
       started = Date.now()
       await s.request('list', { path: cols })
-      expect(Date.now() - started).toBeLessThan(4000)
+      expect(Date.now() - started).toBeLessThan(limit)
     }, 30000)
 
     it('refuses New-PcSession in listing runspaces', async () => {
