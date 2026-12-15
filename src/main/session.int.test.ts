@@ -158,7 +158,7 @@ describe('PwshSession + bridge', () => {
     expect((await loc).path).toBe(sub)
   }, 20000)
 
-  it('redraws the prompt after a silent request when PSReadLine’s prompt row lies below the buffer', async () => {
+  describe('PSReadLine’s prompt row below the buffer', () => {
     // Fails within the test's time with what the terminal shows, so a hang on CI says where it stopped.
     const within = async <T,>(what: string, p: Promise<T>, ms = 8000): Promise<T> => {
       const start = out.length
@@ -174,25 +174,34 @@ describe('PwshSession + bridge', () => {
         clearTimeout(timer)
       }
     }
-    // As after the terminal got shorter before PSReadLine noticed: InvokePrompt() would throw.
-    await within(
-      'the silent request',
+    // As after the terminal got shorter before PSReadLine noticed: InvokePrompt() and RevertLine() would throw.
+    const rowBelowBuffer = () =>
       s.request('run', {
         kind: 'silent',
         script:
           "$t = [Microsoft.PowerShell.PSConsoleReadLine]; $f = [Reflection.BindingFlags]'NonPublic,Static,Instance'; " +
           '$rl = $t.GetField(\'_singleton\', $f).GetValue($null); $t.GetField(\'_initialY\', $f).SetValue($rl, [Console]::BufferHeight + 3)',
-      }),
-    )
-    const r = await within(
-      'the typed request after it',
+      })
+    const noRedrawError = () =>
       s.request('run', {
         kind: 'typed',
-        script: "if ($Error | Where-Object { \"$_\" -match 'InvokePrompt' }) { throw 'InvokePrompt failed' }",
-      }),
-    )
-    expect(r?.success).toBe(true)
-  }, 20000)
+        script: "if ($Error | Where-Object { \"$_\" -match 'InvokePrompt|RevertLine' }) { throw 'redraw failed' }",
+      })
+
+    it('redraws the prompt after a silent request', async () => {
+      await within('the silent request', rowBelowBuffer())
+      const r = await within('the typed request after it', noRedrawError())
+      expect(r?.success).toBe(true)
+    }, 20000)
+
+    it('runs a typed request drained in the same wake, before the silent request’s redraw', async () => {
+      // Sent together, both are queued before the bridge wakes: the typed one runs RevertLine on the stale row.
+      const silent = within('the silent request', rowBelowBuffer())
+      const r = await within('the typed request queued behind it', noRedrawError())
+      await silent
+      expect(r?.success).toBe(true)
+    }, 20000)
+  })
 
   it('runs a typed command as if the user typed it, with selection variables', async () => {
     const target = join(dir, 'out.txt')

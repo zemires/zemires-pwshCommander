@@ -65,7 +65,16 @@ function global:__PwshCmd_OnWake {
             $line = $null; $cursor = 0
             [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
             [PwshCommander.Bridge.Engine]::SaveBuffer($line, $cursor)
-            [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
+            try {
+                [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
+            }
+            catch {
+                # The prompt row lies below the buffer: the terminal got shorter, or a silent request drained in this
+                # wake has not redrawn yet. Draw the prompt on the cursor's row, which fixes the row, and clear again.
+                if (-not (__PwshCmd_RowOutOfRange $_)) { throw }
+                __PwshCmd_Redraw
+                [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
+            }
             [Microsoft.PowerShell.PSConsoleReadLine]::Insert($r.Script)
             # The newest error so far: errors after it belong to this command (access denied → retry as admin).
             [PwshCommander.Bridge.Engine]::MarkTyped($r.Id, $(if ($global:Error.Count) { $global:Error[0] }))
@@ -89,6 +98,15 @@ function global:__PwshCmd_OnWake {
     if ($redraw) { __PwshCmd_Redraw }
 }
 
+# True when PSReadLine failed because the row it last drew the prompt on lies below the buffer. Such an error is
+# handled by the caller, so it is kept out of $Error, which the agent reads for the last error.
+function global:__PwshCmd_RowOutOfRange($err) {
+    if ($err.Exception -isnot [System.ArgumentOutOfRangeException] -and
+        $err.Exception.InnerException -isnot [System.ArgumentOutOfRangeException]) { return $false }
+    if ($global:Error.Count -and [object]::ReferenceEquals($global:Error[0].Exception, $err.Exception)) { $global:Error.RemoveAt(0) }
+    $true
+}
+
 # Redraws the prompt after a silent request (cd). PSReadLine redraws at the row where it last drew the prompt; when
 # the terminal got shorter and PSReadLine has not noticed yet, that row lies below the buffer and InvokePrompt
 # throws ("…less than the console's buffer size… 'top'"). Then the prompt is drawn again on the cursor's row,
@@ -99,10 +117,7 @@ function global:__PwshCmd_Redraw {
         return
     }
     catch {
-        if ($_.Exception -isnot [System.ArgumentOutOfRangeException] -and
-            $_.Exception.InnerException -isnot [System.ArgumentOutOfRangeException]) { throw }
-        # Handled here: keep it out of $Error, which the agent reads for the last error.
-        if ($global:Error.Count -and [object]::ReferenceEquals($global:Error[0].Exception, $_.Exception)) { $global:Error.RemoveAt(0) }
+        if (-not (__PwshCmd_RowOutOfRange $_)) { throw }
     }
     $line = $null; $cursor = 0
     [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
