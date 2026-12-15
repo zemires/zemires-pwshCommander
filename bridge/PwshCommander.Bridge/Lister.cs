@@ -32,7 +32,11 @@ internal sealed class Lister : IDisposable
         $items = @(Microsoft.PowerShell.Management\Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue -ErrorVariable gciErr)
         # A plugin drive whose -List failed: its message, rather than an empty folder.
         if ($r.Provider.Name -eq 'PcScript' -and $items.Count -eq 0 -and $gciErr.Count -gt 0) { throw $gciErr[0] }
+        # A content store's folder (API 1.2) the same way: its provider's message, rather than an empty folder.
+        $content = [PwshCommander.Bridge.PcContentStores]::TryGet($r.Provider.Name, [ref]$null)
+        if ($content -and $items.Count -eq 0 -and $gciErr.Count -gt 0) { throw $gciErr[0] }
         [pscustomobject]@{
+            Content  = $content
             Path     = $path
             Provider = $r.Provider.Name
             Parent   = $parent
@@ -43,7 +47,8 @@ internal sealed class Lister : IDisposable
         """;
 
     private const string DrivesScript = """
-        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias','Network','PcScript' } |
+        param($stores)
+        Get-PSDrive | Where-Object { $_.Provider.Name -in 'FileSystem','Registry','Certificate','Environment','Variable','Function','Alias','Network','PcScript' -or $_.Provider.Name -in $stores } |
             ForEach-Object {
                 [pscustomobject]@{
                     name = $_.Name; root = $_.Root; provider = $_.Provider.Name
@@ -51,7 +56,7 @@ internal sealed class Lister : IDisposable
                     free = if ($_.Provider.Name -eq 'FileSystem') { [long]$_.Free } else { $null }
                     used = if ($_.Provider.Name -eq 'FileSystem') { [long]$_.Used } else { $null }
                     description = $_.Description
-                    icon = if ($_.Provider.Name -eq 'PcScript') { $_.Icon } else { $null }
+                    icon = if ($_.Provider.Name -eq 'PcScript') { $_.Icon } elseif ($_.Provider.Name -in $stores) { [PwshCommander.Bridge.PcContentStores]::Icon($_.Provider.Name) } else { $null }
                 }
             }
         """;
@@ -334,6 +339,7 @@ internal sealed class Lister : IDisposable
             columns,
             columnsCut = cut,
             pcDrive = (r.Properties["Drive"].Value is PSObject { BaseObject: PcDriveInfo pd } ? pd : r.Properties["Drive"].Value as PcDriveInfo)?.Describe(),
+            content = Unwrap(r.Properties["Content"].Value) is true ? (bool?)true : null,
         };
     }
 
@@ -488,7 +494,7 @@ internal sealed class Lister : IDisposable
     public object Drives()
     {
         var list = new List<Dictionary<string, object?>>();
-        foreach (var o in Run(DrivesScript))
+        foreach (var o in Run(DrivesScript, (object)PcContentStores.Names.ToArray()))
         {
             var d = new Dictionary<string, object?>();
             foreach (var p in o.Properties) d[p.Name] = p.Value;
@@ -501,14 +507,64 @@ internal sealed class Lister : IDisposable
     public object Read(string path, int maxBytes)
     {
         if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0) return Archive.Read(zip, inner, maxBytes);
-        var result = Run("param($p) Convert-Path -LiteralPath $p -ErrorAction Stop", path);
-        var full = result.Count > 0 ? result[0].BaseObject as string : null;
+        var (full, store, storePath) = ResolveTarget(path);
+        if (store is not null)
+        {
+            using var cts = new CancellationTokenSource(StoreTimeout);
+            var stat = store.Stat(storePath!, cts.Token);
+            if (stat is null || stat.IsFolder) throw new InvalidOperationException("Not a file: " + path);
+            using var stream = store.OpenRead(storePath!, cts.Token);
+            var sbuf = new byte[(int)Math.Min(stat.Length, maxBytes)];
+            var sread = stream.ReadAtLeast(sbuf, sbuf.Length, throwOnEndOfStream: false);
+            return Head(path, stat.Length, sbuf, sread);
+        }
         if (full is null || !File.Exists(full)) throw new InvalidOperationException("Not a file: " + path);
         using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var len = fs.Length;
         var buf = new byte[(int)Math.Min(len, maxBytes)];
         var read = fs.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
         return Head(full, len, buf, read);
+    }
+
+    /// <summary>How long a viewer read or a folder size may take in a content store.</summary>
+    private static readonly TimeSpan StoreTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// What a PowerShell path points to: the file-system path, or, in a content store's provider, the store and
+    /// the path inside it (the provider path without the drive).
+    /// </summary>
+    private (string? full, IPcContentStore? store, string? storePath) ResolveTarget(string path)
+    {
+        var result = Run("param($p) $r = Resolve-Path -LiteralPath $p -ErrorAction Stop | Select-Object -First 1; [pscustomobject]@{ Provider = $r.Provider.Name; ProviderPath = $r.ProviderPath }", path);
+        if (result.Count == 0) return (null, null, null);
+        var provider = Str(result[0].Properties["Provider"].Value);
+        var pp = Str(result[0].Properties["ProviderPath"].Value);
+        if (provider is not null && pp is not null && PcContentStores.TryGet(provider, out var store)) return (null, store, pp);
+        return (pp, null, null);
+    }
+
+    /// <summary>A store folder's size: its own answer, else the sum of a walk over the children.</summary>
+    private static object StoreDirSize(IPcContentStore store, string path, string display)
+    {
+        using var cts = new CancellationTokenSource(StoreTimeout);
+        var ct = cts.Token;
+        var stat = store.Stat(path, ct);
+        if (stat is null || !stat.IsFolder) throw new InvalidOperationException("Not a folder: " + display);
+        long files = 0, dirs = 0, size = 0;
+        void Walk(string folder)
+        {
+            foreach (var c in store.Children(folder, ct))
+            {
+                ct.ThrowIfCancellationRequested();
+                var child = folder.Length == 0 ? c.Name : folder.TrimEnd('\\') + "\\" + c.Name;
+                if (c.IsFolder) { dirs++; Walk(child); }
+                else { files++; size += c.Length; }
+            }
+        }
+        var total = store.FolderSize(path, ct);
+        if (total is { } t) return new { size = t, files = 0L, dirs = 0L };
+        Walk(path);
+        return new { size, files, dirs };
     }
 
     /// <summary>The viewer's reply for the first bytes of a file: text, or binary = true.</summary>
@@ -534,8 +590,8 @@ internal sealed class Lister : IDisposable
     public object DirSize(string path)
     {
         if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0) return Archive.DirSize(zip, inner);
-        var result = Run("param($p) Convert-Path -LiteralPath $p -ErrorAction Stop", path);
-        var full = result.Count > 0 ? result[0].BaseObject as string : null;
+        var (full, store, storePath) = ResolveTarget(path);
+        if (store is not null) return StoreDirSize(store, storePath!, path);
         if (full is null || !Directory.Exists(full)) throw new InvalidOperationException("Not a folder: " + path);
 
         var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };

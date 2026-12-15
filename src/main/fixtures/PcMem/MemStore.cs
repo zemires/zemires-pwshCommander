@@ -218,13 +218,13 @@ namespace PcMemTest
         protected override bool ItemExists(string path)
         {
             var p = PcMemStore.Norm(path);
-            lock (PcMemStore.Gate) return p.Length == 0 || PcMemStore.Tree.ContainsKey(p);
+            lock (PcMemStore.Gate) return p.Length == 0 || p == "fail" || PcMemStore.Tree.ContainsKey(p);
         }
 
         protected override bool IsItemContainer(string path)
         {
             var p = PcMemStore.Norm(path);
-            lock (PcMemStore.Gate) return p.Length == 0 || (PcMemStore.Tree.TryGetValue(p, out var v) && v.IsFolder);
+            lock (PcMemStore.Gate) return p.Length == 0 || p == "fail" || (PcMemStore.Tree.TryGetValue(p, out var v) && v.IsFolder);
         }
 
         protected override bool HasChildItems(string path) => IsItemContainer(path) && PcMemStore.ChildNodes(path).Count > 0;
@@ -242,6 +242,12 @@ namespace PcMemTest
 
         protected override void GetChildItems(string path, bool recurse)
         {
+            // The folder "fail" lists with an error (tests: a failing listing is an error, not an empty folder).
+            if (PcMemStore.Norm(path).Equals("fail", StringComparison.OrdinalIgnoreCase))
+            {
+                WriteError(new ErrorRecord(new System.IO.IOException("Mem listing failed: boom"), "MemFail", ErrorCategory.ReadError, path));
+                return;
+            }
             foreach (var kv in PcMemStore.ChildNodes(path))
             {
                 WriteItemObject(Make(kv.Key, kv.Value), kv.Key, kv.Value.IsFolder);

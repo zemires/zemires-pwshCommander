@@ -95,6 +95,8 @@ export interface Listing {
   columns?: PluginColumn[] | null
   /** Some cells were not computed: too many items, or the columns ran out of time. */
   columnsCut?: boolean
+  /** The folder's provider registered a content store (API 1.2): copy, move, view and folder sizes work on its items. */
+  content?: boolean
 }
 
 /** A drive's operations: F8 (remove), Shift+F6 (rename), F7 (newItem), F5 (copy). */

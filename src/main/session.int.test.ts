@@ -3076,4 +3076,62 @@ describe('content stores', () => {
     const msg = await evaluate("Copy-PcItem -LiteralPath Env:\\PATH -Destination Mem:\\ -ErrorAction SilentlyContinue -ErrorVariable e; $e[0].Exception.Message")
     expect(msg).toContain('works on files and folders')
   }, 20000)
+
+  it('lists a store folder with content: true', async () => {
+    await evaluate(`${mem}::Put('in\\a.txt', 'abc')`)
+    const l = (await s.request('list', { path: 'Mem:\\in' })) as Listing
+    expect(l.provider).toBe('PcMem')
+    expect(l.content).toBe(true)
+    expect(l.items.map((i) => i.n)).toContain('a.txt')
+    const disk = (await s.request('list', { path: root })) as Listing
+    expect(disk.content).toBeFalsy()
+  }, 20000)
+
+  it('a failing store listing is an error', async () => {
+    await expect(s.request('list', { path: 'Mem:\\fail' })).rejects.toThrow('Mem listing failed: boom')
+  }, 20000)
+
+  it('drives include store drives', async () => {
+    const drives = (await s.request('drives', {})) as { name: string; provider: string; icon?: string | null }[]
+    expect(drives.find((d) => d.name === 'Mem')?.provider).toBe('PcMem')
+  }, 20000)
+
+  it('reads the head of a store file', async () => {
+    await evaluate(`${mem}::Put('rd\\f.txt', 'hello store')`)
+    const r = (await s.request('read', { path: 'Mem:\\rd\\f.txt', max: 1000 })) as { path: string; text: string; truncated: boolean; size: number }
+    expect(r.text).toBe('hello store')
+    expect(r.truncated).toBe(false)
+    expect(r.path).toBe('Mem:\\rd\\f.txt')
+    const cut = (await s.request('read', { path: 'Mem:\\rd\\f.txt', max: 5 })) as { text: string; truncated: boolean }
+    expect(cut.text).toBe('hello')
+    expect(cut.truncated).toBe(true)
+  }, 20000)
+
+  it('dirSize of a store folder equals the store’s FolderSize', async () => {
+    await evaluate(`${mem}::Put('sz\\a.txt', '12345'); ${mem}::Put('sz\\sub\\b.txt', '123')`)
+    const r = (await s.request('dirSize', { path: 'Mem:\\sz' })) as { size: number }
+    expect(r.size).toBe(8)
+  }, 20000)
+
+  it('Start-PcJob Copy from a store to disk', async () => {
+    await evaluate(`${mem}::Put('jb\\j.txt', 'job bytes')`)
+    mkdirSync(p('jobout'), { recursive: true })
+    const done = new Promise<{ state: string; errors: number }>((res, rej) => {
+      const timer = setTimeout(() => rej(new Error('job timeout')), 25000)
+      const on = (e: BridgeEvent): void => {
+        const j = e.t === 'jobs' ? e.jobs.find((x) => x.name.startsWith('Copy j.txt') && !['Running', 'NotStarted'].includes(x.state)) : undefined
+        if (!j) return
+        clearTimeout(timer)
+        s.off('event', on)
+        res(j)
+      }
+      s.on('event', on)
+    })
+    const r = await typed(`Start-PcJob Copy Mem:\\jb\\j.txt ${q(p('jobout'))}`)
+    expect(r?.success).toBe(true)
+    const j = await done
+    expect(j.state).toBe('Completed')
+    expect(j.errors).toBe(0)
+    expect(readFileSync(p('jobout', 'j.txt'), 'utf8')).toBe('job bytes')
+  }, 40000)
 })
