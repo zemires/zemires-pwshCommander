@@ -24,6 +24,25 @@ export function baseName(path: string): string {
   return p.slice(Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/')) + 1)
 }
 
+export type DropEffect = 'copy' | 'move' | 'link'
+
+/** Whether a drag's `effectAllowed` permits an effect ('all' and 'uninitialized' permit every one). */
+export function allowsEffect(effectAllowed: string, effect: DropEffect): boolean {
+  if (effectAllowed === 'all' || effectAllowed === 'uninitialized') return true
+  return effectAllowed.toLowerCase().includes(effect)
+}
+
+/**
+ * The drop effect to answer a drag with, or null to refuse it. The effect must be one the source allows,
+ * or the drop is refused (the no-drop cursor): Explorer allows copy and move, Electron's own file drags copy
+ * and link, and some apps offering virtual files (a document, a mail) move only. `want` first, then copy,
+ * then move unless `noMove` (a move tells the source to delete its item), then link.
+ */
+export function dropEffectFor(effectAllowed: string, want: DropEffect, noMove = false): DropEffect | null {
+  const order: DropEffect[] = [want, 'copy', 'move', 'link']
+  return order.find((e) => !(noMove && e === 'move') && allowsEffect(effectAllowed, e)) ?? null
+}
+
 /**
  * Splits dropped files into real ones (a path on disk) and virtual ones (no path: Outlook attachments, a
  * mail), which must be saved from their content.

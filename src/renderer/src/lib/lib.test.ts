@@ -31,7 +31,7 @@ import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, unpackCmd, fi
 import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
-import { baseName, parentOf, planDrop, splitDrop, virtualDropTitle } from './drop'
+import { allowsEffect, baseName, dropEffectFor, parentOf, planDrop, splitDrop, virtualDropTitle } from './drop'
 import { sessionLabel, tabTitle, windowTitle } from './sessions'
 import { listActionMap } from './listActions'
 import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
@@ -61,6 +61,22 @@ describe('drag and drop', () => {
     expect(virtualDropTitle(['x.pdf'], 0)).toBe('Save "x.pdf"')
     expect(virtualDropTitle(['x.pdf', 'y.msg'], 0)).toBe('Save 2 attachments')
     expect(virtualDropTitle(['x.pdf'], 2)).toBe('Copy 3 items')
+  })
+  it('answers a drag with an effect its source allows', () => {
+    // Explorer (copyMove): copy, Shift moves.
+    expect(dropEffectFor('copyMove', 'copy')).toBe('copy')
+    expect(dropEffectFor('copyMove', 'move')).toBe('move')
+    // Our own drags (copyLink): Shift cannot move, the drop still copies.
+    expect(dropEffectFor('copyLink', 'move')).toBe('copy')
+    // A document offered for move only (the no-drop cursor before): moves.
+    expect(dropEffectFor('move', 'copy')).toBe('move')
+    expect(dropEffectFor('move', 'copy', true)).toBeNull()
+    expect(dropEffectFor('link', 'copy', true)).toBe('link')
+    expect(dropEffectFor('all', 'move')).toBe('move')
+    expect(dropEffectFor('uninitialized', 'copy')).toBe('copy')
+    expect(dropEffectFor('none', 'copy')).toBeNull()
+    expect(allowsEffect('linkMove', 'move')).toBe(true)
+    expect(allowsEffect('linkMove', 'copy')).toBe(false)
   })
   it('leaves out items already there and folders dropped into themselves', () => {
     const plan = planDrop(['c:\\Dest\\a.txt', 'C:\\dest', 'C:\\', 'C:\\x\\f'], 'C:\\dest\\sub')
