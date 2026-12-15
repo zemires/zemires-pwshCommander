@@ -8,7 +8,7 @@
 
 **Tech Stack:** C# bridge (net8.0-windows, System.Management.Automation), TypeScript (Electron main, React renderer), vitest.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-plugin-tools-design.md` ("Dialogs — Show-PcDialog", "Calls made during review": fire-and-forget, scriptblocks as text). Issue #21.
+**Spec:** `docs/design/specs/2026-12-13-plugin-tools-design.md` ("Dialogs — Show-PcDialog", "Calls made during review": fire-and-forget, scriptblocks as text). Issue #21.
 
 ## Global Constraints
 

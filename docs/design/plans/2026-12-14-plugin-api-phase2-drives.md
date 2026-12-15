@@ -8,7 +8,7 @@
 
 **Tech Stack:** C# net8.0-windows (System.Management.Automation provider API), PowerShell 7, TypeScript/React renderer, vitest.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-plugin-tools-design.md` (section "Script provider — Register-PcDrive"), issue #19.
+**Spec:** `docs/design/specs/2026-12-13-plugin-tools-design.md` (section "Script provider — Register-PcDrive"), issue #19.
 
 ## Global Constraints
 

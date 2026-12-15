@@ -12,7 +12,7 @@
 
 **Tech Stack:** React 19, the existing store, xterm palette from `Terminal.tsx`, vitest.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-agent-design.md` (sections "Agent pane (UI)" and "Settings"). Phase 1: PR #44, branch `feature/agent`; this branch is stacked on it.
+**Spec:** `docs/design/specs/2026-12-13-agent-design.md` (sections "Agent pane (UI)" and "Settings"). Phase 1: PR #44, branch `feature/agent`; this branch is stacked on it.
 
 ## Global Constraints
 

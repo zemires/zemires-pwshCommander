@@ -10,7 +10,7 @@
 - **The last error:** the bridge reads it on the pipeline thread at the prompt (`Engine.EnterReadLine`) and sends it with the `prompt` event.
 - **Capabilities:** the renderer composes them (bridge `agentCaps` cmdlet syntax, keys.ps1 commands, `ACTION_TITLES`) and hands them to main once (`agentSetCaps`). Main puts them in the system prompt.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-agent-design.md` (Tools, Agent system configuration layer 2, Agent pane: error indicator, `/explain`).
+**Spec:** `docs/design/specs/2026-12-13-agent-design.md` (Tools, Agent system configuration layer 2, Agent pane: error indicator, `/explain`).
 
 ## Global Constraints
 

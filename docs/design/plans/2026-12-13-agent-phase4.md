@@ -20,7 +20,7 @@
 - **Cards:** an `AgentEntry` of kind `'card'` carries the card's data and status. `store/agent.ts` waits for the user's decision through a resolver map keyed by call id.
 - **Output capture:** a terminal marker (`term.registerMarker`) at the prompt line before the command is typed; after the `run` reply (plus a short settle delay) the lines from the marker on are read.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-agent-design.md` (Tools: Changing; Command check; Card actions).
+**Spec:** `docs/design/specs/2026-12-13-agent-design.md` (Tools: Changing; Command check; Card actions).
 
 ## Global Constraints
 
