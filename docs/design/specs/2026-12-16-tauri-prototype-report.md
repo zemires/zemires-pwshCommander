@@ -204,7 +204,7 @@ Ported, with one implementation for both builds instead of a Rust copy. The conv
 - **GitHub sign-in** (`github.rs`): the device flow; the token goes straight into `secrets.json`.
 - **Files**: the shipped and user instructions, `agent.md`, the script library (`scripts.rs`, the same `scripts.md` format).
 
-Checked in the release build against a local fake OpenAI server: the real key arrived in the header and the placeholder never left the app; a key echoed in an error body shows as `***`; the pane (Ctrl+Shift+A) streamed a reply with Markdown and token counts. With the user's real Claude key, stored by Electron, the connection test listed the models. Tool calls go through the store unchanged (unit test with an immediate tool result).
+Checked in the release build against a local fake OpenAI server: the real key arrived in the header and the placeholder never left the app; a key echoed in an error body shows as `***`; the pane (Ctrl+Shift+A) streamed a reply with Markdown and token counts. With the user's real Claude key, stored by Electron, the connection test listed the models. Tool calls go through the store unchanged (unit test with an immediate tool result). Checked by hand afterwards: chats with the real provider work in the Tauri build.
 
 The installer grew from 2.43 to 2.61 MiB.
 ### Recommendation (2026-12-16)
