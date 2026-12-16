@@ -151,7 +151,7 @@ Installed release build, 150 % scaling, unless a row says otherwise. "Dev" means
 | Run as administrator | ~ | `Invoke-PcAdmin` ran through the helper with `PWSHCMD_ADMIN_NOELEVATE=1`; the UAC prompt itself not tried |
 | Background job with overwrite question | ✓ | see F5 |
 | xterm WebGL renderer | ✓ | its canvases are there, no context-loss warning in the console |
-| IME / AltGr (`@`, `{`, `\` on Swiss German) | ? | needs a person at the keyboard: automated typing does not press AltGr |
+| IME / AltGr (`@`, `{`, `\` on Swiss German) | ✓ | checked by hand (2026-12-16): terminal, quick filter (Ctrl+S) and rename (Shift+F6) |
 
 ## Decision
 ## Decision
@@ -162,7 +162,7 @@ Against the plan's criteria:
 
 | Criterion | Result |
 |---|---|
-| (a) no ✗ without a known fix | met: the one ✗ (Outlook attachments) and the missing hover feedback have known fixes, below. AltGr/IME input (`?`) still needs a person |
+| (a) no ✗ without a known fix | met: the one ✗ (Outlook attachments) and the missing hover feedback have known fixes, below. Every other row was checked, by automation or by hand |
 | (b) installer at least 50 % smaller | met: 2.4 MB against 118.3 MB (−98 %) |
 | (c) idle RSS not higher than Electron | barely missed on working set (+3 %), met on private bytes (−20 %, −22 % with three sessions) |
 | (d) bulk write within 10 % of Electron | met after the coalescing fix: 766 ms against 965 ms |
@@ -192,7 +192,7 @@ Two items carry most of the risk: the updater and signing can only be proven thr
 
 Conditions:
 
-1. Check AltGr/IME input by hand (the drop from Explorer, Shift = move included, was checked by hand).
+1. Done: AltGr input and drops from Explorer (Shift = move included) were checked by hand.
 2. Port the agent to Rust. A Node sidecar would give back part of the size gain.
 3. Accept the updater change: Tauri's updater signs with its own key and reads its own `latest.json`, so the feed, the release workflow and the winget flow change.
 
