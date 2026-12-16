@@ -2466,9 +2466,11 @@ describe('plugins', () => {
         const folders = await evaluate(`(Get-ShellFolder @(${q(join(dir, 'a.txt'))}, ${q(join(dir, 'sub [1]'))}, ${q(dir)}, ${q(join(dir, 'missing'))})) -join '|'`)
         expect(folders).toBe(`${dir}|${join(dir, 'sub [1]')}`)
         const fallback = await evaluate(
-          `Push-Location -LiteralPath ${q(dir)}; $e = if ($source) { $source } else { $PWD.ProviderPath }; ((Get-ShellFolder @()) -join '|') -eq $e; Pop-Location`,
+          `Push-Location -LiteralPath ${q(dir)}; $e = @($source, $PWD.ProviderPath | ForEach-Object { if ($_) { Get-Item -LiteralPath $_ -Force -ErrorAction Ignore } } | Where-Object { $_ -is [IO.DirectoryInfo] })[0].FullName; "$((Get-ShellFolder @()) -join '|')|$e"; Pop-Location`,
         )
-        expect(fallback).toBe('True')
+        const [got, want] = fallback.split('|')
+        expect(want).toBeTruthy()
+        expect(got).toBe(want)
         expect(await evaluate(`(ConvertTo-ShellArgument 'C:\\') + (ConvertTo-ShellArgument 'C:\\a b')`)).toBe('"C:\\\\""C:\\a b"')
 
         await setEnv([`${join(vscode, 'bin')};${sys}`, none, none, none])

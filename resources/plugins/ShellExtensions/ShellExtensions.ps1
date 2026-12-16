@@ -14,8 +14,11 @@ function Get-ShellItem([string[]]$Path) {
         if ($i -is [System.IO.FileSystemInfo]) { $i }
     })
     if (-not $items) {
-        $here = if ($source) { $source } else { (Get-Location -PSProvider FileSystem).ProviderPath }
-        $items = @(Get-Item -LiteralPath $here -Force -ErrorAction Ignore | Where-Object { $_ -is [System.IO.DirectoryInfo] })
+        # The panel's folder; when it is not on disk (no app, another provider), the current file-system folder.
+        $items = @(foreach ($here in $source, (Get-Location -PSProvider FileSystem).ProviderPath) {
+            $d = if ($here) { Get-Item -LiteralPath $here -Force -ErrorAction Ignore }
+            if ($d -is [System.IO.DirectoryInfo]) { $d; break }
+        })
     }
     $items
 }
