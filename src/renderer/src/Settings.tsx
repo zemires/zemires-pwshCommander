@@ -4,6 +4,7 @@ import { TOOLBAR_STYLE_LABELS } from './store/actions'
 import type { AgentProvider } from '@shared/agent'
 import { store } from './store'
 import { Mn, handleAccel } from './Accel'
+import { Combo } from './Combo'
 import { AgentSettings } from './SettingsAgent'
 import { PluginSettings } from './SettingsPlugins'
 
@@ -96,16 +97,19 @@ interface LocalFont {
   family: string
 }
 
-/** Installed font families via the Local Font Access API, when Chromium grants it. */
+/**
+ * The installed font families: Windows' list from the bridge (fonts installed for the user too), plus the
+ * Local Font Access API's typographic names when Chromium grants it (it wants a user gesture, so often not).
+ */
 async function installedFonts(): Promise<string[]> {
   const q = (window as unknown as { queryLocalFonts?: () => Promise<LocalFont[]> }).queryLocalFonts
-  if (!q) return []
-  try {
-    const fonts = await q()
-    return [...new Set(fonts.map((f) => f.family))].sort((a, b) => a.localeCompare(b))
-  } catch {
-    return []
-  }
+  const [gdi, local] = await Promise.all([
+    window.pc.request('fonts', {}).catch(() => [] as string[]),
+    q ? q().then((fonts) => fonts.map((f) => f.family)).catch(() => [] as string[]) : Promise.resolve([] as string[]),
+  ])
+  const seen = new Map<string, string>()
+  for (const name of [...gdi, ...local]) if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name)
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
 }
 
 export function Settings({ close }: { close: () => void }): React.JSX.Element {
@@ -127,7 +131,12 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
   }, [tab])
 
   useEffect(() => {
-    void installedFonts().then((list) => list.length && setFonts([...new Set([...SUGGESTED, ...list])]))
+    // Suggestions that are not installed (the bundled Stack Sans Text, a local Caskaydia Cove) stay first.
+    void installedFonts().then((list) => {
+      if (!list.length) return
+      const have = new Set(list.map((f) => f.toLowerCase()))
+      setFonts([...SUGGESTED.filter((f) => !have.has(f.toLowerCase())), ...list])
+    })
   }, [])
 
   const update = <K extends FontKeys>(key: K, value: Draft[K]): void => {
@@ -186,11 +195,6 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
         }
       }}
     >
-      <datalist id="font-families">
-        {fonts.map((f) => (
-          <option key={f} value={f} />
-        ))}
-      </datalist>
 
       <div className="settings-tabs" role="tablist">
         {TABS.map((t) => (
@@ -238,14 +242,13 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
               <legend>File list</legend>
               <label className="settings-row">
                 <Mn>&Font</Mn>
-                <input
-                  data-accel="f"
-                  className="input"
-                  list="font-families"
+                <Combo
+                  accel="f"
+                  options={fonts}
+                  fontPreview
                   placeholder="Stack Sans Text (default)"
                   value={draft.listFontFamily}
-                  spellCheck={false}
-                  onChange={(e) => update('listFontFamily', e.target.value)}
+                  onChange={(v) => update('listFontFamily', v)}
                 />
               </label>
               <label className="settings-row">
@@ -328,14 +331,13 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
               <legend>Terminal</legend>
               <label className="settings-row">
                 <Mn>Fo&nt</Mn>
-                <input
-                  className="input"
-                  data-accel="n"
-                  list="font-families"
+                <Combo
+                  accel="n"
+                  options={fonts}
+                  fontPreview
                   placeholder="Cascadia Mono (default)"
                   value={draft.terminalFontFamily}
-                  spellCheck={false}
-                  onChange={(e) => update('terminalFontFamily', e.target.value)}
+                  onChange={(v) => update('terminalFontFamily', v)}
                 />
               </label>
               <label className="settings-row">

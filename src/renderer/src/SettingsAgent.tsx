@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AGENT_LIMITS, checkEndpoint, PROVIDER_DEFAULTS, type AgentConfig, type AgentProvider, type ProviderKind } from '@shared/agent'
 import { ipcError, newProviderId } from './lib/agent'
 import { Mn } from './Accel'
+import { Combo } from './Combo'
 
 const ADD_KINDS = Object.keys(PROVIDER_DEFAULTS) as ProviderKind[]
 
@@ -142,11 +143,6 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
 
   return (
     <>
-      <datalist id="agent-models">
-        {inUseModels.map((m) => (
-          <option key={m} value={m} />
-        ))}
-      </datalist>
 
       <fieldset className="settings-group">
         <legend>Providers</legend>
@@ -314,7 +310,7 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
         </label>
         <label className="settings-row" title="Test the provider to fill the list; any model id can be typed.">
           <Mn>&Model</Mn>
-          <input className="input" data-accel="m" list="agent-models" value={value.model} spellCheck={false} onChange={(e) => set({ model: e.target.value.trim() })} />
+          <Combo accel="m" options={inUseModels} value={value.model} onChange={(v) => set({ model: v.trim() })} />
         </label>
         <label className="settings-row" title="Model calls per message; tools count as steps.">
           <Mn>Max &steps</Mn>

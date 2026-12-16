@@ -344,6 +344,8 @@ export interface BridgeOps {
   hotlistFolders: { args: { scriptsPath?: string }; reply: HotlistFolder[] }
   /** Runs Add-PcHotlistItem -Items scriptblocks (text) in the background lane, 3 s for all: one result per script. */
   hotlistItems: { args: { scripts: string[] }; reply: HotlistItemsResult[] }
+  /** The installed font family names (GDI, per-user fonts included), sorted. */
+  fonts: { args: Record<string, never>; reply: string[] }
 }
 
 /** A common folder of the hotlist; icon names a `TOOLBAR_ICONS` entry. */

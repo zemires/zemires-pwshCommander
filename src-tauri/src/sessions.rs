@@ -14,9 +14,9 @@ use crate::files::Files;
 use crate::session::{PwshSession, SessionOptions};
 
 /// The ops the renderer may send (RENDERER_OPS in src/main/ipcGuard.ts).
-pub const RENDERER_OPS: [&str; 15] = [
+pub const RENDERER_OPS: [&str; 16] = [
     "list", "drives", "read", "dirSize", "run", "cd", "media", "jobStop", "clipboard", "find", "help", "agentCaps", "checkScript",
-    "hotlistFolders", "hotlistItems",
+    "hotlistFolders", "hotlistItems", "fonts",
 ];
 
 /// How long terminal output is gathered before it goes to the page (well under one frame).

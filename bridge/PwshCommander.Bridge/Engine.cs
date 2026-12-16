@@ -187,6 +187,8 @@ public static class Engine
             var scripts = Str(m, "scriptsPath");
             return Background(() => Hotlist.Folders(scripts).Select(f => new { group = f.Group, name = f.Name, path = f.Path, icon = f.Icon }).ToList());
         },
+        // Settings' font pickers.
+        ["fonts"] = _ => Background(() => Fonts.Families()),
         ["hotlistItems"] = m =>
         {
             var args = m.Clone();
