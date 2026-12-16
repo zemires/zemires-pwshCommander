@@ -8,6 +8,7 @@ import { handleMediaScheme, registerMediaScheme } from './media'
 import { Updater } from './updater'
 import { ConfigFiles, writeFileAtomic } from './configFiles'
 import { AgentService } from './agent/service'
+import { readInstructions } from './agent/prompt'
 import { validScriptName, type Capabilities } from '../shared/agent'
 import { AGENT_TOOLS } from '../shared/agentTools'
 import { SecretStore } from './agent/secrets'
@@ -446,7 +447,7 @@ const scriptLibrary = (): ScriptLibrary => new ScriptLibrary(scriptsDir(files.lo
 const agent = new AgentService({
   secrets,
   config: () => files.loadConfig().agent,
-  instructionsPaths: () => ({ def: agentDefaultInstructions(), user: agentUserInstructions }),
+  instructions: () => readInstructions(agentDefaultInstructions(), agentUserInstructions),
   emit: (e) => win?.webContents.send(IPC.agentEvent, e),
   tools: () => AGENT_TOOLS,
   capabilities: () => agentCaps,

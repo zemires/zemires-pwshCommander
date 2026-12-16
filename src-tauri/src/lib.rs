@@ -1,4 +1,5 @@
 //! pwshCommander's Tauri core (prototype, docs/design/plans/2026-12-16-tauri-prototype.md).
+pub mod agent;
 pub mod files;
 pub mod media;
 pub mod permissions;
@@ -14,6 +15,9 @@ pub fn run() {
     tauri::Builder::default()
         .manage(sessions::Sessions::default())
         .manage(files::Files::from_env())
+        .manage(agent::secrets::Secrets::new(files::Files::from_env().dir))
+        .manage(agent::http::AgentHttp::default())
+        .manage(agent::github::GithubSignIn::default())
         // Used from Rust commands only (shell.rs): the page has no permissions for them.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -60,6 +64,23 @@ pub fn run() {
             sessions::set_selection,
             sessions::overwrite_answer,
             sessions::dialog_request,
+            agent::agent_instructions,
+            agent::agent_instructions_path,
+            agent::open_agent_instructions,
+            agent::agent_set_secret,
+            agent::agent_secret_status,
+            agent::agent_has_key,
+            agent::agent_scripts_index,
+            agent::agent_script_save,
+            agent::agent_script_info,
+            agent::open_agent_scripts,
+            agent::open_agent_script_index,
+            agent::http::agent_http,
+            agent::http::agent_http_abort,
+            agent::github::agent_github_start,
+            agent::github::agent_github_wait,
+            agent::github::agent_github_cancel,
+            agent::github::agent_github_logins,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Tauri application")

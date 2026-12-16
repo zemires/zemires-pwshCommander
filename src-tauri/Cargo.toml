@@ -20,6 +20,7 @@ webview2-com = "=0.39.1"
 windows = { version = "=0.62.2", features = [
   "Win32_Foundation",
   "Win32_Security",
+  "Win32_Security_Cryptography",
   "Win32_System_Console",
   "Win32_System_LibraryLoader",
   "Win32_System_Pipes",
@@ -32,6 +33,12 @@ tauri-plugin-opener = "=2.7.3"
 tauri-plugin-clipboard-manager = "=2.5.0"
 drag = "=2.2.0"
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
+# The agent (src/agent): HTTP with Windows' own TLS (SChannel), and keys in Electron's safeStorage format.
+reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls", "stream", "form"] }
+futures-util = { version = "=0.3.34", default-features = false }
+url = "=2.5.9"
+aes-gcm = "=0.10.3"
+base64 = "=0.23.1"
 
 [lib]
 name = "pwshcommander"

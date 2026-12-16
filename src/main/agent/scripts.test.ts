@@ -58,7 +58,9 @@ describe('ScriptLibrary', () => {
     expect(() => l.save({ name: 'Ok-Name', description: '', script: '  ' })).toThrow(/empty/i)
   })
 
-  it('reads a saved script and cuts a long index', () => {
+  // 41 saves of two atomic writes each: on a busy disk (notices.test.ts reads node_modules alongside) it
+  // nears vitest's 5 s default.
+  it('reads a saved script and cuts a long index', { timeout: 20_000 }, () => {
     const l = lib()
     expect(l.index()).toBe('')
     expect(l.read('Nope')).toBeUndefined()

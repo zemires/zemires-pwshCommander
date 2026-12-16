@@ -2,6 +2,7 @@
 // Members are ported task by task into `ported`; every other member is a stub that warns once.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
+import { createTauriAgent } from './agent'
 import { browserDragDom, createDropReplay, type NativeDrag } from './dragDrop'
 import { DEFAULT_CONFIG, mergeConfig } from '@shared/config'
 import { parseLastPaths, type LastPaths, type PcApi } from '@shared/ipc'
@@ -32,11 +33,6 @@ const VOID_MEMBERS = new Set<string>([
   'ptyResize',
   'setSelection',
   'dropEnd',
-  'agentCancel',
-  'agentReset',
-  'agentToolResult',
-  'agentSetCaps',
-  'agentGithubCancel',
 ])
 
 const warned = new Set<string>()
@@ -97,7 +93,11 @@ export function tauriClipboard(t: Transport): Pick<Clipboard, 'readText' | 'writ
   }
 }
 
-export function createTauriApi(t: Transport, nav: { userAgent: string } = globalThis.navigator ?? { userAgent: '' }): PcApi {
+export function createTauriApi(
+  t: Transport,
+  nav: { userAgent: string } = globalThis.navigator ?? { userAgent: '' },
+  agent: Partial<PcApi> = createTauriAgent(t),
+): PcApi {
   const ptyListeners = new Set<(id: number, data: string) => void>()
   const eventListeners = new Set<(id: number, e: BridgeEvent) => void>()
   const writers = new Map<number, (data: string) => void>()
@@ -132,6 +132,8 @@ export function createTauriApi(t: Transport, nav: { userAgent: string } = global
   }
 
   const ported: Partial<PcApi> = {
+    // The agent (platform/agent.ts): Electron's AgentService in the page, keys and network in Rust.
+    ...agent,
     getConfig: async () => mergeConfig(await t.invoke('config_raw')),
     // Filtered here with Electron main's own rules (only DEFAULT_CONFIG keys with the default's type).
     saveConfig: async (patch) => mergeConfig(await t.invoke('save_config_raw', { patch: configPatch(patch) })),
