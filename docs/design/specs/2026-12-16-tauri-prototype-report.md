@@ -209,7 +209,6 @@ Order:
 1. **Time-boxed step, about 3 days**, on a branch of its own:
    - The update path end to end: a signed build from `release.yml`, the feed, and an update from one version to the next on a machine with the previous one installed.
    - Our own drop target: an Outlook attachment, a folder from Explorer, Shift = move, hover feedback for our own drags.
-   - AltGr/IME input, the last `?` row of the checklist.
 2. **If both work:** port the rest (agent, viewer windows, installer check, guards, notices, CI, docs), then release the Tauri build as the next minor version.
 3. **If either hits a wall:** stop, stay on Electron, and keep this branch as the reference. Little is lost.
 
