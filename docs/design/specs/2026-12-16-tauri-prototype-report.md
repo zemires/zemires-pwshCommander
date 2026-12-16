@@ -144,7 +144,7 @@ Installed release build, 150 % scaling, unless a row says otherwise. "Dev" means
 | Media view | ✓ | jpg in the release build; mp4 with seeking in dev |
 | Drag out | ✓ | dev: a file dropped on Explorer was copied |
 | Drop in (files) | ✓ | dev: panel to panel opens the copy dialog; onto the terminal inserts the path. No hover feedback while dragging from our own window (known fix: run `DoDragDrop` on its own thread) |
-| Drop in (folder, Explorer source, Shift = move) | ? | not tried: computer use cannot drag out of Explorer |
+| Drop in (folder, Explorer source, Shift = move) | ✓ | checked by hand (2026-12-16): drops from Explorer copy, with Shift they move |
 | Drop in (Outlook attachment) | ✗ | wry's drop target takes only `CF_HDROP` (known fix: our own `IDropTarget`) |
 | Shell menu at 150 % | ✓ | dev: at the item, Send to fills in, Properties opens; 100 % not tried |
 | Ctrl+C / Ctrl+V files | ✓ | a folder copied from one panel to the other through the clipboard |
@@ -162,7 +162,7 @@ Against the plan's criteria:
 
 | Criterion | Result |
 |---|---|
-| (a) no ✗ without a known fix | met: the one ✗ (Outlook attachments) and the missing hover feedback have known fixes, below. Two `?` rows still need a person |
+| (a) no ✗ without a known fix | met: the one ✗ (Outlook attachments) and the missing hover feedback have known fixes, below. AltGr/IME input (`?`) still needs a person |
 | (b) installer at least 50 % smaller | met: 2.4 MB against 118.3 MB (−98 %) |
 | (c) idle RSS not higher than Electron | barely missed on working set (+3 %), met on private bytes (−20 %, −22 % with three sessions) |
 | (d) bulk write within 10 % of Electron | met after the coalescing fix: 766 ms against 965 ms |
@@ -192,7 +192,7 @@ Two items carry most of the risk: the updater and signing can only be proven thr
 
 Conditions:
 
-1. Check the two `?` rows by hand: a drop from Explorer (folder, Shift = move) and AltGr/IME input.
+1. Check AltGr/IME input by hand (the drop from Explorer, Shift = move included, was checked by hand).
 2. Port the agent to Rust. A Node sidecar would give back part of the size gain.
 3. Accept the updater change: Tauri's updater signs with its own key and reads its own `latest.json`, so the feed, the release workflow and the winget flow change.
 
@@ -209,7 +209,7 @@ Order:
 1. **Time-boxed step, about 3 days**, on a branch of its own:
    - The update path end to end: a signed build from `release.yml`, the feed, and an update from one version to the next on a machine with the previous one installed.
    - Our own drop target: an Outlook attachment, a folder from Explorer, Shift = move, hover feedback for our own drags.
-   - The two `?` rows of the checklist.
+   - AltGr/IME input, the last `?` row of the checklist.
 2. **If both work:** port the rest (agent, viewer windows, installer check, guards, notices, CI, docs), then release the Tauri build as the next minor version.
 3. **If either hits a wall:** stop, stay on Electron, and keep this branch as the reference. Little is lost.
 
