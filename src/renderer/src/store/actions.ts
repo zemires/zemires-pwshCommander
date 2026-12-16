@@ -16,6 +16,7 @@ export const ACTION_TITLES: Record<string, string> = {
   viewWindow: 'View file in its own window',
   edit: 'Edit file',
   copy: 'Copy',
+  copyHere: 'Copy within this folder (new name)',
   move: 'Move / rename',
   clipboardCopy: 'Copy to clipboard',
   clipboardCut: 'Cut to clipboard (move when pasted)',
@@ -180,6 +181,7 @@ export function createActions(s: Store): Record<string, () => void> {
     },
 
     copy: () => s.transfer('copy'),
+    copyHere: () => s.copyHere(),
     move: () => s.transfer('move'),
     pack: () => s.pack(),
     unpack: () => s.unpack(),

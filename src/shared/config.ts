@@ -41,6 +41,8 @@ export interface Config {
   agentSize: number
   /** The title bar's toolbar (keys.ps1 Add-PcToolbarItem): icons, icons and text, text, or hidden. */
   toolbarStyle: ToolbarStyle
+  /** The function key bar at the bottom of the window. */
+  showFkeyBar: boolean
   /** Syntax colours of highlighted code in the F3 viewer and the agent pane. */
   syntaxTheme: SyntaxTheme
   /** An update version the user chose to skip: automatic checks do not offer it again. */
@@ -80,6 +82,7 @@ export const DEFAULT_CONFIG: Config = {
   agentDock: 'right',
   agentSize: 0.35,
   toolbarStyle: 'icon',
+  showFkeyBar: true,
   syntaxTheme: 'powershell',
   skippedUpdate: '',
 }
@@ -113,6 +116,7 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     agentDock: parseDock(user.agentDock),
     agentSize: clamp(user.agentSize, LIMITS.agentSize, DEFAULT_CONFIG.agentSize),
     toolbarStyle: parseToolbarStyle(user.toolbarStyle),
+    showFkeyBar: typeof user.showFkeyBar === 'boolean' ? user.showFkeyBar : DEFAULT_CONFIG.showFkeyBar,
     syntaxTheme: parseSyntaxTheme(user.syntaxTheme),
     skippedUpdate: typeof user.skippedUpdate === 'string' ? user.skippedUpdate : '',
   }

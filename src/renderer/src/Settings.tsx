@@ -24,6 +24,7 @@ type FontKeys =
   | 'terminalLineHeight'
   | 'agent'
   | 'toolbarStyle'
+  | 'showFkeyBar'
   | 'syntaxTheme'
   | 'disabledPlugins'
 type Draft = Pick<Config, FontKeys>
@@ -78,6 +79,7 @@ const pick = (c: Config): Draft => ({
   terminalLineHeight: c.terminalLineHeight,
   agent: c.agent,
   toolbarStyle: c.toolbarStyle,
+  showFkeyBar: c.showFkeyBar,
   syntaxTheme: c.syntaxTheme,
   disabledPlugins: c.disabledPlugins,
 })
@@ -271,7 +273,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
             </fieldset>
 
             <fieldset className="settings-group">
-              <legend>Title bar</legend>
+              <legend>Window</legend>
               <label className="settings-row" title="The buttons are defined in keys.ps1 (Add-PcToolbarItem); right click the toolbar to switch.">
                 <Mn>&Toolbar</Mn>
                 <select className="input" data-accel="t" value={draft.toolbarStyle} onChange={(e) => update('toolbarStyle', e.target.value as ToolbarStyle)}>
@@ -281,6 +283,16 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="settings-row" title="The bar of function keys (F1, F3–F8…) at the bottom of the window.">
+                <Mn>Function &key bar</Mn>
+                <input
+                  type="checkbox"
+                  className="checkbox"
+                  data-accel="k"
+                  checked={draft.showFkeyBar}
+                  onChange={(e) => update('showFkeyBar', e.target.checked)}
+                />
               </label>
             </fieldset>
 

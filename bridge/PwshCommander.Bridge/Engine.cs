@@ -39,6 +39,28 @@ public static class Engine
 
     public static bool Connected => _pipe is not null;
 
+    /// <summary>
+    /// The culture's short date and time patterns for the app's Date column: Windows' regional format, with the
+    /// user's own changes (CurrentCulture uses the user overrides), as Get-Culture shows them.
+    /// </summary>
+    private static object DateFormat()
+    {
+        var f = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat;
+        return new
+        {
+            date = f.ShortDatePattern,
+            time = f.ShortTimePattern,
+            dateSep = f.DateSeparator,
+            timeSep = f.TimeSeparator,
+            am = f.AMDesignator,
+            pm = f.PMDesignator,
+            months = f.AbbreviatedMonthNames.Take(12).ToArray(),
+            monthNames = f.MonthNames.Take(12).ToArray(),
+            days = f.AbbreviatedDayNames,
+            dayNames = f.DayNames,
+        };
+    }
+
     public static void Connect(string pipeName, SessionState globalSessionState, string location, string psVersion)
     {
         if (_pipe is not null) return;
@@ -47,7 +69,7 @@ public static class Engine
         _lastLocation = location;
         // The app drops a connection whose first message is not this hello. Other threads send as soon as _pipe is
         // set (the Network drive's scan, started by Import-Module, sends 'network'), so the hello goes out first.
-        pipe.TrySend(new { t = "hello", pid = Environment.ProcessId, psVersion, location });
+        pipe.TrySend(new { t = "hello", pid = Environment.ProcessId, psVersion, location, dateFormat = DateFormat() });
         _pipe = pipe;
         _lister = new Lister();
         _icons = new Icons();

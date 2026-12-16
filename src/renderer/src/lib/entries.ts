@@ -1,4 +1,5 @@
-import type { Entry, FormatColumn } from '@shared/protocol'
+import type { DateFormat, Entry, FormatColumn } from '@shared/protocol'
+import { dateTimeFormatter, formatWidth } from './dateFormat'
 
 export type SortKey = 'name' | 'ext' | 'size' | 'time'
 export interface SortSpec {
@@ -133,11 +134,26 @@ export function formatBytes(bytes: number): string {
 }
 
 const pad = (n: number): string => (n < 10 ? '0' + n : String(n))
-export function formatTime(ms: number): string {
+/** yyyy-MM-dd HH:mm, whatever the regional format (the agent's tool results). */
+export function formatIsoTime(ms: number): string {
   if (!ms) return ''
   const d = new Date(ms)
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+
+let localTime: (ms: number) => string = formatIsoTime
+let localWidth = 16
+/** The session's regional format (from the bridge's hello): the Date column shows it from now on. */
+export function setDateFormat(f: DateFormat): void {
+  localTime = dateTimeFormatter(f)
+  localWidth = formatWidth(f)
+}
+/** A list's Date column: the Windows regional short date and time (ISO until the bridge said). */
+export function formatTime(ms: number): string {
+  return localTime(ms)
+}
+/** The widest Date text in characters, for the column's width. */
+export const dateWidth = (): number => localWidth
 
 export type QuickMode = 'filter' | 'search'
 

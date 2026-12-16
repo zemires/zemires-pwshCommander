@@ -45,6 +45,7 @@ describe('PwshSession + bridge', () => {
   let startupKeys: PcKeysDef | null = null
   let startupColors: PsColors | null = null
   let mainPid = 0
+  let startHello: Extract<BridgeEvent, { t: 'hello' }>
 
   beforeAll(async () => {
     // Long names: on GitHub's runners %TEMP% is a short (8.3) path, C:\Users\RUNNER~1\…, while pwsh reports
@@ -63,13 +64,20 @@ describe('PwshSession + bridge', () => {
     })
     const hello = waitFor(s, 'hello', 30000)
     await s.start()
-    mainPid = (
-      await hello.catch((e: Error) => {
-        throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
-      })
-    ).pid
+    startHello = await hello.catch((e: Error) => {
+      throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
+    })
+    mainPid = startHello.pid
     await waitFor(s, 'prompt', 30000).catch(() => undefined)
   }, 60000)
+
+  it('sends the regional date format in its hello', () => {
+    const f = startHello.dateFormat
+    expect(f?.date).toBeTruthy()
+    expect(f?.time).toBeTruthy()
+    expect(f?.months).toHaveLength(12)
+    expect(f?.days).toHaveLength(7)
+  })
 
   afterAll(() => s?.dispose())
 

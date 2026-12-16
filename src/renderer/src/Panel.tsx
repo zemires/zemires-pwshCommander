@@ -4,6 +4,7 @@ import { store, type Side } from './store'
 import { useStore } from './useStore'
 import {
   UP,
+  dateWidth,
   exactSize,
   formatBytes,
   formatNameColumn,
@@ -36,7 +37,8 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const fmt = p.view === 'format' && p.format && p.format.columns.length > 0 ? p.format : null
   // Plugin columns (Register-PcColumn) show in the normal view only.
   const extra = fmt ? NO_COLUMNS : p.columns
-  const metrics = listMetrics(fontSize, showIcons, extra)
+  useStore((s) => s.dateFormat)
+  const metrics = listMetrics(fontSize, showIcons, extra, dateWidth())
   const ROW = metrics.row
   const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
   const list = useRef<HTMLDivElement>(null)
@@ -570,7 +572,7 @@ const Row = memo(function Row({
           {icon !== null && <RowIcon icon={icon} />}
           {/* A cut name shows in full (extension included) as a tooltip. */}
           <span className="c-name" onMouseEnter={(ev) => titleIfCut(ev.currentTarget, e === UP ? '..' : e.n)}>
-            {e === UP ? '..' : e.d ? e.n : base}
+            {e === UP ? '[..]' : e.d ? `[${e.n}]` : base}
           </span>
           <span className="c-ext" onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
             {ext}

@@ -119,6 +119,7 @@ export class Store extends StoreCore {
   runOnSelection = operations.runOnSelection
   maskDialog = operations.maskDialog
   transfer = operations.transfer
+  copyHere = operations.copyHere
   transferDialog = operations.transferDialog
   dropFiles = operations.dropFiles
   dropVirtual = operations.dropVirtual

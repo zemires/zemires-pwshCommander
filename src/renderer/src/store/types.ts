@@ -1,4 +1,4 @@
-import type { DialogEvent, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
+import type { DateFormat, DialogEvent, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -170,6 +170,8 @@ export interface State {
   plugins: PluginInfo[]
   /** PSReadLine's token colours in the active session (null until it sent them): code highlighting uses them. */
   psColors: PsColors | null
+  /** The regional date format of the first session (Date columns); null until its hello. */
+  dateFormat: DateFormat | null
   /** chord → Set-PcKey -Title, for the F-key bar. */
   /** The open item context menu (right click, Shift+F10). */
   contextMenu: ContextMenuState | null

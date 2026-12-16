@@ -45,7 +45,7 @@
 #
 # UI actions: cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
-#   deselectAll reread view viewWindow edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
+#   deselectAll reread view viewWindow edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
@@ -102,6 +102,7 @@ Set-PcKey F3 view
 Set-PcKey Alt+F3 viewWindow
 Set-PcKey F4 edit
 Set-PcKey F5 copy
+Set-PcKey Shift+F5 copyHere                 # copy within this folder, under a new name
 Set-PcKey F6 move
 Set-PcKey Shift+F6 rename
 Set-PcKey F7 mkdir
@@ -134,6 +135,7 @@ Set-PcKey Esc clearFilter
 # ---------------------------------------------------------------- app
 Set-PcKey Ctrl+O toggleTerminal
 Set-PcKey Ctrl+Shift+P commandPalette
+Set-PcKey F1 commandPalette                  # shown first on the F-key bar
 Set-PcKey 'Ctrl+,' settings
 Set-PcKey Ctrl+J jobs
 Set-PcKey Ctrl+N newSession                  # new PowerShell session (terminal tab); works in the terminal too
