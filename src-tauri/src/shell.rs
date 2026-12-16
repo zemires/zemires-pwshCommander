@@ -1,0 +1,236 @@
+//! Windows integration (src/main/index.ts: icons, shellMenu, startDrag, browsePath, openUrl, openConfig/
+//! openKeys/openPlugins, openNotices, about) and the clipboard text the page cannot read in WebView2.
+//! The plugins are called from Rust, so the page gets no plugin permissions and every argument is checked
+//! here, as Electron's ipcGuard does.
+use std::path::PathBuf;
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+use crate::files::{Files, write_atomic};
+use crate::sessions::{Sessions, plain_path};
+
+/// A point in the page (CSS pixels) as physical screen pixels: the client area's screen position plus the
+/// point scaled by the window's factor (Electron: getContentBounds + screen.dipToScreenPoint).
+pub fn to_screen_px(css: (f64, f64), inner_pos: (i32, i32), scale: f64) -> (i32, i32) {
+    (inner_pos.0 + (css.0 * scale).round() as i32, inner_pos.1 + (css.1 * scale).round() as i32)
+}
+
+/// ipcGuard's ABSOLUTE_PATH: `C:\…` / `C:/…`, or `\\server\share…`; no NUL.
+pub fn is_absolute_path(p: &str) -> bool {
+    if p.contains('\0') {
+        return false;
+    }
+    let b = p.as_bytes();
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') {
+        return true;
+    }
+    let Some(rest) = p.strip_prefix(r"\\") else { return false };
+    let Some((server, share)) = rest.split_once('\\') else { return false };
+    let first_ok = server.chars().next().is_some_and(|c| !matches!(c, '\\' | '/' | '?' | '.'));
+    first_ok && !server.contains('/') && share.chars().next().is_some_and(|c| c != '\\' && c != '/')
+}
+
+/// Only web links: the page must not be able to launch programs through openUrl.
+pub fn is_web_url(url: &str) -> bool {
+    let l = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    l.starts_with("http://") || l.starts_with("https://")
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+fn resource(app: &AppHandle, name: &str) -> PathBuf {
+    plain_path(app.path().resource_dir().unwrap_or_default()).join(name)
+}
+
+/// Shell icons from the bridge (SHGetFileInfo inside pwsh), on the active session.
+#[tauri::command]
+pub async fn icons(sessions: State<'_, Sessions>, items: Value) -> Result<Value, String> {
+    if !items.is_array() {
+        return Err("items must be an array".into());
+    }
+    let Some(s) = sessions.active() else { return Ok(json!({})) };
+    s.request("icons", json!({ "items": items })).await
+}
+
+/// The Explorer context menu (or one verb, e.g. properties) for paths, at a point of the page.
+#[tauri::command]
+pub async fn shell_menu(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+    paths: Vec<String>,
+    x: f64,
+    y: f64,
+    extended: Option<bool>,
+    verb: Option<String>,
+) -> Result<Value, String> {
+    let s = sessions.active().ok_or("No session")?;
+    let inner = window.inner_position().map_err(err)?;
+    let (sx, sy) = to_screen_px((x, y), (inner.x, inner.y), window.scale_factor().map_err(err)?);
+    let owner = (window.hwnd().map_err(err)?.0 as usize).to_string();
+    s.request(
+        "shellMenu",
+        json!({ "paths": paths, "x": sx, "y": sy, "owner": owner, "extended": extended.unwrap_or(false), "verb": verb.unwrap_or_default() }),
+    )
+    .await
+}
+
+/// The image under the pointer while dragging files out: the app mark at 32×32, as Electron's getDragIcon;
+/// a missing or unreadable icon.png gives a transparent pixel. PNG bytes, made once.
+pub fn drag_icon(icon_png: &std::path::Path) -> Vec<u8> {
+    static ICON: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    ICON.get_or_init(|| {
+        let img = image::open(icon_png)
+            .map(|i| i.resize_exact(32, 32, image::imageops::FilterType::Lanczos3))
+            .unwrap_or_else(|_| image::DynamicImage::new_rgba8(1, 1));
+        let mut png = std::io::Cursor::new(Vec::new());
+        let _ = img.write_to(&mut png, image::ImageFormat::Png);
+        png.into_inner()
+    })
+    .clone()
+}
+
+/// Drags files out of the window (OLE DoDragDrop on the main thread, copy only, as Electron's startDrag).
+#[tauri::command]
+pub async fn start_drag(app: AppHandle, window: WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+    if paths.is_empty() || paths.len() > 10_000 {
+        return Err("Expected 1..10000 paths".into());
+    }
+    if let Some(p) = paths.iter().find(|p| !is_absolute_path(p)) {
+        return Err(format!("Not an absolute path: {p}"));
+    }
+    let icon = drag_icon(&resource(&app, "icon.png"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let r = drag::start_drag(
+            &window,
+            drag::DragItem::Files(paths.into_iter().map(PathBuf::from).collect()),
+            drag::Image::Raw(icon),
+            |_, _| {},
+            drag::Options::default(),
+        );
+        let _ = tx.send(r.map_err(err));
+    })
+    .map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(err)?).await.map_err(err)?
+}
+
+/// The browse button of a plugin form's Path field.
+#[tauri::command]
+pub async fn browse_path(window: WebviewWindow, folder: bool, start: String) -> Result<Option<String>, String> {
+    let mut d = window.dialog().file().set_parent(&window);
+    if !start.is_empty() {
+        d = d.set_directory(&start);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || if folder { d.blocking_pick_folder() } else { d.blocking_pick_file() })
+        .await
+        .map_err(err)?;
+    Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+#[tauri::command]
+pub fn open_url(app: AppHandle, url: String) -> Result<(), String> {
+    if !is_web_url(&url) {
+        return Err("Only http(s) links can be opened".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(err)
+}
+
+/// config.json (written from `default_text` when missing, as ensureConfigFile), the user's keys.ps1 (the shim
+/// creates it first) or the plugins folder (created), opened with their default program.
+#[tauri::command]
+pub fn open_user_path(app: AppHandle, files: State<'_, Files>, kind: String, default_text: Option<String>) -> Result<(), String> {
+    let path = match kind.as_str() {
+        "config" => {
+            let p = files.config_path();
+            if !p.exists() {
+                write_atomic(&p, default_text.as_deref().unwrap_or("{}")).map_err(err)?;
+            }
+            p
+        }
+        "keys" => files.keys_path(),
+        "plugins" => {
+            let p = files.plugins_dir();
+            std::fs::create_dir_all(&p).map_err(err)?;
+            p
+        }
+        _ => return Err(format!("Unknown file: {kind}")),
+    };
+    app.opener().open_path(path.display().to_string(), None::<&str>).map_err(err)
+}
+
+/// Our third-party notices. Chromium's list ships with Electron only: WebView2 is part of Windows.
+#[tauri::command]
+pub fn open_notices(app: AppHandle, which: String) -> Result<(), String> {
+    match which.as_str() {
+        "app" => app.opener().open_path(resource(&app, "THIRD_PARTY_NOTICES.txt").display().to_string(), None::<&str>).map_err(err),
+        "chromium" => Err("WebView2's notices come with Windows (Microsoft Edge WebView2 Runtime)".into()),
+        _ => Err("Unknown notices".into()),
+    }
+}
+
+#[derive(Serialize)]
+pub struct About {
+    version: String,
+    tauri: &'static str,
+}
+
+#[tauri::command]
+pub fn about(app: AppHandle) -> About {
+    About { version: app.package_info().version.to_string(), tauri: tauri::VERSION }
+}
+
+/// Clipboard text: WebView2 refuses navigator.clipboard.readText to the page.
+#[tauri::command]
+pub fn clipboard_read_text(app: AppHandle) -> String {
+    app.clipboard().read_text().unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn clipboard_write_text(app: AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn to_screen_px_scales_the_page_point_and_adds_the_client_origin() {
+        assert_eq!(to_screen_px((100.0, 50.0), (200, 300), 1.5), (350, 375));
+        assert_eq!(to_screen_px((10.4, 0.0), (-1920, 0), 1.0), (-1910, 0));
+    }
+
+    #[test]
+    fn absolute_paths_follow_ipc_guard() {
+        for ok in [r"C:\x", "c:/x", r"\\srv\share", r"\\srv\share\a b\ü.txt"] {
+            assert!(is_absolute_path(ok), "{ok}");
+        }
+        for bad in ["x.txt", r"\x", "C:x", r"\\", r"\\srv", r"\\.\pipe\x", r"\\?\C:\x", "C:\\x\0y", r"\\srv\\share"] {
+            assert!(!is_absolute_path(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_drag_icon_is_the_app_mark_at_32_px() {
+        let icon = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../resources/icon.png");
+        let png = drag_icon(&icon);
+        let img = image::load_from_memory(&png).unwrap();
+        assert_eq!((img.width(), img.height()), (32, 32));
+    }
+
+    #[test]
+    fn only_web_urls_open() {
+        assert!(is_web_url("https://zemires.io"));
+        assert!(is_web_url("HTTP://x"));
+        for bad in ["file:///C:/Windows/notepad.exe", "C:\\x.exe", "javascript:alert(1)", "ms-settings:", ""] {
+            assert!(!is_web_url(bad), "{bad}");
+        }
+    }
+}

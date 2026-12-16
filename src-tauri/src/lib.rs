@@ -4,6 +4,7 @@ pub mod pipe;
 pub mod pty;
 pub mod session;
 pub mod sessions;
+pub mod shell;
 
 use tauri::Manager;
 
@@ -11,7 +12,21 @@ pub fn run() {
     tauri::Builder::default()
         .manage(sessions::Sessions::default())
         .manage(files::Files::from_env())
+        // Used from Rust commands only (shell.rs): the page has no permissions for them.
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
+            shell::icons,
+            shell::shell_menu,
+            shell::start_drag,
+            shell::browse_path,
+            shell::open_url,
+            shell::open_user_path,
+            shell::open_notices,
+            shell::about,
+            shell::clipboard_read_text,
+            shell::clipboard_write_text,
             files::config_raw,
             files::save_config_raw,
             files::last_paths_raw,

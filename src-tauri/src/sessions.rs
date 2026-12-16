@@ -64,7 +64,7 @@ impl Sessions {
         self.inner.lock().unwrap().map.get(&id).map(|e| e.session.clone())
     }
 
-    fn active(&self) -> Option<Arc<PwshSession>> {
+    pub(crate) fn active(&self) -> Option<Arc<PwshSession>> {
         let i = self.inner.lock().unwrap();
         i.map.get(&i.active).map(|e| e.session.clone())
     }

@@ -1,7 +1,7 @@
 // window.pc for the Tauri prototype (docs/design/plans/2026-12-16-tauri-prototype.md).
 // Members are ported task by task into `ported`; every other member is a stub that warns once.
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { mergeConfig } from '@shared/config'
+import { DEFAULT_CONFIG, mergeConfig } from '@shared/config'
 import { parseLastPaths, type LastPaths, type PcApi } from '@shared/ipc'
 import { buildUserKeys, isOldFullCopy } from '@shared/keysfile'
 // Pure: it imports only src/shared. One set of rules for what a renderer may write into config.json.
@@ -29,7 +29,6 @@ const VOID_MEMBERS = new Set<string>([
   'ptyWrite',
   'ptyResize',
   'setSelection',
-  'startDrag',
   'dropEnd',
   'agentCancel',
   'agentReset',
@@ -83,7 +82,20 @@ function serial<T>(send: (value: T) => Promise<unknown>, merge: (queued: T, next
   }
 }
 
-export function createTauriApi(t: Transport): PcApi {
+/**
+ * Clipboard text through Rust: WebView2 refuses navigator.clipboard.readText to the page, and the renderer
+ * calls navigator.clipboard directly (Terminal.tsx, store). installTauriApi puts these in its place.
+ */
+export function tauriClipboard(t: Transport): Pick<Clipboard, 'readText' | 'writeText'> {
+  return {
+    readText: () => t.invoke<string>('clipboard_read_text', {}),
+    writeText: async (text) => {
+      await t.invoke('clipboard_write_text', { text })
+    },
+  }
+}
+
+export function createTauriApi(t: Transport, nav: { userAgent: string } = globalThis.navigator ?? { userAgent: '' }): PcApi {
   const ptyListeners = new Set<(id: number, data: string) => void>()
   const eventListeners = new Set<(id: number, e: BridgeEvent) => void>()
   const writers = new Map<number, (data: string) => void>()
@@ -167,6 +179,26 @@ export function createTauriApi(t: Transport): PcApi {
     setSelection: (active, other) => sendSelection({ active, other }),
     overwriteAnswer: (id, ask, answer) => t.invoke('overwrite_answer', { id, ask, answer }),
     dialogRequest: (id, op, args) => t.invoke('dialog_request', { id, op, args }),
+
+    // Windows integration (Task 6): plugins called from Rust, arguments checked there.
+    icons: (items) => t.invoke('icons', { items }),
+    shellMenu: (paths, x, y, extended, verb) => t.invoke('shell_menu', { paths, x, y, extended: extended ?? null, verb: verb ?? null }),
+    startDrag: (paths) => fire('start_drag', { paths }),
+    browsePath: (folder, start) => t.invoke('browse_path', { folder: folder === true, start }),
+    openUrl: (url) => t.invoke('open_url', { url }),
+    openNotices: (which) => t.invoke('open_notices', { which }),
+    openConfig: () => t.invoke('open_user_path', { kind: 'config', defaultText: JSON.stringify(DEFAULT_CONFIG, null, 2) }),
+    openKeys: async () => {
+      await ensureKeys()
+      await t.invoke('open_user_path', { kind: 'keys' })
+    },
+    openPlugins: () => t.invoke('open_user_path', { kind: 'plugins' }),
+    // AppInfo has Electron's fields; the About dialog shows them as they are.
+    about: async () => {
+      const a = await t.invoke<{ version: string; tauri: string }>('about')
+      const chrome = /Chrome\/([\d.]+)/.exec(nav.userAgent)?.[1]
+      return { version: a.version, electron: `none (Tauri ${a.tauri})`, chrome: chrome ? `${chrome} (WebView2)` : 'WebView2', node: 'none' }
+    },
   }
 
   return new Proxy(ported, {
@@ -177,4 +209,9 @@ export function createTauriApi(t: Transport): PcApi {
 /** Sets window.pc; called by main.tsx before the store starts, only inside Tauri. */
 export function installTauriApi(): void {
   window.pc = createTauriApi(tauriTransport)
+  // Own properties on the instance shadow Clipboard.prototype's, so navigator.clipboard.* goes through Rust.
+  const clip = tauriClipboard(tauriTransport)
+  for (const name of ['readText', 'writeText'] as const) {
+    Object.defineProperty(navigator.clipboard, name, { value: clip[name], configurable: true })
+  }
 }

@@ -222,6 +222,17 @@
 - [ ] **Step 3: Implement the commands and shim members.**
 - [ ] **Step 4: Manual checks, results into the report:** icons show for `.exe`/`.lnk`; Shift+F10 / Shift+right click opens the Explorer menu at the pointer at 100 % and 150 % scaling, a submenu (Send to) works, "properties" opens; dragging a selection with `[x] ü.txt` to Explorer copies it; Ctrl+Shift+C puts paths on the clipboard.
 - [ ] **Step 5: Commit** `feat(tauri): shell menu, icons, drag out, dialogs`.
+- [x] **Done differently:**
+  - The plugins are called from Rust commands, not from the page. Capabilities stay `core:default`, no npm plugin packages are added, and every argument is checked in Rust:
+    - `is_absolute_path` follows ipcGuard's `ABSOLUTE_PATH`
+    - `is_web_url` allows http(s) only
+  - Drag-out uses the `drag` crate (=2.2.0) directly on the main thread; `tauri-plugin-drag` only wraps it. The image is `icon.png` scaled to 32×32 with `image` (=0.25.10, PNG only, already in the tree via the clipboard plugin), as Electron's `getDragIcon` does. The first try used the 512 px file as it is.
+  - Clipboard: the renderer calls `navigator.clipboard` directly, and WebView2 refuses `readText`. `installTauriApi` sets own `readText`/`writeText` on `navigator.clipboard` that go to `clipboard_read_text`/`clipboard_write_text`.
+  - Also done here (moved from Task 5):
+    - `open_user_path(kind, default_text)` for config, keys and plugins
+    - `open_notices` ('chromium' is refused: WebView2 is part of Windows)
+    - `about`, which fills AppInfo's Electron fields with Tauri's version and WebView2's Chromium version from the user agent
+  - `shell_menu` also takes `extended`, as `PcApi.shellMenu` does.
 
 ### Task 7: Drop-in and media protocol spikes
 

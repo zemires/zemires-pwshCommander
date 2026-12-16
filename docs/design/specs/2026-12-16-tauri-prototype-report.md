@@ -55,6 +55,29 @@ Not measured yet (Task 8).
 - config.json, session.json and the user's keys.ps1 are shared with the Electron build and read the same way. The Rust side (`files.rs`, ~150 lines plus tests) only does file access: atomic writes that fall back to writing in place when a rename is refused, and the keys.ps1 backup. The rules stay in the shared TypeScript the Electron main process uses (`mergeConfig`, `configPatch`, `parseLastPaths`, `buildUserKeys`), called from the shim.
 - **Gap to close in a full migration:** `save_config_raw` and `keys_write` accept whatever the page sends. Electron's main process filters config patches (`ipcGuard.configPatch`) because the renderer is not trusted. In the prototype only the shim filters, so a compromised page could write any setting, including `editor`, which runs a program. A migration must move `configPatch` and the keys.ps1 decision into Rust.
 
+### Windows integration (Task 6)
+
+Checked by hand at 150 % display scaling:
+
+| Check | Result |
+|---|---|
+| Shell icons (`.exe`, `.lnk` with arrow, folders) | works (bridge `icons` op, unchanged) |
+| Explorer menu (Ctrl+Shift+F10, "Windows menu…") | opens at the item: `inner_position()` + scale factor gives the same point as Electron's `dipToScreenPoint` |
+| Its "Send to" submenu | fills in on hover (IContextMenu2/3 messages reach the bridge's owner window) |
+| Properties (Alt+Enter) | opens |
+| Shift+right click (extended verbs) | not confirmed: the automated Shift+right click reached the page without Shift and opened the app's own menu |
+| Drag a selection out to Explorer | copied `[x] ü.txt` into the target folder |
+| Drag back onto our own window | ends as "dropped", but wry's drop target takes it and nothing happens (Task 7) |
+| Ctrl+Shift+C | puts the path (with `ü`) on the clipboard |
+| Ctrl+V into the terminal | pastes (it did nothing before the clipboard bridge) |
+| About | shows Tauri 2.13.1 and WebView2's Chromium 159 |
+| Browse (plugin form), open config/keys/plugins, third-party notices, links | not tried by hand; the guards are unit-tested |
+| 100 % scaling | not tried |
+
+- **WebView2 refuses `navigator.clipboard.readText`**, so the page gets the clipboard through Rust. In a full migration the renderer would call `window.pc` for clipboard text instead of `navigator.clipboard`.
+- **Every plugin is used from Rust**, so the page has no plugin permissions. That is the same trust split as Electron's main process; Tauri's capability files would only matter for plugins called from the page.
+- **Drag-in conflict for Task 7:** wry registers its own OLE drop target while `dragDropEnabled` is on (the default). Drag-out still works, since it is our own `DoDragDrop`. A drop on the window, though, goes to Tauri's drag-drop event, not to the page's HTML `drop` handlers.
+
 ## Functional checklist
 
 Task 8.

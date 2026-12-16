@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONFIG } from '@shared/config'
 import type { PanelSnapshot } from '@shared/protocol'
 import { buildUserKeys } from '@shared/keysfile'
-import { createTauriApi, type Transport } from './tauri'
+import { createTauriApi, tauriClipboard, type Transport } from './tauri'
 
 const OLD_COPY = "# pwshCommander keys, copied from the app's default on first start\nSet-PcKey F5 copy\n"
 
@@ -99,8 +99,8 @@ describe('tauri window.pc', () => {
   it('rejects members that are not ported, warning once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const pc = createTauriApi(fakeTransport().t)
-    await expect(pc.about()).rejects.toThrow('tauri: about not ported')
-    await expect(pc.about()).rejects.toThrow()
+    await expect(pc.checkUpdate()).rejects.toThrow('tauri: checkUpdate not ported')
+    await expect(pc.checkUpdate()).rejects.toThrow()
     expect(warn).toHaveBeenCalledTimes(1)
     warn.mockRestore()
   })
@@ -142,6 +142,60 @@ describe('tauri window.pc', () => {
       ['dialog_request', { id: 2, op: 'dialogClose', args: { dialog: 'd1' } }],
       ['session_activate', { id: 2 }],
       ['pty_resize', { id: 2, cols: 100, rows: 30 }],
+    ])
+  })
+
+  it('maps the Windows integration members to commands', async () => {
+    const f = fakeTransport((cmd) => (cmd === 'shell_menu' ? { verb: null, invoked: false } : cmd === 'browse_path' ? 'C:\\x' : undefined))
+    const pc = createTauriApi(f.t)
+    await pc.icons([{ key: 'k', path: 'C:\\a.exe' }] as never)
+    expect(await pc.shellMenu(['C:\\a'], 10, 20)).toEqual({ verb: null, invoked: false })
+    await pc.shellMenu(['C:\\a'], 1, 2, true, 'properties')
+    pc.startDrag(['C:\\a', 'C:\\b'])
+    expect(await pc.browsePath(true, 'D:\\')).toBe('C:\\x')
+    await pc.openUrl('https://zemires.io')
+    await pc.openNotices('app')
+    await pc.openPlugins()
+    await flush()
+    expect(f.calls.map((c) => [c.cmd, c.args])).toEqual([
+      ['icons', { items: [{ key: 'k', path: 'C:\\a.exe' }] }],
+      ['shell_menu', { paths: ['C:\\a'], x: 10, y: 20, extended: null, verb: null }],
+      ['shell_menu', { paths: ['C:\\a'], x: 1, y: 2, extended: true, verb: 'properties' }],
+      ['start_drag', { paths: ['C:\\a', 'C:\\b'] }],
+      ['browse_path', { folder: true, start: 'D:\\' }],
+      ['open_url', { url: 'https://zemires.io' }],
+      ['open_notices', { which: 'app' }],
+      ['open_user_path', { kind: 'plugins' }],
+    ])
+  })
+
+  it('opens config.json with the defaults for a missing file, and keys.ps1 after creating it', async () => {
+    const f = fakeTransport((cmd) => (cmd === 'keys_read' ? null : cmd === 'config_raw' ? {} : undefined))
+    const pc = createTauriApi(f.t)
+    await pc.openConfig()
+    await pc.openKeys()
+    const opens = f.calls.filter((c) => c.cmd === 'open_user_path')
+    expect(opens[0].args).toEqual({ kind: 'config', defaultText: JSON.stringify(DEFAULT_CONFIG, null, 2) })
+    expect(opens[1].args).toEqual({ kind: 'keys' })
+    const cmds = f.calls.map((c) => c.cmd)
+    expect(cmds.indexOf('keys_write')).toBeLessThan(cmds.lastIndexOf('open_user_path'))
+  })
+
+  it('tells the About dialog it runs on Tauri and WebView2', async () => {
+    const pc = createTauriApi(fakeTransport((cmd) => (cmd === 'about' ? { version: '1.2.3', tauri: '2.13.1' } : undefined)).t, {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/150.0.1.2 Safari/537.36 Edg/150.0.1.2',
+    })
+    expect(await pc.about()).toEqual({ version: '1.2.3', electron: 'none (Tauri 2.13.1)', chrome: '150.0.1.2 (WebView2)', node: 'none' })
+  })
+
+  it('reads and writes clipboard text through Rust', async () => {
+    const f = fakeTransport((cmd) => (cmd === 'clipboard_read_text' ? 'hello' : undefined))
+    const clip = tauriClipboard(f.t)
+    expect(await clip.readText()).toBe('hello')
+    await clip.writeText('a\r\nb')
+    expect(f.calls.map((c) => [c.cmd, c.args])).toEqual([
+      ['clipboard_read_text', {}],
+      ['clipboard_write_text', { text: 'a\r\nb' }],
     ])
   })
 
