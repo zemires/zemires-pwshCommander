@@ -250,6 +250,12 @@
 - [ ] **Step 3: Decide the drop model.** Try first: keep `dragDropEnabled: true` (native paths at window level, `onDragDropEvent` `enter/over/drop` with physical position → divide by `scaleFactor` → `dropTargetAt`), and drive the existing drop badges from `over`. Record in the report what is lost: `dataTransfer.effectAllowed`/`dropEffect` negotiation (move-only sources), Shift-to-move, virtual files (Outlook attachments). If losing them is unacceptable, note the alternative (WebView2 `ICoreWebView2CompositionController` drop handling or a native `IDropTarget` on the window) as a migration item, not prototype work.
 - [ ] **Step 4: Manual checks:** F3 on a `.jpg`, a `.mp4` (seek works), and a file in a folder with `#` and spaces in its name.
 - [ ] **Step 5: Commit** `feat(tauri): file drops and the media protocol`.
+- [x] **Done differently:**
+  - No `dropTargetAt`. `platform/dragDrop.ts` replays Tauri's `enter/over/drop/leave` as DOM drag events on the element under the pointer: `dragenter`/`dragover`/`dragleave`/`drop`, and `dragleave` instead of `drop` when the last `dragover` was refused, as a browser does. Each event carries a `DataTransfer` with a `File` per path, so `Panel.tsx` and `Terminal.tsx` keep their own drop code, row targets and badges included. `pathForFile` gives back the path of a `File` the replay made.
+  - Chromium keeps `effectAllowed` at `none` on a script-made `DataTransfer` whatever is set, and Panel.tsx then refuses every drop. An own `effectAllowed: 'all'` property on the instance works around it.
+  - Shift: the native events carry no modifiers. A `shift_down` command (`GetAsyncKeyState`) is read at each event.
+  - `parse_range` clamps a suffix longer than the file (`bytes=-30` of 10 → `(0,9)`). It refuses reversed and multi-part ranges. An open range (`bytes=N-`) is answered with at most 8 MiB, so a seek never reads a whole video into memory. The handler is `register_asynchronous_uri_scheme_protocol`, answered on a thread of its own.
+  - `mediaUrl`: `vite.tauri.config.ts` resolves every import of `src/shared/media.ts` to `platform/media.ts`, which re-exports it with its own `mediaUrl`. The Electron bundle keeps `pcmedia://file/`.
 
 ### Task 8: Package, measure, report
 

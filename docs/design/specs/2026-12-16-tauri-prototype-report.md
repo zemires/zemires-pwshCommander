@@ -78,6 +78,28 @@ Checked by hand at 150 % display scaling:
 - **Every plugin is used from Rust**, so the page has no plugin permissions. That is the same trust split as Electron's main process; Tauri's capability files would only matter for plugins called from the page.
 - **Drag-in conflict for Task 7:** wry registers its own OLE drop target while `dragDropEnabled` is on (the default). Drag-out still works, since it is our own `DoDragDrop`. A drop on the window, though, goes to Tauri's drag-drop event, not to the page's HTML `drop` handlers.
 
+### Drops and media (Task 7)
+
+Checked by hand at 150 %:
+
+| Check | Result |
+|---|---|
+| F3 on a `.jpg` in `a #b c ü\` (`wall #1.jpg`) | shows, served by `http://pcmedia.localhost/` |
+| PgDn to `clip #2.mp4`, seek to 15 s | plays with sound controls; the seek lands on the 15 s frame (range requests) |
+| Drag a file from one panel onto the other | the copy dialog opens with the right destination; OK copies it |
+| Drag a file onto the terminal | its quoted path is inserted after the prompt, nothing runs |
+| Hover feedback (drop badge, terminal highlight) during a drag started in our own window | **missing** (see below) |
+| Drop from Explorer, Shift to move, a folder row as the target | not tried: computer use cannot drag out of Explorer |
+
+- **The drop model.** `dragDropEnabled` stays on, and the page replays Tauri's native drag events as DOM events (plan, Task 7 "Done differently"). The existing drop code runs unchanged. What the native event does not give:
+  - **Effects:** the source's allowed effects are unknown, so every drag is offered as `all`. A move-only source (some apps' documents) gets a copy instead of the move Electron does. A source that forbids move still gets one with Shift, so the app would delete what the source meant to keep.
+  - **Virtual files** (Outlook attachments, a mail as `.msg`): Chromium writes them to `%TEMP%`, but wry's drop target only takes `CF_HDROP`. They do not drop at all.
+  - **Modifiers:** Shift is read from the keyboard state at each event.
+- **Our own drag-out blocks the event loop.** `DoDragDrop` runs on the main thread, and Tauri delivers the window's `over` events only once it returns: all of them arrived in the same second as the drop. Drops between the panels and onto the terminal work, but without the badge or highlight while dragging. Electron shows both. Running `DoDragDrop` on a thread of its own (an STA with OleInitialize) should fix this; that is a migration item.
+- **Full parity would mean our own `IDropTarget`** on the WebView2 window: `dragDropEnabled: false`, then WebView2's own HTML drag events (CompositionController), or a native drop target that reads `FileGroupDescriptorW` and the allowed effects. A migration item, roughly 2–3 days.
+- **Chromium keeps `effectAllowed` at `none` on a script-made `DataTransfer`**, whatever is set; an own property on the instance gets around it. If a WebView2 update makes that property read-only, every drop is refused, so the replay needs a test in the app's own end-to-end suite.
+- **pcmedia** works with WebView2's custom-scheme URL (`http://pcmedia.localhost/<path>`, already allowed by the CSP in tauri.conf.json). The handler reads at most 8 MiB per open range; Electron streams the whole rest of the file.
+
 ## Functional checklist
 
 Task 8.

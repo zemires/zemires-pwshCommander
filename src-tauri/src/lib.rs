@@ -1,5 +1,6 @@
 //! pwshCommander's Tauri core (prototype, docs/design/plans/2026-12-16-tauri-prototype.md).
 pub mod files;
+pub mod media;
 pub mod pipe;
 pub mod pty;
 pub mod session;
@@ -16,7 +17,11 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .register_asynchronous_uri_scheme_protocol(media::SCHEME, |_ctx, req, responder| {
+            std::thread::spawn(move || responder.respond(media::respond(&req)));
+        })
         .invoke_handler(tauri::generate_handler![
+            shell::shift_down,
             shell::icons,
             shell::shell_menu,
             shell::start_drag,

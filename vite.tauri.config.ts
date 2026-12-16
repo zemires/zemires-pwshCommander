@@ -11,9 +11,24 @@ const dropMetaCsp: Plugin = {
   transformIndexHtml: (html) => html.replace(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>\s*/i, ''),
 }
 
+// The viewer's media URLs: every import of src/shared/media.ts gets platform/media.ts instead (its
+// mediaUrl points at http://pcmedia.localhost/), except platform/media.ts's own import of it.
+const sharedMedia = resolve(import.meta.dirname, 'src/shared/media.ts')
+const tauriMedia = resolve(import.meta.dirname, 'src/renderer/src/platform/media.ts')
+const same = (a: string, b: string): boolean => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
+const tauriMediaUrl: Plugin = {
+  name: 'tauri-media-url',
+  enforce: 'pre',
+  async resolveId(source, importer, options) {
+    if (!importer || same(importer, tauriMedia)) return null
+    const r = await this.resolve(source, importer, { ...options, skipSelf: true })
+    return r && same(r.id, sharedMedia) ? tauriMedia : null
+  },
+}
+
 export default defineConfig({
   root: resolve(import.meta.dirname, 'src/renderer'),
-  plugins: [react(), dropMetaCsp],
+  plugins: [react(), dropMetaCsp, tauriMediaUrl],
   resolve: { alias: { '@shared': resolve(import.meta.dirname, 'src/shared') } },
   clearScreen: false,
   server: { port: 5174, strictPort: true },

@@ -1,6 +1,8 @@
 // window.pc for the Tauri prototype (docs/design/plans/2026-12-16-tauri-prototype.md).
 // Members are ported task by task into `ported`; every other member is a stub that warns once.
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
+import { browserDragDom, createDropReplay, type NativeDrag } from './dragDrop'
 import { DEFAULT_CONFIG, mergeConfig } from '@shared/config'
 import { parseLastPaths, type LastPaths, type PcApi } from '@shared/ipc'
 import { buildUserKeys, isOldFullCopy } from '@shared/keysfile'
@@ -208,7 +210,18 @@ export function createTauriApi(t: Transport, nav: { userAgent: string } = global
 
 /** Sets window.pc; called by main.tsx before the store starts, only inside Tauri. */
 export function installTauriApi(): void {
-  window.pc = createTauriApi(tauriTransport)
+  const api = createTauriApi(tauriTransport)
+  // Drops: Tauri's native drag events replayed as DOM drag events (platform/dragDrop.ts).
+  const drops = createDropReplay(browserDragDom, {
+    scale: () => window.devicePixelRatio,
+    shiftDown: () => tauriTransport.invoke<boolean>('shift_down').catch(() => false),
+  })
+  getCurrentWebview()
+    .onDragDropEvent((e) => void drops.handle(e.payload as NativeDrag))
+    .catch((err: unknown) => console.warn('tauri: drop listener:', err))
+  window.pc = new Proxy(api, {
+    get: (target, name) => (name === 'pathForFile' ? (f: File) => drops.pathOf(f) : Reflect.get(target, name)),
+  })
   // Own properties on the instance shadow Clipboard.prototype's, so navigator.clipboard.* goes through Rust.
   const clip = tauriClipboard(tauriTransport)
   for (const name of ['readText', 'writeText'] as const) {
