@@ -35,7 +35,8 @@
       "../resources/plugins/": "plugins/",
       "../resources/agent/": "agent/",
       "../resources/keys.ps1": "keys.ps1",
-      "../resources/icon.png": "icon.png"
+      "../resources/icon.png": "icon.png",
+      "../node_modules/node-pty/third_party/conpty/1.23.251008001/win10-x64/": "conpty/"
     },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" }

@@ -161,6 +161,23 @@
 - [ ] **Step 3: Implement** `sessions.rs` (map + active id in `tauri::State<Mutex<…>>`; PTY output buffered per session and flushed to the channel every 8 ms or at 64 KiB, matching Electron's one-message-per-tick coalescing; on exit drop the session and emit `{t:'exit'}`) and the shim members.
 - [ ] **Step 4: Run the shim tests** — PASS. **Manual:** `pnpm tauri:dev` (after backing up config.json): the terminal shows the pwsh banner line, typing works, Ctrl+N opens a second tab, `exit` closes it.
 - [ ] **Step 5: Commit** `feat(tauri): sessions, terminal streaming and bridge requests`.
+- [x] **Done differently:**
+  - `start` returns `{home, configPath, id}`, as Electron's does: `store.init` reads `home`.
+  - `set_selection(active, other)` takes the two snapshots, as `PcApi.setSelection` does.
+  - `overwrite_answer` and `dialog_request` take `id`.
+  - `dialog_request` admits only `dialogPreview`, `dialogOk` and `dialogClose`.
+  - The shim takes an injectable `Transport` (`invoke` + `channel`) instead of `mockIPC`. Vitest runs in `node`, with no `window`.
+  - Every `invoke` is its own request, and WebView2 does not promise their order, so `ptyWrite` sends one write per session at a time and appends whatever is typed meanwhile; `setSelection` keeps only the latest snapshot.
+  - Output coalescing is one `Channel` message per tokio scheduler turn (`yield_now`), the closest match to `setImmediate`, instead of 8 ms / 64 KiB.
+  - `resource_dir()` is a `\\?\` path, in which Windows does not resolve `..` (init.ps1 finds `bridge\..\keys.ps1`), so `sessions::plain_path` strips the prefix.
+  - node-pty's conpty folder is bundled as the `conpty/` resource and used when present, else kernel32's ConPTY.
+  - Manual check passed:
+    - the banner shows
+    - typing works
+    - a panel `cd` moves the prompt
+    - Ctrl+N opens a tab
+    - `exit` closes it
+  - Pasting into the terminal (Ctrl+V → `navigator.clipboard.readText`) did nothing in WebView2. That is left for Task 6's clipboard work.
 
 ### Task 5: Config, session state and keys files
 
@@ -177,6 +194,17 @@
 - [ ] **Step 3: Implement** (`%APPDATA%` via `dirs::config_dir()`; write `<file>.tmp` then `std::fs::rename`; on `PermissionDenied` write in place). Pass `keys_path`, `app_version`, plugin paths and `disabled_plugins` into `SessionOptions` as Electron's `index.ts` does.
 - [ ] **Step 4: Run tests** — PASS. **Manual:** panels open the last folders from session.json; F-key bar, toolbar and context menu come from keys.ps1; Settings → Save writes config.json and Electron still reads it.
 - [ ] **Step 5: Commit** `feat(tauri): config, session state and keys.ps1`.
+- [x] **Done differently:**
+  - `files.rs` only reads and writes. The keys.ps1 rules (`isOldFullCopy`, `buildUserKeys`) stay in TypeScript: the shim's `ensureKeys` runs before `start`/`newSession` through `keys_read() -> Option<String>` and `keys_write(text, backup) -> Option<String>` (the backup path, also handed to the next session as `keys_migrated`). There is no `keys_path(template)`.
+  - The folder is `%APPDATA%\pwshCommander` from the environment, as Electron's `appData`, instead of `dirs::config_dir()` (no extra crate).
+  - `saveConfig` filters with `configPatch` imported from `src/main/ipcGuard.ts`, which is pure (it imports only `src/shared`), so the rules exist once. Electron's renderer build now carries an unused 21.5 kB `tauri` chunk.
+  - serde_json gets `preserve_order`, so saving keeps the user's key order in config.json, as `JSON.stringify` does.
+  - `open_path` (config, keys, plugins) and `about` move to Task 6, which brings the opener plugin.
+  - Manual check passed:
+    - both panels opened their folders from session.json
+    - toolbar, F-key bar and context menu come from the shipped and user keys.ps1 and the user's plugins
+    - Settings → Save kept every value and the key order, and added the two settings the file lacked with their defaults, as Electron's Save does
+    - session.json was written back byte for byte
 
 ### Task 6: Windows integration spikes (icons, shell menu, drag out, clipboard, dialogs)
 

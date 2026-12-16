@@ -42,6 +42,19 @@ Not measured yet (Task 8).
 - `portable-pty` (the usual Rust crate) does not fit: it always passes `PSEUDOCONSOLE_INHERIT_CURSOR`, so ConPTY sends `ESC[6n` and pwsh waits until a terminal answers, and it adds win32-input-mode, which Electron does not use. Its conpty.dll sideloading also looks up the wrong export names. An own wrapper of ~200 lines (`pty.rs`) mirrors node-pty's `conpty.cc` instead; it is the one piece of unsafe Windows code so far.
 - tokio's overlapped named pipe server replaces Node's `net` server; reads and writes do not block each other.
 
+### Sessions and IPC (Task 4)
+
+- The unchanged renderer runs on a ~250-line `window.pc` shim (`platform/tauri.ts`) and ten Tauri commands (`sessions.rs`). The terminal, panel listings, panel → shell `cd`, terminal tabs and `exit` work as in Electron.
+- Ordering differs from Electron. `ipcRenderer.send` keeps order; Tauri's `invoke` calls are separate requests. Terminal input therefore goes one write at a time per session, with keys typed meanwhile appended to the next write. Selection snapshots keep only the newest.
+- PTY output goes through a `tauri::ipc::Channel` per kind (output, events), created by `start`. Each message carries the session id, as Electron's do.
+- Tauri's `resource_dir()` is a verbatim `\\?\` path; scripts that build `..` paths from it break, so it is made plain before reaching pwsh.
+- Open: Ctrl+V into the terminal (`navigator.clipboard.readText`) does nothing in WebView2 (Task 6).
+
+### User files (Task 5)
+
+- config.json, session.json and the user's keys.ps1 are shared with the Electron build and read the same way. The Rust side (`files.rs`, ~150 lines plus tests) only does file access: atomic writes that fall back to writing in place when a rename is refused, and the keys.ps1 backup. The rules stay in the shared TypeScript the Electron main process uses (`mergeConfig`, `configPatch`, `parseLastPaths`, `buildUserKeys`), called from the shim.
+- **Gap to close in a full migration:** `save_config_raw` and `keys_write` accept whatever the page sends. Electron's main process filters config patches (`ipcGuard.configPatch`) because the renderer is not trusted. In the prototype only the shim filters, so a compromised page could write any setting, including `editor`, which runs a program. A migration must move `configPatch` and the keys.ps1 decision into Rust.
+
 ## Functional checklist
 
 Task 8.

@@ -190,13 +190,16 @@ async fn a_foreign_client_is_dropped() {
     h.wait("hello", 30).await;
     let name = format!(r"\\.\pipe\{}", h.session.pipe_name());
     let mut client = ClientOptions::new().open(&name).expect("connects");
-    client.write_all(b"{\"t\":\"hello\",\"pid\":4,\"location\":\"x\",\"psVersion\":\"7\"}\n").await.unwrap();
-    let mut line = String::new();
-    let n = tokio::time::timeout(Duration::from_secs(5), BufReader::new(&mut client).read_line(&mut line))
-        .await
-        .expect("closed within 5 s")
-        .unwrap_or(0);
-    assert_eq!(n, 0, "got {line:?}");
+    // While the bridge is connected, a second client may be closed before it writes anything (the write then
+    // fails with "pipe is being closed"); otherwise its wrong hello closes it. Either way it reads nothing.
+    if client.write_all(b"{\"t\":\"hello\",\"pid\":4,\"location\":\"x\",\"psVersion\":\"7\"}\n").await.is_ok() {
+        let mut line = String::new();
+        let n = tokio::time::timeout(Duration::from_secs(5), BufReader::new(&mut client).read_line(&mut line))
+            .await
+            .expect("closed within 5 s")
+            .unwrap_or(0);
+        assert_eq!(n, 0, "got {line:?}");
+    }
     let l = h.session.request("list", json!({ "path": dir.display().to_string() })).await.expect("still works");
     assert!(l["items"].as_array().unwrap().len() == 1);
     h.session.dispose();

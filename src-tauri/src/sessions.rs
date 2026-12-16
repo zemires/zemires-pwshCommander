@@ -1,0 +1,304 @@
+//! The window's pwsh sessions (terminal tabs) and the commands the renderer calls for them
+//! (src/main/index.ts: createSession, IPC.start … IPC.dialogRequest).
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State};
+
+use crate::files::Files;
+use crate::session::{PwshSession, SessionOptions};
+
+/// The ops the renderer may send (RENDERER_OPS in src/main/ipcGuard.ts).
+pub const RENDERER_OPS: [&str; 15] = [
+    "list", "drives", "read", "dirSize", "run", "cd", "media", "jobStop", "clipboard", "find", "help", "agentCaps", "checkScript",
+    "hotlistFolders", "hotlistItems",
+];
+
+#[derive(Clone, Serialize)]
+pub struct PtyChunk {
+    id: u32,
+    data: String,
+}
+
+#[derive(Clone, Serialize)]
+pub struct SessionEvent {
+    id: u32,
+    e: Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartReply {
+    home: String,
+    config_path: String,
+    id: u32,
+}
+
+struct Entry {
+    session: Arc<PwshSession>,
+    /// Cleared when the tab is closed on purpose: its output and exit are not forwarded any more.
+    alive: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+struct Inner {
+    map: HashMap<u32, Entry>,
+    active: u32,
+    next: u32,
+    out: Option<Channel<PtyChunk>>,
+    events: Option<Channel<SessionEvent>>,
+}
+
+#[derive(Default)]
+pub struct Sessions {
+    inner: Mutex<Inner>,
+}
+
+impl Sessions {
+    fn get(&self, id: u32) -> Option<Arc<PwshSession>> {
+        self.inner.lock().unwrap().map.get(&id).map(|e| e.session.clone())
+    }
+
+    fn active(&self) -> Option<Arc<PwshSession>> {
+        let i = self.inner.lock().unwrap();
+        i.map.get(&i.active).map(|e| e.session.clone())
+    }
+
+    pub fn dispose_all(&self) {
+        let all: Vec<Entry> = self.inner.lock().unwrap().map.drain().map(|(_, e)| e).collect();
+        for e in all {
+            e.alive.store(false, Ordering::SeqCst);
+            e.session.dispose();
+        }
+    }
+
+    async fn create(&self, app: &AppHandle, cols: u16, rows: u16, cwd: &str, command: Option<String>) -> u32 {
+        let (id, out, events) = {
+            let mut i = self.inner.lock().unwrap();
+            i.next += 1;
+            (i.next, i.out.clone(), i.events.clone())
+        };
+        let alive = Arc::new(AtomicBool::new(true));
+
+        // One message per scheduler turn instead of one per read (Electron: setImmediate).
+        let buffer = Arc::new(Mutex::new((String::new(), false)));
+        let (a, o) = (alive.clone(), out.clone());
+        let on_data = Arc::new(move |d: String| {
+            let mut b = buffer.lock().unwrap();
+            b.0.push_str(&d);
+            if b.1 {
+                return;
+            }
+            b.1 = true;
+            let (buffer, a, o) = (buffer.clone(), a.clone(), o.clone());
+            tauri::async_runtime::spawn(async move {
+                tokio::task::yield_now().await;
+                let data = {
+                    let mut b = buffer.lock().unwrap();
+                    b.1 = false;
+                    std::mem::take(&mut b.0)
+                };
+                if let (true, Some(o)) = (a.load(Ordering::SeqCst), o) {
+                    let _ = o.send(PtyChunk { id, data });
+                }
+            });
+        });
+        let (a, ev, handle) = (alive.clone(), events.clone(), app.clone());
+        let on_event = Arc::new(move |e: Value| {
+            if !a.load(Ordering::SeqCst) {
+                return;
+            }
+            let exit = e["t"] == "exit";
+            if let Some(ev) = &ev {
+                let _ = ev.send(SessionEvent { id, e });
+            }
+            if exit {
+                handle.state::<Sessions>().inner.lock().unwrap().map.remove(&id);
+            }
+        });
+
+        let resources = plain_path(app.path().resource_dir().unwrap_or_default());
+        let conpty = resources.join("conpty").join("conpty.dll");
+        let files = app.state::<Files>();
+        let opts = SessionOptions {
+            cols,
+            rows,
+            cwd: start_dir(cwd),
+            bridge_dir: resources.join("bridge"),
+            // The shim created it (keys_write) before asking for the session, as ensureKeysFile does.
+            keys_path: Some(files.keys_path().display().to_string()),
+            keys_migrated: files.take_keys_migrated(),
+            app_version: Some(app.package_info().version.to_string()),
+            plugins_path: Some(files.plugins_dir().display().to_string()),
+            shipped_plugins_path: Some(resources.join("plugins").display().to_string()),
+            disabled_plugins: files.disabled_plugins(),
+            // node-pty's conpty.dll when bundled (as Electron), else Windows' own ConPTY.
+            conpty_dll: conpty.exists().then_some(conpty),
+            start_command: command,
+            ..Default::default()
+        };
+        match PwshSession::start(opts, on_data, on_event).await {
+            Ok(session) => {
+                let mut i = self.inner.lock().unwrap();
+                i.map.insert(id, Entry { session, alive });
+                if !i.map.contains_key(&i.active) {
+                    i.active = id;
+                }
+            }
+            Err(e) => {
+                if let Some(o) = out {
+                    let _ = o.send(PtyChunk { id, data: format!("\r\n\x1b[31mFailed to start pwsh: {e}\x1b[0m\r\n") });
+                }
+            }
+        }
+        id
+    }
+}
+
+/// Tauri's resource_dir() is a verbatim path (\\?\D:\…), in which Windows does not resolve `..`
+/// (init.ps1 finds keys.ps1 as bridge\..\keys.ps1); pwsh gets the plain form.
+pub fn plain_path(p: PathBuf) -> PathBuf {
+    let s = p.display().to_string();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p
+    }
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\"))
+}
+
+/// cwd if it is an existing folder, else home.
+fn start_dir(cwd: &str) -> PathBuf {
+    let p = PathBuf::from(cwd);
+    if !cwd.is_empty() && p.is_dir() { p } else { home() }
+}
+
+/// The first session (once per page load; a reload starts over).
+#[tauri::command]
+pub async fn start(
+    app: AppHandle,
+    state: State<'_, Sessions>,
+    cols: u16,
+    rows: u16,
+    out: Channel<PtyChunk>,
+    events: Channel<SessionEvent>,
+) -> Result<StartReply, String> {
+    state.dispose_all();
+    {
+        let mut i = state.inner.lock().unwrap();
+        i.out = Some(out);
+        i.events = Some(events);
+    }
+    let home = home().display().to_string();
+    let id = state.create(&app, cols, rows, &home, None).await;
+    state.inner.lock().unwrap().active = id;
+    let config_path = app.state::<Files>().config_path().display().to_string();
+    Ok(StartReply { home, config_path, id })
+}
+
+#[tauri::command]
+pub async fn session_new(app: AppHandle, state: State<'_, Sessions>, cols: u16, rows: u16, cwd: String, command: Option<String>) -> Result<u32, String> {
+    if command.as_ref().is_some_and(|c| c.len() > 32_768) {
+        return Err("command too long".into());
+    }
+    Ok(state.create(&app, cols, rows, &cwd, command).await)
+}
+
+#[tauri::command]
+pub async fn session_close(state: State<'_, Sessions>, id: u32) -> Result<(), String> {
+    let e = state.inner.lock().unwrap().map.remove(&id);
+    if let Some(e) = e {
+        e.alive.store(false, Ordering::SeqCst);
+        e.session.dispose();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn session_activate(state: State<'_, Sessions>, id: u32) -> Result<(), String> {
+    let mut i = state.inner.lock().unwrap();
+    if i.map.contains_key(&id) {
+        i.active = id;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn pty_write(state: State<'_, Sessions>, id: u32, data: String) -> Result<(), String> {
+    if let Some(s) = state.get(id) {
+        // A blocked console input must not hold up the runtime.
+        tauri::async_runtime::spawn_blocking(move || s.write(&data)).await.map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn pty_resize(state: State<'_, Sessions>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
+    if let Some(s) = state.get(id) {
+        s.resize(cols, rows);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn bridge_request(state: State<'_, Sessions>, op: String, args: Value) -> Result<Value, String> {
+    if !RENDERER_OPS.contains(&op.as_str()) {
+        return Err(format!("Bridge op not allowed: {op}"));
+    }
+    if !args.is_object() {
+        return Err("arguments must be an object".into());
+    }
+    let s = state.active().ok_or("No session")?;
+    s.request(&op, args).await
+}
+
+#[tauri::command]
+pub async fn set_selection(state: State<'_, Sessions>, active: Value, other: Value) -> Result<(), String> {
+    if let Some(s) = state.active() {
+        s.notify(json!({ "t": "sel", "active": active, "other": other }));
+    }
+    Ok(())
+}
+
+/// Goes to the session that asked, which may not be the active one.
+#[tauri::command]
+pub async fn overwrite_answer(state: State<'_, Sessions>, id: u32, ask: String, answer: String) -> Result<(), String> {
+    let Some(s) = state.get(id) else { return Ok(()) };
+    s.request("overwrite", json!({ "ask": ask, "answer": answer })).await.map(|_| ())
+}
+
+/// A plugin form's preview, OK or close, to the session that showed it.
+#[tauri::command]
+pub async fn dialog_request(state: State<'_, Sessions>, id: u32, op: String, args: Value) -> Result<Value, String> {
+    let s = state.get(id).ok_or("That terminal tab was closed")?;
+    let dialog = args.get("dialog").cloned().unwrap_or(Value::Null);
+    match op.as_str() {
+        "dialogClose" => s.request("dialogClose", json!({ "dialog": dialog })).await,
+        "dialogPreview" => s.request("dialogPreview", json!({ "dialog": dialog, "values": args.get("values").cloned().unwrap_or(Value::Null) })).await,
+        "dialogOk" if args.is_object() => s.request("dialogOk", args).await,
+        _ => Err(format!("Dialog op not allowed: {op}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain_path;
+    use std::path::PathBuf;
+
+    #[test]
+    fn strips_the_verbatim_prefix() {
+        assert_eq!(plain_path(PathBuf::from(r"\\?\D:\a\b")), PathBuf::from(r"D:\a\b"));
+        assert_eq!(plain_path(PathBuf::from(r"\\?\UNC\srv\share\x")), PathBuf::from(r"\\srv\share\x"));
+        assert_eq!(plain_path(PathBuf::from(r"C:\x")), PathBuf::from(r"C:\x"));
+    }
+}
