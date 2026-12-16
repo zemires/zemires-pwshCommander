@@ -598,6 +598,17 @@ assembly loads into your pwsh) and shows the sign-in message when neither has a 
 `azure-signin` command ("Sign in to Azure…", typed visibly in the terminal), the menu entries "Copy URL" (blob and
 container URLs, never with a query) and "Sign in to Azure…" for Azure panels, and a hotlist entry `Azure`.
 
+#### Shipped: ShellExtensions
+
+`resources/plugins/ShellExtensions` is a script-only plugin (ApiVersion 1.0, no assemblies): the commands
+`terminalHere` (Ctrl+T, a new terminal window: Windows Terminal, else pwsh), `explorerHere` (Ctrl+E, Windows
+Explorer; a file opens its folder with the file selected) and, only when Visual Studio Code is found when the
+plugin loads (`code`/`code-insiders` on PATH, or the user and system install folders), `vscodeHere` with the menu
+entry "Open in VS Code" for files and folders. All three are scoped to FileSystem and take the selection, else the
+panel's folder. Its functions `Open-InTerminal`, `Open-InExplorer` and `Open-InVSCode [-Path <paths>]` work in the
+terminal too. Turning it off in Settings → Plugins removes the keys and menu entries; since plugins load after your
+keys.ps1, rebind Ctrl+T/Ctrl+E for something else in a plugin of your own, or turn this one off.
+
 ### Checking a plugin: `Test-PcPlugin`
 
 ```powershell

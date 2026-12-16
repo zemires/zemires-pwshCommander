@@ -643,9 +643,9 @@ describe('PwshSession + bridge', () => {
       const km = keymapFromDef(def.keys)
       expect(km.errors).toEqual([])
       expect(Object.fromEntries(km.map)).toEqual(Object.fromEntries(defaultKeymap()))
-      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'terminalHere', 'explorerHere'])
-      for (const [title, action] of [['Open in new terminal', 'terminalHere'], ['Open in Windows Explorer', 'explorerHere']])
-        expect(def.menu.find((m) => m.title === title)).toMatchObject({ target: 'dir', action, scope: { provider: ['FileSystem'] } })
+      // The folder commands (Ctrl+T, Ctrl+E) come from the shipped ShellExtensions plugin, not the default keys.
+      expect(def.commands.map((c) => c.name)).toEqual(['zip'])
+      expect(def.menu.map((m) => m.title)).not.toContain('Open in new terminal')
       const extract = def.menu.find((m) => m.title === 'Extract here')
       expect(extract).toMatchObject({ target: 'file', ext: ['zip'] })
       expect(extract?.script).toContain('Expand-PcArchive')
@@ -814,7 +814,7 @@ describe('PwshSession + bridge', () => {
       const copyAt = titles.indexOf('Copy')
       expect(def.menu[copyAt]).toMatchObject({ title: 'copy', script: "'mine'" })
       expect(def.menu.map((m) => m.title)).not.toContain('Delete')
-      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'terminalHere', 'explorerHere', 'extra'])
+      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'extra'])
       expect(def.commands[0].title).toBe('Mine')
 
       const placed = join(dir, 'keys-placed.ps1')
@@ -845,7 +845,7 @@ describe('PwshSession + bridge', () => {
       const c = await loadKeys(cleared)
       expect(c.keys.map((k) => k.chord)).toEqual(['F5'])
       expect(c.menu).toEqual([])
-      expect(c.commands.map((x) => x.name)).toEqual(['zip', 'terminalHere', 'explorerHere'])
+      expect(c.commands.map((x) => x.name)).toEqual(['zip'])
       await loadKeys('')
     }, 20000)
 
@@ -2420,6 +2420,73 @@ describe('plugins', () => {
         results.map((r) => ({ name: r.Name, status: 'ok', problems: [] })),
       )
       expect(results).toHaveLength(folders.length)
+    }, 60000)
+
+    it('ShellExtensions: terminal and Explorer commands with their keys, VS Code only when installed', async () => {
+      const copy = join(userDir, 'ShellExtensions')
+      cpSync(resolve(__dirname, '../../resources/plugins/ShellExtensions'), copy, { recursive: true })
+      const dir = join(root, 'shellext')
+      mkdirSync(join(dir, 'sub [1]'), { recursive: true })
+      writeFileSync(join(dir, 'a.txt'), '1')
+      // A fake VS Code: <install>\bin\code.cmd and <install>\Code.exe; no other install folder is seen.
+      const vscode = join(root, 'fake-vscode')
+      mkdirSync(join(vscode, 'bin'), { recursive: true })
+      writeFileSync(join(vscode, 'bin', 'code.cmd'), '@echo off')
+      writeFileSync(join(vscode, 'Code.exe'), '')
+      const vars = ['PATH', 'LOCALAPPDATA', 'ProgramFiles', 'ProgramFiles(x86)']
+      const saved = await evaluate(`@(${vars.map((v) => `[Environment]::GetEnvironmentVariable(${q(v)})`).join(', ')}) | ConvertTo-Json -Compress`)
+      const setEnv = (values: (string | null)[]): Promise<unknown> =>
+        s.request('run', {
+          kind: 'silent',
+          script: vars.map((v, i) => `[Environment]::SetEnvironmentVariable(${q(v)}, ${values[i] === null ? '$null' : q(values[i]!)})`).join('; '),
+        })
+      const none = join(root, 'no-programs')
+      try {
+        const sys = await evaluate(`[Environment]::SystemDirectory`)
+        await setEnv([sys, none, none, none])
+        let { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'ShellExtensions')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('ShellExtensions'))).toEqual([])
+        expect(def.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['terminalHere', 'explorerHere']))
+        expect(def.commands.map((c) => c.name)).not.toContain('vscodeHere')
+        const km = keymapFromDef(def.keys)
+        expect(km.map.get('Ctrl+T')).toBe('terminalHere')
+        expect(km.map.get('Ctrl+E')).toBe('explorerHere')
+        const titles = def.menu.map((m) => m.title)
+        expect(titles.slice(titles.indexOf('Calculate size'), titles.indexOf('Calculate size') + 3)).toEqual([
+          'Calculate size',
+          'Open in new terminal',
+          'Open in Windows Explorer',
+        ])
+        for (const [title, action] of [['Open in new terminal', 'terminalHere'], ['Open in Windows Explorer', 'explorerHere']])
+          expect(def.menu.find((m) => m.title === title)).toMatchObject({ target: 'dir', action, scope: { provider: ['FileSystem'] } })
+        expect(titles).not.toContain('Open in VS Code')
+
+        // Folders: a file gives its own, each once, none = the panel's folder ($source, else the current folder).
+        const folders = await evaluate(`(Get-ShellFolder @(${q(join(dir, 'a.txt'))}, ${q(join(dir, 'sub [1]'))}, ${q(dir)}, ${q(join(dir, 'missing'))})) -join '|'`)
+        expect(folders).toBe(`${dir}|${join(dir, 'sub [1]')}`)
+        const fallback = await evaluate(
+          `Push-Location -LiteralPath ${q(dir)}; $e = @($source, $PWD.ProviderPath | ForEach-Object { if ($_) { Get-Item -LiteralPath $_ -Force -ErrorAction Ignore } } | Where-Object { $_ -is [IO.DirectoryInfo] })[0].FullName; "$((Get-ShellFolder @()) -join '|')|$e"; Pop-Location`,
+        )
+        const [got, want] = fallback.split('|')
+        expect(want).toBeTruthy()
+        expect(got).toBe(want)
+        expect(await evaluate(`(ConvertTo-ShellArgument 'C:\\') + (ConvertTo-ShellArgument 'C:\\a b')`)).toBe('"C:\\\\""C:\\a b"')
+
+        await setEnv([`${join(vscode, 'bin')};${sys}`, none, none, none])
+        ;({ def } = await reload())
+        expect(await evaluate('Get-VSCodePath')).toBe(join(vscode, 'Code.exe'))
+        expect(def.commands.find((c) => c.name === 'vscodeHere')).toMatchObject({ title: 'Open in Visual Studio Code', scope: { provider: ['FileSystem'] } })
+        const code = def.menu.find((m) => m.title === 'Open in VS Code')
+        expect(code).toMatchObject({ action: 'vscodeHere', scope: { provider: ['FileSystem'] } })
+        expect(code?.target ?? 'all').toBe('all') // files and folders
+        expect(def.menu.map((m) => m.title).indexOf('Open in VS Code')).toBe(def.menu.map((m) => m.title).indexOf('Open in Windows Explorer') + 1)
+      } finally {
+        await setEnv(JSON.parse(saved) as (string | null)[])
+        rmSync(copy, { recursive: true, force: true })
+        rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
     }, 60000)
 
     it('Renamer: its dialog previews the new names and renames on OK', async () => {

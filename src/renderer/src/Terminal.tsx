@@ -12,6 +12,7 @@ import { dropText } from './lib/terminalDrop'
 import { dropEffectFor } from './lib/drop'
 import { TOOLBAR_ICONS } from './lib/toolbar'
 import { THEME } from './lib/theme'
+import { COLS_DEBOUNCE_MS, planResize } from './lib/terminalResize'
 
 export { THEME }
 
@@ -184,11 +185,25 @@ export function Terminal(): React.JSX.Element {
   )
 }
 
+interface XTermInternals {
+  _core?: { _renderService?: { _renderDebouncer?: { _innerRefresh?: () => void } } }
+}
+
+/**
+ * Draws the rows xterm has queued now instead of at the next animation frame. Private xterm API (FitAddon
+ * uses `_core._renderService` too); if it is missing, xterm simply draws at the next frame as before.
+ */
+function renderNow(term: XTerm): void {
+  ;(term as unknown as XTermInternals)._core?._renderService?._renderDebouncer?._innerRefresh?.()
+}
+
 /** One session's xterm. id 0: the first session, started here once the terminal knows its size. */
 function SessionTerminal({ id, active }: { id: number; active: boolean }): React.JSX.Element {
   const host = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
-  const fitRef = useRef<FitAddon | null>(null)
+  /** Fits the terminal to its host; `settled` applies the size at once, else as one step of a resize. */
+  const fitRef = useRef<((settled: boolean) => void) | null>(null)
+  const activeRef = useRef(active)
   const idRef = useRef(id)
   // The first session's id arrives after its terminal exists.
   useEffect(() => {
@@ -221,7 +236,6 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
       })
       termRef.current = term
       const fit = new FitAddon()
-      fitRef.current = fit
       term.loadAddon(fit)
       term.loadAddon(new Unicode11Addon())
       term.unicode.activeVersion = '11'
@@ -233,7 +247,38 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
       } catch {
         /* DOM renderer fallback */
       }
-      fit.fit()
+      // The WebGL addon sizes its canvas's pixels in a ResizeObserver of its own, which wipes the canvas and
+      // queues the redraw for the next animation frame: the text blinks on every step of a resize. Observers
+      // are called in the order they were made, so this one runs right after xterm's, in the same frame, and
+      // draws the rows there.
+      const canvasRo = new ResizeObserver(() => renderNow(term))
+      for (const canvas of term.element?.querySelectorAll('canvas') ?? []) {
+        try {
+          canvasRo.observe(canvas, { box: 'device-pixel-content-box' })
+        } catch {
+          canvasRo.observe(canvas)
+        }
+      }
+      cleanups.push(() => canvasRo.disconnect())
+      // Resizing the canvas wipes it, and xterm redraws only at the next animation frame: a blank frame on
+      // every step of a drag. So the rows are drawn at once, in the same frame. Not fit.fit(), which also
+      // clears the canvas first.
+      let colsTimer = 0
+      const fitNow = (settled: boolean): void => {
+        window.clearTimeout(colsTimer)
+        const want = fit.proposeDimensions()
+        if (!want || Number.isNaN(want.cols) || Number.isNaN(want.rows)) return
+        const cur = { cols: term.cols, rows: term.rows }
+        const plan = settled ? { now: want } : planResize(cur, want, term.buffer.active.length)
+        if (plan.now.cols !== cur.cols || plan.now.rows !== cur.rows) {
+          term.resize(plan.now.cols, plan.now.rows)
+          renderNow(term)
+        }
+        if (plan.later) colsTimer = window.setTimeout(() => fitNow(true), COLS_DEBOUNCE_MS)
+      }
+      fitRef.current = fitNow
+      cleanups.push(() => window.clearTimeout(colsTimer))
+      fitNow(true)
 
       term.attachCustomKeyEventHandler((ev) => {
         if (ev.type !== 'keydown') return true
@@ -329,10 +374,11 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
         el.removeEventListener('drop', onDrop)
       })
 
-      let raf = 0
+      // Fitted in the observer's callback, after layout and before paint, so the new size shows in the same
+      // frame as the new layout (a requestAnimationFrame would show the old size for a frame first).
+      // A hidden tab fits when it is shown again.
       const ro = new ResizeObserver(() => {
-        cancelAnimationFrame(raf)
-        raf = requestAnimationFrame(() => fit.fit())
+        if (activeRef.current) fitNow(false)
       })
       ro.observe(host.current)
       cleanups.push(() => ro.disconnect())
@@ -392,7 +438,7 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
       t.options.fontSize = font.fontSize
       t.options.lineHeight = font.lineHeight
       t.options.fontWeight = font.fontWeight
-      fitRef.current?.fit()
+      fitRef.current?.(true)
     })
     return () => {
       cancelled = true
@@ -401,7 +447,8 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
 
   // Shown again: it kept its size while hidden, but the window may have changed meanwhile.
   useEffect(() => {
-    if (active) fitRef.current?.fit()
+    activeRef.current = active
+    if (active) fitRef.current?.(true)
   }, [active])
 
   useEffect(() => {

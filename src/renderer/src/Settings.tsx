@@ -255,16 +255,15 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                 <Mn>&Size</Mn>
                 {numField('listFontSize', 'px', 1, 's')}
               </label>
-              <label className="settings-row">
-                <Mn>File &icons</Mn>
+              <label className="settings-check">
                 <input type="checkbox" className="checkbox" data-accel="i" checked={draft.showIcons} onChange={(e) => update('showIcons', e.target.checked)} />
+                <Mn>File &icons</Mn>
               </label>
-              <label className="settings-row">
-                <Mn>&Hidden files and folders</Mn>
+              <label className="settings-check">
                 <input type="checkbox" className="checkbox" data-accel="h" checked={draft.showHidden} onChange={(e) => update('showHidden', e.target.checked)} />
+                <Mn>&Hidden files and folders</Mn>
               </label>
-              <label className="settings-row">
-                <Mn>Common folders in the hot&list</Mn>
+              <label className="settings-check">
                 <input
                   type="checkbox"
                   className="checkbox"
@@ -272,6 +271,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                   checked={draft.hotlistFolders}
                   onChange={(e) => update('hotlistFolders', e.target.checked)}
                 />
+                <Mn>Common folders in the hot&list</Mn>
               </label>
             </fieldset>
 
@@ -287,8 +287,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                   ))}
                 </select>
               </label>
-              <label className="settings-row" title="The bar of function keys (F1, F3–F8…) at the bottom of the window.">
-                <Mn>Function &key bar</Mn>
+              <label className="settings-check" title="The bar of function keys (F1, F3–F8…) at the bottom of the window.">
                 <input
                   type="checkbox"
                   className="checkbox"
@@ -296,6 +295,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                   checked={draft.showFkeyBar}
                   onChange={(e) => update('showFkeyBar', e.target.checked)}
                 />
+                <Mn>Function &key bar</Mn>
               </label>
             </fieldset>
 

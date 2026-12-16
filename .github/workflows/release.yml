@@ -138,6 +138,10 @@ jobs:
             '-c.win.azureSignOptions.certificateProfileName=zemires-public'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # The shipped plugins (resources/plugins: ShellExtensions, Azure…) are in the package the installer packs.
+      - name: Check packaged plugins
+        run: ./scripts/check-package.ps1
+
       - name: Check the signatures
         env:
           VERSION: ${{ steps.version.outputs.version }}
