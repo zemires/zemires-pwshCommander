@@ -233,8 +233,8 @@ export interface PcApi {
   dialogRequest<K extends 'dialogPreview' | 'dialogOk' | 'dialogClose'>(id: number, op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
   /** Windows' file (or folder) picker, starting at `start`; null when cancelled. */
   browsePath(folder: boolean, start: string): Promise<string | null>
-  /** The file-system path of a File dropped on the page ("" when it has none). */
-  pathForFile(file: File): string
+  /** The file-system paths of Files dropped on the page, in order ("" for one that has none). */
+  pathsForFiles(files: File[]): Promise<string[]>
   /**
    * Virtual files (dropped with no path, e.g. Outlook attachments) are saved in a temp folder of their own:
    * dropStart gives its id, dropWrite sends a file's bytes in chunks of at most DROP_CHUNK (the first chunk

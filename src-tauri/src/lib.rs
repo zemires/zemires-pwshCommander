@@ -1,5 +1,6 @@
 //! pwshCommander's Tauri core (prototype, docs/design/plans/2026-12-16-tauri-prototype.md).
 pub mod agent;
+pub mod drop_paths;
 pub mod files;
 pub mod media;
 pub mod permissions;
@@ -28,6 +29,9 @@ pub fn run() {
                     if let Err(e) = permissions::allow_local_fonts(wv.controller()) {
                         eprintln!("permissions: {e}");
                     }
+                    if let Err(e) = drop_paths::answer_paths(wv.controller()) {
+                        eprintln!("drop paths: {e}");
+                    }
                 })?;
             }
             Ok(())
@@ -36,7 +40,6 @@ pub fn run() {
             std::thread::spawn(move || responder.respond(media::respond(&req)));
         })
         .invoke_handler(tauri::generate_handler![
-            shell::shift_down,
             shell::set_title,
             shell::icons,
             shell::shell_menu,

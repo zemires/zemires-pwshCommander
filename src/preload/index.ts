@@ -37,7 +37,7 @@ const api: PcApi = {
   overwriteAnswer: (id, ask, answer) => ipcRenderer.invoke(IPC.overwriteAnswer, id, ask, answer),
   dialogRequest: (id, op, args) => ipcRenderer.invoke(IPC.dialogRequest, id, op, args),
   browsePath: (folder, start) => ipcRenderer.invoke(IPC.browsePath, folder, start),
-  pathForFile: (file) => webUtils.getPathForFile(file),
+  pathsForFiles: async (files) => files.map((f) => webUtils.getPathForFile(f)),
   dropStart: () => ipcRenderer.invoke(IPC.dropStart),
   dropWrite: (id, index, name, data) => ipcRenderer.invoke(IPC.dropWrite, id, index, name, data),
   dropEnd: (id) => ipcRenderer.send(IPC.dropEnd, id),

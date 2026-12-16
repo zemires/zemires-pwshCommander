@@ -143,9 +143,9 @@ Installed release build, 150 % scaling, unless a row says otherwise. "Dev" means
 | F3 text + highlighting | ✓ | PowerShell highlighted (lazily loaded chunk, under the release CSP) |
 | Media view | ✓ | jpg in the release build; mp4 with seeking in dev |
 | Drag out | ✓ | dev: a file dropped on Explorer was copied |
-| Drop in (files) | ✓ | dev: panel to panel opens the copy dialog; onto the terminal inserts the path. No hover feedback while dragging from our own window (known fix: run `DoDragDrop` on its own thread) |
-| Drop in (folder, Explorer source, Shift = move) | ✓ | checked by hand (2026-12-16): drops from Explorer copy, with Shift they move |
-| Drop in (Outlook attachment) | ✗ | wry's drop target takes only `CF_HDROP` (known fix: our own `IDropTarget`) |
+| Drop in (files) | ✓ | release build, WebView2's own drops (see "Drops" below): panel to panel, onto a folder row and onto the terminal, with the badge, row and terminal highlight while dragging |
+| Drop in (folder, Explorer source, Shift = move) | ✓ | checked by hand (2026-12-16) with the replay; to check again with WebView2's own drops |
+| Drop in (Outlook attachment) | ? | WebView2 takes virtual files as Chromium does; not checked (needs Outlook) |
 | Shell menu at 150 % | ✓ | dev: at the item, Send to fills in, Properties opens; 100 % not tried |
 | Ctrl+C / Ctrl+V files | ✓ | a folder copied from one panel to the other through the clipboard |
 | Run as administrator | ~ | `Invoke-PcAdmin` ran through the helper with `PWSHCMD_ADMIN_NOELEVATE=1`; the UAC prompt itself not tried |
@@ -171,7 +171,7 @@ The gain is size and memory. The installer and the installed app are about 2 % o
 
 ### What is left
 
-The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. The prototype ports sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops and the media protocol. The agent is ported too (below). What is not ported is the updater, virtual-file drops and viewer windows.
+The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. The prototype ports sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops and the media protocol. The agent is ported too (below). Drops are WebView2's own now (below). What is not ported is the updater and viewer windows.
 
 The integration tests need no port. They drive the bridge and `init.ps1` through the Node `PwshSession`, not through Electron, so they keep running in Node as they are; the Rust layer gets its own tests (`src-tauri/tests/session.rs` already runs real pwsh).
 
@@ -180,14 +180,13 @@ Effort, in working days with Claude Code doing the implementation (the prototype
 | Item | Days |
 |---|---|
 | Updater, code signing and the update feed (tauri-plugin-updater, `signCommand` for Artifact Signing, release workflow, winget) | 1.5–2 |
-| Our own `IDropTarget` (virtual files, allowed effects) and `DoDragDrop` on its own thread (hover feedback) | 1.5–2 |
 | Viewer windows (#84), installer (PowerShell 7.4.6 check, Store alias, "Check again"), config and keys guards in Rust, notices for Rust crates (`cargo about`) | 1.5 |
 | CI (`ci.yml`, `release.yml`), docs (CLAUDE.md, README), tests for the Rust layer | 1 |
-| **Total** | **about 6–8** |
+| **Total** | **about 5–6** |
 
 An earlier version of this report said 22–29 days. That counted conventional developer days and a port of the integration tests that is not needed.
 
-Two items carry most of the risk: the updater and signing can only be proven through real CI releases, and the drop target is COM code that must work with Outlook and Explorer. Either can overrun.
+Two items carry most of the risk: the updater and signing can only be proven through real CI releases, and Outlook attachments still need a check by hand. The updater can overrun.
 
 Conditions:
 
@@ -195,6 +194,13 @@ Conditions:
 2. Done: the agent is ported (see "The agent" below); no Node sidecar.
 3. Accept the updater change: Tauri's updater signs with its own key and reads its own `latest.json`, so the feed, the release workflow and the winget flow change.
 
+### Drops (2026-12-16)
+
+Replaced the replay with WebView2's own drop handling, instead of writing an `IDropTarget`. With `dragDropEnabled: false` wry registers no drop target, so WebView2 takes drops itself, the way Chromium does in Electron: the page gets real HTML drag events with the source's allowed effects and Shift, the hover feedback shows during our own drags (OLE's modal loop pumps WebView2's messages), and virtual files should arrive as temp files. `platform/dragDrop.ts` and the `shift_down` command are gone.
+
+The page cannot see a dropped file's path. Electron's `webUtils.getPathForFile` became `pathsForFiles` (async) in `PcApi`: the Tauri build posts the Files with `chrome.webview.postMessageWithAdditionalObjects('pcPaths:<id>', files)`, and `src-tauri/src/drop_paths.rs` answers with each `ICoreWebView2File`'s path, only for the app's own page. The request is a string because wry's message handler, registered first, fails on an object message and WebView2 then skips later handlers; Tauri's IPC logs the string as a console error and ignores it. `refuseStrayDrops` stops a file dropped outside the panels and the terminal from replacing the app (Electron refuses that navigation in main).
+
+Checked in the release build: a drag from one panel to the other shows "Copy to this folder · Shift: move" and the panel highlight, the copy dialog has the right destination and OK copies; a folder row lights up and becomes the destination; the terminal lights up and gets the quoted path; a drop on the title bar does nothing. Not checked: an Outlook attachment, and drops from Explorer (computer use cannot drag out of Explorer). The virtual-file fallback (`dropStart`/`dropWrite`) is not ported; it only runs if WebView2 gives a dropped file no path.
 ### The agent (2026-12-16)
 
 Ported, with one implementation for both builds instead of a Rust copy. The conversation runs in the page with Electron main's own TypeScript: `AgentService`, the loop, the OpenAI and Anthropic providers, the SSE parser and the system prompt. `service.ts` lost its Node imports for that (its options may answer asynchronously; `buildSystemPrompt` moved to `systemPrompt.ts`). `platform/agent.ts` gives it a `fetch` over Rust. Rust (`src-tauri/src/agent`) holds what the page must not:
@@ -212,14 +218,14 @@ The installer grew from 2.43 to 2.61 MiB.
 **Go, risky pieces first.** At about two weeks of work the cost no longer outweighs the gain:
 
 - **Gains:** a 2.4 MB installer instead of 118 MB, about a fifth less private memory, no slower start or terminal output. For users the download is the visible part; updates already download only changed blocks with Electron.
-- **Costs:** about 6–8 more working days, and Rust next to TypeScript, C# and PowerShell. In return the app no longer follows Electron's major release every 8 weeks and its security releases; WebView2 gets Chromium's fixes with Windows.
-- **Risk that stays:** WebView2 updates outside our releases. The drop replay relies on a Chromium quirk (`effectAllowed`), which an update could break; our own `IDropTarget` (step 1 below) removes that dependence.
+- **Costs:** about 5–6 more working days, and Rust next to TypeScript, C# and PowerShell. In return the app no longer follows Electron's major release every 8 weeks and its security releases; WebView2 gets Chromium's fixes with Windows.
+- **Risk that stays:** WebView2 updates outside our releases. Drops no longer depend on a Chromium quirk: they are WebView2's own, as in Electron.
 
 Order:
 
 1. **Time-boxed step, about 3 days**, on a branch of its own:
    - The update path end to end: a signed build from `release.yml`, the feed, and an update from one version to the next on a machine with the previous one installed.
-   - Our own drop target: an Outlook attachment, a folder from Explorer, Shift = move, hover feedback for our own drags.
+   - Drops: done in the prototype (see "Drops"); left to check by hand: an Outlook attachment, and Explorer with Shift again.
 2. **If both work:** port the rest (viewer windows, installer check, guards, notices, CI, docs), then release the Tauri build as the next minor version.
 3. **If either hits a wall:** stop, stay on Electron, and keep this branch as the reference. Little is lost.
 

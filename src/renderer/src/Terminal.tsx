@@ -304,13 +304,16 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
         if (!hasFiles(ev)) return
         ev.preventDefault()
         const files = Array.from(ev.dataTransfer!.files)
-        const paths = files.map((f) => window.pc.pathForFile(f)).filter((x) => x !== '')
-        if (paths.length < files.length) {
-          const n = files.length - paths.length
-          store.flash(n === 1 ? `"${files.find((f) => !window.pc.pathForFile(f))?.name}" has no path on disk: left out` : `${n} items have no path on disk: left out`)
-        }
         store.setFocus('terminal')
         term.focus()
+        void window.pc.pathsForFiles(files).then((found) => insertPaths(files, found))
+      }
+      const insertPaths = (files: File[], found: string[]): void => {
+        const paths = found.filter((x) => x !== '')
+        if (paths.length < files.length) {
+          const n = files.length - paths.length
+          store.flash(n === 1 ? `"${files[found.indexOf('')]?.name}" has no path on disk: left out` : `${n} items have no path on disk: left out`)
+        }
         if (paths.length === 0) return
         const b = term.buffer.active
         const x = b.cursorX

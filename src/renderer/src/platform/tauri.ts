@@ -1,9 +1,8 @@
 // window.pc for the Tauri prototype (docs/design/plans/2026-12-16-tauri-prototype.md).
 // Members are ported task by task into `ported`; every other member is a stub that warns once.
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { createTauriAgent } from './agent'
-import { browserDragDom, createDropReplay, type NativeDrag } from './dragDrop'
+import { createPathLookup, refuseStrayDrops, type WebviewMessaging } from './dropPaths'
 import { DEFAULT_CONFIG, mergeConfig } from '@shared/config'
 import { parseLastPaths, type LastPaths, type PcApi } from '@shared/ipc'
 import { buildUserKeys, isOldFullCopy } from '@shared/keysfile'
@@ -47,7 +46,6 @@ function notPorted(name: string): void {
 export function stubMember(name: string): (...args: unknown[]) => unknown {
   // onUpdate, onAgent: subscribe to nothing.
   if (/^on[A-Z]/.test(name)) return () => () => {}
-  if (name === 'pathForFile') return () => ''
   if (VOID_MEMBERS.has(name)) return () => notPorted(name)
   return () => {
     notPorted(name)
@@ -232,18 +230,12 @@ export function followTitle(t: Transport, doc: Pick<Document, 'title' | 'head'>,
 /** Sets window.pc; called by main.tsx before the store starts, only inside Tauri. */
 export function installTauriApi(): void {
   const api = createTauriApi(tauriTransport)
-  // Drops: Tauri's native drag events replayed as DOM drag events (platform/dragDrop.ts).
-  const drops = createDropReplay(browserDragDom, {
-    scale: () => window.devicePixelRatio,
-    shiftDown: () => tauriTransport.invoke<boolean>('shift_down').catch(() => false),
-  })
-  getCurrentWebview()
-    .onDragDropEvent((e) => void drops.handle(e.payload as NativeDrag))
-    .catch((err: unknown) => console.warn('tauri: drop listener:', err))
+  // Drops are WebView2's own (platform/dropPaths.ts); Rust gives the dropped files' paths.
+  const webview = (window as { chrome?: { webview?: WebviewMessaging } }).chrome?.webview
+  api.pathsForFiles = createPathLookup(webview)
+  refuseStrayDrops(window)
   followTitle(tauriTransport, document)
-  window.pc = new Proxy(api, {
-    get: (target, name) => (name === 'pathForFile' ? (f: File) => drops.pathOf(f) : Reflect.get(target, name)),
-  })
+  window.pc = api
   // Own properties on the instance shadow Clipboard.prototype's, so navigator.clipboard.* goes through Rust.
   const clip = tauriClipboard(tauriTransport)
   for (const name of ['readText', 'writeText'] as const) {

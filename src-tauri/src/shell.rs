@@ -56,14 +56,6 @@ pub fn set_title(window: WebviewWindow, title: String) -> Result<(), String> {
     window.set_title(&t).map_err(|e| e.to_string())
 }
 
-/// Whether Shift is down now: Tauri's drag-drop events carry no modifier keys (platform/dragDrop.ts).
-#[tauri::command]
-pub fn shift_down() -> bool {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT};
-    // SAFETY: reads the keyboard state, no pointers.
-    unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000 != 0 }
-}
-
 /// Shell icons from the bridge (SHGetFileInfo inside pwsh), on the active session.
 #[tauri::command]
 pub async fn icons(sessions: State<'_, Sessions>, items: Value) -> Result<Value, String> {
