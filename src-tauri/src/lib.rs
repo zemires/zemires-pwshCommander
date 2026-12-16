@@ -1,6 +1,7 @@
 //! pwshCommander's Tauri core (prototype, docs/design/plans/2026-12-16-tauri-prototype.md).
 pub mod files;
 pub mod media;
+pub mod permissions;
 pub mod pipe;
 pub mod pty;
 pub mod session;
@@ -17,6 +18,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            if let Some(w) = app.get_webview_window("main") {
+                w.with_webview(|wv| {
+                    if let Err(e) = permissions::allow_local_fonts(wv.controller()) {
+                        eprintln!("permissions: {e}");
+                    }
+                })?;
+            }
+            Ok(())
+        })
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, |_ctx, req, responder| {
             std::thread::spawn(move || responder.respond(media::respond(&req)));
         })
