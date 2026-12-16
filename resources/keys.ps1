@@ -151,6 +151,21 @@ Add-PcCommand zip -Title 'Compress selection to archive.zip' {
     # Added to archive.zip if it exists; entries of the same name are asked about (-Force replaces them).
     Compress-PcArchive -LiteralPath $selPaths -DestinationPath (Join-Path $target 'archive.zip')
 }
+# The selected folders (or the folder under the cursor), else the panel's own folder.
+Add-PcCommand terminalHere -Title 'Open in new terminal window' -Provider FileSystem {
+    $dirs = @($selPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Container }); if (-not $dirs) { $dirs = @($source) }
+    # Windows Terminal (its default profile) if installed, else this pwsh in a console window of its own.
+    # -WorkingDirectory takes wildcards: [ ] in a folder name are escaped.
+    $wt = Get-Command wt.exe -ErrorAction Ignore
+    foreach ($d in $dirs) {
+        $wd = [WildcardPattern]::Escape($d)
+        if ($wt) { Start-Process wt.exe '-w new -d .' -WorkingDirectory $wd } else { Start-Process (Get-Process -Id $PID).Path -WorkingDirectory $wd }
+    }
+}
+Add-PcCommand explorerHere -Title 'Open in Windows Explorer' -Provider FileSystem {
+    $dirs = @($selPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Container }); if (-not $dirs) { $dirs = @($source) }
+    Invoke-Item -LiteralPath $dirs
+}
 
 # ---------------------------------------------------------------- right-click menu of panel items
 Add-PcMenuItem 'Open' open
@@ -163,6 +178,8 @@ Add-PcMenuItem 'Rename' rename
 Add-PcMenuItem 'Delete' delete
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Calculate size' -Directory toggleSelectSize
+Add-PcMenuItem 'Open in new terminal' -Directory -Provider FileSystem terminalHere
+Add-PcMenuItem 'Open in Windows Explorer' -Directory -Provider FileSystem explorerHere
 Add-PcMenuItem 'Extract here' -Extension zip {
     # Existing files are asked about (-Force overwrites them).
     Expand-PcArchive -LiteralPath $selPaths -DestinationPath $source
