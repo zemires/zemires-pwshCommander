@@ -155,7 +155,7 @@ Installed release build, 150 % scaling, unless a row says otherwise. "Dev" means
 
 ## Decision
 
-**Go with conditions.**
+**Against the plan's criteria: go with conditions. Recommendation: stay on Electron for now** (see "Recommendation" at the end). The pull request stays a draft as the reference for a later migration.
 
 Against the plan's criteria:
 
@@ -188,3 +188,28 @@ Effort for what the prototype left out, in days:
 | Third-party notices for Rust crates (`cargo about`) and the About dialog | 1 |
 | CI (`ci.yml`, `release.yml`) and docs (CLAUDE.md, README) | 2 |
 | **Total** | **22–29** |
+
+### Recommendation (2026-12-16)
+
+**Stay on Electron for now.** The criteria above say Tauri *can* replace Electron. Whether it is worth a migration is a separate question, and today the answer is no:
+
+- **The gains are small for users:**
+  - **Download size** is the one large win (2.4 MB against 118 MB). But pwshCommander is installed once (installer, winget), and updates already download only changed blocks (blockmaps).
+  - **Memory:** private memory is about a fifth lower (65–85 MB), and the working set is the same.
+  - **Speed:** start time is within the machine's noise. Terminal throughput is bound by pwsh's formatting, not by the app.
+- **The costs are large and lasting:**
+  - **Work:** 22–29 days to reach parity, before the regressions a port usually brings late.
+  - **Two languages:** TypeScript and Rust from then on. The agent, update logic and file handling would move to Rust, and the integration tests would be rewritten.
+  - **Floating browser engine:** WebView2 updates with Windows instead of a Chromium pinned per release. The drop replay already relies on a Chromium quirk (`effectAllowed`), which a WebView2 update could break on users' machines.
+  - **Rebuilds:** drag and drop needs its own Windows code to match Electron, and signing, the update feed and the winget flow would be rebuilt.
+- **Timing:** the app is still growing fast (agent, plugins, Azure provider). Porting now would slow that work for a gain users barely notice.
+
+Revisit when one of these holds:
+- users report memory or download size as a problem
+- a distribution channel makes 118 MB an obstacle
+- a Rust core is wanted for other reasons (bridge or performance work)
+- keeping up with Electron's security releases becomes a burden
+
+The prototype makes that later move cheaper. The risky parts are proven: ConPTY, the bridge pipe, the Explorer menu, the media protocol and the packaging. This report lists what is left.
+
+Pull request #120 stays open as a draft and is not merged, so `main` carries no second app that CI never builds.
