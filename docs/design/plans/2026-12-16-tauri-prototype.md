@@ -103,9 +103,9 @@
 - Produces: `installTauriApi(): void` (sets `window.pc`); `pnpm tauri:dev` runs `pnpm bridge`, the Vite dev server on 5174 and the Tauri window.
 
 - [ ] **Step 1: `tauri.conf.json`:** `build.frontendDist = "../out/tauri"`, `devUrl = "http://localhost:5174"`, one window `main` 1400×900, `decorations: true`; `app.security.csp` = the CSP from `src/renderer/index.html` with `pcmedia:` replaced by `http://pcmedia.localhost`; `bundle.resources` maps `resources/bridge`, `resources/keys.ps1`, `resources/plugins`, `resources/agent`, `resources/icon.png` to the same relative names (so `resource_dir()` mirrors Electron's `process.resourcesPath`); `bundle.windows.webviewInstallMode = { type: "downloadBootstrapper" }`; icon `resources/icon.ico`.
-- [ ] **Step 2: Capabilities:** `main.json` for window `main` only: `core:default`, `dialog:allow-open`, `opener:allow-open-url` (http/https scope), `clipboard-manager:allow-write-text`, `clipboard-manager:allow-read-text`, `drag:default`, plus the app's own commands. No `fs`/`shell` plugins.
+- [ ] **Step 2: Capabilities:** `main.json` for window `main` only: `core:default`, plus the app's own commands as they are added. No `fs`/`shell` plugins. (Done: the plugin permissions moved to Task 6, where the plugins are first used.)
 - [ ] **Step 3: Vite config:** root `src/renderer`, `@vitejs/plugin-react`, alias `@shared`, `server.port 5174 strictPort`, `build.outDir ../../out/tauri`.
-- [ ] **Step 4: Run `pnpm tauri:dev`.** Expected: the window opens, the App renders (empty panels, the stub warnings in devtools), no CSP errors for the app's own assets. Also run `pnpm typecheck` and `pnpm test` — green.
+- [ ] **Step 4: Run `pnpm tauri:dev`.** Expected: the window opens, the App renders (empty panels, the stub warnings in devtools). Also run `pnpm typecheck` and `pnpm test` — green. (Done. Tauri applies `app.security.csp` only to bundled assets, not to `devUrl`, so the CSP check moved to Task 8's release build. Vite forwards the page's `console.*` to the dev log, which is the easiest way to read it.)
 - [ ] **Step 5: Commit** `feat(tauri): scaffold window with the existing renderer`.
 
 ### Task 3: Rust pwsh session (PTY + bridge pipe)
@@ -186,6 +186,7 @@
 **Interfaces:**
 - Produces commands: `icons(reqs: Vec<IconRequest>) -> Value` (bridge `icons` op on the active session), `shell_menu(paths: Vec<String>, x: f64, y: f64, verb: Option<String>) -> Value` (converts the CSS point to physical screen pixels with the window's `inner_position()` + `scale_factor()`, adds `hwnd` from `window.hwnd()`, sends the bridge `shellMenu` op), `start_drag(paths: Vec<String>)` (via `tauri-plugin-drag`, icon `resources/icon.png`; rejects non-absolute paths), `browse_path(folder: bool, start: String) -> Option<String>` (dialog plugin), `open_url(url: String)` (http/https only, opener plugin).
 - Shim: `icons`, `shellMenu`, `startDrag`, `browsePath`, `openUrl`, clipboard text through `clipboard-manager`.
+- Capabilities (`src-tauri/capabilities/main.json`): add `dialog:allow-open`, `opener:allow-open-url` (http/https scope), `clipboard-manager:allow-write-text`, `clipboard-manager:allow-read-text`, `drag:default`; crates `tauri-plugin-dialog =2.9.0`, `tauri-plugin-opener =2.7.3`, `tauri-plugin-clipboard-manager =2.5.0`, `tauri-plugin-drag =2.2.0` (npm `@crabnebula/tauri-plugin-drag 2.1.0`); new npm packages go into `BUILD_ONLY` in `scripts/notices.ts`.
 
 - [ ] **Step 1: Failing Rust unit test** for the pure point conversion `to_screen_px(css: (f64,f64), inner_pos: (i32,i32), scale: f64) -> (i32,i32)`: `((100.0, 50.0), (200, 300), 1.5)` → `(350, 375)`.
 - [ ] **Step 2: Run** `cargo test to_screen_px` — FAIL; implement; PASS.
@@ -217,6 +218,7 @@
 - Create: `src-tauri/nsis/hooks.nsh` (only `NSIS_HOOK_PREINSTALL` with a `MessageBox` when `pwsh.exe` is not found through `cmd.exe /c where pwsh` — the full version check port is a migration item)
 - Modify: `docs/design/specs/2026-12-16-tauri-prototype-report.md`
 
+- [ ] **Step 0: CSP:** in the release build, check the devtools console for CSP violations and that `ipc:`/`http://ipc.localhost` is allowed (Tauri adds it to the configured policy).
 - [ ] **Step 1: Build** `pnpm tauri:build`. Expected: `src-tauri/target/release/bundle/nsis/pwshCommander (Tauri)_0.0.0_x64-setup.exe`; install it on the dev machine and on a clean Windows 11 VM (WebView2 present by default) with PowerShell 7 installed.
 - [ ] **Step 2: Run** `pwsh scripts/bench.ps1 -Exe <installed Tauri exe> -Runs 5` and fill the comparison table (Electron vs Tauri: installer MB, installed MB, cold start, idle RSS, RSS with 3 sessions, throughput for `1..200000`).
 - [ ] **Step 3: Functional checklist** in the report, each ✓/✗ with a note: F5/F6/F7/F8, Ctrl+N tabs, `exit`, Find files (Alt+F7) + list popup, zip browsing, F3 text + highlight, media view, drag out, drop in (files, folder, Outlook attachment), shell menu at 150 %, Ctrl+C/Ctrl+V files, Run as administrator, background job with overwrite question, xterm WebGL renderer active (no fallback warning), IME/AltGr input (`@`, `{`, `\` on a Swiss German layout).

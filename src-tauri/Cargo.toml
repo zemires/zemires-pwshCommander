@@ -1,0 +1,24 @@
+[package]
+name = "pwshcommander-tauri"
+version = "0.0.0"
+description = "pwshCommander on Tauri 2 (prototype)"
+authors = ["zemires"]
+license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.1", features = [] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

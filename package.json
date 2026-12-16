@@ -23,13 +23,17 @@
     "test": "vitest run",
     "test:int": "pnpm bridge && vitest run --config vitest.int.config.ts",
     "lint": "oxlint",
-    "notices": "node scripts/notices.ts"
+    "notices": "node scripts/notices.ts",
+    "tauri:dev": "pnpm bridge && tauri dev",
+    "tauri:build": "pnpm bridge && tauri build"
   },
   "dependencies": {
     "electron-updater": "6.8.11",
     "node-pty": "1.1.0"
   },
   "devDependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/cli": "2.13.1",
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",

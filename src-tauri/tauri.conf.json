@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "pwshCommander (Tauri)",
+  "mainBinaryName": "pwshCommander-tauri",
+  "version": "0.0.0",
+  "identifier": "io.zemires.pwshcommander.tauri",
+  "build": {
+    "beforeDevCommand": "pnpm exec vite --config vite.tauri.config.ts",
+    "beforeBuildCommand": "pnpm exec vite build --config vite.tauri.config.ts",
+    "devUrl": "http://localhost:5174",
+    "frontendDist": "../out/tauri"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "pwshCommander",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 800,
+        "minHeight": 500,
+        "backgroundColor": "#141210"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: http://pcmedia.localhost; media-src http://pcmedia.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["../resources/icon.ico", "../resources/icon.png"],
+    "resources": {
+      "../resources/bridge/": "bridge/",
+      "../resources/plugins/": "plugins/",
+      "../resources/agent/": "agent/",
+      "../resources/keys.ps1": "keys.ps1",
+      "../resources/icon.png": "icon.png"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" }
+    }
+  }
+}
