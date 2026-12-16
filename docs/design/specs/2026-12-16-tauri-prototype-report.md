@@ -33,6 +33,15 @@ Observations:
 
 Not measured yet (Task 8).
 
+## Findings while porting
+
+### ConPTY (Task 3)
+
+- The Rust session (`src-tauri/src/{pty,pipe,session}.rs`, ~550 lines with tests) passes 7 integration tests against real pwsh and the unchanged bridge: hello, listing, **a panel `cd` while PSReadLine waits at the prompt** (the wake chord through `WriteConsoleInput`), UTF-8 split across reads (40 000 × `ü😀`), pending requests failing when pwsh is killed, and a foreign pipe client being dropped. No pwsh or OpenConsole process is left behind.
+- The idle-prompt `cd` works under **both** node-pty's conpty.dll 1.23 (what Electron ships) and Windows' own ConPTY (kernel32, Windows 11 26200). Shipping without conpty.dll/OpenConsole.exe is therefore possible; which one behaves better for rendering, resize and PSReadLine is for Task 8's checklist.
+- `portable-pty` (the usual Rust crate) does not fit: it always passes `PSEUDOCONSOLE_INHERIT_CURSOR`, so ConPTY sends `ESC[6n` and pwsh waits until a terminal answers, and it adds win32-input-mode, which Electron does not use. Its conpty.dll sideloading also looks up the wrong export names. An own wrapper of ~200 lines (`pty.rs`) mirrors node-pty's `conpty.cc` instead; it is the one piece of unsafe Windows code so far.
+- tokio's overlapped named pipe server replaces Node's `net` server; reads and writes do not block each other.
+
 ## Functional checklist
 
 Task 8.
