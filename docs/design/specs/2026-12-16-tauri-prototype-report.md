@@ -154,8 +154,9 @@ Installed release build, 150 % scaling, unless a row says otherwise. "Dev" means
 | IME / AltGr (`@`, `{`, `\` on Swiss German) | ? | needs a person at the keyboard: automated typing does not press AltGr |
 
 ## Decision
+## Decision
 
-**Against the plan's criteria: go with conditions. Recommendation: stay on Electron for now** (see "Recommendation" at the end). The pull request stays a draft as the reference for a later migration.
+**Against the plan's criteria: go with conditions. Recommendation: go, after a time-boxed step that proves the two risky pieces** (see "Recommendation" at the end). The pull request stays a draft until then.
 
 Against the plan's criteria:
 
@@ -166,50 +167,50 @@ Against the plan's criteria:
 | (c) idle RSS not higher than Electron | barely missed on working set (+3 %), met on private bytes (−20 %, −22 % with three sessions) |
 | (d) bulk write within 10 % of Electron | met after the coalescing fix: 766 ms against 965 ms |
 
-The gain is size and memory. The installer and the installed app are about 2 % of Electron's, and the app commits about a fifth less memory. Start time and throughput are no worse. The cost is the code that is not ported yet, estimated below, and a second runtime to keep in step: the Rust core instead of Node.
+The gain is size and memory. The installer and the installed app are about 2 % of Electron's, and the app commits about a fifth less memory. Start time and throughput are no worse.
 
-Conditions before a migration starts:
+### What is left
 
-1. Check the two `?` rows by hand: a drop from Explorer (folder, Shift = move) and AltGr/IME input.
-2. Decide on the agent: port it to Rust, or keep it in a Node sidecar. A sidecar would give back part of the size gain.
-3. Accept the updater change: Tauri's updater signs with its own key and reads its own `latest.json`, so the feed, the release workflow and the winget flow change.
+The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. The prototype ports sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops and the media protocol. About half of main's lines are not ported: mostly the agent (about 1 080 lines), then the updater and virtual-file drops.
 
-Effort for what the prototype left out, in days:
+The integration tests need no port. They drive the bridge and `init.ps1` through the Node `PwshSession`, not through Electron, so they keep running in Node as they are; the Rust layer gets its own tests (`src-tauri/tests/session.rs` already runs real pwsh).
+
+Effort, in working days with Claude Code doing the implementation (the prototype's eight tasks took about one such day):
 
 | Item | Days |
 |---|---|
-| Agent (`src/main/agent`: providers over SSE, DPAPI secrets, GitHub device flow, script library) in Rust | 6–8 |
-| Updater, code signing and the update feed (tauri-plugin-updater, `signCommand` for Artifact Signing, release workflow, winget) | 3–4 |
-| Integration tests: the 189 Electron tests drive `PwshSession` from Node; port them to Rust, or test the bridge on its own and keep a few end-to-end tests | 4–6 |
-| Our own `IDropTarget` (virtual files, allowed effects) and `DoDragDrop` on its own thread (hover feedback) | 3–4 |
-| Viewer windows (#84) | 1–2 |
-| Installer: the PowerShell 7.4.6 check, Store alias, "Check again" | 1 |
-| Config and keys guards in Rust (`configPatch`, keys.ps1 writes; see Task 5) | 1 |
-| Third-party notices for Rust crates (`cargo about`) and the About dialog | 1 |
-| CI (`ci.yml`, `release.yml`) and docs (CLAUDE.md, README) | 2 |
-| **Total** | **22–29** |
+| Agent (`src/main/agent`: providers over SSE, DPAPI secrets, GitHub device flow, script library) in Rust | 2 |
+| Updater, code signing and the update feed (tauri-plugin-updater, `signCommand` for Artifact Signing, release workflow, winget) | 1.5–2 |
+| Our own `IDropTarget` (virtual files, allowed effects) and `DoDragDrop` on its own thread (hover feedback) | 1.5–2 |
+| Viewer windows (#84), installer (PowerShell 7.4.6 check, Store alias, "Check again"), config and keys guards in Rust, notices for Rust crates (`cargo about`) | 1.5 |
+| CI (`ci.yml`, `release.yml`), docs (CLAUDE.md, README), tests for the Rust layer | 1 |
+| **Total** | **about 8–10** |
+
+An earlier version of this report said 22–29 days. That counted conventional developer days and a port of the integration tests that is not needed.
+
+Two items carry most of the risk: the updater and signing can only be proven through real CI releases, and the drop target is COM code that must work with Outlook and Explorer. Either can overrun.
+
+Conditions:
+
+1. Check the two `?` rows by hand: a drop from Explorer (folder, Shift = move) and AltGr/IME input.
+2. Port the agent to Rust. A Node sidecar would give back part of the size gain.
+3. Accept the updater change: Tauri's updater signs with its own key and reads its own `latest.json`, so the feed, the release workflow and the winget flow change.
 
 ### Recommendation (2026-12-16)
 
-**Stay on Electron for now.** The criteria above say Tauri *can* replace Electron. Whether it is worth a migration is a separate question, and today the answer is no:
+**Go, risky pieces first.** At about two weeks of work the cost no longer outweighs the gain:
 
-- **The gains are small for users:**
-  - **Download size** is the one large win (2.4 MB against 118 MB). But pwshCommander is installed once (installer, winget), and updates already download only changed blocks (blockmaps).
-  - **Memory:** private memory is about a fifth lower (65–85 MB), and the working set is the same.
-  - **Speed:** start time is within the machine's noise. Terminal throughput is bound by pwsh's formatting, not by the app.
-- **The costs are large and lasting:**
-  - **Work:** 22–29 days to reach parity, before the regressions a port usually brings late.
-  - **Two languages:** TypeScript and Rust from then on. The agent, update logic and file handling would move to Rust, and the integration tests would be rewritten.
-  - **Floating browser engine:** WebView2 updates with Windows instead of a Chromium pinned per release. The drop replay already relies on a Chromium quirk (`effectAllowed`), which a WebView2 update could break on users' machines.
-  - **Rebuilds:** drag and drop needs its own Windows code to match Electron, and signing, the update feed and the winget flow would be rebuilt.
-- **Timing:** the app is still growing fast (agent, plugins, Azure provider). Porting now would slow that work for a gain users barely notice.
+- **Gains:** a 2.4 MB installer instead of 118 MB, about a fifth less private memory, no slower start or terminal output. For users the download is the visible part; updates already download only changed blocks with Electron.
+- **Costs:** about 8–10 working days, and Rust next to TypeScript, C# and PowerShell. In return the app no longer follows Electron's major release every 8 weeks and its security releases; WebView2 gets Chromium's fixes with Windows.
+- **Risk that stays:** WebView2 updates outside our releases. The drop replay relies on a Chromium quirk (`effectAllowed`), which an update could break; our own `IDropTarget` (step 1 below) removes that dependence.
 
-Revisit when one of these holds:
-- users report memory or download size as a problem
-- a distribution channel makes 118 MB an obstacle
-- a Rust core is wanted for other reasons (bridge or performance work)
-- keeping up with Electron's security releases becomes a burden
+Order:
 
-The prototype makes that later move cheaper. The risky parts are proven: ConPTY, the bridge pipe, the Explorer menu, the media protocol and the packaging. This report lists what is left.
+1. **Time-boxed step, about 3 days**, on a branch of its own:
+   - The update path end to end: a signed build from `release.yml`, the feed, and an update from one version to the next on a machine with the previous one installed.
+   - Our own drop target: an Outlook attachment, a folder from Explorer, Shift = move, hover feedback for our own drags.
+   - The two `?` rows of the checklist.
+2. **If both work:** port the rest (agent, viewer windows, installer check, guards, notices, CI, docs), then release the Tauri build as the next minor version.
+3. **If either hits a wall:** stop, stay on Electron, and keep this branch as the reference. Little is lost.
 
-Pull request #120 stays open as a draft and is not merged, so `main` carries no second app that CI never builds.
+Pull request #120 stays a draft until step 1 is done.
