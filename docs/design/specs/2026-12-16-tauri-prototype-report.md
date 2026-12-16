@@ -29,9 +29,35 @@ Observations:
 - Force-stopping the app while requests are pending logs `Error occurred in handler for 'bridge:request': Error: bridge disconnected` on stderr: expected (pending requests reject when the pipe closes).
 - The benchmark restores config.json and session.json and removes its temporary startup.ps1 afterwards; checked after both runs.
 
-## Tauri
+## Tauri (2026-12-16)
 
-Not measured yet (Task 8).
+Build: `pnpm tauri:build` (Tauri 2.13.1, release profile with LTO, `opt-level s`, `panic abort`, `strip`), installed per user from the NSIS setup with `/S` into `%LOCALAPPDATA%\pwshCommander (Tauri)`. Same machine, user files and `scripts/bench.ps1` as the baseline.
+
+The machine was busier in the afternoon, so Electron was measured again right after the first Tauri run (column "Electron, again"). The Tauri numbers below are from the final build (4 ms output coalescing, see "Throughput"). They are the medians of 3 launches; the 5-launch run before the coalescing change gave the same start and memory figures.
+
+| Metric | Electron (baseline) | Electron, again | Tauri | Tauri vs Electron again |
+|---|---|---|---|---|
+| Installer (NSIS) | 118.3 MB | 118.3 MB | **2.4 MB** | −98 % |
+| Installed app folder | 366.3 MB | 366.3 MB | **6.4 MB** | −98 %; WebView2 is part of Windows and not counted |
+| Cold start → first folder in title | 2 842 ms | 6 748 ms | 2 753 ms (first run), 4 522 ms (final run) | noisy (see below) |
+| Idle working set, app tree | 477 MB | 494 MB | 507 MB | +3 % (+6 % against the baseline) |
+| Idle private bytes, app tree | 302 MB | 318 MB | 253 MB | −20 % |
+| Working set, 3 sessions | — | 562 MB | 570 MB | +1 % |
+| Private bytes, 3 sessions | — | 383 MB | 298 MB | −22 % |
+| Bulk write, 200 000 lines / ~3 MB | 873 ms | 965 ms | **766 ms** (1 724 ms before coalescing) | −21 % |
+| Line-by-line `1..200000 \| % { $_ } \| Out-Host` | 31 677 ms | 36 992 ms | 28 318 ms (56 328 ms before) | −23 % |
+
+- **Process tree:** Tauri is pwshCommander-tauri.exe, six msedgewebview2.exe and one OpenConsole per session; Electron is four pwshCommander.exe and one OpenConsole per session. The 3-session numbers come from a scratch script that adds tabs through a temporary `startup.ps1` (`New-PcSession`), measured the same way as bench.ps1.
+- **Start time** depends mostly on machine load. Electron took 2.8 s in the morning and 6.7 s in the afternoon. Tauri took 2.75 s in its first afternoon run, and 4.4–6.1 s in the final one an hour later. Neither build is shown to start faster; the plan sets no criterion for it.
+- **Working set** counts pages WebView2 shares with Edge and the rest of Windows. Private bytes, what the app itself commits, are 20 % lower with one session and 22 % lower with three.
+- **Throughput:** the first build sent every PTY read to the page as its own Channel message, and each message is a script WebView2 evaluates. Bulk output then took 1.7–1.9× Electron's time. Gathering output for 4 ms per message (`COALESCE_MS` in sessions.rs, a quarter of a frame) made both throughput numbers better than Electron's.
+
+### Found while packaging
+
+- **CSP:** Tauri adds its IPC origins only to an existing `connect-src`. With `default-src 'self'` alone, every IPC fetch is blocked, and Tauri falls back to postMessage with a console warning. The policy now has `connect-src ipc: http://ipc.localhost`. In the release build (checked over WebView2's DevTools port, `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port`) the console then shows no CSP violation. The only warnings left are about the local-only Caskaydia Cove font: Tauri answers its missing URL with `index.html`, where Electron's `file:` gives a 404.
+- **Window title:** Tauri does not follow `document.title`. `followTitle` in the shim sends every change to a `set_title` command, so the taskbar and Alt+Tab show the folder as with Electron. bench.ps1 needs this to time the start.
+- **Installer hook** (`src-tauri/nsis/hooks.nsh`): a message when `cmd /c where pwsh.exe` finds nothing; silent installs skip it. The 7.4.6 version check, the Store alias and "Check again" are not ported.
+- **Unsigned:** the setup is unsigned; signing the exe and the installer is part of the updater item below.
 
 ## Findings while porting
 
@@ -102,8 +128,62 @@ Checked by hand at 150 %:
 
 ## Functional checklist
 
-Task 8.
+Installed release build, 150 % scaling, unless a row says otherwise. "Dev" means checked in the `tauri dev` build of Task 6 or 7, with the same code.
+
+| Item | | Note |
+|---|---|---|
+| F5 copy | ✓ | as a job (Shift+Enter) onto an existing file: the job's overwrite question, Overwrite replaced it |
+| F6 move | ✓ | also the foreground overwrite question: Cancel left both files |
+| F7 new folder | ✓ | |
+| F8 / Shift+F8 delete | ✓ | the dialog follows `deleteToRecycleBin` |
+| Ctrl+N tabs, `exit` | ✓ | the tab bar shows two sessions; `exit` drops the tab |
+| Find files (Alt+F7) + list popup | ✓ | `*.txt` containing "needle" found `sub\c.txt`; the window title shows the list's title |
+| Zip browsing | ✓ | Enter on a `.zip` lists its entries, `..` leaves it |
+| F3 text + highlighting | ✓ | PowerShell highlighted (lazily loaded chunk, under the release CSP) |
+| Media view | ✓ | jpg in the release build; mp4 with seeking in dev |
+| Drag out | ✓ | dev: a file dropped on Explorer was copied |
+| Drop in (files) | ✓ | dev: panel to panel opens the copy dialog; onto the terminal inserts the path. No hover feedback while dragging from our own window (known fix: run `DoDragDrop` on its own thread) |
+| Drop in (folder, Explorer source, Shift = move) | ? | not tried: computer use cannot drag out of Explorer |
+| Drop in (Outlook attachment) | ✗ | wry's drop target takes only `CF_HDROP` (known fix: our own `IDropTarget`) |
+| Shell menu at 150 % | ✓ | dev: at the item, Send to fills in, Properties opens; 100 % not tried |
+| Ctrl+C / Ctrl+V files | ✓ | a folder copied from one panel to the other through the clipboard |
+| Run as administrator | ~ | `Invoke-PcAdmin` ran through the helper with `PWSHCMD_ADMIN_NOELEVATE=1`; the UAC prompt itself not tried |
+| Background job with overwrite question | ✓ | see F5 |
+| xterm WebGL renderer | ✓ | its canvases are there, no context-loss warning in the console |
+| IME / AltGr (`@`, `{`, `\` on Swiss German) | ? | needs a person at the keyboard: automated typing does not press AltGr |
 
 ## Decision
 
-Task 8.
+**Go with conditions.**
+
+Against the plan's criteria:
+
+| Criterion | Result |
+|---|---|
+| (a) no ✗ without a known fix | met: the one ✗ (Outlook attachments) and the missing hover feedback have known fixes, below. Two `?` rows still need a person |
+| (b) installer at least 50 % smaller | met: 2.4 MB against 118.3 MB (−98 %) |
+| (c) idle RSS not higher than Electron | barely missed on working set (+3 %), met on private bytes (−20 %, −22 % with three sessions) |
+| (d) bulk write within 10 % of Electron | met after the coalescing fix: 766 ms against 965 ms |
+
+The gain is size and memory. The installer and the installed app are about 2 % of Electron's, and the app commits about a fifth less memory. Start time and throughput are no worse. The cost is the code that is not ported yet, estimated below, and a second runtime to keep in step: the Rust core instead of Node.
+
+Conditions before a migration starts:
+
+1. Check the two `?` rows by hand: a drop from Explorer (folder, Shift = move) and AltGr/IME input.
+2. Decide on the agent: port it to Rust, or keep it in a Node sidecar. A sidecar would give back part of the size gain.
+3. Accept the updater change: Tauri's updater signs with its own key and reads its own `latest.json`, so the feed, the release workflow and the winget flow change.
+
+Effort for what the prototype left out, in days:
+
+| Item | Days |
+|---|---|
+| Agent (`src/main/agent`: providers over SSE, DPAPI secrets, GitHub device flow, script library) in Rust | 6–8 |
+| Updater, code signing and the update feed (tauri-plugin-updater, `signCommand` for Artifact Signing, release workflow, winget) | 3–4 |
+| Integration tests: the 189 Electron tests drive `PwshSession` from Node; port them to Rust, or test the bridge on its own and keep a few end-to-end tests | 4–6 |
+| Our own `IDropTarget` (virtual files, allowed effects) and `DoDragDrop` on its own thread (hover feedback) | 3–4 |
+| Viewer windows (#84) | 1–2 |
+| Installer: the PowerShell 7.4.6 check, Store alias, "Check again" | 1 |
+| Config and keys guards in Rust (`configPatch`, keys.ps1 writes; see Task 5) | 1 |
+| Third-party notices for Rust crates (`cargo about`) and the About dialog | 1 |
+| CI (`ci.yml`, `release.yml`) and docs (CLAUDE.md, README) | 2 |
+| **Total** | **22–29** |

@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: http://pcmedia.localhost; media-src http://pcmedia.localhost"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: http://pcmedia.localhost; media-src http://pcmedia.localhost"
     }
   },
   "bundle": {
@@ -40,7 +40,8 @@
       "../node_modules/node-pty/third_party/conpty/1.23.251008001/win10-x64/": "conpty/"
     },
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" }
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installerHooks": "nsis/hooks.nsh" }
     }
   }
 }

@@ -268,6 +268,12 @@
 - [ ] **Step 1: Build** `pnpm tauri:build`. Expected: `src-tauri/target/release/bundle/nsis/pwshCommander (Tauri)_0.0.0_x64-setup.exe`; install it on the dev machine and on a clean Windows 11 VM (WebView2 present by default) with PowerShell 7 installed.
 - [ ] **Step 2: Run** `pwsh scripts/bench.ps1 -Exe <installed Tauri exe> -Runs 5` and fill the comparison table (Electron vs Tauri: installer MB, installed MB, cold start, idle RSS, RSS with 3 sessions, throughput for `1..200000`).
 - [ ] **Step 3: Functional checklist** in the report, each ✓/✗ with a note: F5/F6/F7/F8, Ctrl+N tabs, `exit`, Find files (Alt+F7) + list popup, zip browsing, F3 text + highlight, media view, drag out, drop in (files, folder, Outlook attachment), shell menu at 150 %, Ctrl+C/Ctrl+V files, Run as administrator, background job with overwrite question, xterm WebGL renderer active (no fallback warning), IME/AltGr input (`@`, `{`, `\` on a Swiss German layout).
+- [x] **Done differently:**
+  - CSP: Tauri adds its IPC origins only to an existing `connect-src`, so the policy got `connect-src ipc: http://ipc.localhost`. The release build was checked over WebView2's DevTools port: no devtools in release.
+  - Tauri does not follow `document.title`: `followTitle` (shim) and a `set_title` command. bench.ps1 times the start by the title.
+  - Throughput: one Channel message per PTY read was 1.8× slower than Electron. `COALESCE_MS` = 4 in sessions.rs gathers output first.
+  - No clean VM: installed on the dev machine only. Electron was measured again on the same afternoon. RSS with 3 sessions came from a scratch script (temporary `startup.ps1` with `New-PcSession`).
+  - Run as administrator was checked with `PWSHCMD_ADMIN_NOELEVATE=1`; AltGr/IME and drops from Explorer are left for a person.
 - [ ] **Step 4: Write the report's decision section:** go / no-go / go-with-conditions, against these criteria: (a) no ✗ in the checklist without a known fix; (b) installer at least 50 % smaller; (c) idle RSS not higher than Electron; (d) PTY bulk-write throughput (`ptyBulkMs`) within 10 % of Electron (the line-by-line number varies ±30 % between launches, see the baseline); (e) effort estimate for the out-of-scope items (agent, updater + signing feed, viewer windows, virtual-file drops, installer pwsh version check, integration tests strategy, notices for Rust crates via `cargo about`), in days.
 - [ ] **Step 5: Commit** `docs: Tauri prototype report`.
 

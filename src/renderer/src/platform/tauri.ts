@@ -208,6 +208,25 @@ export function createTauriApi(t: Transport, nav: { userAgent: string } = global
   }) as PcApi
 }
 
+/**
+ * Keeps the native window title equal to document.title, as Electron's BrowserWindow does (the taskbar,
+ * Alt+Tab). App.tsx sets document.title; only the latest title is sent.
+ */
+export function followTitle(t: Transport, doc: Pick<Document, 'title' | 'head'>, observe = (cb: () => void) => new MutationObserver(cb).observe(doc.head, { subtree: true, childList: true, characterData: true })): void {
+  const send = serial<string>(
+    (title) => t.invoke('set_title', { title }),
+    (_, next) => next,
+  )
+  let last = ''
+  const check = (): void => {
+    if (doc.title === last) return
+    last = doc.title
+    send(last)
+  }
+  observe(check)
+  check()
+}
+
 /** Sets window.pc; called by main.tsx before the store starts, only inside Tauri. */
 export function installTauriApi(): void {
   const api = createTauriApi(tauriTransport)
@@ -219,6 +238,7 @@ export function installTauriApi(): void {
   getCurrentWebview()
     .onDragDropEvent((e) => void drops.handle(e.payload as NativeDrag))
     .catch((err: unknown) => console.warn('tauri: drop listener:', err))
+  followTitle(tauriTransport, document)
   window.pc = new Proxy(api, {
     get: (target, name) => (name === 'pathForFile' ? (f: File) => drops.pathOf(f) : Reflect.get(target, name)),
   })

@@ -22,6 +22,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             shell::shift_down,
+            shell::set_title,
             shell::icons,
             shell::shell_menu,
             shell::start_drag,

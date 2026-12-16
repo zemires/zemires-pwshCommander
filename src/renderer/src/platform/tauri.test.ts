@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONFIG } from '@shared/config'
 import type { PanelSnapshot } from '@shared/protocol'
 import { buildUserKeys } from '@shared/keysfile'
-import { createTauriApi, tauriClipboard, type Transport } from './tauri'
+import { createTauriApi, followTitle, tauriClipboard, type Transport } from './tauri'
 
 const OLD_COPY = "# pwshCommander keys, copied from the app's default on first start\nSet-PcKey F5 copy\n"
 
@@ -227,5 +227,28 @@ describe('tauri window.pc', () => {
     await flush()
     await flush()
     expect(f.calls.map((c) => (c.args.active as { dir: string }).dir)).toEqual(['1', '3'])
+  })
+})
+
+describe('followTitle', () => {
+  it('sends the title at once and on every change, only the latest while one is pending', async () => {
+    const f = fakeTransport()
+    const doc = { title: '~\\a', head: null as never }
+    let changed = (): void => {}
+    followTitle(f.t, doc, (cb) => (changed = cb))
+    await flush()
+    f.hold()
+    doc.title = '~\\b'
+    changed()
+    doc.title = '~\\c'
+    changed()
+    doc.title = '~\\d'
+    changed()
+    changed()
+    f.release()
+    await flush()
+    f.release()
+    await flush()
+    expect(f.calls.filter((c) => c.cmd === 'set_title').map((c) => c.args.title)).toEqual(['~\\a', '~\\b', '~\\d'])
   })
 })

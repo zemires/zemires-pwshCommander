@@ -19,6 +19,9 @@ pub const RENDERER_OPS: [&str; 15] = [
     "hotlistFolders", "hotlistItems",
 ];
 
+/// How long terminal output is gathered before it goes to the page (well under one frame).
+const COALESCE_MS: u64 = 4;
+
 #[derive(Clone, Serialize)]
 pub struct PtyChunk {
     id: u32,
@@ -85,7 +88,7 @@ impl Sessions {
         };
         let alive = Arc::new(AtomicBool::new(true));
 
-        // One message per scheduler turn instead of one per read (Electron: setImmediate).
+        // One message per COALESCE_MS instead of one per read (Electron: one per setImmediate tick).
         let buffer = Arc::new(Mutex::new((String::new(), false)));
         let (a, o) = (alive.clone(), out.clone());
         let on_data = Arc::new(move |d: String| {
@@ -97,7 +100,8 @@ impl Sessions {
             b.1 = true;
             let (buffer, a, o) = (buffer.clone(), a.clone(), o.clone());
             tauri::async_runtime::spawn(async move {
-                tokio::task::yield_now().await;
+                // Each Channel message is a script evaluated in the page: gather a few ms of output first.
+                tokio::time::sleep(std::time::Duration::from_millis(COALESCE_MS)).await;
                 let data = {
                     let mut b = buffer.lock().unwrap();
                     b.1 = false;

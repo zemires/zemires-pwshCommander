@@ -49,6 +49,13 @@ fn resource(app: &AppHandle, name: &str) -> PathBuf {
     plain_path(app.path().resource_dir().unwrap_or_default()).join(name)
 }
 
+/// The window's title from the page's `document.title` (Electron's BrowserWindow follows it by itself).
+#[tauri::command]
+pub fn set_title(window: WebviewWindow, title: String) -> Result<(), String> {
+    let t: String = title.chars().filter(|c| !c.is_control()).take(260).collect();
+    window.set_title(&t).map_err(|e| e.to_string())
+}
+
 /// Whether Shift is down now: Tauri's drag-drop events carry no modifier keys (platform/dragDrop.ts).
 #[tauri::command]
 pub fn shift_down() -> bool {
