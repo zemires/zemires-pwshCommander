@@ -12,12 +12,13 @@ import type { BridgeEvent, PanelSnapshot } from '@shared/protocol'
 
 /** Tauri's IPC, injectable for tests. A channel is passed to a command as an argument. */
 export interface Transport {
-  invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>
+  /** Bytes go as the raw request body (no JSON number array), with their arguments in `headers`. */
+  invoke<T>(cmd: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T>
   channel<T>(onmessage: (message: T) => void): unknown
 }
 
 export const tauriTransport: Transport = {
-  invoke: (cmd, args) => invoke(cmd, args),
+  invoke: (cmd, args, headers) => invoke(cmd, args, headers ? { headers } : undefined),
   channel: (onmessage) => {
     const c = new Channel<never>()
     c.onmessage = onmessage
@@ -31,7 +32,6 @@ const VOID_MEMBERS = new Set<string>([
   'ptyWrite',
   'ptyResize',
   'setSelection',
-  'dropEnd',
 ])
 
 const warned = new Set<string>()
@@ -130,6 +130,11 @@ export function createTauriApi(
   }
 
   const ported: Partial<PcApi> = {
+    // Virtual files WebView2 gave no path (src-tauri/src/drop_files.rs): chunks as raw bytes.
+    dropStart: () => t.invoke<number>('drop_start'),
+    dropWrite: (id, index, name, data) =>
+      t.invoke<string>('drop_write', data, { 'x-drop-id': String(id), 'x-drop-index': String(index), 'x-drop-name': encodeURIComponent(name) }),
+    dropEnd: (id) => void t.invoke('drop_end', { id }).catch(() => {}),
     // The agent (platform/agent.ts): Electron's AgentService in the page, keys and network in Rust.
     ...agent,
     getConfig: async () => mergeConfig(await t.invoke('config_raw')),

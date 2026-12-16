@@ -13,7 +13,8 @@ function fake(serve: (req: Msg) => Msg[] | string, reply: (cmd: string, args: Ms
   const calls: { cmd: string; args: Msg }[] = []
   const channels = new Map<object, (m: Msg) => void>()
   const t: Transport = {
-    invoke: async (cmd, args = {}) => {
+    invoke: async (cmd, raw = {}) => {
+      const args = raw as Msg
       calls.push({ cmd, args })
       if (cmd === 'agent_http') {
         const out = serve(args.request as Msg)

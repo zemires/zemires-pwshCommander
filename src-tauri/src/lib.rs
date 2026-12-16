@@ -1,5 +1,6 @@
 //! pwshCommander's Tauri core (prototype, docs/design/plans/2026-12-16-tauri-prototype.md).
 pub mod agent;
+pub mod drop_files;
 pub mod drop_paths;
 pub mod files;
 pub mod media;
@@ -16,6 +17,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(sessions::Sessions::default())
         .manage(files::Files::from_env())
+        .manage(drop_files::DropFiles::from_env())
         .manage(agent::secrets::Secrets::new(files::Files::from_env().dir))
         .manage(agent::http::AgentHttp::default())
         .manage(agent::github::GithubSignIn::default())
@@ -24,6 +26,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
+            // Temp folders of earlier drops, older than a day.
+            std::thread::spawn(|| drop_files::DropFiles::from_env().sweep());
             if let Some(w) = app.get_webview_window("main") {
                 w.with_webview(|wv| {
                     if let Err(e) = permissions::allow_local_fonts(wv.controller()) {
@@ -41,6 +45,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             shell::set_title,
+            drop_files::drop_start,
+            drop_files::drop_write,
+            drop_files::drop_end,
             shell::icons,
             shell::shell_menu,
             shell::start_drag,

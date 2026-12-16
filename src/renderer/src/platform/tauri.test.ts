@@ -13,7 +13,9 @@ function fakeTransport(reply: (cmd: string, args: Record<string, unknown>) => un
   const gates: (() => void)[] = []
   let gated = false
   const t: Transport = {
-    invoke: async (cmd, args = {}) => {
+    invoke: async (cmd, raw = {}, headers) => {
+      // Raw bytes are recorded with their headers.
+      const args = raw instanceof Uint8Array ? { body: raw, headers } : raw
       calls.push({ cmd, args })
       if (gated) await new Promise<void>((r) => gates.push(r))
       return reply(cmd, args) as never
@@ -142,6 +144,21 @@ describe('tauri window.pc', () => {
       ['dialog_request', { id: 2, op: 'dialogClose', args: { dialog: 'd1' } }],
       ['session_activate', { id: 2 }],
       ['pty_resize', { id: 2, cols: 100, rows: 30 }],
+    ])
+  })
+
+  it('streams virtual dropped files as raw bytes, the name URI-encoded', async () => {
+    const f = fakeTransport((cmd) => (cmd === 'drop_start' ? 4 : cmd === 'drop_write' ? 'C:\\t\\Re_ ü.pdf' : undefined))
+    const pc = createTauriApi(f.t)
+    const id = await pc.dropStart()
+    const data = new Uint8Array([1, 2, 3])
+    expect(await pc.dropWrite(id, 2, 'Re: ü.pdf', data)).toBe('C:\\t\\Re_ ü.pdf')
+    pc.dropEnd(id)
+    await flush()
+    expect(f.calls.map((c) => [c.cmd, c.args])).toEqual([
+      ['drop_start', {}],
+      ['drop_write', { body: data, headers: { 'x-drop-id': '4', 'x-drop-index': '2', 'x-drop-name': 'Re%3A%20%C3%BC.pdf' } }],
+      ['drop_end', { id: 4 }],
     ])
   })
 

@@ -144,8 +144,8 @@ Installed release build, 150 % scaling, unless a row says otherwise. "Dev" means
 | Media view | ✓ | jpg in the release build; mp4 with seeking in dev |
 | Drag out | ✓ | dev: a file dropped on Explorer was copied |
 | Drop in (files) | ✓ | release build, WebView2's own drops (see "Drops" below): panel to panel, onto a folder row and onto the terminal, with the badge, row and terminal highlight while dragging |
-| Drop in (folder, Explorer source, Shift = move) | ✓ | checked by hand (2026-12-16) with the replay; to check again with WebView2's own drops |
-| Drop in (Outlook attachment) | ? | WebView2 takes virtual files as Chromium does; not checked (needs Outlook) |
+| Drop in (folder, Explorer source, Shift = move) | ✓ | checked by hand (2026-12-16), with the replay and again with WebView2's own drops |
+| Drop in (Outlook attachment) | ~ | as Electron: the new Outlook (`olk.exe`, a web app) offers only a custom web type, `attachment`, no files, so neither build accepts it (checked by hand). Classic Outlook's virtual files: the save fallback is ported, not checked |
 | Shell menu at 150 % | ✓ | dev: at the item, Send to fills in, Properties opens; 100 % not tried |
 | Ctrl+C / Ctrl+V files | ✓ | a folder copied from one panel to the other through the clipboard |
 | Run as administrator | ~ | `Invoke-PcAdmin` ran through the helper with `PWSHCMD_ADMIN_NOELEVATE=1`; the UAC prompt itself not tried |
@@ -186,7 +186,7 @@ Effort, in working days with Claude Code doing the implementation (the prototype
 
 An earlier version of this report said 22–29 days. That counted conventional developer days and a port of the integration tests that is not needed.
 
-Two items carry most of the risk: the updater and signing can only be proven through real CI releases, and Outlook attachments still need a check by hand. The updater can overrun.
+Two items carry most of the risk: the updater and signing can only be proven through real CI releases, and classic Outlook attachments still need a check by hand. The updater can overrun.
 
 Conditions:
 
@@ -200,7 +200,9 @@ Replaced the replay with WebView2's own drop handling, instead of writing an `ID
 
 The page cannot see a dropped file's path. Electron's `webUtils.getPathForFile` became `pathsForFiles` (async) in `PcApi`: the Tauri build posts the Files with `chrome.webview.postMessageWithAdditionalObjects('pcPaths:<id>', files)`, and `src-tauri/src/drop_paths.rs` answers with each `ICoreWebView2File`'s path, only for the app's own page. The request is a string because wry's message handler, registered first, fails on an object message and WebView2 then skips later handlers; Tauri's IPC logs the string as a console error and ignores it. `refuseStrayDrops` stops a file dropped outside the panels and the terminal from replacing the app (Electron refuses that navigation in main).
 
-Checked in the release build: a drag from one panel to the other shows "Copy to this folder · Shift: move" and the panel highlight, the copy dialog has the right destination and OK copies; a folder row lights up and becomes the destination; the terminal lights up and gets the quoted path; a drop on the title bar does nothing. Not checked: an Outlook attachment, and drops from Explorer (computer use cannot drag out of Explorer). The virtual-file fallback (`dropStart`/`dropWrite`) is not ported; it only runs if WebView2 gives a dropped file no path.
+Checked in the release build: a drag from one panel to the other shows "Copy to this folder · Shift: move" and the panel highlight, the copy dialog has the right destination and OK copies; a folder row lights up and becomes the destination; the terminal lights up and gets the quoted path; a drop on the title bar does nothing. Drops from Explorer, Shift = move included, were checked again by hand.
+
+Outlook: a drag from the new Outlook (`olk.exe`) reaches the page with one custom web type, `attachment`, and no files, so the panels refuse it. Electron refuses it the same way (checked by hand): supporting the new Outlook would be a feature of its own, for both builds. Classic Outlook offers virtual files, which Chromium writes to temp files; for one that still arrives without a path the save fallback is ported (`src-tauri/src/drop_files.rs`, Electron's `dropFiles.ts`: chunks sent as raw invoke bodies, safe unique names, a Mark of the Web, folders older than a day swept at start). Not checked with classic Outlook.
 ### The agent (2026-12-16)
 
 Ported, with one implementation for both builds instead of a Rust copy. The conversation runs in the page with Electron main's own TypeScript: `AgentService`, the loop, the OpenAI and Anthropic providers, the SSE parser and the system prompt. `service.ts` lost its Node imports for that (its options may answer asynchronously; `buildSystemPrompt` moved to `systemPrompt.ts`). `platform/agent.ts` gives it a `fetch` over Rust. Rust (`src-tauri/src/agent`) holds what the page must not:
@@ -225,7 +227,7 @@ Order:
 
 1. **Time-boxed step, about 3 days**, on a branch of its own:
    - The update path end to end: a signed build from `release.yml`, the feed, and an update from one version to the next on a machine with the previous one installed.
-   - Drops: done in the prototype (see "Drops"); left to check by hand: an Outlook attachment, and Explorer with Shift again.
+   - Drops: done in the prototype (see "Drops"); classic Outlook is left to check by hand.
 2. **If both work:** port the rest (viewer windows, installer check, guards, notices, CI, docs), then release the Tauri build as the next minor version.
 3. **If either hits a wall:** stop, stay on Electron, and keep this branch as the reference. Little is lost.
 
