@@ -45,7 +45,7 @@
 #
 # UI actions: cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
-#   deselectAll reread view viewWindow edit copy move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
+#   deselectAll reread view viewWindow edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd
 #   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
@@ -102,6 +102,7 @@ Set-PcKey F3 view
 Set-PcKey Alt+F3 viewWindow
 Set-PcKey F4 edit
 Set-PcKey F5 copy
+Set-PcKey Shift+F5 copyHere                 # copy within this folder, under a new name
 Set-PcKey F6 move
 Set-PcKey Shift+F6 rename
 Set-PcKey F7 mkdir
@@ -134,6 +135,7 @@ Set-PcKey Esc clearFilter
 # ---------------------------------------------------------------- app
 Set-PcKey Ctrl+O toggleTerminal
 Set-PcKey Ctrl+Shift+P commandPalette
+Set-PcKey F1 commandPalette                  # shown first on the F-key bar
 Set-PcKey 'Ctrl+,' settings
 Set-PcKey Ctrl+J jobs
 Set-PcKey Ctrl+N newSession                  # new PowerShell session (terminal tab); works in the terminal too
@@ -149,6 +151,23 @@ Add-PcCommand zip -Title 'Compress selection to archive.zip' {
     # Added to archive.zip if it exists; entries of the same name are asked about (-Force replaces them).
     Compress-PcArchive -LiteralPath $selPaths -DestinationPath (Join-Path $target 'archive.zip')
 }
+# The selected folders (or the folder under the cursor), else the panel's own folder.
+Add-PcCommand terminalHere -Title 'Open in new terminal window' -Provider FileSystem {
+    $dirs = @($selPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Container }); if (-not $dirs) { $dirs = @($source) }
+    # Windows Terminal (its default profile) if installed, else this pwsh in a console window of its own.
+    # -WorkingDirectory takes wildcards: [ ] in a folder name are escaped.
+    $wt = Get-Command wt.exe -ErrorAction Ignore
+    foreach ($d in $dirs) {
+        $wd = [WildcardPattern]::Escape($d)
+        if ($wt) { Start-Process wt.exe '-w new -d .' -WorkingDirectory $wd } else { Start-Process (Get-Process -Id $PID).Path -WorkingDirectory $wd }
+    }
+}
+Add-PcCommand explorerHere -Title 'Open in Windows Explorer' -Provider FileSystem {
+    $dirs = @($selPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Container }); if (-not $dirs) { $dirs = @($source) }
+    Invoke-Item -LiteralPath $dirs
+}
+Set-PcKey Ctrl+T terminalHere
+Set-PcKey Ctrl+E explorerHere
 
 # ---------------------------------------------------------------- right-click menu of panel items
 Add-PcMenuItem 'Open' open
@@ -161,6 +180,8 @@ Add-PcMenuItem 'Rename' rename
 Add-PcMenuItem 'Delete' delete
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Calculate size' -Directory toggleSelectSize
+Add-PcMenuItem 'Open in new terminal' -Directory -Provider FileSystem terminalHere
+Add-PcMenuItem 'Open in Windows Explorer' -Directory -Provider FileSystem explorerHere
 Add-PcMenuItem 'Extract here' -Extension zip {
     # Existing files are asked about (-Force overwrites them).
     Expand-PcArchive -LiteralPath $selPaths -DestinationPath $source

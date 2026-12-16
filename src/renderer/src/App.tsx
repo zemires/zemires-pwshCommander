@@ -13,6 +13,7 @@ import { ACTION_TITLES, store } from './store'
 import { useStore } from './useStore'
 import { altSearchChar, chord, keyHints, printable } from './lib/keys'
 import { fontStack, listMetrics } from './lib/layout'
+import { dateWidth } from './lib/entries'
 import { windowTitle } from './lib/sessions'
 import { ansiVars, psSyntaxCss } from './lib/ansi'
 import icon from './design-system/assets/zemires_icon.svg'
@@ -27,12 +28,13 @@ const FKEY_LABELS: Record<string, string> = {
   delete: 'Delete',
   reread: 'Reread',
   rename: 'Rename',
+  commandPalette: 'Commands',
 }
 
-/** F3–F8 as keys.ps1 binds them, then the two app keys. */
+/** F1, F3–F8 as keys.ps1 binds them, then the app keys (Commands only when F1 is not the palette already). */
 function fkeys(titles: ReadonlyMap<string, string>, commands: { name: string; title?: string | null }[]): [string, string, string][] {
   const out: [string, string, string][] = []
-  for (let n = 3; n <= 8; n++) {
+  for (const n of [1, 3, 4, 5, 6, 7, 8]) {
     const key = `F${n}`
     const action = store.keymap.get(key)
     if (!action) continue
@@ -43,7 +45,8 @@ function fkeys(titles: ReadonlyMap<string, string>, commands: { name: string; ti
   out.push(['Ctrl+O', 'Terminal', 'toggleTerminal'])
   // The key keys.ps1 binds to a new session (Ctrl+N by default); the button works without one too.
   const newKey = keyHints(store.keymap).get('newSession')
-  out.push([newKey ?? '', 'New tab', 'newSession'], ['Ctrl+⇧+P', 'Commands', 'commandPalette'])
+  out.push([newKey ?? '', 'New tab', 'newSession'])
+  if (store.keymap.get('F1') !== 'commandPalette') out.push(['Ctrl+⇧+P', 'Commands', 'commandPalette'])
   return out
 }
 
@@ -71,6 +74,7 @@ export function App(): React.JSX.Element {
   const listFontFamily = useStore((s) => s.config.listFontFamily)
   const listFontSize = useStore((s) => s.config.listFontSize)
   const showIcons = useStore((s) => s.config.showIcons)
+  const showFkeyBar = useStore((s) => s.config.showFkeyBar)
   const syntaxTheme = useStore((s) => s.config.syntaxTheme)
   const psColors = useStore((s) => s.psColors)
   const title = useStore((s) =>
@@ -83,7 +87,8 @@ export function App(): React.JSX.Element {
     }),
   )
   const panelsRef = useRef<HTMLDivElement>(null)
-  const m =listMetrics(listFontSize, showIcons)
+  useStore((s) => s.dateFormat)
+  const m = listMetrics(listFontSize, showIcons, [], dateWidth())
   const listVars = {
     '--cols': m.columns,
     '--row-h': `${m.row}px`,
@@ -311,14 +316,16 @@ export function App(): React.JSX.Element {
         )}
       </div>
 
-      <nav className="fkeys">
-        {fkeys(keyTitles, commandsFor(keysDef?.commands ?? [], store.keyContext)).map(([key, label, action]) => (
-          <button key={`${key}:${action}`} className="fkey" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => store.dispatch(action)}>
-            {key && <kbd>{key}</kbd>}
-            {label}
-          </button>
-        ))}
-      </nav>
+      {showFkeyBar && (
+        <nav className="fkeys">
+          {fkeys(keyTitles, commandsFor(keysDef?.commands ?? [], store.keyContext)).map(([key, label, action]) => (
+            <button key={`${key}:${action}`} className="fkey" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => store.dispatch(action)}>
+              {key && <kbd>{key}</kbd>}
+              {label}
+            </button>
+          ))}
+        </nav>
+      )}
 
       <ProgressStack />
       <ListPopup />

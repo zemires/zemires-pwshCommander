@@ -98,6 +98,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Alt+F3': 'viewWindow',
   F4: 'edit',
   F5: 'copy',
+  'Shift+F5': 'copyHere',
   F6: 'move',
   'Shift+F6': 'rename',
   F7: 'mkdir',
@@ -130,6 +131,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Ctrl+H': 'toggleHidden',
   'Ctrl+O': 'toggleTerminal',
   'Ctrl+Shift+P': 'commandPalette',
+  F1: 'commandPalette',
   'Ctrl+,': 'settings',
   'Ctrl+J': 'jobs',
   'Ctrl+N': 'newSession',
@@ -143,6 +145,9 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Alt+Enter': 'properties',
   'Alt+F5': 'pack',
   'Alt+F6': 'unpack',
+  // Commands of the default keys.ps1 (file-system folders).
+  'Ctrl+T': 'terminalHere',
+  'Ctrl+E': 'explorerHere',
 }
 
 /** Keys the app keeps even while the terminal has focus. */

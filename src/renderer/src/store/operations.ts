@@ -60,6 +60,44 @@ export function transfer(this: Store, kind: 'copy' | 'move'): void {
     this.runOnSelection(side, script),
   )
 }
+/**
+ * Shift+F5, as in TC: copy within the active panel's folder. The dialog asks only for the new name (one item)
+ * or a folder name (several items, copied into it); a full path typed there is used as it is.
+ */
+export function copyHere(this: Store): void {
+  const names = this.targets()
+  if (names.length === 0) return
+  const side = this.state.active
+  const src = this.panel()
+  if (src.pcDrive) return this.flash(`${src.pcDrive.name}: items of a plugin drive cannot be copied within it`)
+  if (src.provider === 'Archive') return this.flash('Inside an archive, copy with F5 to another folder')
+  const one = names.length === 1
+  const what = one ? `"${names[0]}"` : `${names.length} items`
+  const fs = src.provider === 'FileSystem' || storeOps(src, src) === 'store'
+  const arg = this.pathsArg(names)
+  const dot = names[0].lastIndexOf('.')
+  // A name, or a path below this folder; a rooted path (C:\…, \\server\…, Drive:\…) is taken as it is.
+  const dest = (to: string): string => (/^(\\\\|[^\\/]+:)/.test(to) ? to : joinPath(src.path, to))
+  this.openDialog({
+    kind: 'input',
+    title: `Copy ${what} within this folder`,
+    label: one ? 'New name' : 'Into folder',
+    value: one ? names[0] : '',
+    select: one ? [0, dot > 0 ? dot : names[0].length] : undefined,
+    option: { label: ps.OVERWRITE_OPTION, checked: false },
+    onSubmit: (to, force) => {
+      to = to.trim()
+      if (to && !(one && to === names[0])) this.runOnSelection(side, ps.copyCmd(arg, dest(to), force, fs))
+    },
+    onJob: fs
+      ? (to, force) => {
+          to = to.trim()
+          if (to && !(one && to === names[0])) this.runOnSelection(side, ps.jobCmd('Copy', arg, dest(to), force))
+        }
+      : undefined,
+  })
+}
+
 /** Ctrl+C / Ctrl+X: the selection (or the cursor item) onto the Windows clipboard, as Explorer does. */
 export function toClipboard(this: Store, cut: boolean): void {
   const names = this.targets()

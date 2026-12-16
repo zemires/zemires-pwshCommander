@@ -126,6 +126,7 @@ export const ACTION_ICONS: Record<string, string> = {
   viewWindow: 'file',
   edit: 'edit',
   copy: 'copy',
+  copyHere: 'copy',
   move: 'move',
   rename: 'edit',
   mkdir: 'folderPlus',

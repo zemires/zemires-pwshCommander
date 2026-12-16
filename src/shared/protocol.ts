@@ -480,6 +480,24 @@ export interface OverwriteEvent {
 export type PsColorToken = 'command' | 'comment' | 'keyword' | 'string' | 'operator' | 'variable' | 'parameter' | 'type' | 'number' | 'member'
 export type PsColors = Partial<Record<PsColorToken, string>>
 
+/**
+ * The session culture's short date and time patterns (.NET custom formats, Windows regional settings with
+ * the user's changes) and what their "/", ":", "tt", "MMM"… stand for.
+ */
+export interface DateFormat {
+  date: string
+  time: string
+  dateSep: string
+  timeSep: string
+  am: string
+  pm: string
+  /** Abbreviated and full month names (January first), and day names (Sunday first). */
+  months?: string[]
+  monthNames?: string[]
+  days?: string[]
+  dayNames?: string[]
+}
+
 /** Unsolicited events from the bridge. */
 /** New-PcSession: open a terminal tab in cwd ('' = home) that types `command` once ready; title replaces its location. */
 export interface NewSessionEvent {
@@ -490,7 +508,8 @@ export interface NewSessionEvent {
 }
 
 export type BridgeEvent =
-  | { t: 'hello'; pid: number; psVersion: string; location: string }
+  /** dateFormat: the session's culture (Windows regional settings); missing from an older bridge. */
+  | { t: 'hello'; pid: number; psVersion: string; location: string; dateFormat?: DateFormat }
   /** lastError: the last command's newest error (none when it had none). */
   | { t: 'prompt'; location: string; success: boolean; lastError?: LastError | null }
   | { t: 'busy' }

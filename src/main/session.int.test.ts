@@ -45,6 +45,7 @@ describe('PwshSession + bridge', () => {
   let startupKeys: PcKeysDef | null = null
   let startupColors: PsColors | null = null
   let mainPid = 0
+  let startHello: Extract<BridgeEvent, { t: 'hello' }>
 
   beforeAll(async () => {
     // Long names: on GitHub's runners %TEMP% is a short (8.3) path, C:\Users\RUNNER~1\…, while pwsh reports
@@ -63,13 +64,20 @@ describe('PwshSession + bridge', () => {
     })
     const hello = waitFor(s, 'hello', 30000)
     await s.start()
-    mainPid = (
-      await hello.catch((e: Error) => {
-        throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
-      })
-    ).pid
+    startHello = await hello.catch((e: Error) => {
+      throw new Error(`${e.message}\n--- terminal output ---\n${out}`)
+    })
+    mainPid = startHello.pid
     await waitFor(s, 'prompt', 30000).catch(() => undefined)
   }, 60000)
+
+  it('sends the regional date format in its hello', () => {
+    const f = startHello.dateFormat
+    expect(f?.date).toBeTruthy()
+    expect(f?.time).toBeTruthy()
+    expect(f?.months).toHaveLength(12)
+    expect(f?.days).toHaveLength(7)
+  })
 
   afterAll(() => s?.dispose())
 
@@ -635,7 +643,9 @@ describe('PwshSession + bridge', () => {
       const km = keymapFromDef(def.keys)
       expect(km.errors).toEqual([])
       expect(Object.fromEntries(km.map)).toEqual(Object.fromEntries(defaultKeymap()))
-      expect(def.commands.map((c) => c.name)).toEqual(['zip'])
+      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'terminalHere', 'explorerHere'])
+      for (const [title, action] of [['Open in new terminal', 'terminalHere'], ['Open in Windows Explorer', 'explorerHere']])
+        expect(def.menu.find((m) => m.title === title)).toMatchObject({ target: 'dir', action, scope: { provider: ['FileSystem'] } })
       const extract = def.menu.find((m) => m.title === 'Extract here')
       expect(extract).toMatchObject({ target: 'file', ext: ['zip'] })
       expect(extract?.script).toContain('Expand-PcArchive')
@@ -804,7 +814,7 @@ describe('PwshSession + bridge', () => {
       const copyAt = titles.indexOf('Copy')
       expect(def.menu[copyAt]).toMatchObject({ title: 'copy', script: "'mine'" })
       expect(def.menu.map((m) => m.title)).not.toContain('Delete')
-      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'extra'])
+      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'terminalHere', 'explorerHere', 'extra'])
       expect(def.commands[0].title).toBe('Mine')
 
       const placed = join(dir, 'keys-placed.ps1')
@@ -835,7 +845,7 @@ describe('PwshSession + bridge', () => {
       const c = await loadKeys(cleared)
       expect(c.keys.map((k) => k.chord)).toEqual(['F5'])
       expect(c.menu).toEqual([])
-      expect(c.commands.map((x) => x.name)).toEqual(['zip'])
+      expect(c.commands.map((x) => x.name)).toEqual(['zip', 'terminalHere', 'explorerHere'])
       await loadKeys('')
     }, 20000)
 

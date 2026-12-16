@@ -5,7 +5,7 @@
 import type { Capabilities } from '@shared/agent'
 import { READ_TOOLS, TOOL_LIMITS } from '@shared/agentTools'
 import type { FindArgs, FindHit, FileHead, LastError, Listing, PcCommand } from '@shared/protocol'
-import { formatTime, joinPath } from './entries'
+import { formatIsoTime, joinPath } from './entries'
 
 export type ToolArgs =
   | { name: 'get_context' }
@@ -84,7 +84,7 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 function itemLine(name: string, dir: boolean, size: number, time: number, attrs = ''): string {
   const parts = [dir ? 'd' : 'f', name]
   if (!dir && size >= 0) parts.push(`${size} B`)
-  if (time) parts.push(formatTime(time))
+  if (time) parts.push(formatIsoTime(time))
   // Read-only, hidden, system (archive is the usual case, left out).
   const flags = attrs.replace(/[al]/g, '')
   if (flags) parts.push(`[${flags}]`)

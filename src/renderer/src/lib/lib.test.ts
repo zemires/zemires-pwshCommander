@@ -1296,7 +1296,7 @@ describe('list actions', () => {
 
 describe('panel columns', () => {
   it('adds a track per plugin column after Ext', () => {
-    expect(listMetrics(10, false, [{ width: 4 }]).columns).toBe('minmax(0, 1fr) 43px 30px 56px 102px 28px')
+    expect(listMetrics(10, false, [{ width: 4 }]).columns).toBe('minmax(0, 1fr) 43px 30px 52px 93px 26px')
     expect(listMetrics(10, false, []).columns).toBe(listMetrics(10, false).columns)
   })
 })

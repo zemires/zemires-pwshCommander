@@ -2,7 +2,7 @@ import { listActionMap } from '../lib/listActions'
 import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
 import { shouldAskUpdate, updateText, type UpdateState } from '@shared/update'
 import { startDock } from '../lib/agent'
-import { samePath } from '../lib/entries'
+import { samePath, setDateFormat } from '../lib/entries'
 import { isJobActive } from '../lib/jobs'
 import { defaultKeymap, keymapFromDef, problemsFlash } from '../lib/keys'
 import * as ps from '../lib/ps'
@@ -96,6 +96,10 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'hello': {
       this.shells.set(id, e.location)
       this.updateSession(id, { ready: true, psVersion: e.psVersion, location: e.location })
+      if (e.dateFormat && !this.state.dateFormat) {
+        setDateFormat(e.dateFormat)
+        this.set({ dateFormat: e.dateFormat })
+      }
       if (this.started) {
         // A later session: it starts in the panel's folder when that is on disk; cd it there otherwise
         // (registry, archives…).

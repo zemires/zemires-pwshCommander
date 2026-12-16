@@ -172,6 +172,8 @@ html, body, #root {
   color: var(--text-muted);
   border-bottom: 1px solid var(--border-hairline);
   background: var(--surface-card);
+  /* The rows end before the list's scrollbar gutter (always reserved), so the headers do too. */
+  padding-right: calc(var(--sp-3) + 10px);
 }
 
 .panel-col {
@@ -209,6 +211,8 @@ html, body, #root {
   overflow-x: hidden;
   min-height: 0;
   contain: strict;
+  /* Same width with or without a scrollbar: both panels' columns line up with their headers. */
+  scrollbar-gutter: stable;
 }
 .panel-list::-webkit-scrollbar { width: 10px; }
 .panel-list::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 5px; border: 2px solid var(--surface-page); }
@@ -227,7 +231,6 @@ html, body, #root {
 .row > span { overflow: hidden; text-overflow: ellipsis; }
 .c-size, .c-time { text-align: right; font-variant-numeric: tabular-nums; }
 .c-size, .c-time, .c-attr, .c-ext { color: var(--text-muted); }
-.c-attr { font-family: var(--font-mono); font-size: 0.85em; }
 .c-icon { width: var(--icon); height: var(--icon); display: block; object-fit: contain; }
 .icon-up { color: var(--text-muted); }
 .row.is-hidden .c-icon { opacity: 0.8; }
