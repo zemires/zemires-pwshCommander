@@ -166,6 +166,8 @@ Add-PcCommand explorerHere -Title 'Open in Windows Explorer' -Provider FileSyste
     $dirs = @($selPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Container }); if (-not $dirs) { $dirs = @($source) }
     Invoke-Item -LiteralPath $dirs
 }
+Set-PcKey Ctrl+T terminalHere
+Set-PcKey Ctrl+E explorerHere
 
 # ---------------------------------------------------------------- right-click menu of panel items
 Add-PcMenuItem 'Open' open
