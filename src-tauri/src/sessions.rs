@@ -73,11 +73,24 @@ impl Sessions {
     }
 
     pub fn dispose_all(&self) {
-        let all: Vec<Entry> = self.inner.lock().unwrap().map.drain().map(|(_, e)| e).collect();
-        for e in all {
-            e.alive.store(false, Ordering::SeqCst);
+        for e in self.take_all() {
             e.session.dispose();
         }
+    }
+
+    /// Ends every session and waits until their pwsh processes are gone (blocks; before an update).
+    pub fn dispose_all_and_wait(&self, ms: u32) {
+        for e in self.take_all() {
+            e.session.dispose_and_wait(ms);
+        }
+    }
+
+    fn take_all(&self) -> Vec<Entry> {
+        let all: Vec<Entry> = self.inner.lock().unwrap().map.drain().map(|(_, e)| e).collect();
+        for e in &all {
+            e.alive.store(false, Ordering::SeqCst);
+        }
+        all
     }
 
     async fn create(&self, app: &AppHandle, cols: u16, rows: u16, cwd: &str, command: Option<String>) -> u32 {

@@ -101,8 +101,8 @@ describe('tauri window.pc', () => {
   it('rejects members that are not ported, warning once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const pc = createTauriApi(fakeTransport().t)
-    await expect(pc.checkUpdate()).rejects.toThrow('tauri: checkUpdate not ported')
-    await expect(pc.checkUpdate()).rejects.toThrow()
+    await expect(pc.viewerContent()).rejects.toThrow('tauri: viewerContent not ported')
+    await expect(pc.viewerContent()).rejects.toThrow()
     expect(warn).toHaveBeenCalledTimes(1)
     warn.mockRestore()
   })
@@ -145,6 +145,27 @@ describe('tauri window.pc', () => {
       ['session_activate', { id: 2 }],
       ['pty_resize', { id: 2, cols: 100, rows: 30 }],
     ])
+  })
+
+  it('maps updates to commands, with one event channel for every listener', async () => {
+    const f = fakeTransport((cmd) => (cmd === 'update_state' || cmd === 'update_check' ? { status: 'none' } : undefined))
+    const pc = createTauriApi(f.t)
+    expect(await pc.updateState()).toEqual({ status: 'none' })
+    expect(await pc.checkUpdate()).toEqual({ status: 'none' })
+    await pc.downloadUpdate()
+    await pc.installUpdate()
+    const a: unknown[] = []
+    const b: unknown[] = []
+    const offA = pc.onUpdate((s) => a.push(s))
+    pc.onUpdate((s) => b.push(s))
+    await flush()
+    expect(f.calls.map((c) => c.cmd)).toEqual(['update_state', 'update_check', 'update_download', 'update_install', 'update_subscribe'])
+    const post = f.channels.at(-1)!
+    post({ status: 'available', version: '1.2.0' })
+    offA()
+    post({ status: 'downloading', version: '1.2.0', percent: 5 })
+    expect(a).toEqual([{ status: 'available', version: '1.2.0' }])
+    expect(b).toHaveLength(2)
   })
 
   it('streams virtual dropped files as raw bytes, the name URI-encoded', async () => {

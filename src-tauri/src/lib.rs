@@ -10,6 +10,7 @@ pub mod pty;
 pub mod session;
 pub mod sessions;
 pub mod shell;
+pub mod updater;
 
 use tauri::Manager;
 
@@ -18,6 +19,7 @@ pub fn run() {
         .manage(sessions::Sessions::default())
         .manage(files::Files::from_env())
         .manage(drop_files::DropFiles::from_env())
+        .manage(updater::AppUpdater::default())
         .manage(agent::secrets::Secrets::new(files::Files::from_env().dir))
         .manage(agent::http::AgentHttp::default())
         .manage(agent::github::GithubSignIn::default())
@@ -25,9 +27,11 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // Temp folders of earlier drops, older than a day.
             std::thread::spawn(|| drop_files::DropFiles::from_env().sweep());
+            updater::AppUpdater::start(app.handle());
             if let Some(w) = app.get_webview_window("main") {
                 w.with_webview(|wv| {
                     if let Err(e) = permissions::allow_local_fonts(wv.controller()) {
@@ -48,6 +52,11 @@ pub fn run() {
             drop_files::drop_start,
             drop_files::drop_write,
             drop_files::drop_end,
+            updater::update_state,
+            updater::update_check,
+            updater::update_subscribe,
+            updater::update_download,
+            updater::update_install,
             shell::icons,
             shell::shell_menu,
             shell::start_drag,
@@ -96,6 +105,8 @@ pub fn run() {
         .expect("error while building the Tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                // A downloaded update installs on quit (it ends the sessions and waits for them first).
+                updater::AppUpdater::install_on_exit(app);
                 app.state::<sessions::Sessions>().dispose_all();
             }
         });

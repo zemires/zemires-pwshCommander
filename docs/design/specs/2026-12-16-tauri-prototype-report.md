@@ -58,7 +58,7 @@ The machine was busier in the afternoon, so Electron was measured again right af
 - **Window title:** Tauri does not follow `document.title`. `followTitle` in the shim sends every change to a `set_title` command, so the taskbar and Alt+Tab show the folder as with Electron. bench.ps1 needs this to time the start.
 - **Permission prompts:** Electron grants web permissions silently, while WebView2 asks the user. Settings lists the installed fonts with `queryLocalFonts`, so opening it asked for font access. `permissions.rs` answers WebView2's `PermissionRequested` for `LOCAL_FONTS` from the app's own page (`http://tauri.localhost`, the dev server in debug builds); every other permission keeps the prompt. Checked with a fresh WebView2 profile: the state is `prompt` before, `granted` after the call, and no dialog shows. A full migration should list what else the page uses: clipboard writes go through Rust already.
 - **Installer hook** (`src-tauri/nsis/hooks.nsh`): a message when `cmd /c where pwsh.exe` finds nothing; silent installs skip it. The 7.4.6 version check, the Store alias and "Check again" are not ported.
-- **Unsigned:** the setup is unsigned; signing the exe and the installer is part of the updater item below.
+- **Unsigned:** local builds are unsigned; `release-tauri.yml` signs the exe and the installer (see "Updates").
 
 ## Findings while porting
 
@@ -171,7 +171,7 @@ The gain is size and memory. The installer and the installed app are about 2 % o
 
 ### What is left
 
-The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. The prototype ports sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops and the media protocol. The agent is ported too (below). Drops are WebView2's own now (below). What is not ported is the updater and viewer windows.
+The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. The prototype ports sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops and the media protocol. The agent is ported too (below). Drops are WebView2's own now (below). The updater is ported (below). What is not ported is viewer windows.
 
 The integration tests need no port. They drive the bridge and `init.ps1` through the Node `PwshSession`, not through Electron, so they keep running in Node as they are; the Rust layer gets its own tests (`src-tauri/tests/session.rs` already runs real pwsh).
 
@@ -179,20 +179,20 @@ Effort, in working days with Claude Code doing the implementation (the prototype
 
 | Item | Days |
 |---|---|
-| Updater, code signing and the update feed (tauri-plugin-updater, `signCommand` for Artifact Signing, release workflow, winget) | 1.5–2 |
+| Updater: the first signed release through `release-tauri.yml`, the production feed, winget, moving Electron users over | 0.5–1 |
 | Viewer windows (#84), installer (PowerShell 7.4.6 check, Store alias, "Check again"), config and keys guards in Rust, notices for Rust crates (`cargo about`) | 1.5 |
 | CI (`ci.yml`, `release.yml`), docs (CLAUDE.md, README), tests for the Rust layer | 1 |
-| **Total** | **about 5–6** |
+| **Total** | **about 3.5–4.5** |
 
 An earlier version of this report said 22–29 days. That counted conventional developer days and a port of the integration tests that is not needed.
 
-Two items carry most of the risk: the updater and signing can only be proven through real CI releases, and classic Outlook attachments still need a check by hand. The updater can overrun.
+Two items carry most of the risk: code signing in CI can only be proven through a real run from `main`, and classic Outlook attachments still need a check by hand.
 
 Conditions:
 
 1. Done: AltGr input and drops from Explorer (Shift = move included) were checked by hand.
 2. Done: the agent is ported (see "The agent" below); no Node sidecar.
-3. Accept the updater change: Tauri's updater signs with its own key and reads its own `latest.json`, so the feed, the release workflow and the winget flow change.
+3. Accept the updater change: Tauri's updater signs with its own key and reads its own `latest.json`, so the feed, the release workflow and the winget flow change (see "Updates" below).
 
 ### Drops (2026-12-16)
 
@@ -215,18 +215,31 @@ Ported, with one implementation for both builds instead of a Rust copy. The conv
 Checked in the release build against a local fake OpenAI server: the real key arrived in the header and the placeholder never left the app; a key echoed in an error body shows as `***`; the pane (Ctrl+Shift+A) streamed a reply with Markdown and token counts. With the user's real Claude key, stored by Electron, the connection test listed the models. Tool calls go through the store unchanged (unit test with an immediate tool result). Checked by hand afterwards: chats with the real provider work in the Tauri build.
 
 The installer grew from 2.43 to 2.61 MiB.
+
+### Updates (2026-12-17)
+
+Ported on tauri-plugin-updater 2.14.1 (native TLS, no zip). `src-tauri/src/updater.rs` keeps Electron's behaviour and `UpdateState`, so the store, the update dialog and the top bar are unchanged: the first check 5 s after start, then every 4 h; a new version is only announced; "Download and install" downloads it (progress in percent), then the app ends its pwsh sessions, waits for them to exit (pwsh holds the bridge dll; up to 10 s each), starts the NSIS installer in passive mode and exits, and the installer starts the new version. Quitting with a downloaded update installs it. `PWSHCMD_UPDATE_URL` (a folder with `latest.json`) is honoured as in Electron: any https URL in a dev build, only loopback in a release build; plain http only on loopback.
+
+The trust differs from Electron's. electron-updater installs only a file signed by the publisher name in `app-update.yml` (Authenticode); Tauri's updater installs only a file whose minisign signature matches the public key built into the app (`plugins.updater.pubkey`). The key pair is ours: the private half signs each release in CI (`TAURI_SIGNING_PRIVATE_KEY`), and losing it means installed apps accept no further update. Authenticode signing stays, for SmartScreen and for winget.
+
+Feed: `pwshCommander-releases/win-x64-tauri/latest.json` (version, URL, signature) next to `pwshCommander-Tauri-Setup-<version>.exe`, written by `scripts/tauri-feed.ts`. Release: `.github/workflows/release-tauri.yml`, run by hand from `main` (the `signing` environment allows no other branch): tests, `tauri build` with `createUpdaterArtifacts` and `bundle.windows.signCommand` → `scripts/tauri-sign.ps1` (Artifact Signing, same account and profile as Electron), a signature check, the feed as an artifact and, if asked, uploaded. `release.yml` and Electron's feed are untouched. Not run yet.
+
+Checked locally: versions 0.0.1 and 0.0.2 built and signed with a test key; the installed 0.0.1, pointed at a loopback feed, found 0.0.2 after 5 s and opened the update dialog; "Download and install" fetched it, the app closed after 4 s, and 0.0.2 ran from the same folder with its pwsh (Windows' uninstall entry also said 0.0.2). An installer altered by one byte was refused ("The signature verification failed") and nothing ran.
+
+Open: the first CI run (does `signCommand` sign the uninstaller too; is the `.sig` written after Authenticode signing, as it must be); the winget manifest for the Tauri installer; and moving Electron users over. The Tauri app installs per user into its own folder (`%LOCALAPPDATA%\pwshCommander (Tauri)`), so the switch needs one last Electron release whose `latest.yml` points at an installer that installs the Tauri build and removes the Electron one. Both builds share `%APPDATA%\pwshCommander` and `secrets.json`, so settings, keys and agent keys carry over.
+
 ### Recommendation (2026-12-16)
 
-**Go, risky pieces first.** At about two weeks of work the cost no longer outweighs the gain:
+**Go, risky pieces first.** At under a week of work the cost no longer outweighs the gain:
 
 - **Gains:** a 2.4 MB installer instead of 118 MB, about a fifth less private memory, no slower start or terminal output. For users the download is the visible part; updates already download only changed blocks with Electron.
-- **Costs:** about 5–6 more working days, and Rust next to TypeScript, C# and PowerShell. In return the app no longer follows Electron's major release every 8 weeks and its security releases; WebView2 gets Chromium's fixes with Windows.
+- **Costs:** about 3.5–4.5 more working days, and Rust next to TypeScript, C# and PowerShell. In return the app no longer follows Electron's major release every 8 weeks and its security releases; WebView2 gets Chromium's fixes with Windows.
 - **Risk that stays:** WebView2 updates outside our releases. Drops no longer depend on a Chromium quirk: they are WebView2's own, as in Electron.
 
 Order:
 
 1. **Time-boxed step, about 3 days**, on a branch of its own:
-   - The update path end to end: a signed build from `release.yml`, the feed, and an update from one version to the next on a machine with the previous one installed.
+   - The update path: done in the prototype (see "Updates") and checked locally; the signed CI run from `main` (`release-tauri.yml`) is left.
    - Drops: done in the prototype (see "Drops"); classic Outlook is left to check by hand.
 2. **If both work:** port the rest (viewer windows, installer check, guards, notices, CI, docs), then release the Tauri build as the next minor version.
 3. **If either hits a wall:** stop, stay on Electron, and keep this branch as the reference. Little is lost.

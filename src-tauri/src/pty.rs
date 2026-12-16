@@ -10,7 +10,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Console::COORD;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Pipes::CreatePipe;
@@ -167,6 +167,12 @@ impl Pty {
         unsafe {
             let _ = TerminateProcess(handle(&*self.process), 1);
         }
+    }
+
+    /// Waits up to `ms` for the program to end; true once it has.
+    pub fn wait_exit(&self, ms: u32) -> bool {
+        // SAFETY: waits on our own process handle.
+        unsafe { WaitForSingleObject(handle(&*self.process), ms) == WAIT_OBJECT_0 }
     }
 }
 

@@ -9,6 +9,7 @@ import { buildUserKeys, isOldFullCopy } from '@shared/keysfile'
 // Pure: it imports only src/shared. One set of rules for what a renderer may write into config.json.
 import { configPatch } from '../../../main/ipcGuard'
 import type { BridgeEvent, PanelSnapshot } from '@shared/protocol'
+import type { UpdateState } from '@shared/update'
 
 /** Tauri's IPC, injectable for tests. A channel is passed to a command as an argument. */
 export interface Transport {
@@ -129,12 +130,30 @@ export function createTauriApi(
     }
   }
 
+  let updateListeners: Set<(s: UpdateState) => void> | undefined
   const ported: Partial<PcApi> = {
     // Virtual files WebView2 gave no path (src-tauri/src/drop_files.rs): chunks as raw bytes.
     dropStart: () => t.invoke<number>('drop_start'),
     dropWrite: (id, index, name, data) =>
       t.invoke<string>('drop_write', data, { 'x-drop-id': String(id), 'x-drop-index': String(index), 'x-drop-name': encodeURIComponent(name) }),
     dropEnd: (id) => void t.invoke('drop_end', { id }).catch(() => {}),
+    // Updates (src-tauri/src/updater.rs): the same UpdateState as Electron's updater.
+    updateState: () => t.invoke<UpdateState>('update_state'),
+    checkUpdate: () => t.invoke<UpdateState>('update_check'),
+    downloadUpdate: () => t.invoke<void>('update_download'),
+    installUpdate: () => t.invoke<void>('update_install'),
+    onUpdate: (cb) => {
+      // One channel for the page; listeners come and go in it.
+      if (!updateListeners) {
+        updateListeners = new Set()
+        const listeners = updateListeners
+        void t
+          .invoke('update_subscribe', { events: t.channel<UpdateState>((s) => listeners.forEach((l) => l(s))) })
+          .catch((err: unknown) => console.warn('tauri: update events:', err))
+      }
+      updateListeners.add(cb)
+      return () => updateListeners?.delete(cb)
+    },
     // The agent (platform/agent.ts): Electron's AgentService in the page, keys and network in Rust.
     ...agent,
     getConfig: async () => mergeConfig(await t.invoke('config_raw')),

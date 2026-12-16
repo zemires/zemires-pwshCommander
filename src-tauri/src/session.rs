@@ -328,17 +328,32 @@ impl PwshSession {
     }
 
     pub fn dispose(&self) {
+        if let Some(p) = self.close() {
+            // Closing the pseudo console waits for its output to drain: not on the caller's thread.
+            std::thread::spawn(move || drop(p));
+        }
+    }
+
+    /// Ends the session and waits (up to `ms`) until pwsh and its console host are gone, so their files
+    /// (the bridge dll pwsh loaded, OpenConsole.exe) can be replaced: before installing an update. Blocks.
+    pub fn dispose_and_wait(&self, ms: u32) {
+        if let Some(p) = self.close() {
+            p.wait_exit(ms);
+            // Closes the pseudo console, which ends OpenConsole.
+            drop(p);
+        }
+    }
+
+    fn close(&self) -> Option<Pty> {
         if self.closed.swap(true, Ordering::SeqCst) {
-            return;
+            return None;
         }
         self.reject_all("session closed");
         self.conn.lock().unwrap().tx = None;
         let _ = self.shutdown.send(true);
-        if let Some(p) = self.pty.lock().unwrap().take() {
-            p.kill();
-            // Closing the pseudo console waits for its output to drain: not on the caller's thread.
-            std::thread::spawn(move || drop(p));
-        }
+        let p = self.pty.lock().unwrap().take()?;
+        p.kill();
+        Some(p)
     }
 }
 

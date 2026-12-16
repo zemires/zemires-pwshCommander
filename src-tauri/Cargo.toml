@@ -31,6 +31,8 @@ tokio = { version = "=1.54.2", features = ["rt-multi-thread", "net", "io-util", 
 tauri-plugin-dialog = "=2.9.0"
 tauri-plugin-opener = "=2.7.3"
 tauri-plugin-clipboard-manager = "=2.5.0"
+# Updates (updater.rs): Windows' TLS as the agent, no rustls; NSIS installers, no zip archives.
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
 drag = "=2.2.0"
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 # The agent (src/agent): HTTP with Windows' own TLS (SChannel), and keys in Electron's safeStorage format.
