@@ -148,6 +148,8 @@ A scriptblock runs in the session as if you had typed it (`-Silent` runs it with
 
 The shipped **Azure** plugin browses Azure Blob Storage as the `Azure:` drive (tenant, subscription, storage account, container, blob): view, copy, move and delete between disk and Azure like ordinary files. It uses your existing `Connect-AzAccount` or `az login` sign-in; the command palette's "Sign in to Azure…" starts one in the terminal.
 
+The shipped **ShellExtensions** plugin, a script-only plugin, opens the selection elsewhere: **Ctrl+T** a new terminal window in the selected folders (Windows Terminal if installed), **Ctrl+E** Windows Explorer, and, when Visual Studio Code is installed, "Open in VS Code" for files and folders (context menu and command palette). `Open-InTerminal`, `Open-InExplorer` and `Open-InVSCode` work in the terminal too.
+
 A plugin packages keys, commands, menu entries, toolbar buttons, drives (`Register-PcDrive`: a folder tree listed by PowerShell, shown in the panels) and dialogs (`Show-PcDialog`: a form with a live preview whose OK types a command) with the PowerShell behind them, as a folder in `%APPDATA%\pwshCommander\plugins\` (command palette → "Open plugins folder"). Settings → Plugins turns each one on or off. `Test-PcPlugin <folder>` checks one before you share it. [docs/plugins.md](docs/plugins.md) explains how to write and share one, with the API reference (ApiVersion 1) and complete samples ([Checksums](docs/plugin-sample/Checksums), [Bookmarks](docs/plugin-sample/Bookmarks), [Renamer](docs/plugin-sample/Renamer), [Duplicates](docs/plugin-sample/Duplicates), [LogTail](docs/plugin-sample/LogTail), [GitStatus](docs/plugin-sample/GitStatus)).
 
 ## Build from source

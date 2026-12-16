@@ -145,9 +145,6 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Alt+Enter': 'properties',
   'Alt+F5': 'pack',
   'Alt+F6': 'unpack',
-  // Commands of the default keys.ps1 (file-system folders).
-  'Ctrl+T': 'terminalHere',
-  'Ctrl+E': 'explorerHere',
 }
 
 /** Keys the app keeps even while the terminal has focus. */

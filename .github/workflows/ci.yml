@@ -67,3 +67,7 @@ jobs:
       # The packaged app without the installer: proves the build and electron-builder config still work.
       - name: Build app
         run: pnpm dist:dir
+
+      # The shipped plugins (resources/plugins: ShellExtensions, Azure…) are in the package.
+      - name: Check packaged plugins
+        run: ./scripts/check-package.ps1
