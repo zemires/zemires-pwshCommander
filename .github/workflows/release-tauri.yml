@@ -101,6 +101,10 @@ jobs:
           pnpm tauri:build --config tauri-release.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # The shipped plugins (resources/plugins) are in the app (plugins/ next to the exe), as ci.yml checks for Electron.
+      - name: Check packaged plugins
+        run: ./scripts/check-package.ps1 -App src-tauri/target/release -Plugins plugins
+
       - name: Check the signatures
         run: |
           $files = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*_x64-setup.exe') + (Get-Item 'src-tauri/target/release/pwshcommander-tauri.exe')
