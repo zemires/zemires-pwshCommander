@@ -16,6 +16,7 @@ import { fontStack, listMetrics } from './lib/layout'
 import { dateWidth } from './lib/entries'
 import { windowTitle } from './lib/sessions'
 import { ansiVars, psSyntaxCss } from './lib/ansi'
+import { EVALUATION_DAYS, LICENSING_URL, licenceState } from '@shared/licence'
 import icon from './design-system/assets/zemires_icon.svg'
 
 /** Short F-key bar labels of UI actions; others use Set-PcKey -Title, the command title or ACTION_TITLES. */
@@ -61,6 +62,9 @@ export function App(): React.JSX.Element {
   const admin = useStore((s) => s.admin)
   const update = useStore((s) => s.update)
   const skippedUpdate = useStore((s) => s.config.skippedUpdate)
+  // Business use after the evaluation (#57): a discreet chip, nothing more. Read at every render, so a run
+  // that spans the last day shows it from the next render on.
+  const unlicensed = useStore((s) => licenceState(s.config, new Date()).kind === 'unlicensed')
   const psVersion = useStore((s) => s.psVersion)
   const message = useStore((s) => s.message)
   const jobsOpen = useStore((s) => s.jobsOpen)
@@ -229,6 +233,17 @@ export function App(): React.JSX.Element {
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
             </svg>
             Admin
+          </button>
+        )}
+        {unlicensed && (
+          <button
+            className="topbar-licence"
+            title={`pwshCommander is set to use at work and the ${EVALUATION_DAYS}-day evaluation has ended: use at work needs a business licence. Click for licences and prices; Settings → General changes how you use it.`}
+            tabIndex={-1}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void window.pc.openUrl(LICENSING_URL)}
+          >
+            Unlicensed – business use
           </button>
         )}
         {update.status === 'ready' && (

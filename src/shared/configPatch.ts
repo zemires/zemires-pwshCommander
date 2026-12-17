@@ -3,6 +3,7 @@
 
 import { parseAgentConfig, parseDock } from './agent'
 import { DEFAULT_CONFIG, parseSyntaxTheme, parseToolbarStyle, type Config } from './config'
+import { parseUsage } from './licence'
 
 /** A config patch with a setting of the wrong shape. */
 export class ConfigPatchError extends TypeError {}
@@ -30,6 +31,7 @@ export function configPatch(v: unknown): Partial<Config> {
     if (k === 'agentDock' && parseDock(x) !== x) throw new ConfigPatchError(`Invalid value for ${k}`)
     if (k === 'toolbarStyle' && parseToolbarStyle(x) !== x) throw new ConfigPatchError(`Invalid value for ${k}`)
     if (k === 'syntaxTheme' && parseSyntaxTheme(x) !== x) throw new ConfigPatchError(`Invalid value for ${k}`)
+    if (k === 'usage' && parseUsage(x) !== x) throw new ConfigPatchError(`Invalid value for ${k}`)
     const ok = Array.isArray(def) ? Array.isArray(x) && x.every((s) => typeof s === 'string') : typeof x === typeof def
     if (!ok) throw new ConfigPatchError(`Invalid value for ${k}`)
     out[k] = x

@@ -11,6 +11,7 @@ import { FindDialog } from './FindDialog'
 import { FormDialog } from './FormDialog'
 import { Mn, handleAccel } from './Accel'
 import { updateText } from '@shared/update'
+import { EVALUATION_DAYS, LICENSING_URL } from '@shared/licence'
 
 export function DialogHost(): React.JSX.Element | null {
   const d = useStore((s) => s.dialog)
@@ -20,7 +21,7 @@ export function DialogHost(): React.JSX.Element | null {
   // An overwrite question must be answered: an operation waits for it. A plugin's form closes with its own Cancel
   // (the bridge forgets it then), and a stray click must not lose what was typed.
   return (
-    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' || d.kind === 'form' || d.kind === 'update' ? undefined : close}>
+    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' || d.kind === 'form' || d.kind === 'update' || d.kind === 'usage' ? undefined : close}>
       <div
         className={`dialog dialog-${d.kind}`}
         role="dialog"
@@ -46,6 +47,7 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'overwrite' && <Overwrite d={d} />}
         {d.kind === 'form' && <FormDialog key={`${d.form.session}:${d.form.e.id}`} d={d} />}
         {d.kind === 'update' && <UpdatePrompt />}
+        {d.kind === 'usage' && <UsagePrompt />}
       </div>
     </div>
   )
@@ -195,6 +197,54 @@ function UpdatePrompt(): React.JSX.Element {
     >
       {body}
       <div className="dialog-actions">{actions}</div>
+    </div>
+  )
+}
+
+/**
+ * First start (store.initLicence): personal or at work. Esc closes it without an answer, so it asks again at the
+ * next start; a click outside does nothing. Settings → General changes the answer later.
+ */
+function UsagePrompt(): React.JSX.Element {
+  const first = useRef<HTMLButtonElement>(null)
+  useEffect(() => first.current?.focus(), [])
+  return (
+    <div
+      onKeyDown={(e) => {
+        if (handleAccel(e)) return
+        if (e.key === 'Escape') store.chooseUsage(null)
+      }}
+    >
+      <p className="dialog-message">How do you use pwshCommander?</p>
+      <ul className="usage-options">
+        <li>
+          <strong>Personal</strong>: at home, for hobby projects, study, education or a non-profit organisation. Free.
+        </li>
+        <li>
+          <strong>At work</strong>: for a company, a public authority or paid work. Free to evaluate for {EVALUATION_DAYS} days, then a
+          business licence.
+        </li>
+      </ul>
+      <p className="dialog-message usage-note">
+        pwshCommander never limits a feature or sends anything about your use. You can change this in Settings.{' '}
+        <a
+          href={LICENSING_URL}
+          onClick={(e) => {
+            e.preventDefault()
+            void window.pc.openUrl(LICENSING_URL)
+          }}
+        >
+          Licence terms and prices
+        </a>
+      </p>
+      <div className="dialog-actions">
+        <button ref={first} className="btn btn-primary" data-accel="p" onClick={() => store.chooseUsage('personal')}>
+          <Mn>&Personal use</Mn>
+        </button>
+        <button className="btn btn-primary" data-accel="w" onClick={() => store.chooseUsage('business')}>
+          <Mn>At &work</Mn>
+        </button>
+      </div>
     </div>
   )
 }

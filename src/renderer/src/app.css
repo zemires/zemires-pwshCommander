@@ -946,6 +946,26 @@ kbd {
 .topbar-admin:hover { background: var(--surface-raised); }
 .topbar-admin svg { width: 13px; height: 13px; }
 
+/* Business use after the evaluation (#57): discreet, muted, no accent. */
+.topbar-licence {
+  height: 22px;
+  padding: 0 var(--sp-2);
+  font: inherit;
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.topbar-licence:hover { color: var(--text-strong); background: var(--surface-raised); }
+
+/* The first-start usage question (store.initLicence). */
+.dialog-usage { width: min(520px, 92vw); }
+.usage-options { margin: 0 0 var(--sp-3); padding-left: var(--sp-4); display: grid; gap: var(--sp-2); font-size: var(--fs-small); }
+.usage-options strong { color: var(--text-strong); }
+.usage-note { font-size: var(--fs-small); color: var(--text-muted); }
+
 /* A downloaded update: restart to install it. */
 .topbar-update {
   display: flex;

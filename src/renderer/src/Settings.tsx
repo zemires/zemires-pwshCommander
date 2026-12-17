@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { LIMITS, SYNTAX_THEMES, TOOLBAR_STYLES, type Config, type SyntaxTheme, type ToolbarStyle } from '@shared/config'
+import { EVALUATION_DAYS, USAGES, usagePatch, type Usage } from '@shared/licence'
 import { TOOLBAR_STYLE_LABELS } from './store/actions'
 import type { AgentProvider } from '@shared/agent'
 import { store } from './store'
@@ -28,6 +29,7 @@ type FontKeys =
   | 'showFkeyBar'
   | 'syntaxTheme'
   | 'disabledPlugins'
+  | 'usage'
 type Draft = Pick<Config, FontKeys>
 type NumKey = 'listFontSize' | 'terminalFontSize' | 'terminalLineHeight'
 
@@ -83,7 +85,14 @@ const pick = (c: Config): Draft => ({
   showFkeyBar: c.showFkeyBar,
   syntaxTheme: c.syntaxTheme,
   disabledPlugins: c.disabledPlugins,
+  usage: c.usage,
 })
+
+const USAGE_LABELS: Record<Usage, string> = {
+  '': 'Not chosen yet',
+  personal: 'Personal use (free)',
+  business: `At work (business licence, ${EVALUATION_DAYS}-day evaluation)`,
+}
 
 const SYNTAX_THEME_LABELS: Record<SyntaxTheme, string> = {
   powershell: 'PowerShell (terminal colours)',
@@ -168,7 +177,8 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
     store.settingsTab = tab
     close()
     const pluginsChanged = draft.disabledPlugins.join('|') !== original.disabledPlugins.join('|')
-    void store.saveConfig(draft).then(() => {
+    // Switching to business starts the evaluation (once).
+    void store.saveConfig({ ...draft, ...usagePatch(draft.usage, store.get().config, new Date()) }).then(() => {
       if (pluginsChanged) store.dispatch('reloadPlugins')
     })
   }
@@ -296,6 +306,20 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                   onChange={(e) => update('showFkeyBar', e.target.checked)}
                 />
                 <Mn>Function &key bar</Mn>
+              </label>
+            </fieldset>
+
+            <fieldset className="settings-group">
+              <legend>Licence</legend>
+              <label className="settings-row" title="Free for personal use; use at work needs a business licence after the evaluation. Nothing is limited or sent anywhere.">
+                <Mn>&Use</Mn>
+                <select className="input" data-accel="u" value={draft.usage} onChange={(e) => update('usage', e.target.value as Usage)}>
+                  {USAGES.filter((u) => u !== '' || original.usage === '').map((u) => (
+                    <option key={u} value={u} disabled={u === ''}>
+                      {USAGE_LABELS[u]}
+                    </option>
+                  ))}
+                </select>
               </label>
             </fieldset>
 
