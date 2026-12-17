@@ -12,7 +12,7 @@ import {
   type Capabilities,
   type ToolCall,
   type ToolSpec,
-} from '../../shared/agent'
+} from '@shared/agent'
 import { AgentChat } from './loop'
 import { buildSystemPrompt } from './systemPrompt'
 import { createProvider } from './providers'
@@ -21,7 +21,7 @@ import type { Fetch } from './providers/types'
 type MaybePromise<T> = T | Promise<T>
 
 export interface AgentServiceOptions {
-  /** A provider's key, or undefined when none is stored (SecretStore in Electron). */
+  /** A provider's key, or undefined when none is stored (secrets.json, kept by Rust). */
   secrets: { get(id: string): MaybePromise<string | undefined> }
   config(): MaybePromise<AgentConfig>
   /** The shipped instructions and the user's agent.md, as text. */

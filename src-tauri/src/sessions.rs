@@ -1,5 +1,5 @@
 //! The window's pwsh sessions (terminal tabs) and the commands the renderer calls for them
-//! (src/main/index.ts: createSession, IPC.start … IPC.dialogRequest).
+//! (the Electron build's main process: createSession, IPC.start … IPC.dialogRequest).
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,7 +14,7 @@ use crate::files::Files;
 use crate::guard;
 use crate::session::{PwshSession, SessionOptions};
 
-/// The ops the renderer may send (RENDERER_OPS in src/main/ipcGuard.ts).
+/// The ops the renderer may send (the Electron build's RENDERER_OPS).
 pub const RENDERER_OPS: [&str; 16] = [
     "list", "drives", "read", "dirSize", "run", "cd", "media", "jobStop", "clipboard", "find", "help", "agentCaps", "checkScript",
     "hotlistFolders", "hotlistItems", "fonts",
@@ -155,7 +155,7 @@ impl Sessions {
             plugins_path: Some(files.plugins_dir().display().to_string()),
             shipped_plugins_path: Some(resources.join("plugins").display().to_string()),
             disabled_plugins: files.disabled_plugins(),
-            // node-pty's conpty.dll when bundled (as Electron), else Windows' own ConPTY.
+            // node-pty's conpty.dll when bundled (tauri.conf.json), else Windows' own ConPTY.
             conpty_dll: conpty.exists().then_some(conpty),
             start_command: command,
             ..Default::default()

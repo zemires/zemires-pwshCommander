@@ -292,7 +292,7 @@ export function clearJobs(this: Store): void {
 }
 
 /**
- * The updater's state (src/main/updater.ts). A version found by the automatic check is put to the user unless
+ * The updater's state (src-tauri/src/updater.rs). A version found by the automatic check is put to the user unless
  * they skipped it or answered "Later" in this run; once a download they agreed to is there, the app restarts
  * into it (asking first while a command runs).
  */

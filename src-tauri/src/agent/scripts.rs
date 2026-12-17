@@ -1,4 +1,4 @@
-//! The agent's script library (src/main/agent/scripts.ts): scripts worth reusing, saved as <dir>\<name>.ps1
+//! The agent's script library (formerly src/main/agent/scripts.ts in the Electron build): scripts worth reusing, saved as <dir>\<name>.ps1
 //! and listed in <dir>\scripts.md (name, description, full path), which the system prompt carries.
 use std::path::{Path, PathBuf};
 

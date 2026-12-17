@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import type { AgentEvent, ChatMessage, StreamPart, ToolCall } from '../../shared/agent'
-import { AgentChat, type ToolRunner } from './loop'
-import { createProvider } from './providers'
-import type { ChatProvider, ChatRequest } from './providers/types'
+import type { AgentEvent, ChatMessage, StreamPart, ToolCall } from '../../src/shared/agent'
+import { AgentChat, type ToolRunner } from '../../src/renderer/src/agent/loop'
+import { createProvider } from '../../src/renderer/src/agent/providers'
+import type { ChatProvider, ChatRequest } from '../../src/renderer/src/agent/providers/types'
 import { sendSse, startMock, type Mock } from './testServer'
 
 /** A provider that answers each call with the next scripted reply (or throws it). */

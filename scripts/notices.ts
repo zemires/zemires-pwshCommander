@@ -2,7 +2,7 @@
 // exe, opened from the About dialog): the license files of the npm packages bundled into the page, of the Rust
 // crates the app is built from (cargo metadata, so it needs cargo), and of the parts that are neither (font,
 // ConPTY), plus a WebView2 note. `--check` only compares; ci.yml and release.yml run it.
-// src/main/notices.test.ts makes every new devDependency say whether it is bundled into the app.
+// tests/notices.test.ts makes every new devDependency say whether it is bundled into the app.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'

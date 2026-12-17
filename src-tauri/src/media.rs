@@ -1,5 +1,5 @@
-// pcmedia: serves local files to the media viewer (F3 on images, video, audio), as src/main/media.ts
-// does in Electron. WebView2 reaches a custom scheme at http://pcmedia.localhost/<encodeURIComponent(path)>;
+// pcmedia: serves local files to the media viewer (F3 on images, video, audio), as the Electron build
+// did. WebView2 reaches a custom scheme at http://pcmedia.localhost/<encodeURIComponent(path)>;
 // the query (?v=…, a new one per open) is ignored. Range requests answer 206, so video and audio seek.
 
 use std::fs::File;

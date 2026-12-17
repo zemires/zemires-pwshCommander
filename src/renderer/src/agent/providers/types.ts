@@ -1,6 +1,6 @@
 // What every model provider offers the agent loop.
 
-import type { ChatMessage, StreamPart, ToolSpec } from '../../../shared/agent'
+import type { ChatMessage, StreamPart, ToolSpec } from '@shared/agent'
 
 export interface ChatRequest {
   model: string

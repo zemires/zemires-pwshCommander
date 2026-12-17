@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { DEFAULT_AGENT, type AgentConfig, type AgentEvent } from '../../shared/agent'
-import { AgentService } from './service'
+import { DEFAULT_AGENT, type AgentConfig, type AgentEvent } from '../../src/shared/agent'
+import { AgentService } from '../../src/renderer/src/agent/service'
 import { sendSse, startMock, type Mock } from './testServer'
 
 let mock: Mock | undefined

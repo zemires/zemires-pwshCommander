@@ -1,6 +1,6 @@
 // Virtual files dropped on a panel (Outlook attachments) that WebView2 gives no path: the page streams their
 // bytes here in chunks, they are written to a temp folder of their own, and the page then types Copy-PcItem
-// from there. The port of Electron's src/main/dropFiles.ts and src/shared/drop.ts (safeFileName, uniqueName).
+// from there. The port of the Electron build's dropFiles.ts, with src/shared/drop.ts (safeFileName, uniqueName).
 
 use std::collections::{HashMap, HashSet};
 use std::fs;

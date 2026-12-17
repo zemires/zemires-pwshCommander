@@ -177,7 +177,7 @@ export interface State {
   contextMenu: ContextMenuState | null
   /** The elevated helper (Invoke-PcAdmin) is running: commands run as administrator without a UAC prompt. */
   admin: boolean
-  /** Automatic updates (src/main/updater.ts): the top bar offers a restart once one is downloaded. */
+  /** Automatic updates (src-tauri/src/updater.rs): the top bar offers a restart once one is downloaded. */
   update: UpdateState
   /** The Show-PcList popup (Find Files results), shown over the panels. */
   list: ListPopup | null
@@ -186,7 +186,7 @@ export interface State {
    * active one's.
    */
   sessions: SessionInfo[]
-  /** The id (main's) of the session the terminal shows and the panels talk to; 0 until the first starts. */
+  /** The id (Rust's, src-tauri/src/sessions.rs) of the session the terminal shows and the panels talk to; 0 until the first starts. */
   activeSession: number
 }
 
@@ -194,7 +194,7 @@ export interface State {
 export interface SessionInfo {
   /** Stable React key: the first session's terminal exists before main has given it an id. */
   key: number
-  /** main's session id (0 until started). */
+  /** The session's id in Rust (0 until started). */
   id: number
   /** pwsh's current location (the tab's title). */
   location: string

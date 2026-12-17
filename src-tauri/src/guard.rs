@@ -1,4 +1,4 @@
-//! Argument checks for what the page sends (src/main/ipcGuard.ts). Tauri's ACL decides which window may call
+//! Argument checks for what the page sends (the Electron build had them in ipcGuard.ts; config patches follow src/shared/configPatch.ts). Tauri's ACL decides which window may call
 //! a command; these decide what its arguments may be, because the page can type into a pwsh session and
 //! must not be trusted with the user's files or the bridge beyond that. The shim sends the right shapes, so
 //! a refusal here means a page that is not ours, or a bug.
