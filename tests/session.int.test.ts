@@ -3598,6 +3598,8 @@ describe('content stores', () => {
     expect(r?.success).toBe(true)
     expect(readFileSync(p('out', 't.txt'), 'utf8')).toBe('timed')
     expect(statSync(p('out', 't.txt')).mtime.toISOString()).toBe('2021-02-03T04:05:06.000Z')
+    // A file from a store gets the Internet zone's Mark of the Web, without the source's URL.
+    expect(readFileSync(p('out', 't.txt') + ':Zone.Identifier', 'utf8')).toBe('[ZoneTransfer]\r\nZoneId=3\r\n')
   }, 20000)
 
   it('asks before overwriting a store file', async () => {

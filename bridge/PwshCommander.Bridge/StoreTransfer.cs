@@ -305,6 +305,8 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
     private static ItemFacts Facts(long size, DateTime? utc) =>
         new(size, utc is { } t ? new DateTimeOffset(DateTime.SpecifyKind(t, DateTimeKind.Utc)) : null);
 
+    internal const string StoreMotw = "[ZoneTransfer]\r\nZoneId=3\r\n";
+
     private void CopyFile(Work w, bool existed)
     {
         var start = _done;
@@ -326,6 +328,14 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
                 if (Environment.CurrentManagedThreadId == _thread) cmdlet.Report(Status(), w.Src.Name, Percent());
             }, Ct);
             ok = true;
+            // A file that came from a cloud store gets a Mark of the Web (Internet zone), as a browser download does,
+            // so SmartScreen and Office's protected view treat it alike. Zone only: no URL of the source is kept.
+            if (!w.Src.IsFileSystem && w.Dst.IsFileSystem)
+            {
+                ArchivePath.WriteMotw(w.Dst.Path, StoreMotw);
+                // Writing the stream touches the file's time: the source's time is put back.
+                if (w.Time is { } t) try { File.SetLastWriteTimeUtc(w.Dst.Path, DateTime.SpecifyKind(t, DateTimeKind.Utc)); } catch (IOException) { }
+            }
         }
         finally
         {
