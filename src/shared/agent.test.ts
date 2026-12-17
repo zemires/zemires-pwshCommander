@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_AGENT, checkEndpoint, parseAgentConfig, parseDock } from './agent'
+import { DEFAULT_AGENT, checkEndpoint, parseAgentConfig, parseDock, validScriptName } from './agent'
 import { mergeConfig } from './config'
+
+describe('validScriptName', () => {
+  it('takes Verb-Noun style names only', () => {
+    for (const ok of ['Get-LargestFile', 'Rename_PhotoByDate', 'a']) expect(validScriptName(ok), ok).toBe(true)
+    for (const bad of ['', '1Get', 'Get.File', '..\\x', 'a/b', 'con', 'NUL', 'Com1', 'x'.repeat(65), 'Get File'])
+      expect(validScriptName(bad), bad).toBe(false)
+  })
+})
 
 describe('parseAgentConfig', () => {
   it('gives the defaults for nothing', () => {

@@ -1,5 +1,4 @@
-// Renderer-only build for the Tauri prototype (docs/design/plans/2026-12-16-tauri-prototype.md).
-// The Electron build keeps using electron.vite.config.ts.
+// The page's build (the renderer), which `tauri dev` serves and `tauri build` bundles (src-tauri/tauri.conf.json).
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'

@@ -101,7 +101,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/notices.ts --tauri --check
+          node scripts/notices.ts --check
 
       # The app and its installer, unsigned (release.yml signs).
       - name: Build app and installer

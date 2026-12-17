@@ -1,8 +1,7 @@
-# Checks that the packaged app (dist/win-unpacked, which the installer packs as it is) carries the shipped plugins:
-# every file under resources/plugins, and the plugins that must ship whatever that folder holds.
-# Run after `pnpm dist` or `pnpm dist:dir` (CI and the release workflow do). The Tauri build keeps them in plugins/
-# next to the exe: -App src-tauri/target/release -Plugins plugins (ci.yml, release.yml).
-param([string]$App = 'dist/win-unpacked', [string]$Plugins = 'resources/plugins')
+# Checks that the built app (src-tauri/target/release, which the installer packs) carries the shipped plugins in
+# plugins/ next to the exe: every file under resources/plugins, and the plugins that must ship whatever that folder
+# holds. Run after `pnpm build` (CI and the release workflow do).
+param([string]$App = 'src-tauri/target/release', [string]$Plugins = 'plugins')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot

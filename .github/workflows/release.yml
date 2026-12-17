@@ -126,8 +126,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # The installer ships resources/THIRD_PARTY_NOTICES.tauri.txt: it must list today's crates and packages.
-          node scripts/notices.ts --tauri --check
+          # The installer ships resources/THIRD_PARTY_NOTICES.txt: it must list today's crates and packages.
+          node scripts/notices.ts --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # The Azure plugin builds against the bridge; its unit tests need no Azure access.

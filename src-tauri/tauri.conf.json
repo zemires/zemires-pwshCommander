@@ -50,7 +50,7 @@
       "../resources/agent/": "agent/",
       "../resources/keys.ps1": "keys.ps1",
       "../resources/icon.png": "icon.png",
-      "../resources/THIRD_PARTY_NOTICES.tauri.txt": "THIRD_PARTY_NOTICES.txt",
+      "../resources/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt",
       "../node_modules/node-pty/third_party/conpty/1.23.251008001/win10-x64/": "conpty/"
     },
     "windows": {
