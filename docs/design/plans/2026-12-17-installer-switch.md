@@ -47,7 +47,7 @@ Rollback while the switch is young: Electron clients that have not updated yet a
 
 Rust: at start, `SetCurrentProcessExplicitAppUserModelID("ch.zemires.pwshcommander")` (Electron's `app.setAppUserModelId`), so the window groups with the shortcuts and existing taskbar pins instead of showing a second icon.
 
-Renderer: the About dialog's runtime line shows `WebView2 <version>` only, not `Tauri <version>`. Its licence list stays as it is, `Tauri` and `@tauri-apps/api` rows included, as does the notices file (their MIT/Apache licences require the credit).
+Renderer: the About dialog stays as it is: its runtime line shows `Tauri <version> · WebView2 <version>`, and its licence list keeps the `Tauri` and `@tauri-apps/api` rows, as does the notices file (their MIT/Apache licences require the credit). The About dialog is the one place that names it.
 
 CI file names: rename the installer to `pwshCommander-Setup-<version>.exe` (Tauri writes `pwshCommander_<version>_x64-setup.exe`; rename before the updater `.sig` is checked and the feed written, and keep the `.sig` matching), and the feed script's output accordingly. Internal names (`src-tauri/`, `tauri:build`, `TAURI_SIGNING_PRIVATE_KEY`, `THIRD_PARTY_NOTICES.tauri.txt` in the repo) stay; they never reach a user.
 
@@ -109,6 +109,6 @@ Remove Electron as the report lists (`src/main` except `session.ts` and the agen
 
 ## Decisions (2026-12-17)
 
-1. **About dialog**: the licence list stays as it is, Tauri rows included; only the runtime line drops the Tauri version.
+1. **About dialog**: unchanged, the Tauri version in the runtime line and the Tauri rows in the licence list included.
 2. **Desktop shortcut**: an update never brings back a shortcut the user deleted (PR 2, step 4).
 3. **Version**: the switch ships as `v0.10.0`.
