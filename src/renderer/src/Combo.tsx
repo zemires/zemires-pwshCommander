@@ -121,7 +121,9 @@ export function Combo({ value, options, onChange, placeholder, accel, fontPrevie
           setActive(comboOptions(options, e.target.value, true).length ? 0 : -1)
         }}
         onKeyDown={onKeyDown}
-        onBlur={() => setOpen(false)}
+        onBlur={(e) => {
+          if (!list.current?.contains(e.relatedTarget as Node | null)) setOpen(false)
+        }}
       />
       <button
         type="button"
@@ -143,7 +145,15 @@ export function Combo({ value, options, onChange, placeholder, accel, fontPrevie
         </svg>
       </button>
       {visible && (
-        <div ref={list} className="combo-list" role="listbox" popover="manual">
+        <div
+          ref={list}
+          className="combo-list"
+          role="listbox"
+          popover="manual"
+          // A press anywhere on the list, its scrollbar too, keeps the focus in the field: the field's blur
+          // would close the list in the middle of scrolling.
+          onMouseDown={(e) => e.preventDefault()}
+        >
           {shown.map((o, i) => (
             <div
               key={o}
