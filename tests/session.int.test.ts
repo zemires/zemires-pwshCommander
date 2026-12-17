@@ -2792,6 +2792,23 @@ describe('plugins', () => {
         expect(head.text).toMatch(/Command line\s*: [\s\S]*Start-Sleep 120/) // (Format-List wraps long values)
       }, 30000)
 
+      it('lists every process flat in Proc:\\All, where they resolve and kill like in the tree', async () => {
+        const child = await sleeper()
+        const root = (await s.request('list', { path: 'Proc:\\' })) as Listing
+        expect(root.items.find((i) => i.n === 'All')).toMatchObject({ d: true })
+        const all = (await s.request('list', { path: 'Proc:\\All' })) as Listing
+        expect(all.items.length).toBeGreaterThan(root.items.length)
+        expect(all.items.every((i) => !i.d)).toBe(true)
+        // The session has a child, yet here it is no folder.
+        expect(all.items.find((i) => i.n === `pwsh (${sessionPid})`)).toMatchObject({ d: false })
+        expect(all.items.find((i) => i.n === 'System (4)')).toBeDefined()
+        expect(all.columns?.map((c) => c.name)).toEqual(['CPU %', 'User', 'Path'])
+        expect(await evaluate(`(Get-Item -LiteralPath 'Proc:\\All\\pwsh (${sessionPid})').PSIsContainer; (Get-ProcessItem 'Proc:\\All').Count`)).toBe('False\r\n0')
+        expect(await evaluate("try { Remove-Item -LiteralPath 'Proc:\\All' -Recurse -Force -ErrorAction Stop } catch { $_.Exception.Message }")).toMatch(/cannot be removed/)
+        await s.request('run', { kind: 'silent', script: `Remove-Item -LiteralPath 'Proc:\\All\\pwsh (${child})' -Recurse -Force` })
+        expect(await alive(child)).toBe(false)
+      }, 30000)
+
       it('kills with Remove-Item and through its dialog, with and without the child processes', async () => {
         const one = await sleeper()
         // -Recurse: its conhost child makes it a folder, and Remove-Item would ask first.

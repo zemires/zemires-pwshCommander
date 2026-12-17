@@ -637,7 +637,8 @@ keys.ps1, rebind Ctrl+T/Ctrl+E for something else in a plugin of your own, or tu
 shows the processes as a tree by parent, a process with children being a folder. Items are named `<name> (<id>)`
 (`Proc:\explorer (4242)\cmd (5150)`), and a path is resolved by the process in its last part, so a panel inside a
 process keeps working when an ancestor exits; when the process itself exits, the panel goes up. It re-lists every
-2 s.
+2 s. The folder `Proc:\All` lists every process flat (sort by Size for memory, Ctrl+S to filter by name); the keys and
+menu work there the same.
 
 - **Columns:** Size is the working set (memory), Date the start time; plugin columns CPU %, User and Path; the
   format view adds the id, private bytes, threads and the whole account. F3 shows a process's properties, its

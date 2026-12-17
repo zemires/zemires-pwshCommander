@@ -25,12 +25,12 @@ if (-not $script:ProcFormatLoaded) {
 
 # ---------------------------------------------------------------- the drive
 
-# One process as the panels show it.
-function ConvertTo-ProcessItem($Process) {
+# One process as the panels show it. -Flat: never a folder (Proc:\All).
+function ConvertTo-ProcessItem($Process, [switch]$Flat) {
     [pscustomobject]@{
         PSTypeName    = 'Processes.Item'
         Name          = "$($Process.Name) ($($Process.Id))"
-        IsContainer   = $Process.ChildCount -gt 0
+        IsContainer   = -not $Flat -and $Process.ChildCount -gt 0
         Length        = $Process.WorkingSet
         LastWriteTime = $Process.StartTime
         Id            = $Process.Id
@@ -61,9 +61,23 @@ function Resolve-ProcessPath([string]$Path, [switch]$Detail) {
     if ($p -and $p.Name -eq $name) { $p }
 }
 
+# Proc:\All: every process in one flat list (sort by size for memory, Ctrl+S to filter by name). Its name has no
+# "(<pid>)", so no process is mistaken for it, and its items resolve by their last part like any other.
+function Get-ProcessAllItem {
+    # No Id: Get-ProcessItem (kill, priority, file) passes over it.
+    [pscustomobject]@{ PSTypeName = 'Processes.Item'; Name = 'All'; IsContainer = $true; ProcessName = 'All processes' }
+}
+
 Register-PcDrive Proc -Description 'Processes' -Icon process -Refresh 2s -List {
     param($Path)
-    if (-not $Path) { $children = Get-PcProcess -ChildOf 0 }
+    if (-not $Path) {
+        Get-ProcessAllItem
+        $children = Get-PcProcess -ChildOf 0
+    }
+    elseif ($Path -eq 'All') {
+        foreach ($c in Get-PcProcess) { ConvertTo-ProcessItem $c -Flat }
+        return
+    }
     else {
         # A process that exited is no item any more (-Item), so its listing fails as "does not exist" before this
         # runs, and the panel goes up; this covers one that exits in between.
@@ -74,9 +88,12 @@ Register-PcDrive Proc -Description 'Processes' -Icon process -Refresh 2s -List {
     foreach ($c in $children) { ConvertTo-ProcessItem $c }
 } -Item {
     param($Path)
-    if ($p = Resolve-ProcessPath $Path -Detail) { ConvertTo-ProcessItem $p }
+    if ($Path -eq 'All') { return Get-ProcessAllItem }
+    # Under All, a process is no folder (Enter does nothing there).
+    if ($p = Resolve-ProcessPath $Path -Detail) { ConvertTo-ProcessItem $p -Flat:($Path -like 'All\*') }
 } -Remove {
     param($Path)
+    if ($Path -eq 'All') { throw 'Proc:\All lists every process; it cannot be removed.' }
     # Remove-Item kills that process only (its children go on, as with Task Manager's End task).
     $p = Resolve-ProcessPath $Path
     if (-not $p) { throw "$Path has exited." }
