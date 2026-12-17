@@ -219,7 +219,8 @@ jobs:
 
       # The app as installed (exe signed, as in the installer), for use without installing: a silent install
       # into a temporary folder, zipped without the uninstaller, then uninstalled. And the SBOM (#146) of what
-      # ships, as SPDX 2.3 and CycloneDX 1.6, timed at the commit (scripts/notices.ts --sbom).
+      # ships, as SPDX 2.3 and CycloneDX 1.6, timed at the commit (scripts/notices.ts --sbom), written into the
+      # feed: publish-feed puts them next to the installer, and the release attaches them too.
       - name: Collect files
         id: files
         env:
@@ -237,12 +238,12 @@ jobs:
           $u = Start-Process "$dir/uninstall.exe" -ArgumentList '/S' -PassThru
           $u.WaitForExit()
           $env:SOURCE_DATE_EPOCH = git log -1 --format=%ct
-          node scripts/notices.ts --sbom sbom --version $env:VERSION
+          node scripts/notices.ts --sbom feed --version $env:VERSION
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "setup=$setup" >> $env:GITHUB_OUTPUT
           "zip=$zip" >> $env:GITHUB_OUTPUT
-          "spdx=sbom/pwshCommander-$env:VERSION.spdx.json" >> $env:GITHUB_OUTPUT
-          "cdx=sbom/pwshCommander-$env:VERSION.cdx.json" >> $env:GITHUB_OUTPUT
+          "spdx=feed/pwshCommander-$env:VERSION.spdx.json" >> $env:GITHUB_OUTPUT
+          "cdx=feed/pwshCommander-$env:VERSION.cdx.json" >> $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -312,7 +313,9 @@ jobs:
       # there yet, and Electron installs move over only once the new build's own feed is in place. The feeds
       # are not cached; the installer is, and is never replaced: a version's installer is immutable (both
       # feeds hold its hash, and Electron's installers share the folder and the name pattern). A rerun with
-      # the same file skips it; a different file of an existing version fails the job.
+      # the same file skips it; a different file of an existing version fails the job. The version's SBOMs
+      # (#146) go next to it before the feeds announce the version; they are replaced on a rerun (each run
+      # writes its own document id and time) and cached for an hour.
       - name: Upload to blob storage
         shell: bash
         run: |
@@ -329,6 +332,8 @@ jobs:
               blob upload --name "$name" --file "$file" --content-cache-control 'public, max-age=31536000, immutable'
             fi
           done
+          blob upload --name "$TARGET/pwshCommander-$VERSION.spdx.json" --file "feed/pwshCommander-$VERSION.spdx.json" --overwrite --content-type 'application/spdx+json' --content-cache-control 'public, max-age=3600'
+          blob upload --name "$TARGET/pwshCommander-$VERSION.cdx.json" --file "feed/pwshCommander-$VERSION.cdx.json" --overwrite --content-type 'application/vnd.cyclonedx+json' --content-cache-control 'public, max-age=3600'
           blob upload --name "$TARGET/latest.json" --file feed/latest.json --overwrite --content-type 'application/json' --content-cache-control 'no-cache'
           blob upload --name "$TARGET/latest.yml" --file feed/latest.yml --overwrite --content-type 'text/yaml' --content-cache-control 'no-cache'
 
@@ -349,6 +354,9 @@ jobs:
           got="$(curl -fsS "$FEED_URL/pwshCommander-Setup-$version.exe" | openssl dgst -sha512 -binary | base64 -w0)"
           [ "$got" = "$want" ] || { echo "::error::the served installer's SHA-512 is not latest.yml's"; exit 1; }
           echo "served installer matches latest.yml"
+          [ "$(curl -fsS "$FEED_URL/pwshCommander-$version.spdx.json" | jq -r .spdxVersion)" = "SPDX-2.3" ] || { echo "::error::$FEED_URL serves no SPDX SBOM for $version"; exit 1; }
+          [ "$(curl -fsS "$FEED_URL/pwshCommander-$version.cdx.json" | jq -r .bomFormat)" = "CycloneDX" ] || { echo "::error::$FEED_URL serves no CycloneDX SBOM for $version"; exit 1; }
+          echo "SBOMs served for $version"
 
   # winget: opens a pull request on microsoft/winget-pkgs that updates zemires.pwshCommander to this version
   # (the GitHub release's installer; wingetcreate takes its hash and keeps the rest of the last manifest).
