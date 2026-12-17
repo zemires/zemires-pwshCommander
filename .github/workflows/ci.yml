@@ -102,6 +102,9 @@ jobs:
           cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/notices.ts --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The SBOM release.yml attaches (#146): a generator that breaks fails here, not at release.
+          node scripts/notices.ts --sbom "$env:RUNNER_TEMP/sbom"
 
       # The app and its installer, unsigned (release.yml signs).
       - name: Build app and installer

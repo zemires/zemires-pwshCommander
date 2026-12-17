@@ -218,7 +218,8 @@ jobs:
         run: node scripts/tauri-feed.ts feed $env:FEED_URL
 
       # The app as installed (exe signed, as in the installer), for use without installing: a silent install
-      # into a temporary folder, zipped without the uninstaller, then uninstalled.
+      # into a temporary folder, zipped without the uninstaller, then uninstalled. And the SBOM (#146) of what
+      # ships, as SPDX 2.3 and CycloneDX 1.6, timed at the commit (scripts/notices.ts --sbom).
       - name: Collect files
         id: files
         env:
@@ -235,8 +236,13 @@ jobs:
           Get-ChildItem $dir | Where-Object Name -ne 'uninstall.exe' | Compress-Archive -DestinationPath $zip
           $u = Start-Process "$dir/uninstall.exe" -ArgumentList '/S' -PassThru
           $u.WaitForExit()
+          $env:SOURCE_DATE_EPOCH = git log -1 --format=%ct
+          node scripts/notices.ts --sbom sbom --version $env:VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "setup=$setup" >> $env:GITHUB_OUTPUT
           "zip=$zip" >> $env:GITHUB_OUTPUT
+          "spdx=sbom/pwshCommander-$env:VERSION.spdx.json" >> $env:GITHUB_OUTPUT
+          "cdx=sbom/pwshCommander-$env:VERSION.cdx.json" >> $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -244,6 +250,8 @@ jobs:
           path: |
             ${{ steps.files.outputs.setup }}
             ${{ steps.files.outputs.zip }}
+            ${{ steps.files.outputs.spdx }}
+            ${{ steps.files.outputs.cdx }}
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -258,15 +266,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $files = @('${{ steps.files.outputs.setup }}', '${{ steps.files.outputs.zip }}', '${{ steps.files.outputs.spdx }}', '${{ steps.files.outputs.cdx }}')
           # A rerun for the same tag (e.g. after a failed feed upload) replaces the release's files.
           gh release view $env:GITHUB_REF_NAME *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:GITHUB_REF_NAME '${{ steps.files.outputs.setup }}' '${{ steps.files.outputs.zip }}' --clobber
+            gh release upload $env:GITHUB_REF_NAME @files --clobber
             exit $LASTEXITCODE
           }
           $flags = @('--generate-notes', '--title', "pwshCommander $env:GITHUB_REF_NAME")
           if ($env:GITHUB_REF_NAME -like '*-*') { $flags += '--prerelease' } # v0.2.0-beta.1
-          gh release create $env:GITHUB_REF_NAME '${{ steps.files.outputs.setup }}' '${{ steps.files.outputs.zip }}' @flags
+          gh release create $env:GITHUB_REF_NAME @files @flags
 
   # Automatic updates, under pwshCommander-releases/win-x64/ (the custom domain of the blob container):
   # this build reads latest.json (tauri.conf.json's updater endpoint), installs of the Electron build read
