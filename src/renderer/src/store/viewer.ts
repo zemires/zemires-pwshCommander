@@ -13,7 +13,8 @@ const viewerRequest: ViewerRequest = (op, args) => window.pc.request(op, args)
 export function viewItem(this: Store, inWindow = false): void {
   const p = this.panel()
   const e = this.cursorEntry()
-  // A plugin drive's folder has properties to show too (a process with children in Proc:).
+  // A plugin drive's folder has properties to show too (a process with children in Proc:). Its -Read gives the
+  // text when the plugin has one, else the bridge shows the item's properties.
   if (!e || e === UP || (e.d && !p.pcDrive)) return
   this.viewPath(joinPath(p.path, e.n), p.provider, e.s, undefined, inWindow, p.content)
 }

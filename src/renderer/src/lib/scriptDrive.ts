@@ -39,6 +39,7 @@ const OPS: Record<PcDriveOp, { what: string; param: string }> = {
   rename: { what: 'rename here', param: '-Rename' },
   newItem: { what: 'create items here', param: '-NewItem' },
   copy: { what: 'copy from here', param: '-Copy' },
+  read: { what: 'view items here', param: '-Read' },
 }
 
 /** Why an operation cannot run on a plugin drive (the message to flash), or null when it can or it is no plugin drive. */

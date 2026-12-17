@@ -301,6 +301,8 @@ $global:__pcLoadKeys = {
         $__pcPlugins = [PwshCommander.Bridge.Plugins]::Discover($__pcShippedPluginsPath, $__pcPluginsPath, @($__pcDisabledPlugins), $env:PWSHCMD_VERSION)
         [PwshCommander.Bridge.Plugins]::Publish($__pcPlugins, $__pcShippedPluginsPath, $__pcPluginsPath, @($__pcDisabledPlugins), $env:PWSHCMD_VERSION)
         __pcImportPlugins $__pcPlugins
+        # Plugins may register other drives with the same files (a CLI found now): the pool then loads them again.
+        [PwshCommander.Bridge.Plugins]::Imported(@(Get-PSDrive | Where-Object { $_.Provider.Name -eq 'PcScript' } | ForEach-Object { "$($_.Name)|$($_.Description)|$($_.Icon)" }))
     }
     finally { [PwshCommander.Bridge.PcColumns]::Commit() }
     Get-Variable -Scope 0 -Name '__pc*' |

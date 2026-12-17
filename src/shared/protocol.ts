@@ -108,8 +108,8 @@ export interface DiskSpace {
   total: number
 }
 
-/** A drive's operations: F8 (remove), Shift+F6 (rename), F7 (newItem), F5 (copy). */
-export type PcDriveOp = 'remove' | 'rename' | 'newItem' | 'copy'
+/** A drive's operations: F8 (remove), Shift+F6 (rename), F7 (newItem), F5 (copy), F3 (read, API 1.3). */
+export type PcDriveOp = 'remove' | 'rename' | 'newItem' | 'copy' | 'read'
 
 export interface PcDriveInfo {
   name: string
@@ -136,6 +136,8 @@ export interface FileHead {
   truncated: boolean
   binary: boolean
   text: string | null
+  /** A plugin drive's -Read language hint (`json`, `yaml`…): highlights the text when the name has no extension. */
+  language?: string | null
 }
 
 export interface PanelSnapshot {

@@ -348,7 +348,7 @@ like any other drive, and it shows in the drive menu (Alt+F1/Alt+F2) after the d
 
 ```
 Register-PcDrive [-Name] <string> -List <scriptblock> [-Item <scriptblock>] [-Remove <scriptblock>]
-                 [-Rename <scriptblock>] [-NewItem <scriptblock>] [-Copy <scriptblock>]
+                 [-Rename <scriptblock>] [-NewItem <scriptblock>] [-Copy <scriptblock>] [-Read <scriptblock>]
                  [-Description <string>] [-Icon <string>] [-Refresh <interval>]
 ```
 
@@ -363,6 +363,7 @@ Paths reach the scriptblocks relative to the drive's root, without the drive: `'
 | `-Rename` | `param($Path, $NewName)` | Renames the item. Shift+F6, `Rename-Item`. |
 | `-NewItem` | `param($Path, $ItemType, $Value)` | Creates the item. F7 creates folders (`$ItemType` = `Directory`); `New-Item -Path X:\a -Value …` passes `$Value`. |
 | `-Copy` | `param($Path, $Destination)` | Copies the item out. F5 and `Copy-PcDriveItem`. `$Destination` is a full path: a folder on disk (`C:\dir`), a path on a plugin drive (`Name:\dir`), or what was typed. |
+| `-Read` | `param($Path)` | The item's text for the viewer (F3, Alt+F3): a string, or `@{ Text = …; Language = 'json' }` so it is highlighted although the name has no extension (any language the viewer knows: `json`, `yaml`, `xml`, `ini`, `powershell`…). Without it, or when it gives nothing (a folder), F3 shows the item's properties as `Format-List` does. API 1.3: set `ApiVersion = '1.3'` and `MinAppVersion` to the first app that has it. |
 
 - **Items** are objects with a `Name` (no `\`) and `IsContainer` (or `PSIsContainer`) `$true` for folders.
   `Length` (bytes) and `LastWriteTime` (a DateTime) fill the Size and Date columns; a folder with a `Length` shows
@@ -639,6 +640,25 @@ panel's folder. Its functions `Open-InTerminal`, `Open-InExplorer` and `Open-InV
 terminal too. Turning it off in Settings → Plugins removes the keys and menu entries; since plugins load after your
 keys.ps1, rebind Ctrl+T/Ctrl+E for something else in a plugin of your own, or turn this one off.
 
+#### Shipped: Containers
+
+`resources/plugins/Containers` (script only, ApiVersion 1.3) shows Docker or Podman as the drive `Container:`. It
+uses `docker` when it is on PATH, else `podman`; `$env:PWSHCMD_CONTAINER_CLI` picks one (`docker`, `podman` or a
+full path). With neither it registers nothing: install one, then Reload plugins.
+
+| Folder | Items | Keys and menu |
+| --- | --- | --- |
+| `Container:\Containers` | each container (State and Image columns) | F8 `docker rm`, Shift+F6 `docker rename`, F3 inspect, F4 logs and Shift+F4 a shell in a new tab; menu Start, Stop, Restart, Logs, Shell, Remove (force) |
+| `Container:\Images` | a repository's `/` are folders, the tags its items: `ghcr.io\org\app\1.2`; `@<id>` is an image without a tag, `(untagged)` holds those without a name | F8 `docker rmi`, F3 inspect; menu Pull again |
+| `Container:\Volumes`, `Container:\Networks` | each volume, network | F8 `… rm`, F3 inspect |
+
+The commands "Pull image…" and "Prune…" (palette, anywhere in the drive) open dialogs that type `docker pull <image>`
+or `docker <kind> prune` without `-f`, so the CLI asks before it deletes anything. Listing and F3 run the CLI in the
+background (stopped after 15 s, `$env:PWSHCMD_CONTAINER_TIMEOUT`); a stopped engine shows "Docker is not running…"
+in the panel. Everything else is typed in the terminal: the menu actions run `Invoke-ContainerAction <action>
+$selPaths`, which shows the `docker …` line and runs it; logs and shells open with `New-PcSession`. The panel
+re-lists every 5 s while it shows the drive.
+
 #### Shipped: Processes
 
 `resources/plugins/Processes` is a script-only plugin (ApiVersion 1.3) built on `Get-PcProcess`: the drive `Proc:`
@@ -860,6 +880,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

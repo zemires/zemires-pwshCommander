@@ -227,14 +227,17 @@ export function Viewer({
   // Highlighting loads with its module on first use; the plain text shows until it is ready.
   const text = d.head && !d.head.binary ? d.head.text : null
   const [hl, setHl] = useState<{ text: string; result: Highlighted | null } | null>(null)
+  // A plugin drive's item has no extension: its -Read may name the language instead.
+  const lang = d.head?.language
+  const name = lang && languageFor(`x.${lang}`) ? `x.${lang}` : d.title
   useEffect(() => {
-    if (text === null || !languageFor(d.title)) return
+    if (text === null || !languageFor(name)) return
     let live = true
-    void import('./lib/highlight').then((m) => live && setHl({ text, result: m.highlight(text, d.title) }))
+    void import('./lib/highlight').then((m) => live && setHl({ text, result: m.highlight(text, name) }))
     return () => {
       live = false
     }
-  }, [text, d.title])
+  }, [text, name])
   const shown = hl && hl.text === text ? hl.result : null
   const find = useTextFind(ref, text, shown !== null, d.find)
   const findBox = useRef<HTMLInputElement>(null)

@@ -1317,6 +1317,8 @@ describe('plugin drives in the renderer', () => {
     expect(driveOpBlocked(d, 'rename')).toBe('Proc: cannot rename here (the plugin gives no -Rename)')
     expect(driveOpBlocked(d, 'newItem')).toBe('Proc: cannot create items here (the plugin gives no -NewItem)')
     expect(driveOpBlocked(d, 'copy')).toBe('Proc: cannot copy from here (the plugin gives no -Copy)')
+    expect(driveOpBlocked(d, 'read')).toBe('Proc: cannot view items here (the plugin gives no -Read)')
+    expect(driveOpBlocked({ ...d, ops: ['read'] }, 'read')).toBeNull()
     expect(driveOpBlocked(null, 'copy')).toBeNull()
   })
 

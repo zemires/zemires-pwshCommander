@@ -91,7 +91,34 @@ public static class Plugins
         }
         // The first pool opens once the plugins are known (and listings wait for it).
         else Engine.ListerReady();
+        lock (Lock) _replaced = changed;
         Engine.SendPlugins(list);
+    }
+
+    /// <summary>The main session's plugin drives after the last import (name, description, icon).</summary>
+    private static string _drives = "";
+    /// <summary>The last Publish replaced the listing pool.</summary>
+    private static bool _replaced;
+
+    /// <summary>
+    /// Called by the main session after it imported the plugins, with its plugin drives. A plugin may register
+    /// another set with the same files (Containers registers its drive only when docker or podman is on PATH),
+    /// which the pool opened at Publish does not know: when the drives changed and Publish kept the pool, it is
+    /// replaced, so its runspaces load the plugins again.
+    /// </summary>
+    public static void Imported(string[]? drives)
+    {
+        var key = string.Join("\n", (drives ?? []).Order(StringComparer.OrdinalIgnoreCase));
+        bool reload;
+        lock (Lock)
+        {
+            reload = !_replaced && !string.Equals(key, _drives, StringComparison.OrdinalIgnoreCase);
+            _drives = key;
+            _replaced = false;
+        }
+        if (!reload) return;
+        if (AdminClient.Running) AdminClient.Stop();
+        Engine.ReloadLister();
     }
 
     /// <summary>

@@ -510,6 +510,7 @@ internal sealed class Lister : IDisposable
     public object Read(string path, int maxBytes)
     {
         if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0) return Archive.Read(zip, inner, maxBytes);
+        if (!Path.IsPathFullyQualified(path) && DriveRead(path, maxBytes) is { } driveHead) return driveHead;
         var (full, store, storePath) = ResolveTarget(path);
         if (store is not null)
         {
@@ -534,6 +535,34 @@ internal sealed class Lister : IDisposable
         var buf = new byte[(int)Math.Min(len, maxBytes)];
         var read = fs.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
         return Head(full, len, buf, read);
+    }
+
+    /// <summary>
+    /// The viewer's text of a plugin drive's item (Register-PcDrive -Read, API 1.3), or null when the path is on
+    /// another provider. -Read runs in the pool runspace that resolved the path, on its pipeline thread.
+    /// </summary>
+    private object? DriveRead(string path, int maxBytes)
+    {
+        Collection<PSObject> result;
+        try
+        {
+            result = Run("""
+                param($p)
+                $r = Resolve-Path -LiteralPath $p -ErrorAction Stop | Select-Object -First 1
+                if ($r.Provider.Name -eq 'PcScript' -and $r.Drive -is [PwshCommander.Bridge.PcDriveInfo]) { $r.Drive.ReadItem($r.ProviderPath) }
+                """, path);
+        }
+        catch (MethodInvocationException ex) when (ex.InnerException is { } inner)
+        {
+            throw inner is RuntimeException { ErrorRecord.Exception: { } e } && e != inner ? e : inner;
+        }
+        if (result.Count == 0 || result[0] is null) return null;
+        var text = result[0].Properties["Text"]?.Value?.ToString() ?? "";
+        var language = result[0].Properties["Language"]?.Value?.ToString();
+        var size = System.Text.Encoding.UTF8.GetByteCount(text);
+        var truncated = text.Length > maxBytes;
+        if (truncated) text = text[..Math.Max(0, maxBytes)];
+        return new { path, size = (long)size, truncated, binary = false, text, language };
     }
 
     /// <summary>
