@@ -97,11 +97,14 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { Write-Error 'TAURI_SIGNING_PRIVATE_KEY is not set'; exit 1 }
-          $sign = "pwsh -NoProfile -File `"$($env:GITHUB_WORKSPACE)\scripts\tauri-sign.ps1`" %1"
+          # The object form: Tauri splits a string signCommand at spaces and passes quotes on literally, and the
+          # installer's file name has spaces. It calls the script for the app, our dlls, NSIS's plugins, the
+          # uninstaller and the installer.
+          $sign = @{ cmd = 'pwsh'; args = @('-NoProfile', '-File', "$($env:GITHUB_WORKSPACE)\scripts\tauri-sign.ps1", '%1') }
           @{
             version = $env:VERSION
             bundle = @{ createUpdaterArtifacts = $true; windows = @{ signCommand = $sign } }
-          } | ConvertTo-Json -Depth 5 | Set-Content tauri-release.json
+          } | ConvertTo-Json -Depth 6 | Set-Content tauri-release.json
           pnpm tauri:build --config tauri-release.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
