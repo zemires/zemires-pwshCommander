@@ -3,6 +3,7 @@ import { itemProvider, splitPath } from '../lib/entries'
 import type { CursorModel, CursorMove } from '../lib/cursor'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
+import { isShortcut } from '../lib/shortcut'
 import type { ContextMenuItem, ListPopup } from './types'
 import type { Store } from './index'
 
@@ -255,5 +256,10 @@ export function listOpen(this: Store): void {
   if (provider !== 'FileSystem') return this.listGoTo()
   const [dir, leaf] = splitPath(it.p)
   const { script, terminal } = ps.openCmd(leaf, dir)
-  void this.run(script, { terminal })
+  const run = (): void => void this.run(script, { terminal })
+  if (!isShortcut(leaf)) return run()
+  void this.openShortcut(it.p, run, () => {
+    this.closeList()
+    this.setFocus('panel')
+  })
 }

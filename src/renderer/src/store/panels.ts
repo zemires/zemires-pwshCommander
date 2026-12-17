@@ -7,6 +7,7 @@ import { folderGone } from '../lib/scriptDrive'
 import { focusAfter, historyEntries, moveTo, stepIndex, visit, without } from '../lib/history'
 import { keyHints } from '../lib/keys'
 import { menuFor } from '../lib/menu'
+import { type ShortcutStep, shortcutStep } from '../lib/shortcut'
 import type { CursorModel, CursorMove } from '../lib/cursor'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
@@ -453,6 +454,24 @@ export function calcDirSize(this: Store, side: Side, index: number): void {
       put(undefined)
       this.flash(err.message)
     })
+}
+
+/**
+ * Enter on a .lnk file (#134): a shortcut to a folder (or zip) opens it in the active panel; a missing target
+ * flashes; anything else, or a shortcut the bridge cannot read, runs open (the usual Invoke-Item).
+ * navigate runs just before the panel goes there (the list popup closes).
+ */
+export async function openShortcut(this: Store, path: string, open: () => void, navigate?: () => void): Promise<void> {
+  let step: ShortcutStep
+  try {
+    step = shortcutStep(await window.pc.request('shortcut', { path }))
+  } catch {
+    step = { kind: 'open' }
+  }
+  if (step.kind === 'open') return open()
+  if (step.kind === 'flash') return this.flash(step.message)
+  navigate?.()
+  await this.load(this.state.active, step.path)
 }
 
 export function selectWhere(this: Store, pred: (e: Entry) => boolean, on: boolean): void {
