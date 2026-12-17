@@ -44,6 +44,13 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # ~/.cargo and src-tauri/target's dependencies, keyed on Cargo.lock and the Rust version: the Rust steps
+      # below otherwise compile every crate twice (debug for tests and clippy, release for the build). Not in
+      # release.yml: a release builds from nothing, never from what an earlier run (a PR's) left in a cache.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri -> target
+
       - name: Typecheck, lint, unit tests
         run: |
           pnpm typecheck
