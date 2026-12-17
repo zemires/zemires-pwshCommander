@@ -1,8 +1,7 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { buildSystemPrompt, readInstructions } from './prompt'
+import { buildSystemPrompt } from './systemPrompt'
 
 describe('buildSystemPrompt', () => {
   it('orders the sections and leaves empty ones out', () => {
@@ -25,15 +24,6 @@ describe('buildSystemPrompt', () => {
     expect(bare).not.toContain('## Saved scripts')
     expect(buildSystemPrompt({ instructions: 'B', overlay: '', scripts: { dir: 'C:\\s', index: '' }, context: 'c' })).toContain('None saved yet.')
     expect(bare).toContain('## Current state')
-  })
-})
-
-describe('readInstructions', () => {
-  it('reads both files, missing ones as empty', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pc-prompt-'))
-    writeFileSync(join(dir, 'a.md'), 'default')
-    expect(readInstructions(join(dir, 'a.md'), join(dir, 'missing.md'))).toEqual({ instructions: 'default', overlay: '' })
-    expect(readInstructions(join(dir, 'nope.md'), join(dir, 'a.md'))).toEqual({ instructions: '', overlay: 'default' })
   })
 })
 

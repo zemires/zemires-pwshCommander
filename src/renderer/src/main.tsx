@@ -6,12 +6,12 @@ import { App } from './App'
 import { ViewerWindow } from './ViewerWindow'
 import { store } from './store'
 
-// Inside the Tauri prototype window.pc comes from platform/tauri.ts instead of Electron's preload.
-const platform = '__TAURI_INTERNALS__' in window ? import('./platform/tauri').then((m) => m.installTauriApi()) : Promise.resolve()
+import { installTauriApi } from './platform/tauri'
+
+// window.pc: the app's API over Tauri's IPC (platform/tauri.ts), set before the store starts.
+installTauriApi()
 
 const root = createRoot(document.getElementById('root')!)
-void platform.then(() => {
-  // #viewer: an F3 viewer in a window of its own (main's openViewerWindow). It starts no session.
-  if (location.hash === '#viewer') root.render(<ViewerWindow />)
-  else void store.init().then(() => root.render(<App />))
-})
+// #viewer: an F3 viewer in a window of its own (src-tauri/src/viewer.rs). It starts no session.
+if (location.hash === '#viewer') root.render(<ViewerWindow />)
+else void store.init().then(() => root.render(<App />))

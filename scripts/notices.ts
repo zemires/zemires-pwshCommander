@@ -1,17 +1,16 @@
-// Third-party notices: `node scripts/notices.ts` writes resources/THIRD_PARTY_NOTICES.txt (shipped as an extra
-// resource, opened from the About dialog) from the license files of every package the app ships, plus the
-// parts that are not npm packages. `--check` only compares. src/main/notices.test.ts keeps the committed file
-// current and makes every new devDependency say whether it is bundled into the app.
-// `--tauri` does the same for the Tauri build (resources/THIRD_PARTY_NOTICES.tauri.txt, bundled as
-// THIRD_PARTY_NOTICES.txt): the page's npm packages and the Rust crates the app is built from (cargo
-// metadata, so it needs cargo); ci.yml and release.yml check it.
+// Third-party notices: `node scripts/notices.ts` writes resources/THIRD_PARTY_NOTICES.txt (bundled next to the
+// exe, opened from the About dialog): the license files of the npm packages bundled into the page, of the Rust
+// crates the app is built from (cargo metadata, so it needs cargo), and of the parts that are neither (font,
+// ConPTY), plus a WebView2 note. `--check` only compares; ci.yml and release.yml run it.
+// src/main/notices.test.ts makes every new devDependency say whether it is bundled into the app.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** devDependencies that Vite bundles into the renderer (or main), so they ship. */
+/** devDependencies that Vite bundles into the page, so they ship. */
 export const BUNDLED = [
+  '@tauri-apps/api',
   '@xterm/addon-fit',
   '@xterm/addon-unicode11',
   '@xterm/addon-webgl',
@@ -23,19 +22,15 @@ export const BUNDLED = [
   'remark-gfm',
 ]
 
-/** devDependencies used only to build, test or lint: nothing of them ships. Electron is listed apart. */
+/** devDependencies used only to build, test or lint: nothing of them ships (ConPTY's files are listed apart). */
 export const BUILD_ONLY = [
-  // Tauri build (src-tauri): not in the Electron app. @tauri-apps/api is bundled into the Tauri build's page
-  // and listed in TAURI_BUNDLED for its notices.
-  '@tauri-apps/api',
   '@tauri-apps/cli',
   '@types/node',
   '@types/react',
   '@types/react-dom',
   '@vitejs/plugin-react',
-  'electron',
-  'electron-builder',
-  'electron-vite',
+  // The integration tests' pwsh sessions; the app bundles only its ConPTY files (tauri.conf.json resources).
+  'node-pty',
   'oxlint',
   'typescript',
   'vite',
@@ -43,12 +38,8 @@ export const BUILD_ONLY = [
 ]
 
 export const NOTICES_FILE = 'resources/THIRD_PARTY_NOTICES.txt'
-export const TAURI_NOTICES_FILE = 'resources/THIRD_PARTY_NOTICES.tauri.txt'
 
-/** npm packages in the Tauri build's page: the renderer's and Tauri's API. Nothing of `dependencies` ships there. */
-export const TAURI_BUNDLED = [...BUNDLED, '@tauri-apps/api']
-
-/** The Rust target the Tauri app is built for. */
+/** The Rust target the app is built for. */
 const TAURI_TARGET = 'x86_64-pc-windows-msvc'
 
 interface Pkg {
@@ -117,46 +108,6 @@ const RULE = '-'.repeat(78)
 
 function section(title: string, license: string, body: string): string {
   return `${RULE}\n${title}\nLicense: ${license}\n${RULE}\n\n${body}\n`
-}
-
-/** The whole notices text (LF line ends). */
-export function buildNotices(root: string): string {
-  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
-    dependencies: Record<string, string>
-  }
-  const packages = shippedPackages(root, [...Object.keys(pkg.dependencies), ...BUNDLED])
-  const parts: string[] = []
-  parts.push(
-    [
-      'pwshCommander third-party notices',
-      '',
-      'pwshCommander is © zemires GmbH. It includes the third-party software listed below; each part is',
-      'licensed under its own terms, reproduced here.',
-      '',
-      'Electron and Chromium: pwshCommander runs on Electron (MIT), which contains Chromium and its',
-      'components under their own licenses: BSD-3-Clause and other permissive licenses, the GNU Lesser',
-      'General Public License 2.1 (FFmpeg, in ffmpeg.dll), the Mozilla Public License 2.0 and others.',
-      'Their full texts ship in the installation folder as LICENSE.electron.txt and LICENSES.chromium.html.',
-      'ffmpeg.dll is a separate library that can be replaced by a compatible build. Their source code is',
-      'available at https://github.com/electron/electron and https://source.chromium.org/chromium',
-      "(FFmpeg's in third_party/ffmpeg).",
-      '',
-    ].join('\n'),
-  )
-
-  const font = clean(readFileSync(join(root, 'src/renderer/src/design-system/fonts/StackSansText-OFL.txt'), 'utf8'))
-  parts.push(section('Stack Sans Text (font)', 'OFL-1.1', font))
-
-  const winpty = clean(readFileSync(join(packageDir('node-pty', root)!, 'deps/winpty/LICENSE'), 'utf8'))
-  parts.push(section('winpty (winpty.dll, winpty-agent.exe, shipped with node-pty)', 'MIT', winpty))
-
-  for (const p of packages) {
-    const body = p.texts.length
-      ? p.texts.join(`\n\n`)
-      : `The package ships no license file. Its package.json states the ${p.license} license${p.author ? `, author ${p.author}` : ''}.`
-    parts.push(section(`${p.name} ${p.version}`, p.license, body))
-  }
-  return parts.join('\n')
 }
 
 interface Crate {
@@ -249,8 +200,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`
 
-/** The Tauri build's notices text (LF line ends). Crates sharing a license text get it once. */
-export function buildTauriNotices(root: string): string {
+/** The notices text (LF line ends). Crates sharing a license text get it once. */
+export function buildNotices(root: string): string {
   const parts: string[] = []
   parts.push(
     [
@@ -270,7 +221,7 @@ export function buildTauriNotices(root: string): string {
   parts.push(section('Stack Sans Text (font)', 'OFL-1.1', font))
   parts.push(section("ConPTY (conpty.dll, OpenConsole.exe, from Microsoft's Windows Terminal, shipped with node-pty)", 'MIT', CONPTY_LICENSE))
 
-  for (const p of shippedPackages(root, TAURI_BUNDLED)) {
+  for (const p of shippedPackages(root, BUNDLED)) {
     const body = p.texts.length
       ? p.texts.join(`\n\n`)
       : `The package ships no license file. Its package.json states the ${p.license} license${p.author ? `, author ${p.author}` : ''}.`
@@ -320,18 +271,16 @@ export function buildTauriNotices(root: string): string {
 
 if (import.meta.main) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-  const tauri = process.argv.includes('--tauri')
-  const name = tauri ? TAURI_NOTICES_FILE : NOTICES_FILE
-  const file = join(root, name)
-  const text = tauri ? buildTauriNotices(root) : buildNotices(root)
+  const file = join(root, NOTICES_FILE)
+  const text = buildNotices(root)
   if (process.argv.includes('--check')) {
     const current = existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : ''
     if (current !== text) {
-      console.error(`${name} is out of date: run pnpm notices${tauri ? ':tauri' : ''}`)
+      console.error(`${NOTICES_FILE} is out of date: run pnpm notices`)
       process.exit(1)
     }
   } else {
     writeFileSync(file, text)
-    console.log(`Wrote ${name}`)
+    console.log(`Wrote ${NOTICES_FILE}`)
   }
 }

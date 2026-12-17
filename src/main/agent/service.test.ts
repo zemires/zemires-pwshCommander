@@ -1,14 +1,7 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_AGENT, type AgentConfig, type AgentEvent } from '../../shared/agent'
-import { SecretStore, type Cipher } from './secrets'
-import { readInstructions } from './prompt'
 import { AgentService } from './service'
 import { sendSse, startMock, type Mock } from './testServer'
-
-const plain: Cipher = { available: () => true, encrypt: (t) => Buffer.from(t), decrypt: (b) => b.toString() }
 
 let mock: Mock | undefined
 afterEach(async () => {
@@ -16,20 +9,18 @@ afterEach(async () => {
   mock = undefined
 })
 
-function setup(config: Partial<AgentConfig>, key?: string): { service: AgentService; events: AgentEvent[]; dir: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'pc-agent-'))
-  const secrets = new SecretStore(join(dir, 'secrets.json'), plain)
-  if (key) secrets.set('p', key)
-  writeFileSync(join(dir, 'instructions.md'), 'SHIPPED')
-  writeFileSync(join(dir, 'agent.md'), 'MINE')
+/** The service with an in-memory key store and fixed instructions (the app's come from Rust). */
+function setup(config: Partial<AgentConfig>, key?: string): { service: AgentService; events: AgentEvent[] } {
+  const keys = new Map<string, string>()
+  if (key) keys.set('p', key)
   const events: AgentEvent[] = []
   const service = new AgentService({
-    secrets,
+    secrets: { get: (id) => keys.get(id) },
     config: () => ({ ...DEFAULT_AGENT, ...config }),
-    instructions: () => readInstructions(join(dir, 'instructions.md'), join(dir, 'agent.md')),
+    instructions: () => ({ instructions: 'SHIPPED', overlay: 'MINE' }),
     emit: (e) => events.push(e),
   })
-  return { service, events, dir }
+  return { service, events }
 }
 
 const provider = (over: object = {}): AgentConfig['providers'][number] => ({ id: 'p', kind: 'openaiCompatible', name: 'Local', baseUrl: mock!.url + '/v1', ...over })

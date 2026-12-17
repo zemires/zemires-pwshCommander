@@ -15,12 +15,16 @@ function electronBuilderGuid(appId: string): string {
   return [x.slice(0, 8), x.slice(8, 12), x.slice(12, 16), x.slice(16, 20), x.slice(20)].join('-')
 }
 
+/** The Electron build's appId (electron-builder.yml, removed with Electron): the Tauri build's identifier too. */
+const ELECTRON_APP_ID = 'ch.zemires.pwshcommander'
+
 describe('installer hooks', () => {
-  it('find the Electron build under the key electron-builder derives from its appId', () => {
-    const appId = /^appId:\s*(\S+)/m.exec(readFileSync(join(root, 'electron-builder.yml'), 'utf8'))?.[1]
-    expect(appId).toBe('ch.zemires.pwshcommander')
+  it('find the Electron build under the key electron-builder derived from its appId', () => {
+    const conf = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8')) as { identifier: string }
+    expect(conf.identifier).toBe(ELECTRON_APP_ID)
     const hooks = readFileSync(join(root, 'src-tauri', 'nsis', 'hooks.nsh'), 'utf8')
     const guid = /^!define PC_ELECTRON_GUID "([^"]+)"/m.exec(hooks)?.[1]
-    expect(guid).toBe(electronBuilderGuid(appId!))
+    expect(guid).toBe(electronBuilderGuid(ELECTRON_APP_ID))
+    expect(guid).toBe('34ae2e20-d05f-5c0f-bdce-69bb453b2ff2')
   })
 })

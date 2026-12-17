@@ -7,15 +7,5 @@ minimumReleaseAgeExclude:
   - vitest@5.1.2
   - node-pty@1.1.0
 allowBuilds:
-  electron: true
+  # The integration tests' pwsh sessions (src/main/session.ts); N-API prebuilds, no compiler.
   node-pty: true
-  # Only used by electron-builder's Squirrel target; we build NSIS.
-  electron-winstaller: false
-# Security fixes for build-time dependencies of electron-builder (Dependabot alerts); none of them ships
-# in the app. Only the vulnerable ranges are replaced, so the older majors other packages need stay.
-# Drop an entry once electron-builder depends on a fixed version itself.
-overrides:
-  # app-builder-lib (^7.5.7) and node-gyp 12 (via @electron/rebuild); node-gyp 13 already uses ^8.0.2.
-  'tar@<8.0.2': 8.1.8
-  # app-builder-lib (^10.2.5) and @electron/universal 2 (^9); both import { minimatch, Minimatch }.
-  'minimatch@>=7.0.0 <11.0.8': 11.0.13

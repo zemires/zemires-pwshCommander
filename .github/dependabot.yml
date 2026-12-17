@@ -11,10 +11,6 @@ updates:
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
-    ignore:
-      # Electron majors change Chromium and Node; upgrade them on purpose, not from a bot.
-      - dependency-name: electron
-        update-types: [version-update:semver-major]
 
   - package-ecosystem: nuget
     directory: /bridge/PwshCommander.Bridge
@@ -24,7 +20,7 @@ updates:
     ignore:
       # Compile-time references only (ExcludeAssets=runtime): the hosting pwsh provides them.
       # They must stay at the oldest supported PowerShell 7.4 / .NET 8 line. A patch bump can raise the
-      # reference assembly's version (7.4.22 has 7.4.6.500): keep installer.nsh's PWSH_MIN_VERSION in step.
+      # reference assembly's version (7.4.22 has 7.4.6.500): keep src-tauri/nsis/hooks.nsh's PWSH_MIN_VERSION in step.
       - dependency-name: System.Management.Automation
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: System.Drawing.Common

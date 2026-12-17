@@ -99,7 +99,7 @@ describe('tauri window.pc', () => {
     expect(isOldFullCopy(OLD_COPY)).toBe(true)
   })
 
-  // src-tauri/src/guard.rs checks config patches against this file, as ipcGuard.configPatch against these.
+  // src-tauri/src/guard.rs checks config patches against this file, as @shared/configPatch against these.
   it('keeps src-tauri/config-defaults.json equal to the config defaults and choices', () => {
     expect(configDefaults).toEqual({
       defaults: JSON.parse(JSON.stringify(DEFAULT_CONFIG)),

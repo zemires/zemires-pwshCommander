@@ -4,7 +4,7 @@
     "lib": ["ES2023"],
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "types": ["node", "electron-vite/node"],
+    "types": ["node"],
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
@@ -13,5 +13,5 @@
     "resolveJsonModule": true,
     "paths": { "@shared/*": ["./src/shared/*"] }
   },
-  "include": ["electron.vite.config.ts", "vitest.config.ts", "scripts/**/*.ts", "src/main/**/*", "src/preload/**/*", "src/shared/**/*"]
+  "include": ["vite.tauri.config.ts", "vitest.config.ts", "vitest.int.config.ts", "scripts/**/*.ts", "src/main/**/*", "src/shared/**/*"]
 }
