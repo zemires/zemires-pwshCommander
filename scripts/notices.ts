@@ -2,11 +2,15 @@
 // exe, opened from the About dialog): the license files of the npm packages bundled into the page, of the Rust
 // crates the app is built from (cargo metadata, so it needs cargo), and of the parts that are neither (font,
 // ConPTY), plus a WebView2 note. `--check` only compares; ci.yml and release.yml run it.
+// `--sbom <dir> [--version <v>]` writes the same parts as an SBOM instead (#146, scripts/sbom.ts):
+// pwshCommander-<v>.spdx.json and pwshCommander-<v>.cdx.json; release.yml attaches them to the release.
 // tests/notices.test.ts makes every new devDependency say whether it is bundled into the app.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { cargoPurl, cycloneDxBom, npmPurl, spdxDocument, type SbomComponent, type SbomInput } from './sbom.ts'
 
 /** devDependencies that Vite bundles into the page, so they ship. */
 export const BUNDLED = [
@@ -48,6 +52,8 @@ interface Pkg {
   license: string
   texts: string[]
   author: string
+  /** `name@version` of the packages it depends on (shipped ones). */
+  deps: string[]
 }
 
 function clean(text: string): string {
@@ -73,15 +79,15 @@ function licenseOf(json: Record<string, unknown>): string {
 /** The packages reachable from the roots through dependencies (and installed optional ones). */
 export function shippedPackages(root: string, roots: string[]): Pkg[] {
   const seen = new Map<string, Pkg>()
-  const walk = (name: string, from: string, optional: boolean): void => {
+  const walk = (name: string, from: string, optional: boolean): string | null => {
     const dir = packageDir(name, from)
     if (!dir) {
-      if (optional) return
+      if (optional) return null
       throw new Error(`notices: ${name} is not installed (from ${from})`)
     }
     const json = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Record<string, never>
     const key = `${json.name}@${json.version}`
-    if (seen.has(key)) return
+    if (seen.has(key)) return key
     const author = json.author as unknown
     const pkg: Pkg = {
       name: json.name,
@@ -92,16 +98,29 @@ export function shippedPackages(root: string, roots: string[]): Pkg[] {
         .sort()
         .map((f) => clean(readFileSync(join(dir, f), 'utf8'))),
       author: typeof author === 'string' ? author : ((author as { name?: string } | undefined)?.name ?? ''),
+      deps: [],
     }
     seen.set(key, pkg)
-    for (const dep of Object.keys(json.dependencies ?? {})) walk(dep, dir, false)
-    for (const dep of Object.keys(json.optionalDependencies ?? {})) walk(dep, dir, true)
+    for (const dep of Object.keys(json.dependencies ?? {})) pkg.deps.push(walk(dep, dir, false)!)
+    for (const dep of Object.keys(json.optionalDependencies ?? {})) {
+      const k = walk(dep, dir, true)
+      if (k) pkg.deps.push(k)
+    }
+    return key
   }
   for (const name of roots) walk(name, root, false)
   // Type declarations carry no code into the app.
+  const types = (n: string): boolean => n.startsWith('@types/')
   return [...seen.values()]
-    .filter((p) => !p.name.startsWith('@types/'))
+    .filter((p) => !types(p.name))
+    .map((p) => ({ ...p, deps: [...new Set(p.deps)].filter((d) => !types(d)).sort() }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
+}
+
+/** `name@version` of the installed package `name` (resolved from the project root). */
+function rootKey(root: string, name: string): string {
+  const json = JSON.parse(readFileSync(join(packageDir(name, root)!, 'package.json'), 'utf8')) as { name: string; version: string }
+  return `${json.name}@${json.version}`
 }
 
 const RULE = '-'.repeat(78)
@@ -116,6 +135,8 @@ interface Crate {
   license: string
   texts: string[]
   repository: string
+  /** `name@version` of the crates it depends on (normal dependencies). */
+  deps: string[]
 }
 
 interface CargoMetadata {
@@ -127,7 +148,7 @@ interface CargoMetadata {
  * The crates the Tauri app is built from: everything reachable from src-tauri through normal dependencies on
  * the app's target (proc macros included; build scripts' and tests' dependencies are not).
  */
-export function shippedCrates(root: string): Crate[] {
+export function shippedCrates(root: string): { crates: Crate[]; direct: string[] } {
   const json = execFileSync(
     'cargo',
     ['metadata', '--format-version', '1', '--locked', '--filter-platform', TAURI_TARGET, '--manifest-path', join(root, 'src-tauri', 'Cargo.toml')],
@@ -136,16 +157,19 @@ export function shippedCrates(root: string): Crate[] {
   const meta = JSON.parse(json) as CargoMetadata
   const packages = new Map(meta.packages.map((p) => [p.id, p]))
   const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]))
+  const normal = (id: string): string[] =>
+    (nodes.get(id)?.deps ?? []).filter((d) => d.dep_kinds.some((k) => k.kind === null)).map((d) => d.pkg)
+  const key = (id: string): string => `${packages.get(id)!.name}@${packages.get(id)!.version}`
   const seen = new Set<string>()
   const walk = (id: string): void => {
-    for (const d of nodes.get(id)?.deps ?? []) {
-      if (seen.has(d.pkg) || !d.dep_kinds.some((k) => k.kind === null)) continue
-      seen.add(d.pkg)
-      walk(d.pkg)
+    for (const d of normal(id)) {
+      if (seen.has(d)) continue
+      seen.add(d)
+      walk(d)
     }
   }
   walk(meta.resolve.root)
-  return [...seen]
+  const crates = [...seen]
     .map((id) => {
       const p = packages.get(id)!
       const dir = dirname(p.manifest_path)
@@ -158,9 +182,11 @@ export function shippedCrates(root: string): Crate[] {
           .sort()
           .map((f) => clean(readFileSync(join(dir, f), 'utf8'))),
         repository: p.repository ?? '',
+        deps: [...new Set(normal(id).map(key))].sort(),
       }
     })
     .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
+  return { crates, direct: [...new Set(normal(meta.resolve.root).map(key))].sort() }
 }
 
 /** Names wrapped to the rule's width. */
@@ -229,7 +255,7 @@ export function buildNotices(root: string): string {
   }
 
   // Rust crates: each distinct license text once, with every crate that ships it.
-  const crates = shippedCrates(root)
+  const { crates } = shippedCrates(root)
   const byText = new Map<string, { crates: string[]; licenses: Set<string> }>()
   const bare: string[] = []
   for (const c of crates) {
@@ -269,9 +295,102 @@ export function buildNotices(root: string): string {
   return parts.join('\n')
 }
 
+/** ConPTY's version, from the folder tauri.conf.json bundles (node-pty's third_party/conpty/<version>/…). */
+function conptyVersion(root: string): string {
+  const conf = readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8')
+  const m = /third_party\/conpty\/([^/]+)\//.exec(conf)
+  if (!m) throw new Error('notices: no ConPTY folder in src-tauri/tauri.conf.json')
+  return m[1]
+}
+
+/** What ships, for the SBOM: the same parts as the notices, with their dependencies. */
+export function sbomInput(root: string, version: string): SbomInput {
+  const conpty: SbomComponent = {
+    ref: 'conpty',
+    name: 'Microsoft.Windows.Console.ConPTY',
+    version: conptyVersion(root),
+    license: 'MIT',
+    purl: `pkg:nuget/Microsoft.Windows.Console.ConPTY@${conptyVersion(root)}`,
+    repository: 'https://github.com/microsoft/terminal',
+    type: 'library',
+    deps: [],
+  }
+  const font: SbomComponent = {
+    ref: 'font:stack-sans-text',
+    name: 'Stack Sans Text',
+    version: 'unspecified',
+    license: 'OFL-1.1',
+    type: 'file',
+    deps: [],
+  }
+  const npm = shippedPackages(root, BUNDLED).map(
+    (p): SbomComponent => ({
+      ref: `npm:${p.name}@${p.version}`,
+      name: p.name,
+      version: p.version,
+      license: p.license,
+      purl: npmPurl(p.name, p.version),
+      type: 'library',
+      deps: p.deps.map((d) => `npm:${d}`),
+    }),
+  )
+  const { crates, direct } = shippedCrates(root)
+  const rust = crates.map(
+    (c): SbomComponent => ({
+      ref: `cargo:${c.name}@${c.version}`,
+      name: c.name,
+      version: c.version,
+      license: c.license,
+      purl: cargoPurl(c.name, c.version),
+      repository: c.repository || undefined,
+      type: 'library',
+      deps: c.deps.map((d) => `cargo:${d}`),
+    }),
+  )
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { license: string }
+  return {
+    app: {
+      name: 'pwshCommander',
+      version,
+      license: pkg.license,
+      supplier: 'zemires GmbH',
+      url: 'https://zemires.io',
+      repository: 'https://github.com/zemires/zemires-pwshCommander',
+    },
+    appDeps: [
+      ...BUNDLED.map((n) => `npm:${rootKey(root, n)}`),
+      ...direct.map((d) => `cargo:${d}`),
+      conpty.ref,
+      font.ref,
+    ],
+    components: [...npm, ...rust, conpty, font],
+  }
+}
+
+/** `--name value` from the command line. */
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(name)
+  return i >= 0 ? process.argv[i + 1] : undefined
+}
+
 if (import.meta.main) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const file = join(root, NOTICES_FILE)
+  const sbomDir = arg('--sbom')
+  if (sbomDir) {
+    const version = arg('--version') ?? (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version
+    const epoch = Number(process.env.SOURCE_DATE_EPOCH)
+    const time = Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000) : new Date()
+    const opts = { timestamp: time.toISOString().replace(/\.\d{3}Z$/, 'Z'), uuid: randomUUID() }
+    const input = sbomInput(root, version)
+    mkdirSync(sbomDir, { recursive: true })
+    const spdx = join(sbomDir, `pwshCommander-${version}.spdx.json`)
+    const cdx = join(sbomDir, `pwshCommander-${version}.cdx.json`)
+    writeFileSync(spdx, `${JSON.stringify(spdxDocument(input, opts), null, 2)}\n`)
+    writeFileSync(cdx, `${JSON.stringify(cycloneDxBom(input, opts), null, 2)}\n`)
+    console.log(`Wrote ${spdx} and ${cdx} (${input.components.length} components)`)
+    process.exit(0)
+  }
   const text = buildNotices(root)
   if (process.argv.includes('--check')) {
     const current = existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : ''
