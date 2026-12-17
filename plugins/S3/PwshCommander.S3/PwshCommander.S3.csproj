@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The S3 plugin's binary module (S3: drive). net8.0-windows because the bridge it references targets it. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <RootNamespace>PwshCommander.S3</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PwshCommander.S3.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Provided by the hosting pwsh at runtime, as for the bridge. -->
+    <PackageReference Include="System.Management.Automation" Version="7.4.22">
+      <PrivateAssets>all</PrivateAssets>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+    <!-- Loaded by pwsh already (init.ps1): compile against it, never copy it. `-o` (the plugin's output folder) would otherwise
+         apply to the bridge build too, and put its files there. -->
+    <ProjectReference Include="..\..\..\bridge\PwshCommander.Bridge\PwshCommander.Bridge.csproj" Private="false"
+                      GlobalPropertiesToRemove="OutputPath;OutDir;_CommandLineDefinedOutputPath" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="plugin.psd1;S3.ps1;S3.format.ps1xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
