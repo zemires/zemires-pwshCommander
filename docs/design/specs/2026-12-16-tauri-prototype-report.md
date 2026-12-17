@@ -80,7 +80,7 @@ The machine was busier in the afternoon, so Electron was measured again right af
 ### User files (Task 5)
 
 - config.json, session.json and the user's keys.ps1 are shared with the Electron build and read the same way. The Rust side (`files.rs`, ~150 lines plus tests) only does file access: atomic writes that fall back to writing in place when a rename is refused, and the keys.ps1 backup. The rules stay in the shared TypeScript the Electron main process uses (`mergeConfig`, `configPatch`, `parseLastPaths`, `buildUserKeys`), called from the shim.
-- **Gap to close in a full migration:** `save_config_raw` and `keys_write` accept whatever the page sends. Electron's main process filters config patches (`ipcGuard.configPatch`) because the renderer is not trusted. In the prototype only the shim filters, so a compromised page could write any setting, including `editor`, which runs a program. A migration must move `configPatch` and the keys.ps1 decision into Rust.
+- **Closed on 2026-12-17** (see "Argument checks, notices and the installer check"): `save_config_raw` and `keys_write` accepted whatever the page sent. Electron's main process filters config patches (`ipcGuard.configPatch`) because the renderer is not trusted. In the prototype only the shim filters, so a compromised page could write any setting, including `editor`, which runs a program. A migration must move `configPatch` and the keys.ps1 decision into Rust.
 
 ### Windows integration (Task 6)
 
@@ -170,7 +170,7 @@ The gain is size and memory. The installer and the installed app are about 2 % o
 
 ### What is left (2026-12-17)
 
-The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. Ported so far: sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops (WebView2's own), the media protocol, the agent, the updater and viewer windows. No member of `window.pc` is a stub any more. Since the first version of this report the branch also took main's changes (ShellExtensions plugin, terminal resize, settings fixes), the themed dropdowns with the full font list (the bridge's `fonts` op, so no font permission prompt), and the removal of GitHub Models (retired by GitHub; a Copilot provider is #125, not part of the migration).
+The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. Ported so far: sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops (WebView2's own), the media protocol, the agent, the updater, viewer windows, Electron's argument checks, the third-party notices and the installer's PowerShell check. No member of `window.pc` is a stub any more. Since the first version of this report the branch also took main's changes (ShellExtensions plugin, terminal resize, settings fixes), the themed dropdowns with the full font list (the bridge's `fonts` op, so no font permission prompt), and the removal of GitHub Models (retired by GitHub; a Copilot provider is #125, not part of the migration).
 
 The integration tests need no port. They drive the bridge and `init.ps1` through the Node `PwshSession`, not through Electron, so they keep running in Node as they are; the Rust layer has its own tests (`cargo test`, 40, `src-tauri/tests/session.rs` runs real pwsh).
 
@@ -181,13 +181,13 @@ Remaining work, in working days with Claude Code doing the implementation (the p
 | ~~Signed release in CI~~: `release-tauri.yml` from `main` | done 2026-12-17, see "First CI runs" below; the upload to `win-x64-tauri/` goes with the first real release | — |
 | **Moving Electron users over**: one last Electron release whose `latest.yml` points at an installer that installs the Tauri build and removes the Electron one; the final product name and install folder (now `pwshCommander (Tauri)`, per user); the winget manifest for the new installer | not started | 0.5–1 |
 | ~~Viewer windows~~ (#84, Alt+F3) | done 2026-12-17, see "Viewer windows" below | — |
-| **Installer prerequisite check**: Electron's `installer.nsh` (PowerShell 7.4.6+, Store alias and `Program Files\PowerShell\7`, its own page with "Check again") into `src-tauri/nsis/hooks.nsh` | only a presence check (`where pwsh.exe`, a message box) | 0.5 |
-| **IPC guards in Rust**: `saveConfig` keeping only `DEFAULT_CONFIG` keys of the default's type, and the argument checks of `ipcGuard.ts` that Rust commands do not repeat yet | partly (sizes, ids, renderer ops) | 0.5 |
-| **Third-party notices** for the Rust crates (`cargo about` into `THIRD_PARTY_NOTICES.txt`, WebView2 instead of the Chromium note, the About dialog's `NOTICES`) | not started | 0.5 |
+| ~~Installer prerequisite check~~ | done 2026-12-17, see "Argument checks, notices and the installer check" | — |
+| ~~IPC guards in Rust~~ | done 2026-12-17, same section | — |
+| ~~Third-party notices~~ | done 2026-12-17, same section; the license texts of six crates without a license file are left | — |
 | **CI** (`ci.yml`: `cargo test`, clippy, `tauri build`, `check-package.ps1` on the Tauri output) and the switch of `release.yml`; docs (CLAUDE.md, README: build commands, architecture of the Rust layer) | `release-tauri.yml` only | 1 |
 | **Checks by hand**: classic Outlook attachments (virtual files), the UAC prompt of Run as administrator, the Explorer menu at 100 % scaling | open | with the above |
 | **Removing Electron**: `src/main` (except what the page and the integration tests use: the agent's TypeScript, `session.ts`), the preload, electron-builder and its config | after the release | 0.5 |
-| **Total** | | **about 3.5–4** |
+| **Total** | | **about 2–2.5** |
 
 An earlier version of this report said 22–29 days. That counted conventional developer days and a port of the integration tests that is not needed.
 
@@ -255,6 +255,13 @@ What a viewer window may call is enforced by Tauri's ACL, which the app did not 
 
 Checked in the release build: a script opened in a viewer window with its find text marked, the refresh button showed the file after it changed, a PNG showed through pcmedia, Esc closed a viewer, and closing the app window closed the other viewer and ended the app. From a viewer window, `bridge_request`, `config_raw` and `viewer_open` were refused by the ACL and `viewer_request` for another file or op was refused by Rust; the app window was refused `viewer_content`.
 
+### Argument checks, notices and the installer check (2026-12-17)
+
+**Argument checks** (`src-tauri/src/guard.rs`, as `ipcGuard.ts`): `save_config_raw` keeps only `DEFAULT_CONFIG` settings whose value has the default's type, a choice setting (`agentDock`, `toolbarStyle`, `syntaxTheme`) only one of its values, and `agent` as `parseAgentConfig` gives it; a wrong type refuses the whole save. The defaults, choices, provider kinds and agent limits come from `src-tauri/config-defaults.json`, which a unit test keeps equal to the TypeScript. Terminal sizes (1–10 000), selection snapshots, icon requests, overwrite answers (a 32-digit question id, a known answer) and plugin dialog arguments (a hex id; string, number and boolean values) are checked and rebuilt with only their known fields. The page no longer writes keys.ps1 or the default config.json: `keys_read`/`keys_write` are gone, Rust creates the user's keys.ps1 before each session and when it is opened (`files.rs` `ensure_keys`: the template read from `keysfile.ts` at compile time, legacy config.json keys, an old full copy moved aside), and writes a missing config.json with the defaults. Checked in the release build from the page: an `editor` of the wrong type, `keys_write`, a malformed overwrite answer and a terminal of 0 columns were refused; a save of the whole current config went through unchanged.
+
+**Notices** (`pnpm notices:tauri` → `resources/THIRD_PARTY_NOTICES.tauri.txt`, bundled as `THIRD_PARTY_NOTICES.txt`, 735 KB): the page's npm packages (the renderer's and `@tauri-apps/api`), the 304 Rust crates reachable from `src-tauri` through normal dependencies on x86_64-pc-windows-msvc (`cargo metadata`, no extra tool; each distinct license text once, with the crates that ship it), ConPTY's MIT license (Windows Terminal), the font, and a note that WebView2 is part of Windows. `release-tauri.yml` fails when the file is stale. Six crates publish no license file (alloc-stdlib, clipboard-win, selectors, webview2-com, webview2-com-macros, webview2-com-sys): they are listed with their stated license and repository; their texts still have to be added by hand before a release. The About dialog shows "Tauri … · WebView2 …" as runtime and the Tauri list (`AppInfo.tauri`), without the Chromium button.
+
+**Installer check** (`src-tauri/nsis/hooks.nsh`): Electron's check and page, unchanged in substance: pwsh 7.4.6 or later through `cmd.exe`, a page with the download link, the winget command and "Check again" (which also tries the Store alias and `Program Files\PowerShell\7`). Tauri includes the hooks file before its page list, so the page declared there comes first, as electron-builder's; silent and passive (`/P`, the updater) runs skip it. Checked with the built installer: with no pwsh on PATH the page showed "PowerShell 7 (pwsh.exe) was not found", and "Check again" found 7.7.1 in Program Files; with pwsh on PATH setup opened on its Welcome page. A passive run without pwsh was not tried.
 ### Recommendation (2026-12-16)
 
 **Go, risky pieces first.** At under a week of work the cost no longer outweighs the gain:
@@ -268,7 +275,7 @@ Order:
 1. **Risky pieces first:**
    - The update path: done (see "Updates"), checked locally and built signed by CI from `main` (see "First CI runs").
    - Drops: done (see "Drops"); classic Outlook is left to check by hand.
-2. **If both work:** port the rest (installer check, guards, notices, CI, docs, see "What is left"), move Electron users over with a last Electron release, then release the Tauri build as the next minor version.
+2. **If both work:** port the rest (CI, docs, see "What is left"), move Electron users over with a last Electron release, then release the Tauri build as the next minor version.
 3. **If either hits a wall:** stop, stay on Electron, and keep this branch as the reference. Little is lost.
 
 Pull request #120 is open for review (2026-12-17).

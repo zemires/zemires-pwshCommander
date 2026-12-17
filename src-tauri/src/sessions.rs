@@ -11,6 +11,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::files::Files;
+use crate::guard;
 use crate::session::{PwshSession, SessionOptions};
 
 /// The ops the renderer may send (RENDERER_OPS in src/main/ipcGuard.ts).
@@ -147,8 +148,8 @@ impl Sessions {
             rows,
             cwd: start_dir(cwd),
             bridge_dir: resources.join("bridge"),
-            // The shim created it (keys_write) before asking for the session, as ensureKeysFile does.
-            keys_path: Some(files.keys_path().display().to_string()),
+            // Created from the template when missing (ensureKeysFile); never from text the page sends.
+            keys_path: Some(files.ensure_keys().display().to_string()),
             keys_migrated: files.take_keys_migrated(),
             app_version: Some(app.package_info().version.to_string()),
             plugins_path: Some(files.plugins_dir().display().to_string()),
@@ -210,6 +211,7 @@ pub async fn start(
     out: Channel<PtyChunk>,
     events: Channel<SessionEvent>,
 ) -> Result<StartReply, String> {
+    let (cols, rows) = (guard::cells(cols)?, guard::cells(rows)?);
     state.dispose_all();
     {
         let mut i = state.inner.lock().unwrap();
@@ -225,6 +227,7 @@ pub async fn start(
 
 #[tauri::command]
 pub async fn session_new(app: AppHandle, state: State<'_, Sessions>, cols: u16, rows: u16, cwd: String, command: Option<String>) -> Result<u32, String> {
+    let (cols, rows) = (guard::cells(cols)?, guard::cells(rows)?);
     if command.as_ref().is_some_and(|c| c.len() > 32_768) {
         return Err("command too long".into());
     }
@@ -261,6 +264,7 @@ pub async fn pty_write(state: State<'_, Sessions>, id: u32, data: String) -> Res
 
 #[tauri::command]
 pub async fn pty_resize(state: State<'_, Sessions>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
+    let (cols, rows) = (guard::cells(cols)?, guard::cells(rows)?);
     if let Some(s) = state.get(id) {
         s.resize(cols, rows);
     }
@@ -281,6 +285,7 @@ pub async fn bridge_request(state: State<'_, Sessions>, op: String, args: Value)
 
 #[tauri::command]
 pub async fn set_selection(state: State<'_, Sessions>, active: Value, other: Value) -> Result<(), String> {
+    let (active, other) = (guard::panel_snapshot(&active)?, guard::panel_snapshot(&other)?);
     if let Some(s) = state.active() {
         s.notify(json!({ "t": "sel", "active": active, "other": other }));
     }
@@ -290,6 +295,7 @@ pub async fn set_selection(state: State<'_, Sessions>, active: Value, other: Val
 /// Goes to the session that asked, which may not be the active one.
 #[tauri::command]
 pub async fn overwrite_answer(state: State<'_, Sessions>, id: u32, ask: String, answer: String) -> Result<(), String> {
+    let (ask, answer) = (guard::ask_id(&ask)?, guard::overwrite_answer(&answer)?);
     let Some(s) = state.get(id) else { return Ok(()) };
     s.request("overwrite", json!({ "ask": ask, "answer": answer })).await.map(|_| ())
 }
@@ -297,13 +303,15 @@ pub async fn overwrite_answer(state: State<'_, Sessions>, id: u32, ask: String, 
 /// A plugin form's preview, OK or close, to the session that showed it.
 #[tauri::command]
 pub async fn dialog_request(state: State<'_, Sessions>, id: u32, op: String, args: Value) -> Result<Value, String> {
+    if !["dialogPreview", "dialogOk", "dialogClose"].contains(&op.as_str()) {
+        return Err(format!("Dialog op not allowed: {op}"));
+    }
+    let args = guard::dialog_args(&args)?;
     let s = state.get(id).ok_or("That terminal tab was closed")?;
-    let dialog = args.get("dialog").cloned().unwrap_or(Value::Null);
     match op.as_str() {
-        "dialogClose" => s.request("dialogClose", json!({ "dialog": dialog })).await,
-        "dialogPreview" => s.request("dialogPreview", json!({ "dialog": dialog, "values": args.get("values").cloned().unwrap_or(Value::Null) })).await,
-        "dialogOk" if args.is_object() => s.request("dialogOk", args).await,
-        _ => Err(format!("Dialog op not allowed: {op}")),
+        "dialogClose" => s.request("dialogClose", json!({ "dialog": args["dialog"] })).await,
+        "dialogPreview" => s.request("dialogPreview", json!({ "dialog": args["dialog"], "values": args["values"] })).await,
+        _ => s.request("dialogOk", args).await,
     }
 }
 

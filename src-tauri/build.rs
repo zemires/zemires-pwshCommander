@@ -26,8 +26,6 @@ const COMMANDS: &[&str] = &[
     "save_config_raw",
     "last_paths_raw",
     "save_last_paths",
-    "keys_read",
-    "keys_write",
     "start",
     "session_new",
     "session_close",

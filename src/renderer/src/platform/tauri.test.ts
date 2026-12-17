@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_CONFIG } from '@shared/config'
+import { AGENT_DOCKS, AGENT_LIMITS, PROVIDER_DEFAULTS } from '@shared/agent'
+import { DEFAULT_CONFIG, SYNTAX_THEMES, TOOLBAR_STYLES } from '@shared/config'
 import type { PanelSnapshot } from '@shared/protocol'
-import { buildUserKeys } from '@shared/keysfile'
+import { buildUserKeys, isOldFullCopy, USER_KEYS_TEMPLATE } from '@shared/keysfile'
+import configDefaults from '../../../../src-tauri/config-defaults.json'
 import { createTauriApi, followTitle, tauriClipboard, type Transport } from './tauri'
 
 const OLD_COPY = "# pwshCommander keys, copied from the app's default on first start\nSet-PcKey F5 copy\n"
@@ -75,27 +77,36 @@ describe('tauri window.pc', () => {
     expect('bogus' in (f.calls[0].args.value as object)).toBe(false)
   })
 
-  it('creates the user keys.ps1 from the template and legacy config keys before a session starts', async () => {
-    const f = fakeTransport((cmd) =>
-      cmd === 'keys_read' ? null : cmd === 'config_raw' ? { keys: { F2: 'rename' } } : cmd === 'start' ? { home: 'h', configPath: 'c', id: 1 } : undefined,
-    )
+  it('leaves keys.ps1 to Rust: a session starts with one command', async () => {
+    const f = fakeTransport((cmd) => (cmd === 'start' ? { home: 'h', configPath: 'c', id: 1 } : cmd === 'session_new' ? 2 : undefined))
     const pc = createTauriApi(f.t)
     await pc.start(80, 24)
-    const cmds = f.calls.map((c) => c.cmd)
-    expect(cmds.indexOf('keys_write')).toBeLessThan(cmds.indexOf('start'))
-    const write = f.calls.find((c) => c.cmd === 'keys_write')!
-    expect(write.args.text).toBe(buildUserKeys({ keys: { F2: 'rename' } }))
-    expect(write.args.backup).toBe(false)
+    await pc.newSession(80, 24, '')
+    expect(f.calls.map((c) => c.cmd)).toEqual(['start', 'session_new'])
   })
 
-  it('moves an old full copy of the default keys.ps1 aside, and leaves a user overlay alone', async () => {
-    const old = fakeTransport((cmd) => (cmd === 'keys_read' ? OLD_COPY : cmd === 'session_new' ? 2 : undefined))
-    await createTauriApi(old.t).newSession(80, 24, '')
-    expect(old.calls.find((c) => c.cmd === 'keys_write')!.args).toEqual({ text: buildUserKeys({}), backup: true })
+  // src-tauri/src/files.rs builds the user's keys.ps1 itself; its test expects this text for the same input.
+  it('builds the legacy part of keys.ps1 as files.rs expects it', () => {
+    const legacy = {
+      keys: { F2: 'rename', 'Ctrl+U': '', F9: 'cmd:hash', F10: 3 },
+      commands: [{ name: 'hash', title: 'Ha’sh', script: 'Get-FileHash $selPaths', kind: 'silent', terminal: true }, { name: 'zip', script: 'old' }, { name: 'bad' }],
+    }
+    expect(buildUserKeys(legacy)).toBe(
+      `${USER_KEYS_TEMPLATE}\n# ---------------------------------------------------------------- from config.json\n` +
+        "Add-PcCommand 'hash' -Title 'Ha’’sh' -Silent -Terminal {\n    Get-FileHash $selPaths\n}\n" +
+        "Set-PcKey 'F2' 'rename'\nRemove-PcKey 'Ctrl+U'\nSet-PcKey 'F9' 'hash'\n",
+    )
+    expect(isOldFullCopy(OLD_COPY)).toBe(true)
+  })
 
-    const mine = fakeTransport((cmd) => (cmd === 'keys_read' ? 'Set-PcKey F2 rename\n' : cmd === 'session_new' ? 2 : undefined))
-    await createTauriApi(mine.t).newSession(80, 24, '')
-    expect(mine.calls.some((c) => c.cmd === 'keys_write')).toBe(false)
+  // src-tauri/src/guard.rs checks config patches against this file, as ipcGuard.configPatch against these.
+  it('keeps src-tauri/config-defaults.json equal to the config defaults and choices', () => {
+    expect(configDefaults).toEqual({
+      defaults: JSON.parse(JSON.stringify(DEFAULT_CONFIG)),
+      choices: { agentDock: AGENT_DOCKS, toolbarStyle: TOOLBAR_STYLES, syntaxTheme: SYNTAX_THEMES },
+      providerKinds: Object.keys(PROVIDER_DEFAULTS),
+      agentLimits: { maxSteps: AGENT_LIMITS.maxSteps, temperature: AGENT_LIMITS.temperature },
+    })
   })
 
   it('reloads a viewer window through its own requests only', async () => {
@@ -222,23 +233,22 @@ describe('tauri window.pc', () => {
     ])
   })
 
-  it('opens config.json with the defaults for a missing file, and keys.ps1 after creating it', async () => {
-    const f = fakeTransport((cmd) => (cmd === 'keys_read' ? null : cmd === 'config_raw' ? {} : undefined))
+  it('opens config.json and keys.ps1, which Rust creates when missing', async () => {
+    const f = fakeTransport()
     const pc = createTauriApi(f.t)
     await pc.openConfig()
     await pc.openKeys()
-    const opens = f.calls.filter((c) => c.cmd === 'open_user_path')
-    expect(opens[0].args).toEqual({ kind: 'config', defaultText: JSON.stringify(DEFAULT_CONFIG, null, 2) })
-    expect(opens[1].args).toEqual({ kind: 'keys' })
-    const cmds = f.calls.map((c) => c.cmd)
-    expect(cmds.indexOf('keys_write')).toBeLessThan(cmds.lastIndexOf('open_user_path'))
+    expect(f.calls).toEqual([
+      { cmd: 'open_user_path', args: { kind: 'config' } },
+      { cmd: 'open_user_path', args: { kind: 'keys' } },
+    ])
   })
 
   it('tells the About dialog it runs on Tauri and WebView2', async () => {
     const pc = createTauriApi(fakeTransport((cmd) => (cmd === 'about' ? { version: '1.2.3', tauri: '2.13.1' } : undefined)).t, {
       userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/150.0.1.2 Safari/537.36 Edg/150.0.1.2',
     })
-    expect(await pc.about()).toEqual({ version: '1.2.3', electron: 'none (Tauri 2.13.1)', chrome: '150.0.1.2 (WebView2)', node: 'none' })
+    expect(await pc.about()).toEqual({ version: '1.2.3', electron: '', chrome: '150.0.1.2', node: '', tauri: '2.13.1' })
   })
 
   it('reads and writes clipboard text through Rust', async () => {

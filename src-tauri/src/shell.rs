@@ -11,7 +11,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-use crate::files::{Files, write_atomic};
+use crate::files::Files;
 use crate::sessions::{Sessions, plain_path};
 
 /// A point in the page (CSS pixels) as physical screen pixels: the client area's screen position plus the
@@ -59,9 +59,7 @@ pub fn set_title(window: WebviewWindow, title: String) -> Result<(), String> {
 /// Shell icons from the bridge (SHGetFileInfo inside pwsh), on the active session.
 #[tauri::command]
 pub async fn icons(sessions: State<'_, Sessions>, items: Value) -> Result<Value, String> {
-    if !items.is_array() {
-        return Err("items must be an array".into());
-    }
+    let items = crate::guard::icon_requests(&items)?;
     let Some(s) = sessions.active() else { return Ok(json!({})) };
     s.request("icons", json!({ "items": items })).await
 }
@@ -149,19 +147,13 @@ pub fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(err)
 }
 
-/// config.json (written from `default_text` when missing, as ensureConfigFile), the user's keys.ps1 (the shim
-/// creates it first) or the plugins folder (created), opened with their default program.
+/// config.json (written with the defaults when missing, as ensureConfigFile), the user's keys.ps1 (created
+/// as ensureKeysFile does) or the plugins folder (created), opened with their default program.
 #[tauri::command]
-pub fn open_user_path(app: AppHandle, files: State<'_, Files>, kind: String, default_text: Option<String>) -> Result<(), String> {
+pub fn open_user_path(app: AppHandle, files: State<'_, Files>, kind: String) -> Result<(), String> {
     let path = match kind.as_str() {
-        "config" => {
-            let p = files.config_path();
-            if !p.exists() {
-                write_atomic(&p, default_text.as_deref().unwrap_or("{}")).map_err(err)?;
-            }
-            p
-        }
-        "keys" => files.keys_path(),
+        "config" => files.ensure_config().map_err(err)?,
+        "keys" => files.ensure_keys(),
         "plugins" => {
             let p = files.plugins_dir();
             std::fs::create_dir_all(&p).map_err(err)?;

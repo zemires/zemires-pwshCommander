@@ -87,6 +87,8 @@ export interface AppInfo {
   electron: string
   chrome: string
   node: string
+  /** The Tauri build's Tauri version; there electron and node are empty and chrome is WebView2's version. */
+  tauri?: string
 }
 
 /** A panel's sort column and direction. */

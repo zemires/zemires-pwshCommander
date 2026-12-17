@@ -28,8 +28,6 @@
     "allow-save-config-raw",
     "allow-last-paths-raw",
     "allow-save-last-paths",
-    "allow-keys-read",
-    "allow-keys-write",
     "allow-start",
     "allow-session-new",
     "allow-session-close",
