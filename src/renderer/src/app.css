@@ -560,6 +560,7 @@ html, body, #root {
 .agent-dot.is-error { background: var(--status-crit); }
 @keyframes agent-pulse { from { opacity: 1; } to { opacity: 0.35; } }
 .agent-provider { color: var(--text-body); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.agent-provider-icon { width: 12px; height: 12px; margin-right: 5px; vertical-align: -2px; flex: none; }
 .agent-state { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .agent-state.is-error { color: var(--status-crit); }
 .agent-usage { color: var(--text-faint); }
