@@ -464,8 +464,9 @@ internal sealed class Lister : IDisposable
             ?? (pso.BaseObject is DictionaryEntry de ? de.Key?.ToString() : pso.Properties["Name"]?.Value as string);
         if (string.IsNullOrEmpty(name)) return null;
         var container = pso.Properties["PSIsContainer"]?.Value is true;
-        // Items that carry a size and a date (a plugin drive's, typically) show them.
-        var size = !container && Unwrap(pso.Properties["Length"]?.Value) is IConvertible n and not string and not bool
+        // Items that carry a size and a date (a plugin drive's, typically) show them; a folder too when it has one
+        // (a process with children in Proc: shows its memory).
+        var size = Unwrap(pso.Properties["Length"]?.Value) is IConvertible n and not string and not bool
             ? SafeLong(n) : -1;
         var date = Unwrap(pso.Properties["LastWriteTime"]?.Value) is DateTime dt
             ? new DateTimeOffset(dt.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(dt, DateTimeKind.Local) : dt).ToUnixTimeMilliseconds() : 0;
@@ -519,7 +520,14 @@ internal sealed class Lister : IDisposable
             var sread = stream.ReadAtLeast(sbuf, sbuf.Length, throwOnEndOfStream: false);
             return Head(path, stat.Length, sbuf, sread);
         }
-        if (full is null || !File.Exists(full)) throw new InvalidOperationException("Not a file: " + path);
+        if (full is null || !File.Exists(full))
+        {
+            // An item of another provider (a plugin drive's, Env:, Function:…): its properties as text, the way
+            // Format-List shows them (a plugin's list view when it ships one).
+            if (maxBytes > 0 && ItemText(path) is { } text)
+                return new { path, size = (long)text.Length, truncated = false, binary = false, text };
+            throw new InvalidOperationException("Not a file: " + path);
+        }
         using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var len = fs.Length;
         var buf = new byte[(int)Math.Min(len, maxBytes)];
@@ -582,6 +590,24 @@ internal sealed class Lister : IDisposable
         var pp = Str(result[0].Properties["ProviderPath"].Value);
         if (provider is not null && pp is not null && PcContentStores.TryGet(provider, out var store)) return (null, store, pp);
         return (pp, null, null);
+    }
+
+    private const string ItemTextScript = """
+        param($p)
+        $r = Resolve-Path -LiteralPath $p -ErrorAction Stop | Select-Object -First 1
+        if ($r.Provider.Name -in 'FileSystem', 'Network') { return }
+        $item = Microsoft.PowerShell.Management\Get-Item -LiteralPath $p -Force -ErrorAction Stop
+        ($item | Format-List | Out-String -Width 160).Trim("`r", "`n")
+        """;
+
+    /// <summary>
+    /// F3 on an item that is not a file: its properties as Format-List text, or null for the file system (where
+    /// only files are viewed).
+    /// </summary>
+    private string? ItemText(string path)
+    {
+        var r = Invoke(ps => ps.AddScript(ItemTextScript).AddArgument(path), TimeSpan.FromSeconds(10), "Reading the item's properties took over 10 s.");
+        return r.Count > 0 && Str(r[0]) is { Length: > 0 } text ? text : null;
     }
 
     /// <summary>A store folder's size: its own answer, else the sum of a walk over the children.</summary>

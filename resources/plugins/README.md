@@ -12,6 +12,10 @@ there with the same `Name` as one here replaces it.
 `ShellExtensions` is script only and lives here as source: "Open in new terminal" (Ctrl+T), "Open in Windows
 Explorer" (Ctrl+E) and, when Visual Studio Code is installed, "Open in VS Code".
 
+`Processes` is script only and lives here as source: the `Proc:` drive, processes as a tree by parent with CPU,
+memory, user and path, and kill (F8), kill tree (Shift+F8), priority, open file location and properties. Its data
+comes from the bridge's `Get-PcProcess` (plugin API 1.3).
+
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
 checks this folder and the samples.

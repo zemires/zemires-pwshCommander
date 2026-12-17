@@ -27,6 +27,12 @@ public static class Engine
     private static Lister? _lister;
     private static Icons? _icons;
     private static ShellMenu? _shellMenu;
+    private static readonly object ShellLock = new();
+    /// <summary>The shell menu thread (the shellMenu op, Show-PcProperties), started on first use.</summary>
+    internal static ShellMenu Shell
+    {
+        get { lock (ShellLock) return _shellMenu ??= new ShellMenu(); }
+    }
     private static Media? _media;
     private static readonly ConcurrentQueue<MainRequest> Queue = new();
     private static readonly object QueueLock = new();
@@ -145,7 +151,7 @@ public static class Engine
             var owner = long.TryParse(Str(m, "owner"), out var h) ? new IntPtr(h) : IntPtr.Zero;
             var x = Required(m, "x").GetInt32();
             var y = Required(m, "y").GetInt32();
-            return Boxed((_shellMenu ??= new ShellMenu()).Show(paths, x, y, owner, Bool(m, "extended"), Str(m, "verb")));
+            return Boxed(Shell.Show(paths, x, y, owner, Bool(m, "extended"), Str(m, "verb")));
         },
         // Files on the Windows clipboard (Ctrl+V in a panel), or clear: empties it after a cut is pasted.
         ["clipboard"] = m => Bool(m, "clear") ? FileClipboard.Clear() : FileClipboard.Get(),
@@ -406,8 +412,10 @@ public static class Engine
         if (e is PSObject pso) e = pso.BaseObject;
         var rec = e as ErrorRecord ?? (e as IContainsErrorRecord)?.ErrorRecord;
         if (rec?.CategoryInfo.Category == ErrorCategory.PermissionDenied) return true;
+        // Win32 "access denied" (5) too: Stop-Process, a process's PriorityClass and other .NET wrappers of the
+        // Win32 API report it as a Win32Exception inside their own exception.
         for (var x = rec?.Exception ?? e as Exception; x is not null; x = x.InnerException)
-            if (x is UnauthorizedAccessException) return true;
+            if (x is UnauthorizedAccessException or System.ComponentModel.Win32Exception { NativeErrorCode: 5 }) return true;
         return false;
     }
 
