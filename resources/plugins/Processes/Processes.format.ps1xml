@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Proc: drive's items (Processes.Item): the panel's format view (table) and F3 / Format-List (list). -->
+<Configuration>
+  <ViewDefinitions>
+    <View>
+      <Name>Processes.Item</Name>
+      <ViewSelectedBy><TypeName>Processes.Item</TypeName></ViewSelectedBy>
+      <TableControl>
+        <TableHeaders>
+          <TableColumnHeader><Label>Name</Label><Width>28</Width></TableColumnHeader>
+          <TableColumnHeader><Label>PID</Label><Width>7</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>CPU %</Label><Width>6</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Memory (MB)</Label><Width>11</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Private (MB)</Label><Width>12</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Threads</Label><Width>7</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>User</Label><Width>24</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Started</Label><Width>19</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Path</Label></TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem><PropertyName>ProcessName</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Id</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.Cpu -ge 0.05) { '{0:0.0}' -f $_.Cpu }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>'{0:N1}' -f ($_.WorkingSet / 1MB)</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>'{0:N1}' -f ($_.PrivateBytes / 1MB)</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Threads</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>User</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.StartTime) { $_.StartTime.ToString('yyyy-MM-dd HH:mm:ss') }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Path</PropertyName></TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
+    </View>
+    <View>
+      <Name>Processes.Item</Name>
+      <ViewSelectedBy><TypeName>Processes.Item</TypeName></ViewSelectedBy>
+      <ListControl>
+        <ListEntries>
+          <ListEntry>
+            <ListItems>
+              <ListItem><Label>Name</Label><PropertyName>ProcessName</PropertyName></ListItem>
+              <ListItem><Label>Process id</Label><PropertyName>Id</PropertyName></ListItem>
+              <ListItem><Label>Parent id</Label><ScriptBlock>if ($_.ParentId) { $_.ParentId } else { '(none)' }</ScriptBlock></ListItem>
+              <ListItem><Label>Path</Label><PropertyName>Path</PropertyName></ListItem>
+              <ListItem><Label>Command line</Label><PropertyName>CommandLine</PropertyName></ListItem>
+              <ListItem><Label>User</Label><PropertyName>User</PropertyName></ListItem>
+              <ListItem><Label>Session</Label><PropertyName>SessionId</PropertyName></ListItem>
+              <ListItem><Label>Started</Label><PropertyName>StartTime</PropertyName></ListItem>
+              <ListItem><Label>Priority</Label><PropertyName>Priority</PropertyName></ListItem>
+              <ListItem><Label>CPU %</Label><ScriptBlock>if ($null -ne $_.Cpu) { '{0:0.0}' -f $_.Cpu }</ScriptBlock></ListItem>
+              <ListItem><Label>CPU time</Label><PropertyName>CpuTime</PropertyName></ListItem>
+              <ListItem><Label>Memory (working set)</Label><ScriptBlock>'{0:N1} MB' -f ($_.WorkingSet / 1MB)</ScriptBlock></ListItem>
+              <ListItem><Label>Private bytes</Label><ScriptBlock>'{0:N1} MB' -f ($_.PrivateBytes / 1MB)</ScriptBlock></ListItem>
+              <ListItem><Label>Threads</Label><PropertyName>Threads</PropertyName></ListItem>
+              <ListItem><Label>Handles</Label><PropertyName>Handles</PropertyName></ListItem>
+            </ListItems>
+          </ListEntry>
+        </ListEntries>
+      </ListControl>
+    </View>
+  </ViewDefinitions>
+</Configuration>

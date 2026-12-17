@@ -1,7 +1,66 @@
 using System.Collections.Concurrent;
+using System.Management.Automation;
 using System.Runtime.InteropServices;
 
 namespace PwshCommander.Bridge;
+
+/// <summary>
+/// <c>Show-PcProperties [-LiteralPath] &lt;string[]&gt;</c>: opens the Windows Properties sheet of files and folders
+/// on disk, as Alt+Enter does in a panel. Items of one folder share one sheet. Returns once the sheets are open.
+/// </summary>
+[Cmdlet(VerbsCommon.Show, "PcProperties")]
+public sealed class ShowPropertiesCmdlet : PSCmdlet
+{
+    [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true, ValueFromPipelineByPropertyName = true)]
+    [Alias("PSPath", "FullName", "Path")]
+    public string[] LiteralPath { get; set; } = [];
+
+    private readonly List<string> _paths = [];
+
+    protected override void ProcessRecord()
+    {
+        foreach (var p in LiteralPath)
+        {
+            if (string.IsNullOrWhiteSpace(p)) continue;
+            string full;
+            try
+            {
+                full = SessionState.Path.GetUnresolvedProviderPathFromPSPath(p, out var provider, out _);
+                if (provider.Name != "FileSystem") throw new ArgumentException($"{p} is not a file or folder on disk.");
+            }
+            catch (Exception ex) when (ex is not PipelineStoppedException)
+            {
+                WriteError(new ErrorRecord(ex is ArgumentException ? ex : new ArgumentException(ex.Message, ex), "PcPropertiesPath", ErrorCategory.InvalidArgument, p));
+                continue;
+            }
+            full = Paths.Plain(full);
+            if (!File.Exists(full) && !Directory.Exists(full))
+            {
+                WriteError(new ErrorRecord(new ItemNotFoundException($"Cannot find path '{full}' because it does not exist."), "PathNotFound", ErrorCategory.ObjectNotFound, p));
+                continue;
+            }
+            _paths.Add(full);
+        }
+    }
+
+    protected override void EndProcessing()
+    {
+        // The shell takes the items of one folder per sheet.
+        foreach (var group in _paths.GroupBy(p => Path.GetDirectoryName(p.TrimEnd('\\')) ?? p, StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var task = Engine.Shell.Show(group.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), 0, 0, IntPtr.Zero, false, "properties");
+                if (!task.Wait(TimeSpan.FromSeconds(15))) WriteWarning($"The Properties sheet for {group.Key} did not open in time.");
+            }
+            catch (Exception ex)
+            {
+                var inner = ex is AggregateException { InnerException: { } ie } ? ie : ex;
+                WriteError(new ErrorRecord(inner, "PcProperties", ErrorCategory.InvalidOperation, group.Key));
+            }
+        }
+    }
+}
 
 /// <summary>
 /// The Windows (Explorer) context menu of files and folders: IContextMenu from the items' parent

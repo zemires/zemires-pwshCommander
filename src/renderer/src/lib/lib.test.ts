@@ -48,7 +48,7 @@ import { sessionLabel, tabTitle, windowTitle } from './sessions'
 import { listActionMap } from './listActions'
 import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
 import type { DriveInfo } from '@shared/protocol'
-import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from './scriptDrive'
+import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked, folderGone } from './scriptDrive'
 import { driveCopyCmd } from './ps'
 import { TOOLBAR_ICONS } from './toolbar'
 import type { PcCommand, PcScope } from '@shared/protocol'
@@ -565,6 +565,12 @@ describe('entries', () => {
   it('sorts by size descending, keeping dirs on top', () => {
     const r = sortEntries([e('a', false, 1), e('b', false, 3), e('d', true)], { key: 'size', desc: true }, true)
     expect(r.map((x) => x.n)).toEqual(['d', 'b', 'a'])
+  })
+
+  it('sorts folders by the size their listing gave (a plugin drive), still above files', () => {
+    const items = [e('a', true, 5), e('b', true, 9), e('c', true, -1), e('f', false, 100)]
+    expect(sortEntries(items, { key: 'size', desc: true }, true).map((x) => x.n)).toEqual(['b', 'a', 'c', 'f'])
+    expect(sortEntries(items, { key: 'size', desc: false }, true).map((x) => x.n)).toEqual(['c', 'a', 'b', 'f'])
   })
 
   it('sorts a new column ascending and reverses the same column', () => {
@@ -1312,6 +1318,11 @@ describe('plugin drives in the renderer', () => {
     expect(driveOpBlocked(d, 'newItem')).toBe('Proc: cannot create items here (the plugin gives no -NewItem)')
     expect(driveOpBlocked(d, 'copy')).toBe('Proc: cannot copy from here (the plugin gives no -Copy)')
     expect(driveOpBlocked(null, 'copy')).toBeNull()
+  })
+
+  it('tells a folder that is gone from a passing listing failure', () => {
+    expect(folderGone(new Error("Cannot find path 'Proc:\\cmd (42)' because it does not exist."))).toBe(true)
+    expect(folderGone(new Error('The remote server returned an error: (503) Server Unavailable.'))).toBe(false)
   })
 
   it('copies from a plugin drive with Copy-PcDriveItem', () => {

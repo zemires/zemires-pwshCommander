@@ -80,7 +80,8 @@ export function sortEntries(items: Entry[], sort: SortSpec, showHidden: boolean)
         c = a.d ? 0 : collator.compare(splitExt(a)[1], splitExt(b)[1])
         break
       case 'size':
-        c = a.d ? 0 : a.s - b.s
+        // Folders have no size (-1, so by name), unless their listing gave one (a plugin drive's).
+        c = a.s - b.s
         break
       case 'time':
         c = a.m - b.m

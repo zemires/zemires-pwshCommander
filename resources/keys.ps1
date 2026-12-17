@@ -34,8 +34,8 @@
 #            folderPlus trash file edit paste sort info windows check drive terminal agent plus code settings
 #   files:   folder folderOpen filePlus fileText fileCode image music video archive save
 #   actions: download upload sync cut link external share compare play stop pause close minus print
-#   things:  terminalBox globe cloud git database server monitor package lock unlock key shield user mail
-#            calendar clock bookmark tag flag heart bell bolt bug wrench rocket layers columns list grid
+#   things:  terminalBox globe cloud git database server monitor process package lock unlock key shield user
+#            mail calendar clock bookmark tag flag heart bell bolt bug wrench rocket layers columns list grid
 #            hash help warning chat sun moon
 #
 # Chords: F1..F12, Shift+F12, Ctrl+Q, Alt+X, Ctrl+Alt+Shift+Del, Num+, Ctrl+\ ... Letters as upper case.
