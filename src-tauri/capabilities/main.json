@@ -6,9 +6,8 @@
   "permissions": [
     "core:default",
     "allow-set-title",
-    "allow-drop-start",
-    "allow-drop-write",
-    "allow-drop-end",
+    "allow-drop-share",
+    "allow-drop-finish",
     "allow-update-state",
     "allow-update-check",
     "allow-update-subscribe",

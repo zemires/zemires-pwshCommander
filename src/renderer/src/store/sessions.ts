@@ -40,6 +40,7 @@ export async function init(this: Store): Promise<void> {
     }
   })
   window.pc.onUpdate((update) => this.onUpdate(update))
+  window.pc.onDrag((e) => this.onNativeDrag(e))
   void window.pc.updateState().then((update) => this.onUpdate(update))
 }
 

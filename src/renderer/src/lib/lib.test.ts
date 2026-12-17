@@ -43,7 +43,7 @@ import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, unpackCmd, fi
 import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
-import { allowsEffect, baseName, dropEffectFor, parentOf, planDrop, splitDrop, virtualDropTitle } from './drop'
+import { allowsEffect, baseName, dropEffectFor, dropHoverFor, parentOf, planDrop, sameHover, virtualDropTitle, virtualPaths } from './drop'
 import { sessionLabel, tabTitle, windowTitle } from './sessions'
 import { listActionMap } from './listActions'
 import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
@@ -65,14 +65,31 @@ describe('drag and drop', () => {
     expect(plan.paths).toEqual(['C:\\src\\a.txt', 'C:\\src\\dir\\', 'D:\\other\\b'])
     expect(plan.skipped).toEqual([])
   })
-  it('splits real files from virtual ones (no path: Outlook attachments)', () => {
-    const files = [{ n: 'a', p: 'C:\\a' }, { n: 'mail.msg', p: '' }, { n: 'b', p: 'C:\\b' }, { n: 'x.pdf', p: '' }]
-    const s = splitDrop(files, (f) => f.p)
-    expect(s.paths).toEqual(['C:\\a', 'C:\\b'])
-    expect(s.virtual.map((f) => f.n)).toEqual(['mail.msg', 'x.pdf'])
-    expect(virtualDropTitle(['x.pdf'], 0)).toBe('Save "x.pdf"')
-    expect(virtualDropTitle(['x.pdf', 'y.msg'], 0)).toBe('Save 2 attachments')
-    expect(virtualDropTitle(['x.pdf'], 2)).toBe('Copy 3 items')
+  it('names virtual files (Outlook attachments) and their Drop: paths', () => {
+    expect(virtualDropTitle(['x.pdf'])).toBe('Save "x.pdf"')
+    expect(virtualDropTitle(['x.pdf', 'y.msg'])).toBe('Save 2 attachments')
+    expect(virtualDropTitle(['x.msg'], true)).toBe('Move "x.msg"')
+    expect(virtualPaths(3, ['Re_ a.msg', 'docs'])).toEqual(['Drop:\\3\\Re_ a.msg', 'Drop:\\3\\docs'])
+    expect(copyCmd(pathsArg([], virtualPaths(3, ['a.pdf']), false, Infinity), 'C:\\x')).toBe(
+      "Copy-PcItem -LiteralPath 'Drop:\\3\\a.pdf' -Destination 'C:\\x'",
+    )
+  })
+  it('decides the feedback of a drag from where the pointer is', () => {
+    const panel = { target: 'panel', side: 'left', canDrop: true, row: 4 } as const
+    expect(dropHoverFor(panel, 'files', 'copyMove', false)).toEqual({ effect: 'copy', hover: { target: 'panel', side: 'left', row: 4, move: false } })
+    expect(dropHoverFor(panel, 'virtual', 'copyMove', true)).toEqual({ effect: 'move', hover: { target: 'panel', side: 'left', row: 4, move: true } })
+    // A move-only source moves without Shift.
+    expect(dropHoverFor(panel, 'files', 'move', false).hover).toMatchObject({ move: true })
+    // A registry panel takes nothing.
+    expect(dropHoverFor({ ...panel, canDrop: false }, 'files', 'copy', false)).toEqual({ effect: null, hover: null })
+    // The terminal takes paths, by copy or link, never virtual files or a move.
+    expect(dropHoverFor({ target: 'terminal' }, 'files', 'copyMove', true)).toEqual({ effect: 'copy', hover: { target: 'terminal' } })
+    expect(dropHoverFor({ target: 'terminal' }, 'virtual', 'copy', false).effect).toBeNull()
+    expect(dropHoverFor({ target: 'terminal' }, 'files', 'move', false).effect).toBeNull()
+    expect(dropHoverFor(null, 'files', 'all', false)).toEqual({ effect: null, hover: null })
+    expect(sameHover({ target: 'terminal' }, { target: 'terminal' })).toBe(true)
+    expect(sameHover({ target: 'panel', side: 'left', row: 1, move: false }, { target: 'panel', side: 'left', row: 1, move: true })).toBe(false)
+    expect(sameHover(null, { target: 'terminal' })).toBe(false)
   })
   it('answers a drag with an effect its source allows', () => {
     // Explorer (copyMove): copy, Shift moves.

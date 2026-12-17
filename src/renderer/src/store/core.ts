@@ -42,6 +42,7 @@ export class StoreCore {
     message: null,
     jobs: [],
     jobsOpen: false,
+    dropHover: null,
     progress: [],
     keysDef: null,
     plugins: [],
@@ -105,6 +106,8 @@ export class StoreCore {
   pendingSelect: Record<Side, string[] | null> = { left: null, right: null }
   /** The last drag started from a panel: a drop of the same paths is a panel-to-panel drag. */
   dragSource: { side: Side; paths: string[] } | null = null
+  /** Puts dropped paths at the active terminal's cursor (set by Terminal.tsx; store/drops.ts). */
+  terminalDrop: ((paths: string[]) => void) | null = null
   /** pwsh's location per session id, set optimistically by our own cd (unlike SessionInfo.location). */
   shells = new Map<number, string>()
   /** The active session's location as far as generated commands are concerned. */

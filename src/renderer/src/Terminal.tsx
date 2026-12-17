@@ -9,7 +9,6 @@ import { chord, keyHints, terminalKeyAction } from './lib/keys'
 import { fontStack } from './lib/layout'
 import { tabTitle } from './lib/sessions'
 import { dropText } from './lib/terminalDrop'
-import { dropEffectFor } from './lib/drop'
 import { TOOLBAR_ICONS } from './lib/toolbar'
 import { THEME } from './lib/theme'
 import { COLS_DEBOUNCE_MS, planResize } from './lib/terminalResize'
@@ -337,46 +336,26 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
       // Files dropped on the terminal (Explorer, our panels): their paths at the cursor, as Windows Terminal
       // does. term.paste brackets them when PSReadLine asked for it, so nothing runs; the user goes on typing.
       // Copy or link, whichever the source allows; never move, which would tell the source to delete its item.
-      const hasFiles = (ev: DragEvent): boolean => ev.dataTransfer?.types.includes('Files') === true
-      const onDragOver = (ev: DragEvent): void => {
-        if (!hasFiles(ev)) return
-        const effect = dropEffectFor(ev.dataTransfer!.effectAllowed, 'copy', true)
-        if (!effect) return
-        ev.preventDefault()
-        ev.dataTransfer!.dropEffect = effect
-        el.classList.add('is-drop-target')
-      }
-      const onDragLeave = (ev: DragEvent): void => {
-        if (!el.contains(ev.relatedTarget as Node | null)) el.classList.remove('is-drop-target')
-      }
-      const onDrop = (ev: DragEvent): void => {
-        el.classList.remove('is-drop-target')
-        if (!hasFiles(ev)) return
-        ev.preventDefault()
-        const files = Array.from(ev.dataTransfer!.files)
+      // The drag comes from the app's drop target (store/drops.ts), which hands the active session's
+      // terminal the paths; the highlight (is-drop-target) follows state.dropHover.
+      const insertPaths = (paths: string[]): void => {
+        if (paths.length === 0) return
         store.setFocus('terminal')
         term.focus()
-        void window.pc.pathsForFiles(files).then((found) => insertPaths(files, found))
-      }
-      const insertPaths = (files: File[], found: string[]): void => {
-        const paths = found.filter((x) => x !== '')
-        if (paths.length < files.length) {
-          const n = files.length - paths.length
-          store.flash(n === 1 ? `"${files[found.indexOf('')]?.name}" has no path on disk: left out` : `${n} items have no path on disk: left out`)
-        }
-        if (paths.length === 0) return
         const b = term.buffer.active
         const x = b.cursorX
         const before = x === 0 ? '' : (b.getLine(b.baseY + b.cursorY)?.getCell(x - 1)?.getChars() || ' ')
         term.paste(dropText(paths, before))
       }
-      el.addEventListener('dragover', onDragOver)
-      el.addEventListener('dragleave', onDragLeave)
-      el.addEventListener('drop', onDrop)
+      const offDrop = store.subscribe(() => {
+        const s = store.get()
+        el.classList.toggle('is-drop-target', activeRef.current && s.dropHover?.target === 'terminal')
+        if (activeRef.current) store.terminalDrop = insertPaths
+      })
+      if (activeRef.current) store.terminalDrop = insertPaths
       cleanups.push(() => {
-        el.removeEventListener('dragover', onDragOver)
-        el.removeEventListener('dragleave', onDragLeave)
-        el.removeEventListener('drop', onDrop)
+        offDrop()
+        if (store.terminalDrop === insertPaths) store.terminalDrop = null
       })
 
       // Fitted in the observer's callback, after layout and before paint, so the new size shows in the same

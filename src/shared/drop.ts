@@ -1,37 +1,63 @@
-// Virtual files dropped on a panel (Outlook attachments, a whole mail): they arrive with a name and content
-// but no path, so main saves them in a temp folder first. Pure, unit-tested in drop.test.ts.
+// Drags over the window, from the app's own OLE drop target (src-tauri/src/drop_target.rs, #88): WebView2 takes no
+// drops, so the page gets these messages instead of HTML drag events and answers each enter/over with the effect it
+// wants. Pure, unit-tested in drop.test.ts.
 
-/** Largest chunk the renderer sends per IPC call; a file is streamed in chunks of this size. */
-export const DROP_CHUNK = 4 * 1024 * 1024
+/** DROPEFFECT bits. */
+export const EFFECT = { none: 0, copy: 1, move: 2, link: 4 } as const
 
-const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i
-
-/**
- * A file name Windows accepts, from whatever the source app gave: no path separators, no `<>:"|?*` or
- * control characters (each becomes `_`), no trailing dots or spaces, not a reserved device name, at most
- * 200 characters (the extension kept). Empty → "attachment".
- */
-export function safeFileName(name: string): string {
-  // eslint-disable-next-line no-control-regex
-  let n = name.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_').replace(/[. ]+$/, '').trim()
-  if (n === '' || /^\.+$/.test(n)) n = 'attachment'
-  if (RESERVED.test(n)) n = `_${n}`
-  if (n.length > 200) {
-    const dot = n.lastIndexOf('.')
-    const ext = dot > 0 && n.length - dot <= 20 ? n.slice(dot) : ''
-    n = n.slice(0, 200 - ext.length).replace(/[. ]+$/, '') + ext
-  }
-  return n
+/** Virtual files of a drop (classic Outlook's attachments): kept by the app until `dropFinish`. */
+export interface VirtualDrop {
+  id: number
+  /** The top-level names as the source gave them (the session makes them safe: Drop:\<id>\<name>). */
+  names: string[]
+  /** The source allows the move to finish after the copy (or allows nothing else). */
+  move: boolean
 }
 
-/** `name`, or `name (2).ext`, `name (3).ext`… whichever is not in `taken` (compared case-insensitively). */
-export function uniqueName(name: string, taken: Set<string>): string {
-  const has = (n: string): boolean => taken.has(n.toLowerCase())
-  if (!has(name)) return name
-  const dot = name.lastIndexOf('.')
-  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
-  for (let i = 2; ; i++) {
-    const n = `${stem} (${i})${ext}`
-    if (!has(n)) return n
-  }
+export type NativeDrag =
+  | { pcDrag: 'enter' | 'over'; x: number; y: number; shift: boolean; effects: number; kind: 'files' | 'virtual' }
+  | { pcDrag: 'leave' }
+  | {
+      pcDrag: 'drop'
+      x: number
+      y: number
+      shift: boolean
+      effects: number
+      /** The effect the app answered the source with; 0: refused. */
+      effect: number
+      paths: string[]
+      drop: VirtualDrop | null
+    }
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s !== '') : [])
+
+/** A drop target message, or null for anything else the page receives. */
+export function parseNativeDrag(data: unknown): NativeDrag | null {
+  if (typeof data !== 'object' || data === null) return null
+  const d = data as Record<string, unknown>
+  if (d.pcDrag === 'leave') return { pcDrag: 'leave' }
+  if (d.pcDrag !== 'enter' && d.pcDrag !== 'over' && d.pcDrag !== 'drop') return null
+  const x = num(d.x)
+  const y = num(d.y)
+  const effects = num(d.effects)
+  if (x === null || y === null || effects === null) return null
+  const shift = d.shift === true
+  if (d.pcDrag !== 'drop') return { pcDrag: d.pcDrag, x, y, shift, effects, kind: d.kind === 'virtual' ? 'virtual' : 'files' }
+  const v = d.drop as Record<string, unknown> | null | undefined
+  const id = num(v?.id)
+  const drop: VirtualDrop | null = v && id !== null && id > 0 ? { id, names: strings(v.names), move: v.move === true } : null
+  return { pcDrag: 'drop', x, y, shift, effects, effect: num(d.effect) ?? 0, paths: strings(d.paths), drop }
+}
+
+/** The source's allowed effects as HTML's `effectAllowed` (for lib/drop.ts dropEffectFor). */
+export function effectAllowedOf(bits: number): string {
+  const c = (bits & EFFECT.copy) !== 0
+  const m = (bits & EFFECT.move) !== 0
+  const l = (bits & EFFECT.link) !== 0
+  if (c && m && l) return 'all'
+  if (c && m) return 'copyMove'
+  if (c && l) return 'copyLink'
+  if (m && l) return 'linkMove'
+  return c ? 'copy' : m ? 'move' : l ? 'link' : 'none'
 }

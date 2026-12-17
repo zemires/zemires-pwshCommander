@@ -333,6 +333,13 @@ export interface BridgeOps {
   /** Stop a job right away (Job.StopJob), without waiting for the prompt. */
   jobStop: { args: { job: number }; reply: Record<string, never> }
   /**
+   * Sent by the app only (drop_target.rs, #88): a drag source's data object holding virtual files, marshaled for
+   * this process (objref, base64), becomes the folder Drop:\<drop>; names are its top-level items as made safe.
+   */
+  dropShare: { args: { drop: number; objref: string }; reply: { names: string[] } }
+  /** Sent by the app only: the drop ended (copied, moved or refused); Drop:\<drop> goes and its proxy is released. */
+  dropRelease: { args: { drop: number }; reply: Record<string, never> }
+  /**
    * The Windows (Explorer) context menu for items of one folder, at a point in physical screen pixels.
    * owner: the app's HWND as a decimal string (gets the foreground back). verb: the chosen command's
    * canonical verb (null if the menu was dismissed); "rename" is returned uninvoked for the app to do.

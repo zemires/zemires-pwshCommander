@@ -1,8 +1,7 @@
 //! pwshCommander's app: the window, its commands and the Windows integration (see CLAUDE.md, Architecture).
 pub mod agent;
 pub mod device;
-pub mod drop_files;
-pub mod drop_paths;
+pub mod drop_target;
 pub mod files;
 pub mod guard;
 pub mod licence;
@@ -39,7 +38,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(sessions::Sessions::default())
         .manage(files::Files::from_env())
-        .manage(drop_files::DropFiles::from_env())
+        .manage(drop_target::DropShares::default())
         .manage(updater::AppUpdater::default())
         .manage(viewer::Viewers::default())
         .manage(agent::secrets::Secrets::new(files::Files::from_env().dir))
@@ -51,8 +50,6 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            // Temp folders of earlier drops, older than a day.
-            std::thread::spawn(|| drop_files::DropFiles::from_env().sweep());
             // electron-updater's cache from the Electron build, which held the installer that replaced it (so
             // the installer could not remove it). Nothing of this build is kept there.
             std::thread::spawn(|| {
@@ -71,12 +68,17 @@ pub fn run() {
             }
             updater::AppUpdater::start(app.handle());
             if let Some(w) = app.get_webview_window("main") {
-                w.with_webview(|wv| {
+                // As a number: a handle is not Send.
+                let window = w.hwnd()?.0 as isize;
+                let handle = app.handle().clone();
+                w.with_webview(move |wv| {
+                    let window = windows::Win32::Foundation::HWND(window as *mut std::ffi::c_void);
                     if let Err(e) = permissions::allow_local_fonts(wv.controller()) {
                         eprintln!("permissions: {e}");
                     }
-                    if let Err(e) = drop_paths::answer_paths(wv.controller()) {
-                        eprintln!("drop paths: {e}");
+                    // Drops come to our own target, not WebView2's (#88).
+                    if let Err(e) = drop_target::install(&handle, wv.controller(), window) {
+                        eprintln!("drop target: {e}");
                     }
                 })?;
             }
@@ -97,9 +99,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             shell::set_title,
-            drop_files::drop_start,
-            drop_files::drop_write,
-            drop_files::drop_end,
+            drop_target::drop_share,
+            drop_target::drop_finish,
             updater::update_state,
             updater::update_check,
             updater::update_subscribe,

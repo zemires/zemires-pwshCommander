@@ -2,7 +2,7 @@
 // Members are ported task by task into `ported`; every other member is a stub that warns once.
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { createTauriAgent } from './agent'
-import { createPathLookup, refuseStrayDrops, type WebviewMessaging } from './dropPaths'
+import { createNativeDrops, type WebviewMessaging } from './nativeDrops'
 import { mergeConfig } from '@shared/config'
 import { parseLastPaths, type LastPaths, type PcApi, type ViewerContent } from '@shared/ipc'
 import { configPatch } from '@shared/configPatch'
@@ -114,11 +114,9 @@ export function createTauriApi(
 
   let updateListeners: Set<(s: UpdateState) => void> | undefined
   const ported: Partial<PcApi> = {
-    // Virtual files WebView2 gave no path (src-tauri/src/drop_files.rs): chunks as raw bytes.
-    dropStart: () => t.invoke<number>('drop_start'),
-    dropWrite: (id, index, name, data) =>
-      t.invoke<string>('drop_write', data, { 'x-drop-id': String(id), 'x-drop-index': String(index), 'x-drop-name': encodeURIComponent(name) }),
-    dropEnd: (id) => void t.invoke('drop_end', { id }).catch(() => {}),
+    // Virtual files of a drop (src-tauri/src/drop_target.rs): handed to the session, then ended.
+    dropShare: (id) => t.invoke<{ names: string[] }>('drop_share', { id }),
+    dropFinish: (id, effect) => void t.invoke('drop_finish', { id, effect }).catch(() => {}),
     // Updates (src-tauri/src/updater.rs): UpdateState (src/shared/update.ts).
     updateState: () => t.invoke<UpdateState>('update_state'),
     checkUpdate: () => t.invoke<UpdateState>('update_check'),
@@ -248,10 +246,9 @@ export function followTitle(t: Transport, doc: Pick<Document, 'title' | 'head'>,
 /** Sets window.pc; called by main.tsx before the store starts, only inside Tauri. */
 export function installTauriApi(): void {
   const api = createTauriApi(tauriTransport)
-  // Drops are WebView2's own (platform/dropPaths.ts); Rust gives the dropped files' paths.
+  // Drops come from the app's own drop target as web messages (platform/nativeDrops.ts).
   const webview = (window as { chrome?: { webview?: WebviewMessaging } }).chrome?.webview
-  api.pathsForFiles = createPathLookup(webview)
-  refuseStrayDrops(window)
+  Object.assign(api, createNativeDrops(webview))
   followTitle(tauriTransport, document)
   // A viewer window (main.tsx, #viewer) closes itself with window.close(), which WebView2 ignores for a
   // window it did not open from script: Rust closes it.

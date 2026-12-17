@@ -165,6 +165,19 @@ public static class Engine
         },
         // Files on the Windows clipboard (Ctrl+V in a panel), or clear: empties it after a cut is pasted.
         ["clipboard"] = m => Bool(m, "clear") ? FileClipboard.Clear() : FileClipboard.Get(),
+        // Virtual files dropped on the app (Drops.cs): the app marshals the source's data object into this process,
+        // which shows it as Drop:\<drop>; sent by the app itself, never by the page.
+        ["dropShare"] = m =>
+        {
+            var drop = Required(m, "drop").GetInt64();
+            var objref = Str(m, "objref");
+            return Background(() => DropStore.Share(drop, objref));
+        },
+        ["dropRelease"] = m =>
+        {
+            var drop = Required(m, "drop").GetInt64();
+            return Background(() => DropStore.Release(drop));
+        },
         // Immediate, even while a foreground command runs: Job.StopJob needs no pipeline thread.
         ["jobStop"] = m =>
         {
