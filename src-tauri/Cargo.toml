@@ -1,6 +1,6 @@
 [package]
 name = "pwshcommander"
-version = "0.0.0"
+version = "0.0.0-dev"
 description = "pwshCommander"
 authors = ["zemires"]
 license = "LicenseRef-PolyForm-Noncommercial-1.0.0"

@@ -3,7 +3,7 @@
 # With -Install it also installs into a temporary folder, silently, checks the Apps entry, the shortcuts and
 # the installed file names, then uninstalls again. Use -Install only on a machine without pwshCommander
 # (CI): the installer writes the same Start menu and desktop shortcuts as an installed copy.
-#   ./scripts/check-names.ps1 -Installer src-tauri/target/release/bundle/nsis/pwshCommander_0.0.0_x64-setup.exe [-Install]
+#   ./scripts/check-names.ps1 -Installer src-tauri/target/release/bundle/nsis/pwshCommander_0.0.0-dev_x64-setup.exe [-Install]
 param(
     [Parameter(Mandatory)][string]$Installer,
     [string]$SevenZip = 'C:\Program Files\7-Zip\7z.exe',

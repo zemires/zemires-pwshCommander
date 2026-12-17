@@ -124,7 +124,17 @@ html, body, #root {
   white-space: nowrap;
 }
 .panel.is-active .panel-path { border-top-color: var(--accent); color: var(--text-strong); }
-.panel-path-text { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; flex: 1; }
+.panel-path-text { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; flex: 1 1 auto; min-width: 0; }
+/* Free and total size of the drive, left of the tools, in the status bar's small font. Its large shrink
+   factor makes it give way before the path does when the header is narrow. */
+.panel-space {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+}
 .panel-provider { color: var(--accent); font-size: var(--fs-caption); }
 .panel-provider:empty { display: none; }
 .panel-loading {

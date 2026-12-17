@@ -149,6 +149,8 @@ internal static class Archive
             errors = 0,
             items,
             archive = zip,
+            // The drive the archive is on.
+            space = DiskSpace.Of(Path.GetDirectoryName(zip)),
         };
     }
 

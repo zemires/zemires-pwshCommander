@@ -341,6 +341,7 @@ internal sealed class Lister : IDisposable
             columnsCut = cut,
             pcDrive = (r.Properties["Drive"].Value is PSObject { BaseObject: PcDriveInfo pd } ? pd : r.Properties["Drive"].Value as PcDriveInfo)?.Describe(),
             content = Unwrap(r.Properties["Content"].Value) is true ? (bool?)true : null,
+            space = provider == "FileSystem" ? DiskSpace.Of(listPath) : null,
         };
     }
 

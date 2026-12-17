@@ -1,4 +1,4 @@
-import type { DateFormat, DialogEvent, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
+import type { DateFormat, DialogEvent, DiskSpace, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
@@ -25,6 +25,8 @@ export interface Panel {
   columns: PluginColumn[]
   /** Some of their cells were not computed (too many items, or too slow). */
   columnsCut: boolean
+  /** The folder's volume (Listing.space): free and total size in the header; null for other providers. */
+  space: DiskSpace | null
   raw: Entry[]
   /** Sorted and filtered; includes the ".." row first when there is a parent. */
   entries: Entry[]
@@ -290,6 +292,7 @@ export const emptyPanel = (): Panel => ({
   content: false,
   columns: [],
   columnsCut: false,
+  space: null,
   raw: [],
   entries: [],
   cursor: 0,
