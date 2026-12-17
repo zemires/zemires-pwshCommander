@@ -35,15 +35,36 @@ function cells(row: string): string[] {
     .map((c) => inline(c))
 }
 
+/** One pass: each comment removed; an unclosed `<!--` drops the rest. */
+function stripOnce(text: string): string {
+  let out = ''
+  let at = 0
+  for (;;) {
+    const open = text.indexOf('<!--', at)
+    if (open < 0) return out + text.slice(at)
+    out += text.slice(at, open)
+    const close = text.indexOf('-->', open + 4)
+    if (close < 0) return out
+    at = close + 3
+  }
+}
+
+/**
+ * The text without HTML comments. Passes repeat until no `<!--` is left, since removing one comment can join the
+ * text around it into another (`<!<!-- x -->-- y -->`); each pass shortens the text, so this ends.
+ */
+export function stripComments(text: string): string {
+  let out = text
+  while (out.includes('<!--')) out = stripOnce(out)
+  return out
+}
+
 /**
  * Markdown as the plain text of a licence page: one line per paragraph (the page wraps them), headings on a line
  * of their own, table rows as "first: rest · rest" (the header row too, without the dash), HTML comments dropped.
  */
 export function markdownToText(md: string): string {
-  const lines = md
-    .replace(/\r\n?/g, '\n')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .split('\n')
+  const lines = stripComments(md.replace(/\r\n?/g, '\n')).split('\n')
   const out: string[] = []
   let para: string[] = []
   let tableRow = 0

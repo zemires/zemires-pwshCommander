@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { HEADLINE, INSTALLER_LICENCE_FILE, SUMMARY_SECTIONS, buildInstallerLicence, markdownToText, summaryOf } from '../scripts/installer-licence'
+import { HEADLINE, INSTALLER_LICENCE_FILE, SUMMARY_SECTIONS, buildInstallerLicence, markdownToText, stripComments, summaryOf } from '../scripts/installer-licence'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -73,6 +73,15 @@ describe('markdownToText', () => {
         '- item two',
       ].join('\n'),
     )
+  })
+})
+
+describe('stripComments', () => {
+  it('removes every comment, also one that removing another forms, and an unclosed one', () => {
+    expect(stripComments('a<!-- x -->b<!-- y\nz -->c')).toBe('abc')
+    expect(stripComments('a<!<!-- x -->-- y -->b')).toBe('ab')
+    expect(stripComments('a<!-- never closed')).toBe('a')
+    expect(stripComments('plain')).toBe('plain')
   })
 })
 
