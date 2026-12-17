@@ -79,12 +79,17 @@ jobs:
       - name: Build app and installer
         run: pnpm exec tauri build
 
-      # The shipped plugins next to the exe, and no Tauri name where users look (installed once on the runner).
-      - name: Check the package
+      # The shipped plugins next to the exe.
+      - name: Check packaged plugins
+        run: ./scripts/check-package.ps1 -App src-tauri/target/release -Plugins plugins
+
+      # No Tauri name where users look (installed once on the runner). A step of its own: after a script that
+      # runs no native command, $LASTEXITCODE is $null, and `if ($LASTEXITCODE -ne 0) { exit … }` ends the
+      # step there, green.
+      - name: Check the names
         run: |
-          ./scripts/check-package.ps1 -App src-tauri/target/release -Plugins plugins
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $setup = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*_x64-setup.exe')
+          if ($setup.Count -ne 1) { Write-Error "Expected one installer, found $($setup.Count)"; exit 1 }
           ./scripts/check-names.ps1 -Installer $setup[0].FullName -Install
 
       # The Electron build, until it is removed: proves the build and electron-builder config still work.
