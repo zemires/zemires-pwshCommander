@@ -133,7 +133,8 @@ Var pcHandle
         ${EndIf}
       ${EndIf}
     ${EndIf}
-    ; What the uninstaller leaves or did not remove: itself (run with _?=), and Electron's own files, by name.
+    ; What the uninstaller leaves or did not remove: itself (run with _?=), and Electron's own files, by name
+    ; (the top level of the v0.9.1 installer's app-64.7z, plus names of older Electron versions).
     Delete "$pcElectronDir\Uninstall ${PC_PRODUCT}.exe"
     RMDir /r "$pcElectronDir\resources"
     RMDir /r "$pcElectronDir\locales"
@@ -146,6 +147,7 @@ Var pcHandle
     Delete "$pcElectronDir\d3dcompiler_47.dll"
     Delete "$pcElectronDir\dxcompiler.dll"
     Delete "$pcElectronDir\dxil.dll"
+    Delete "$pcElectronDir\electron_wer.dll"
     Delete "$pcElectronDir\ffmpeg.dll"
     Delete "$pcElectronDir\libEGL.dll"
     Delete "$pcElectronDir\libGLESv2.dll"
