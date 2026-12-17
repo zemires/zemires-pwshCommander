@@ -2766,7 +2766,10 @@ describe('plugins', () => {
     }, 30000)
 
     it('registers nothing without docker or podman', async () => {
-      await setEnv([sys, null, null])
+      // An empty folder, not System32: GitHub's Windows runners have docker.exe there.
+      const empty = join(root, 'empty-path')
+      mkdirSync(empty, { recursive: true })
+      await setEnv([empty, null, null])
       try {
         const { def, plugins } = await reload()
         expect(plugins.find((p) => p.name === 'Containers')).toMatchObject({ status: 'ok', source: 'user' })
