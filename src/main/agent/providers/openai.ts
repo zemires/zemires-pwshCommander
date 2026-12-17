@@ -22,6 +22,21 @@ function headers(p: AgentProvider, key: string | undefined): Record<string, stri
   return h
 }
 
+/**
+ * A JSON answer, or an error that says what came instead. GitHub retired GitHub Models on 2026-07-30: its
+ * catalog now answers 200 with the text "OK", so that provider gets a message saying so.
+ */
+export function parseJson(p: AgentProvider, url: string, text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    if (p.kind === 'githubModels')
+      throw new Error('GitHub Models was retired by GitHub on 30 July 2026 and no longer answers. Use another provider (Azure AI Foundry, OpenAI, Anthropic, Ollama).')
+    const shown = text.trim().replace(/\s+/g, ' ').slice(0, 80)
+    throw new Error(`${url} did not answer with JSON${shown ? `: "${shown}"` : ' (empty answer)'}`)
+  }
+}
+
 function chatUrl(p: AgentProvider): string {
   const base = trimSlash(checkEndpoint(p.baseUrl).href)
   if (p.kind === 'azure' && p.deployment) {
@@ -110,7 +125,7 @@ export function openAiProvider(p: AgentProvider, key: string | undefined, fetchI
     delete h['content-type']
     const res = await fetchImpl(url, { headers: h, signal, redirect: 'error' })
     await checkResponse(res, key)
-    return res.json()
+    return parseJson(p, url, await res.text())
   }
 
   async function models(signal: AbortSignal): Promise<string[]> {
