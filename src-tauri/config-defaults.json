@@ -33,7 +33,8 @@
     "syntaxTheme": "powershell",
     "skippedUpdate": "",
     "usage": "",
-    "evaluationStart": ""
+    "evaluationStart": "",
+    "companyDevice": ""
   },
   "choices": {
     "agentDock": ["right", "bottom", "hidden"],

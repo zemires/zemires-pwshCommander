@@ -255,8 +255,8 @@ export class StoreCore {
   formQueue: FormAsk[] = []
   /** The update question waits until other dialogs close (store.askUpdate). */
   updateAsk = false
-  /** The first-start usage question waits until other dialogs close (store.initLicence). */
-  usageAsk = false
+  /** The first-start usage question or the company-device hint waits until other dialogs close (store.initLicence). */
+  licenceAsk: Dialog | null = null
   /** A check the user started ("Check for updates"): asks even for a skipped or deferred version. */
   updateManual = false
   /** The version answered "Later" in this run: asked again at the next start. */
@@ -273,10 +273,10 @@ export class StoreCore {
     // Then the next plugin form (Show-PcDialog returned at once; its dialog waits for its turn).
     const form = this.formQueue[0]
     if (dialog === null && form) dialog = { kind: 'form', title: form.e.title, form }
-    // Then the first-start usage question, then a waiting update question.
-    if (dialog === null && this.usageAsk) {
-      this.usageAsk = false
-      dialog = { kind: 'usage', title: 'Welcome to pwshCommander' }
+    // Then the first-start usage question (or the company-device hint), then a waiting update question.
+    if (dialog === null && this.licenceAsk) {
+      dialog = this.licenceAsk
+      this.licenceAsk = null
     }
     if (dialog === null && this.updateAsk) {
       this.updateAsk = false

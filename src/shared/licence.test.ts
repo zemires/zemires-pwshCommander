@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { coverageText, EVALUATION_DAYS, isDate, type LicenceInfo, licenceState, licenceText, parseUsage, toDate, usagePatch } from './licence'
+import {
+  asksCompanyDevice,
+  coverageText,
+  type DeviceJoin,
+  EVALUATION_DAYS,
+  isDate,
+  joinText,
+  type LicenceInfo,
+  licenceState,
+  licenceText,
+  parseUsage,
+  toDate,
+  usagePatch,
+} from './licence'
 
 const day = (s: string, h = 12): Date => {
   const [y, m, d] = s.split('-').map(Number)
@@ -91,5 +104,32 @@ describe('licence keys', () => {
     expect(licenceText({ kind: 'licensed', licence: { ...licence, type: 'site' } })).toMatch(/\(site licence,/)
     expect(coverageText(licence)).toBe('')
     expect(coverageText({ ...licence, buildDate: '2028-01-10', coversBuild: false })).toMatch(/^This version \(2028-01-10\) is newer/)
+  })
+})
+
+describe('company-device hint (#58)', () => {
+  const entra: DeviceJoin = { kind: 'entra', name: 'Contoso', key: 'entra:7f3c-tenant' }
+  const domain: DeviceJoin = { kind: 'domain', name: 'CORP', key: 'domain:corp' }
+  const licence = { id: 'x' } as LicenceInfo
+
+  it('asks in Personal mode on a joined device, once per join', () => {
+    expect(asksCompanyDevice({ usage: 'personal', companyDevice: '' }, null, entra)).toBe(true)
+    expect(asksCompanyDevice({ usage: 'personal', companyDevice: 'entra:7f3c-tenant' }, null, entra)).toBe(false)
+    expect(asksCompanyDevice({ usage: 'personal', companyDevice: 'ENTRA:7F3C-TENANT' }, null, entra)).toBe(false)
+    // Another join (a new employer, or the domain of the same machine) asks again.
+    expect(asksCompanyDevice({ usage: 'personal', companyDevice: 'entra:7f3c-tenant' }, null, domain)).toBe(true)
+  })
+
+  it('does not ask on a personal device, at work, before the first choice or with a licence key', () => {
+    expect(asksCompanyDevice({ usage: 'personal', companyDevice: '' }, null, null)).toBe(false)
+    expect(asksCompanyDevice({ usage: 'business', companyDevice: '' }, null, entra)).toBe(false)
+    expect(asksCompanyDevice({ usage: '', companyDevice: '' }, null, entra)).toBe(false)
+    expect(asksCompanyDevice({ usage: 'personal', companyDevice: '' }, licence, entra)).toBe(false)
+  })
+
+  it('names the join', () => {
+    expect(joinText(entra)).toBe("joined to Contoso's Microsoft Entra ID")
+    expect(joinText({ ...entra, name: '' })).toBe('joined to Microsoft Entra ID')
+    expect(joinText(domain)).toBe('joined to the domain CORP')
   })
 })

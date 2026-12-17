@@ -23,6 +23,7 @@ const COMMANDS: &[&str] = &[
     "licence_status",
     "licence_register",
     "licence_remove",
+    "device_join",
     "clipboard_read_text",
     "clipboard_write_text",
     "config_raw",

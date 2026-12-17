@@ -11,7 +11,7 @@ import { FindDialog } from './FindDialog'
 import { FormDialog } from './FormDialog'
 import { Mn, handleAccel } from './Accel'
 import { updateText } from '@shared/update'
-import { EVALUATION_DAYS, LICENSING_URL } from '@shared/licence'
+import { EVALUATION_DAYS, joinText, LICENSING_URL, type DeviceJoin } from '@shared/licence'
 
 export function DialogHost(): React.JSX.Element | null {
   const d = useStore((s) => s.dialog)
@@ -21,7 +21,7 @@ export function DialogHost(): React.JSX.Element | null {
   // An overwrite question must be answered: an operation waits for it. A plugin's form closes with its own Cancel
   // (the bridge forgets it then), and a stray click must not lose what was typed.
   return (
-    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' || d.kind === 'form' || d.kind === 'update' || d.kind === 'usage' ? undefined : close}>
+    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' || d.kind === 'form' || d.kind === 'update' || d.kind === 'usage' || d.kind === 'companyDevice' ? undefined : close}>
       <div
         className={`dialog dialog-${d.kind}`}
         role="dialog"
@@ -47,7 +47,8 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'overwrite' && <Overwrite d={d} />}
         {d.kind === 'form' && <FormDialog key={`${d.form.session}:${d.form.e.id}`} d={d} />}
         {d.kind === 'update' && <UpdatePrompt />}
-        {d.kind === 'usage' && <UsagePrompt />}
+        {d.kind === 'usage' && <UsagePrompt join={d.join ?? null} />}
+        {d.kind === 'companyDevice' && <CompanyDevicePrompt join={d.join} />}
       </div>
     </div>
   )
@@ -205,7 +206,7 @@ function UpdatePrompt(): React.JSX.Element {
  * First start (store.initLicence): personal or at work. Esc closes it without an answer, so it asks again at the
  * next start; a click outside does nothing. Settings → General changes the answer later.
  */
-function UsagePrompt(): React.JSX.Element {
+function UsagePrompt({ join }: { join: DeviceJoin | null }): React.JSX.Element {
   const first = useRef<HTMLButtonElement>(null)
   useEffect(() => first.current?.focus(), [])
   return (
@@ -216,6 +217,7 @@ function UsagePrompt(): React.JSX.Element {
       }}
     >
       <p className="dialog-message">How do you use pwshCommander?</p>
+      {join && <p className="dialog-message usage-device">This looks like a company device: it is {joinText(join)}.</p>}
       <ul className="usage-options">
         <li>
           <strong>Personal</strong>: at home, for hobby projects, study, education or a non-profit organisation. Free.
@@ -506,3 +508,45 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
   )
 }
 
+/**
+ * The company-device hint (#58, store.initLicence): Personal mode on a device joined to Entra ID or a domain. Asked
+ * once per join; Esc closes it without an answer, so it asks again at the next start; a click outside does nothing.
+ */
+function CompanyDevicePrompt({ join }: { join: DeviceJoin }): React.JSX.Element {
+  const first = useRef<HTMLButtonElement>(null)
+  useEffect(() => first.current?.focus(), [])
+  return (
+    <div
+      onKeyDown={(e) => {
+        if (handleAccel(e)) return
+        if (e.key === 'Escape') store.answerCompanyDevice(join, null)
+      }}
+    >
+      <p className="dialog-message">
+        This looks like a company device: it is {joinText(join)}. Use at work needs a business licence; it is free to evaluate for{' '}
+        {EVALUATION_DAYS} days.
+      </p>
+      <p className="dialog-message usage-note">
+        Windows told pwshCommander so on this computer; nothing is sent anywhere. You are not asked again on this device, and
+        Settings → General changes your choice later.{' '}
+        <a
+          href={LICENSING_URL}
+          onClick={(e) => {
+            e.preventDefault()
+            void window.pc.openUrl(LICENSING_URL)
+          }}
+        >
+          Licence terms and prices
+        </a>
+      </p>
+      <div className="dialog-actions">
+        <button ref={first} className="btn btn-primary" data-accel="p" onClick={() => store.answerCompanyDevice(join, 'personal')}>
+          <Mn>Keep &personal</Mn>
+        </button>
+        <button className="btn btn-primary" data-accel="b" onClick={() => store.answerCompanyDevice(join, 'business')}>
+          <Mn>Switch to &business (evaluation)</Mn>
+        </button>
+      </div>
+    </div>
+  )
+}

@@ -208,6 +208,7 @@ export function createTauriApi(
     licenceStatus: () => t.invoke('licence_status'),
     licenceRegister: (text) => t.invoke('licence_register', { text }),
     licenceRemove: () => t.invoke('licence_remove'),
+    deviceJoin: () => t.invoke('device_join'),
     // Rust writes a missing config.json with the defaults and creates keys.ps1 (files.rs).
     openConfig: () => t.invoke('open_user_path', { kind: 'config' }),
     openKeys: () => t.invoke('open_user_path', { kind: 'keys' }),

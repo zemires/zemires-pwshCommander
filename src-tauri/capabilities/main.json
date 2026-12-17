@@ -25,6 +25,7 @@
     "allow-licence-status",
     "allow-licence-register",
     "allow-licence-remove",
+    "allow-device-join",
     "allow-clipboard-read-text",
     "allow-clipboard-write-text",
     "allow-config-raw",

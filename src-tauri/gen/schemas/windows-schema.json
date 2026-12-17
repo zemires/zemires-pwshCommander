@@ -441,6 +441,12 @@
           "markdownDescription": "Enables the config_raw command without any pre-configured scope."
         },
         {
+          "description": "Enables the device_join command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-device-join",
+          "markdownDescription": "Enables the device_join command without any pre-configured scope."
+        },
+        {
           "description": "Enables the dialog_request command without any pre-configured scope.",
           "type": "string",
           "const": "allow-dialog-request",
@@ -757,6 +763,12 @@
           "type": "string",
           "const": "deny-config-raw",
           "markdownDescription": "Denies the config_raw command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the device_join command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-device-join",
+          "markdownDescription": "Denies the device_join command without any pre-configured scope."
         },
         {
           "description": "Denies the dialog_request command without any pre-configured scope.",

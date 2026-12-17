@@ -1,5 +1,6 @@
 //! pwshCommander's app: the window, its commands and the Windows integration (see CLAUDE.md, Architecture).
 pub mod agent;
+pub mod device;
 pub mod drop_files;
 pub mod drop_paths;
 pub mod files;
@@ -114,6 +115,7 @@ pub fn run() {
             licence::licence_status,
             licence::licence_register,
             licence::licence_remove,
+            device::device_join,
             shell::clipboard_read_text,
             shell::clipboard_write_text,
             files::config_raw,

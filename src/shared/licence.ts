@@ -80,6 +80,33 @@ export function usagePatch(usage: Usage, c: { evaluationStart: string }, now: Da
   return usage === 'business' && !isDate(c.evaluationStart) ? { usage, evaluationStart: toDate(now) } : { usage }
 }
 
+/** The device's join (#58), read locally by the app (src-tauri/src/device.rs `DeviceJoin`). */
+export interface DeviceJoin {
+  kind: 'entra' | 'domain'
+  /** The tenant's display name or the domain's name. */
+  name: string
+  /** What the answer is remembered by (`config.companyDevice`): `entra:<tenant id>` or `domain:<name>`. */
+  key: string
+}
+
+/**
+ * The company-device hint (#58) is asked once per join: in Personal mode, without a licence key, on a device joined
+ * to Entra ID or a domain whose answer config.json does not hold yet.
+ */
+export function asksCompanyDevice(
+  c: { usage: Usage; companyDevice: string },
+  licence: LicenceInfo | null,
+  join: DeviceJoin | null,
+): join is DeviceJoin {
+  return !licence && c.usage === 'personal' && join !== null && join.key !== '' && c.companyDevice.toLowerCase() !== join.key.toLowerCase()
+}
+
+/** "joined to Contoso's Microsoft Entra ID" / "joined to the domain corp.example". */
+export function joinText(j: DeviceJoin): string {
+  if (j.kind === 'entra') return `joined to ${j.name ? `${j.name}'s ` : ''}Microsoft Entra ID`
+  return `joined to the domain ${j.name}`
+}
+
 /** The licence's note on this build, '' when it covers it. */
 export function coverageText(l: LicenceInfo): string {
   return l.coversBuild ? '' : `This version (${l.buildDate}) is newer than the licence's updates: it keeps working, and a renewal covers it.`
