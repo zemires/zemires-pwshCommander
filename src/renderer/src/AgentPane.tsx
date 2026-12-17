@@ -313,7 +313,8 @@ export function AgentPane(): React.JSX.Element {
   const log = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
   const histPos = useRef<HistoryPos>({ pos: -1, draft: '' })
-  const dialogOpen = useStore((s) => s.dialog !== null)
+  // A dialog, menu, jobs dropdown or list popup: it has the keyboard while open.
+  const dialogOpen = useStore((s) => s.dialog !== null || s.jobsOpen || s.contextMenu !== null || s.list !== null)
 
   const provider = cfg.providers.find((p) => p.id === cfg.provider)
   // The card waiting for the user, not being edited (the input's Ctrl+Enter and Esc act on it).
@@ -379,7 +380,7 @@ export function AgentPane(): React.JSX.Element {
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     e.stopPropagation()
     const c = chord(e.nativeEvent)
-    const action = agentKeyAction(c, store.keymap, (a) => store.isPromptAction(a))
+    const action = agentKeyAction(c, store.keymap, (a) => store.isPromptAction(a), store.terminalKeys)
     if (action) {
       e.preventDefault()
       store.dispatch(action)

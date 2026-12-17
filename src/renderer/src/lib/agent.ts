@@ -142,13 +142,26 @@ export function startDock(saved: AgentDock, show: boolean): { dock: AgentDock; l
 /** Actions whose keys.ps1 keys work while the agent's input has focus. */
 const AGENT_PANE_KEYS = new Set(['toggleTerminal', 'toggleAgent', 'agentExplainError', 'newSession', 'settings', 'commandPalette'])
 
-/** isPrompt: whether a bound action is a keys.ps1 agent prompt; those keys work too, unless they type a character. */
-export function agentKeyAction(chord: string, keymap: ReadonlyMap<string, string>, isPrompt?: (action: string) => boolean): string | undefined {
+/** -InTerminal actions that put text on the terminal's command line: not from the agent's input. */
+const COMMAND_LINE_ACTIONS = new Set(['nameToCmd', 'pathToCmd', 'dirToCmd'])
+
+/**
+ * isPrompt: whether a bound action is a keys.ps1 agent prompt; those keys work too, unless they type a character.
+ * inTerminal: the chords keys.ps1 marked -InTerminal; they work here too, except those that type on the
+ * command line.
+ */
+export function agentKeyAction(
+  chord: string,
+  keymap: ReadonlyMap<string, string>,
+  isPrompt?: (action: string) => boolean,
+  inTerminal?: ReadonlySet<string>,
+): string | undefined {
   const fixed = TERMINAL_KEYS[chord]
   if (fixed) return fixed
   const bound = keymap.get(chord)
   if (!bound) return undefined
   if (AGENT_PANE_KEYS.has(bound)) return bound
+  if (inTerminal?.has(chord) && !COMMAND_LINE_ACTIONS.has(bound)) return bound
   const typing = !/^(Ctrl|Alt)\+/.test(chord) && !/^(Shift\+)?F\d+$/.test(chord)
   return !typing && isPrompt?.(bound) ? bound : undefined
 }
@@ -183,6 +196,18 @@ export function nextFocus(focus: Focus, agentShown: boolean): Focus {
   if (focus === 'panel') return 'terminal'
   if (focus === 'terminal' && agentShown) return 'agent'
   return 'panel'
+}
+
+/**
+ * Ctrl+Tab (dir 1) / Ctrl+Shift+Tab (-1): terminal → left panel → right panel → agent (when shown) → terminal.
+ * A panel stop makes that panel the active one.
+ */
+export function cycleFocus(focus: Focus, active: 'left' | 'right', agentShown: boolean, dir: 1 | -1): { focus: Focus; active: 'left' | 'right' } {
+  const stops = ['terminal', 'left', 'right', ...(agentShown ? ['agent'] : [])] as const
+  const at = focus === 'panel' ? active : focus === 'agent' && !agentShown ? 'terminal' : focus
+  const i = stops.indexOf(at as (typeof stops)[number])
+  const next = stops[(i + dir + stops.length) % stops.length]
+  return next === 'left' || next === 'right' ? { focus: 'panel', active: next } : { focus: next as Focus, active }
 }
 
 export function removedProviders(before: AgentProvider[], after: AgentProvider[]): string[] {

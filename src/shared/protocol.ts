@@ -208,6 +208,8 @@ export interface PcKey extends PcBinding {
   /** Remove-PcKey: unbinds the chord (a default binding, usually). */
   remove?: boolean
   scope?: PcScope
+  /** -InTerminal: the key also works while the terminal (or the agent input) has focus, instead of PSReadLine. */
+  inTerminal?: boolean
 }
 
 /** Add-PcCommand (script) or Add-PcPrompt (prompt). */

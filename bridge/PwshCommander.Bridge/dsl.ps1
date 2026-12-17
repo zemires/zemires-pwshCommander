@@ -68,6 +68,8 @@ defined with Add-PcCommand or Add-PcPrompt, or a PowerShell scriptblock. The sel
 $selPaths, $cur, $other, $otherPaths, $target, $source) are available to the scriptblock.
 -Prompt 'text' sends the text to the agent instead (it sees the selection and the panels); with -Edit it
 is put in the agent's input to finish first.
+-InTerminal makes the key work while the terminal has focus too (it then never reaches PSReadLine); it acts
+on the active panel.
 #>
 function global:Set-PcKey {
     param(
@@ -78,6 +80,7 @@ function global:Set-PcKey {
         [string]$Title,
         [switch]$Silent,
         [switch]$Terminal,
+        [switch]$InTerminal,
         [string[]]$Provider,
         [string[]]$Path
     )
@@ -85,6 +88,7 @@ function global:Set-PcKey {
     $b = __pcBinding $Do "Set-PcKey $Chord" $Prompt -Edit:$Edit -HasPrompt:$PSBoundParameters.ContainsKey('Prompt')
     if (-not $b) { return }
     $b.chord = $Chord; $b.title = $Title; $b.silent = [bool]$Silent; $b.terminal = [bool]$Terminal
+    if ($InTerminal) { $b.inTerminal = $true }
     $s = __pcScope $Provider $Path $PSBoundParameters
     if ($s) { $b.scope = $s }
     $__pcKeys.keys.Add($b)

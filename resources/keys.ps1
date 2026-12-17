@@ -13,6 +13,8 @@
 #   Set-PcKey <chord> <action>                 UI action (list below) or a command from Add-PcCommand
 #   Set-PcKey <chord> { PowerShell }           runs in the session, typed in the terminal and kept in history
 #        -Title 'Shown in the F-key bar'  -Silent (not typed)  -Terminal (focus the terminal while it runs)
+#        -InTerminal  the key works while the terminal has focus too, on the active panel (PSReadLine
+#                     never sees it; bind the chord again without it to give it back to PSReadLine)
 #   Set-PcKey <chord> -Prompt 'text' [-Edit]   asks the agent (it sees the selection and panels);
 #        -Edit puts the text in the agent's input to finish instead of sending it
 #   Add-PcCommand <name> { PowerShell }        named command: command palette, keys and menu can use it
@@ -47,7 +49,7 @@
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
 #   deselectAll reread view viewWindow edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd
-#   toggleHidden toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter
+#   toggleHidden toggleTerminal focusNext focusPrev commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 #   toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings editAgentInstructions viewAgentInstructions
 
@@ -61,20 +63,26 @@ Set-PcKey End end
 Set-PcKey Enter open
 Set-PcKey Shift+Enter openWith
 Set-PcKey Backspace parent
-Set-PcKey Ctrl+PageUp parent
+Set-PcKey Ctrl+PageUp parent -InTerminal
 Set-PcKey 'Ctrl+\' root
 Set-PcKey Tab switchPanel
 Set-PcKey Shift+Tab switchPanel
+Set-PcKey Ctrl+Tab focusNext -InTerminal       # focus: terminal → left → right panel (→ agent)
+Set-PcKey Ctrl+Shift+Tab focusPrev -InTerminal
+Set-PcKey Ctrl+Up cursorUp -InTerminal         # move the active panel's cursor from the terminal too
+Set-PcKey Ctrl+Down cursorDown -InTerminal
+Set-PcKey Ctrl+Shift+Up pageUp -InTerminal
+Set-PcKey Ctrl+Shift+Down pageDown -InTerminal
 Set-PcKey Ctrl+Left openInOther
 Set-PcKey Ctrl+Right openInOther
-Set-PcKey Ctrl+U swapPanels
-Set-PcKey Alt+Left back                     # folder history, per panel
-Set-PcKey Alt+Right forward
-Set-PcKey Alt+Down folderHistory
-Set-PcKey Alt+F1 drivesLeft
-Set-PcKey Alt+F2 drivesRight
-Set-PcKey Ctrl+D hotlist
-Set-PcKey Ctrl+Shift+D hotlistAdd           # add the current folder to the hotlist, or remove it
+Set-PcKey Ctrl+U swapPanels -InTerminal
+Set-PcKey Alt+Left back -InTerminal         # folder history, per panel
+Set-PcKey Alt+Right forward -InTerminal
+Set-PcKey Alt+Down folderHistory -InTerminal
+Set-PcKey Alt+F1 drivesLeft -InTerminal
+Set-PcKey Alt+F2 drivesRight -InTerminal
+Set-PcKey Ctrl+D hotlist -InTerminal
+Set-PcKey Ctrl+Shift+D hotlistAdd -InTerminal # add the current folder to the hotlist, or remove it
 
 # ---------------------------------------------------------------- selection
 Set-PcKey Ins toggleSelect
@@ -115,19 +123,19 @@ Set-PcKey Alt+F5 pack                       # selection into a zip archive
 Set-PcKey Alt+F6 unpack                     # selected zip archives (or entries inside one)
 Set-PcKey Ctrl+C clipboardCopy              # selection onto the Windows clipboard
 Set-PcKey Ctrl+X clipboardCut               # ... to be moved when pasted
-Set-PcKey Ctrl+Shift+C copyPaths            # full paths as text, one per line
+Set-PcKey Ctrl+Shift+C copyPaths -InTerminal # full paths as text, one per line (terminal: its selection, if any)
 Set-PcKey Ctrl+V paste                      # clipboard files into this folder (text: command line)
 
 # ---------------------------------------------------------------- command line
 Set-PcKey Ctrl+Enter nameToCmd
-Set-PcKey Ctrl+Shift+Enter pathToCmd
-Set-PcKey Ctrl+P dirToCmd
+Set-PcKey Ctrl+Shift+Enter pathToCmd -InTerminal
+Set-PcKey Ctrl+P dirToCmd -InTerminal
 
 # ---------------------------------------------------------------- view
-Set-PcKey Ctrl+F3 sortName
-Set-PcKey Ctrl+F4 sortExt
-Set-PcKey Ctrl+F5 sortTime
-Set-PcKey Ctrl+F6 sortSize
+Set-PcKey Ctrl+F3 sortName -InTerminal
+Set-PcKey Ctrl+F4 sortExt -InTerminal
+Set-PcKey Ctrl+F5 sortTime -InTerminal
+Set-PcKey Ctrl+F6 sortSize -InTerminal
 Set-PcKey Ctrl+H toggleHidden
 Set-PcKey Ctrl+S quickFilter
 Set-PcKey Esc clearFilter
@@ -137,7 +145,7 @@ Set-PcKey Ctrl+O toggleTerminal
 Set-PcKey Ctrl+Shift+P commandPalette
 Set-PcKey F1 commandPalette                  # shown first on the F-key bar
 Set-PcKey 'Ctrl+,' settings
-Set-PcKey Ctrl+J jobs
+Set-PcKey Ctrl+J jobs -InTerminal
 Set-PcKey Ctrl+N newSession                  # new PowerShell session (terminal tab); works in the terminal too
 Set-PcKey Ctrl+Shift+A toggleAgent          # agent pane: open / focus / close; works in the terminal too
 Set-PcKey Ctrl+Shift+E agentExplainError    # ask the agent about the last failed command; works in the terminal too
