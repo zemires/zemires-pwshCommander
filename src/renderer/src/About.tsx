@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppInfo } from '@shared/ipc'
 import { updateText } from '@shared/update'
-import { LICENSING_URL, licenceState, licenceText } from '@shared/licence'
+import { coverageText, LICENSING_URL, licenceState, licenceText } from '@shared/licence'
 import { ZemiresWordmark } from './design-system/ZemiresWordmark'
 import { store } from './store'
 import { useStore } from './useStore'
@@ -36,9 +36,10 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
   const psVersion = useStore((s) => s.psVersion)
   const update = useStore((s) => s.update)
   const config = useStore((s) => s.config)
+  const registered = useStore((s) => s.licence)
   // The day the dialog opened.
   const [now] = useState(() => new Date())
-  const licence = licenceState(config, now)
+  const licence = licenceState(config, now, registered)
   const ok = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -92,7 +93,18 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
               Licences…
             </button>
           )}
+          {licence.kind !== 'licensed' && licence.kind !== 'personal' && (
+            <button className="btn" onClick={() => store.registerLicence()}>
+              Register…
+            </button>
+          )}
         </dd>
+        {registered && coverageText(registered) && (
+          <>
+            <dt />
+            <dd className="about-licence-note">{coverageText(registered)}</dd>
+          </>
+        )}
         <dt>Updates</dt>
         <dd className="about-update">
           {updateText(update)}

@@ -238,6 +238,9 @@ function UsagePrompt(): React.JSX.Element {
         </a>
       </p>
       <div className="dialog-actions">
+        <button className="btn usage-key" data-accel="l" onClick={() => store.registerLicence()}>
+          <Mn>I have a &licence key…</Mn>
+        </button>
         <button ref={first} className="btn btn-primary" data-accel="p" onClick={() => store.chooseUsage('personal')}>
           <Mn>&Personal use</Mn>
         </button>

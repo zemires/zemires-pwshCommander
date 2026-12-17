@@ -3,6 +3,7 @@ import type { Config, SyntaxTheme } from './config'
 import type { MediaKind } from './media'
 import type { UpdateState } from './update'
 import type { AgentEvent, Capabilities } from './agent'
+import type { LicenceInfo } from './licence'
 
 /**
  * What an F3 viewer moved into a window of its own shows: the file (text or media) and the colours its
@@ -142,6 +143,11 @@ export interface PcApi {
   saveLastPaths(paths: LastPaths): void
   /** App and runtime versions for the About dialog. */
   about(): Promise<AppInfo>
+  /** The registered licence key (#56), checked by the app; null when there is none or it is not genuine. */
+  licenceStatus(): Promise<LicenceInfo | null>
+  /** Checks a pasted licence key and keeps it; rejects with the reason when it is not genuine. */
+  licenceRegister(text: string): Promise<LicenceInfo>
+  licenceRemove(): Promise<void>
   /** Open an http(s) link in the default browser. */
   openUrl(url: string): Promise<void>
   /** Open the third-party notices: the app's (THIRD_PARTY_NOTICES.txt) or Chromium's (LICENSES.chromium.html). */

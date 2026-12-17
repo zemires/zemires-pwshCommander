@@ -64,7 +64,7 @@ export function App(): React.JSX.Element {
   const skippedUpdate = useStore((s) => s.config.skippedUpdate)
   // Business use after the evaluation (#57): a discreet chip, nothing more. Read at every render, so a run
   // that spans the last day shows it from the next render on.
-  const unlicensed = useStore((s) => licenceState(s.config, new Date()).kind === 'unlicensed')
+  const unlicensed = useStore((s) => licenceState(s.config, new Date(), s.licence).kind === 'unlicensed')
   const psVersion = useStore((s) => s.psVersion)
   const message = useStore((s) => s.message)
   const jobsOpen = useStore((s) => s.jobsOpen)
@@ -238,7 +238,7 @@ export function App(): React.JSX.Element {
         {unlicensed && (
           <button
             className="topbar-licence"
-            title={`pwshCommander is set to use at work and the ${EVALUATION_DAYS}-day evaluation has ended: use at work needs a business licence. Click for licences and prices; Settings → General changes how you use it.`}
+            title={`pwshCommander is set to use at work and the ${EVALUATION_DAYS}-day evaluation has ended: use at work needs a business licence. Click for licences and prices; register a key with "Register licence key…" (F1), and Settings → General changes how you use it.`}
             tabIndex={-1}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => void window.pc.openUrl(LICENSING_URL)}

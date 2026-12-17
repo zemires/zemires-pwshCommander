@@ -273,7 +273,7 @@ toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown se
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow edit copy copyHere move rename
 mkdir delete deletePermanent pack unpack drivesLeft drivesRight find openInOther swapPanels back forward
 folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd toggleHidden
-toggleTerminal focusNext focusPrev commandPalette settings about jobs quickFilter quickSearch clearFilter contextMenu
+toggleTerminal focusNext focusPrev commandPalette settings about registerLicence jobs quickFilter quickSearch clearFilter contextMenu
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings
 editAgentInstructions viewAgentInstructions clipboardCopy clipboardCut copyPaths toggleView

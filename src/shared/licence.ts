@@ -29,7 +29,25 @@ export function toDate(now: Date): string {
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
 }
 
+/** A registered licence key (#56), as the app checked it (src-tauri/src/licence.rs `LicenceInfo`). */
+export interface LicenceInfo {
+  id: string
+  type: 'business' | 'site'
+  /** The licensee. */
+  name: string
+  seats: number
+  issued: string
+  /** Releases up to this date (YYYY-MM-DD) are covered. */
+  updatesUntil: string
+  /** This build's date, '' for a local build. */
+  buildDate: string
+  /** False when this build is newer than `updatesUntil`: it still runs (honour-based), About says so. */
+  coversBuild: boolean
+}
+
 export type LicenceState =
+  /** A licence key is registered: nothing else matters. */
+  | { kind: 'licensed'; licence: LicenceInfo }
   | { kind: 'unset' }
   | { kind: 'personal' }
   /** At work, within the evaluation: `daysLeft` is 1–30 (the start day counts as the first). */
@@ -38,10 +56,12 @@ export type LicenceState =
   | { kind: 'unlicensed' }
 
 /**
- * Where the user stands on `now`. A business start date that is missing or not a date counts as today (the store
- * saves today's then); one in the future (a clock set back) counts as today too.
+ * Where the user stands on `now`, with the registered licence key if there is one. A business start date that is
+ * missing or not a date counts as today (the store saves today's then); one in the future (a clock set back) counts
+ * as today too.
  */
-export function licenceState(c: { usage: Usage; evaluationStart: string }, now: Date): LicenceState {
+export function licenceState(c: { usage: Usage; evaluationStart: string }, now: Date, licence: LicenceInfo | null = null): LicenceState {
+  if (licence) return { kind: 'licensed', licence }
   if (c.usage === '') return { kind: 'unset' }
   if (c.usage === 'personal') return { kind: 'personal' }
   const today = fromDate(toDate(now))
@@ -60,9 +80,19 @@ export function usagePatch(usage: Usage, c: { evaluationStart: string }, now: Da
   return usage === 'business' && !isDate(c.evaluationStart) ? { usage, evaluationStart: toDate(now) } : { usage }
 }
 
+/** The licence's note on this build, '' when it covers it. */
+export function coverageText(l: LicenceInfo): string {
+  return l.coversBuild ? '' : `This version (${l.buildDate}) is newer than the licence's updates: it keeps working, and a renewal covers it.`
+}
+
 /** The About dialog's line. */
 export function licenceText(s: LicenceState): string {
   switch (s.kind) {
+    case 'licensed': {
+      const l = s.licence
+      const seats = l.type === 'site' ? 'site licence' : `${l.seats} ${l.seats === 1 ? 'seat' : 'seats'}`
+      return `Business licence for ${l.name} (${seats}, updates until ${l.updatesUntil})`
+    }
     case 'unset':
       return 'Not chosen yet (Settings → General)'
     case 'personal':

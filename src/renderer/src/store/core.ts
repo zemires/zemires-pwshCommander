@@ -46,6 +46,7 @@ export class StoreCore {
     keysDef: null,
     plugins: [],
     psColors: null,
+    licence: null,
     dateFormat: null,
     contextMenu: null,
     admin: false,

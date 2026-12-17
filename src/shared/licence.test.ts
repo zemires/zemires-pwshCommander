@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EVALUATION_DAYS, isDate, licenceState, licenceText, parseUsage, toDate, usagePatch } from './licence'
+import { coverageText, EVALUATION_DAYS, isDate, type LicenceInfo, licenceState, licenceText, parseUsage, toDate, usagePatch } from './licence'
 
 const day = (s: string, h = 12): Date => {
   const [y, m, d] = s.split('-').map(Number)
@@ -63,5 +63,33 @@ describe('helpers', () => {
     expect(licenceText({ kind: 'evaluation', daysLeft: 12 })).toBe('Business evaluation: 12 days left')
     expect(licenceText({ kind: 'unlicensed' })).toMatch(/30-day evaluation has ended/)
     expect(licenceText({ kind: 'personal' })).toBe('Personal use (free)')
+  })
+})
+
+describe('licence keys', () => {
+  const licence: LicenceInfo = {
+    id: 'PC-2026-0001',
+    type: 'business',
+    name: 'Example AG',
+    seats: 5,
+    issued: '2026-12-17',
+    updatesUntil: '2027-12-17',
+    buildDate: '',
+    coversBuild: true,
+  }
+
+  it('a registered key wins over usage and the evaluation', () => {
+    for (const usage of ['', 'personal', 'business'] as const) {
+      expect(licenceState({ usage, evaluationStart: '2020-01-01' }, day('2026-12-17'), licence)).toEqual({ kind: 'licensed', licence })
+    }
+    expect(licenceState({ usage: 'business', evaluationStart: '2020-01-01' }, day('2026-12-17'), null).kind).toBe('unlicensed')
+  })
+
+  it('describes the licence and whether it covers this build', () => {
+    expect(licenceText({ kind: 'licensed', licence })).toBe('Business licence for Example AG (5 seats, updates until 2027-12-17)')
+    expect(licenceText({ kind: 'licensed', licence: { ...licence, seats: 1 } })).toMatch(/\(1 seat,/)
+    expect(licenceText({ kind: 'licensed', licence: { ...licence, type: 'site' } })).toMatch(/\(site licence,/)
+    expect(coverageText(licence)).toBe('')
+    expect(coverageText({ ...licence, buildDate: '2028-01-10', coversBuild: false })).toMatch(/^This version \(2028-01-10\) is newer/)
   })
 })
