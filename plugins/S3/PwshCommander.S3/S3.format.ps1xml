@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The table view of S3: items (PwshCommander.S3.Item): Get-ChildItem in the terminal and the panel's format view.
+     One view for every level; a column a kind does not have stays empty. -->
+<Configuration>
+  <ViewDefinitions>
+    <View>
+      <Name>PwshCommander.S3.Item</Name>
+      <ViewSelectedBy>
+        <TypeName>PwshCommander.S3.Item</TypeName>
+      </ViewSelectedBy>
+      <TableControl>
+        <TableHeaders>
+          <TableColumnHeader><Label>Name</Label><Width>30</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Kind</Label><Width>8</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Length</Label><Width>12</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>LastWriteTime</Label><Width>16</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Region</Label><Width>14</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>StorageClass</Label><Width>12</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Credentials</Label><Width>11</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Uri</Label><Alignment>Left</Alignment></TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem><PropertyName>Name</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Kind</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Length</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.LastWriteTime) { $_.LastWriteTime.ToString('g') }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Region</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>StorageClass</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>CredentialKind</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Uri</PropertyName></TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
+    </View>
+  </ViewDefinitions>
+</Configuration>

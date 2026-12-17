@@ -23,5 +23,7 @@ src-tauri/target/
 
 # Azure plugin build output
 resources/plugins/Azure/
+# S3 plugin build output
+resources/plugins/S3/
 plugins/**/bin/
 plugins/**/obj/

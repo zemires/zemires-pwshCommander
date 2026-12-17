@@ -629,6 +629,28 @@ assembly loads into your pwsh) and shows the sign-in message when neither has a 
 `azure-signin` command ("Sign in to Azure…", typed visibly in the terminal), the menu entries "Copy URL" (blob and
 container URLs, never with a query) and "Sign in to Azure…" for Azure panels, and a hotlist entry `Azure`.
 
+Files a copy or move brings from a content store onto disk get a Mark of the Web (`ZoneId=3`, no source URL), as a
+browser download does; the source's time is kept.
+
+#### Shipped: S3
+
+`resources/plugins/S3` (source in `plugins/S3`, built by `pnpm bridge`; design
+`docs/design/specs/2026-12-17-s3-provider-design.md`) is the same kind of plugin for Amazon S3: the `S3:` drive,
+`S3:\<profile>\<bucket>\<prefix…>\<key>`. It loads no AWS SDK: requests are REST with its own Signature Version 4.
+Profiles come from the AWS shared config (`AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, default `~/.aws/config`
+and `~/.aws/credentials`, read only) plus `(environment)` when `AWS_ACCESS_KEY_ID` is set. Credentials, in the CLI's
+order: environment, keys, the `aws login` and IAM Identity Center caches while valid, `credential_process`, roles
+assumed from a `source_profile`; for the rest (expired sessions, MFA roles, web identity) it runs
+`aws configure export-credentials` hidden. Nothing prompts: a missing sign-in fails the listing with the command to
+run (`aws sso login --profile p`, `aws login --profile p`, …) and Ctrl+R. Buckets ListBuckets does not show open by
+path and are kept in `%LOCALAPPDATA%\pwshCommander\s3-buckets.json` (names and regions only). Uploads over 8 MiB are
+multipart (aborted when they fail or are stopped); copies within a profile are done by S3. Its entry script adds
+`s3-signin` ("Sign in to AWS…"), `s3-presign` ("Copy presigned URL…", `Copy-S3PresignedUrl`), `s3-forget-bucket`
+("Forget bucket", `Remove-S3RememberedBucket`), the menu entries "Copy S3 URI" and "Copy URL", and a hotlist entry
+`Amazon S3`. For tests: `PWSHCMD_AWS_TEST_URL`, honoured only on loopback, replaces AWS (S3 in path style at its
+root, STS under `/__sts/`, the SSO portal under `/__sso/`), and `PWSHCMD_S3_BUCKETS_FILE` names another
+remembered-buckets file.
+
 #### Shipped: ShellExtensions
 
 `resources/plugins/ShellExtensions` is a script-only plugin (ApiVersion 1.0, no assemblies): the commands

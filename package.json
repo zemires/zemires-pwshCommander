@@ -11,7 +11,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "bridge": "dotnet build bridge/PwshCommander.Bridge/PwshCommander.Bridge.csproj -c Release -o resources/bridge --nologo -v q && dotnet build plugins/Azure/PwshCommander.Azure/PwshCommander.Azure.csproj -c Release -o resources/plugins/Azure --nologo -v q",
+    "bridge": "dotnet build bridge/PwshCommander.Bridge/PwshCommander.Bridge.csproj -c Release -o resources/bridge --nologo -v q && dotnet build plugins/Azure/PwshCommander.Azure/PwshCommander.Azure.csproj -c Release -o resources/plugins/Azure --nologo -v q && dotnet build plugins/S3/PwshCommander.S3/PwshCommander.S3.csproj -c Release -o resources/plugins/S3 --nologo -v q",
     "dev": "pnpm bridge && tauri dev",
     "build": "pnpm bridge && tauri build",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",

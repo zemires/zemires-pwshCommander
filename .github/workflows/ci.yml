@@ -82,6 +82,9 @@ jobs:
       # The Azure plugin builds against the bridge; its unit tests need no Azure access.
       - name: Azure plugin tests
         run: dotnet test plugins/Azure/PwshCommander.Azure.Tests -c Release
+      # The S3 plugin's unit tests run against an in-memory S3; no AWS access.
+      - name: S3 plugin tests
+        run: dotnet test plugins/S3/PwshCommander.S3.Tests -c Release
 
       # Real pwsh under ConPTY with the built bridge (the runner has PowerShell 7). The suite takes 2–4 minutes.
       # A hang can block Node itself, past vitest's test timeouts: the step limit ends it early, and the verbose
