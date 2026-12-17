@@ -21,7 +21,7 @@ Two panels on top, a live `pwsh` terminal below. Every click and every key in th
 
 And because the panels are driven by PowerShell, they browse anything PowerShell can: your disks, zip archives, network shares, but also the registry (`HKCU:`), certificates (`Cert:`), environment variables (`Env:`) and every other PowerShell drive.
 
-Need a hand? Open the **built-in AI agent**. It sees your panels, your selection and your terminal, explains the error you just hit, finds files, and writes PowerShell for you, which runs only after you have read and approved it. Bring your own model: OpenAI, Azure OpenAI, GitHub Models, Anthropic, Ollama or any OpenAI-compatible endpoint.
+Need a hand? Open the **built-in AI agent**. It sees your panels, your selection and your terminal, explains the error you just hit, finds files, and writes PowerShell for you, which runs only after you have read and approved it. Bring your own model: OpenAI, Azure OpenAI, Anthropic, Ollama or any OpenAI-compatible endpoint.
 
 ### Why pwshCommander?
 
@@ -75,7 +75,7 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 - **You approve every change**: copy, move, rename, delete and scripts are shown as a card with the exact PowerShell command, checked by the parser (and PSScriptAnalyzer when installed) and tagged with risk hints. Run it, edit it, run it as a job, or dismiss it.
 - **A growing script library**: useful scripts are saved as `.ps1` files with a description, and the agent reuses them later.
 - **Prompts on keys, menus and toolbar**: `Set-PcKey F12 -Prompt 'Summarize the selected files'` puts your favourite questions one key away.
-- **Bring your own model**: OpenAI, Azure OpenAI, GitHub Models (sign in with GitHub), Anthropic, Ollama, or any OpenAI-compatible endpoint. Keys are encrypted with Windows DPAPI and never reach the UI.
+- **Bring your own model**: OpenAI, Azure OpenAI, Anthropic, Ollama, or any OpenAI-compatible endpoint. Keys are encrypted with Windows DPAPI and never reach the UI.
 
 ### View, find and archive
 

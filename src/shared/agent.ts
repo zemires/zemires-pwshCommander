@@ -3,10 +3,9 @@
 
 import { isLoopback } from './update'
 
-export type ProviderKind = 'githubModels' | 'anthropic' | 'openai' | 'azure' | 'ollama' | 'openaiCompatible'
+export type ProviderKind = 'anthropic' | 'openai' | 'azure' | 'ollama' | 'openaiCompatible'
 
 export const PROVIDER_DEFAULTS: Record<ProviderKind, { name: string; baseUrl: string; needsKey: boolean }> = {
-  githubModels: { name: 'GitHub Models', baseUrl: 'https://models.github.ai/inference', needsKey: true },
   anthropic: { name: 'Claude', baseUrl: 'https://api.anthropic.com', needsKey: true },
   openai: { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', needsKey: true },
   azure: { name: 'Azure AI Foundry', baseUrl: '', needsKey: true },

@@ -51,10 +51,6 @@ export const IPC = {
   openAgentInstructions: 'agent:openInstructions',
   agentInstructionsPath: 'agent:instructionsPath',
   agentSetCaps: 'agent:setCaps',
-  agentGithubStart: 'agent:githubStart',
-  agentGithubWait: 'agent:githubWait',
-  agentGithubCancel: 'agent:githubCancel',
-  agentGithubLogins: 'agent:githubLogins',
   agentScriptSave: 'agent:scriptSave',
   agentScriptInfo: 'agent:scriptInfo',
   openAgentScripts: 'agent:openScripts',
@@ -272,13 +268,6 @@ export interface PcApi {
   agentInstructionsPath(): Promise<string>
   /** What pwshCommander offers (its cmdlets, keys.ps1 commands, UI actions), for the agent's system prompt. */
   agentSetCaps(caps: Capabilities): void
-  /** GitHub sign-in (device flow) for a GitHub Models provider: the code to enter on GitHub, copied to the clipboard. */
-  agentGithubStart(providerId: string): Promise<{ userCode: string; verificationUri: string; expiresIn: number }>
-  /** Resolves with the account's login once its token is stored as the provider's key. */
-  agentGithubWait(providerId: string): Promise<string>
-  agentGithubCancel(): void
-  /** The login of each provider signed in with GitHub. */
-  agentGithubLogins(): Promise<Record<string, string>>
   /** Saves a script into the agent's library (<name>.ps1 plus its scripts.md entry); resolves with its full path. */
   agentScriptSave(name: string, description: string, script: string): Promise<string>
   /** A library script: its full path, whether it exists and its text. */

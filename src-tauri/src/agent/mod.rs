@@ -1,8 +1,7 @@
 //! The agent's Rust side (src/main/index.ts "Agent"). The conversation, providers and system prompt run in the
 //! page with Electron's own TypeScript (platform/agent.ts); here are only what must not be in the page or
-//! needs the disk: keys (secrets.rs), HTTP with the key put in (http.rs), the GitHub sign-in (github.rs), the
-//! script library (scripts.rs) and the instruction files.
-pub mod github;
+//! needs the disk: keys (secrets.rs), HTTP with the key put in (http.rs), the script library (scripts.rs) and
+//! the instruction files.
 pub mod http;
 pub mod scripts;
 pub mod secrets;
@@ -14,7 +13,6 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::files::{Files, write_atomic};
 use crate::sessions::plain_path;
-use github::login_key;
 use scripts::{ScriptLibrary, scripts_dir, utc_date, valid_script_name};
 use secrets::Secrets;
 
@@ -103,7 +101,7 @@ pub fn open_agent_instructions(app: AppHandle, files: State<'_, Files>) -> Resul
         .map_err(err)
 }
 
-/// Stores a key ("" deletes it). A key stored or removed by hand replaces a GitHub sign-in.
+/// Stores a key ("" deletes it).
 #[tauri::command]
 pub fn agent_set_secret(
     secrets: State<'_, Secrets>,
@@ -112,8 +110,7 @@ pub fn agent_set_secret(
 ) -> Result<(), String> {
     bounded(&key, MAX_SECRET, "Secret")?;
     bounded(&id, 200, "Provider id")?;
-    secrets.set(&id, &key)?;
-    secrets.set(&login_key(&id), "")
+    secrets.set(&id, &key)
 }
 
 /// Whether a key is stored, for each provider in config.json.

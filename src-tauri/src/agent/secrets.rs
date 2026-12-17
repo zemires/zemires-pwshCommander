@@ -149,6 +149,23 @@ impl Secrets {
     pub fn ids(&self) -> Vec<String> {
         self.read().keys().cloned().collect()
     }
+
+    /// Removes the tokens of the GitHub sign-in that GitHub Models used (retired by GitHub, removed from the
+    /// app): a provider signed in that way has its login stored as `<id>#github-login` next to the token.
+    /// Returns the provider ids it removed. As Electron's SecretStore.dropGithubSignIns.
+    pub fn drop_github_sign_ins(&self) -> Result<Vec<String>, String> {
+        const GITHUB_LOGIN: &str = "#github-login";
+        let ids = self.ids();
+        let signed_in: Vec<String> =
+            ids.iter().filter_map(|k| k.strip_suffix(GITHUB_LOGIN)).map(str::to_string).collect();
+        for id in &signed_in {
+            if ids.contains(id) {
+                self.set(id, "")?;
+            }
+            self.set(&format!("{id}{GITHUB_LOGIN}"), "")?;
+        }
+        Ok(signed_in)
+    }
 }
 
 mod dpapi {
@@ -223,6 +240,20 @@ mod tests {
         assert!(key.starts_with(b"DPAPI"));
         s.set("p", "").unwrap();
         assert!(!again.has("p"));
+    }
+
+    #[test]
+    fn drops_the_retired_github_sign_ins_only() {
+        let d = temp_dir("github");
+        let s = Secrets::new(d.clone());
+        s.set("gh", "ghu_token").unwrap();
+        s.set("gh#github-login", "octocat").unwrap();
+        s.set("claude", "sk-ant").unwrap();
+        // A login whose token was already removed by hand.
+        s.set("old#github-login", "octocat").unwrap();
+        assert_eq!(s.drop_github_sign_ins().unwrap(), vec!["gh".to_string(), "old".to_string()]);
+        assert_eq!(s.ids(), vec!["claude".to_string()]);
+        assert!(s.drop_github_sign_ins().unwrap().is_empty());
     }
 
     #[test]

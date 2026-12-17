@@ -1141,8 +1141,6 @@ select.input[multiple] { appearance: auto; }
 .agent-provider-add { display: flex; gap: var(--sp-2); }
 .agent-provider-add select { flex: 1; min-width: 0; }
 .agent-key-buttons { display: flex; gap: var(--sp-1); }
-.agent-github { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.agent-github-code { font-family: var(--font-mono); font-size: 1.1em; letter-spacing: 0.08em; color: var(--accent); user-select: all; }
 .agent-test { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .agent-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
 .plugin-row { display: flex; flex-direction: column; gap: 2px; }

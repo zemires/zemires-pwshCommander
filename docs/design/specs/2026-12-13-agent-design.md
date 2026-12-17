@@ -140,6 +140,8 @@ Changing (confirmation card → typed via the `run` op in the active session):
 
 ## Phase 5: GitHub sign-in (revised 2026-12-13)
 
+> **Removed (2026-12-17).** GitHub retired GitHub Models on 30 July 2026 (catalog, inference API and BYOK); the provider and this sign-in are gone from the app, and the tokens it stored are removed at start. A GitHub Copilot provider through the Copilot SDK, now generally available with Rust and TypeScript libraries, is issue #125.
+
 GitHub offers no public Copilot chat API for third-party apps: its endpoint takes tokens of recognized apps only, through an undocumented token exchange. The owner chose to **not** build on it. Phase 5 makes GitHub Models (official, OpenAI-compatible, already a provider kind since phase 1) usable without pasting a token.
 
 - **Approaches considered:** sign-in for GitHub Models (chosen: official API, small); the Copilot SDK (official, but it drives the separately installed Copilot CLI with its own agent loop, so cards and tools would have to be fitted into it); the unofficial Copilot endpoint (Copilot's models, but can break or be refused at any time).

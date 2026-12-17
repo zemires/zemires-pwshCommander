@@ -1,5 +1,5 @@
-// Chat Completions (OpenAI's wire format): OpenAI, Azure AI Foundry / Azure OpenAI, Ollama (/v1), GitHub
-// Models and any OpenAI-compatible endpoint.
+// Chat Completions (OpenAI's wire format): OpenAI, Azure AI Foundry / Azure OpenAI, Ollama (/v1) and any
+// OpenAI-compatible endpoint.
 
 import { checkEndpoint, type AgentProvider, type ChatMessage, type StreamPart, type ToolCall } from '../../../shared/agent'
 import { sseEvents } from '../sse'
@@ -15,23 +15,15 @@ function headers(p: AgentProvider, key: string | undefined): Record<string, stri
     if (p.kind === 'azure') h['api-key'] = key
     else h.authorization = `Bearer ${key}`
   }
-  if (p.kind === 'githubModels') {
-    h.accept = 'application/vnd.github+json'
-    h['x-github-api-version'] = '2022-11-28'
-  }
+
   return h
 }
 
-/**
- * A JSON answer, or an error that says what came instead. GitHub retired GitHub Models on 2026-07-30: its
- * catalog now answers 200 with the text "OK", so that provider gets a message saying so.
- */
-export function parseJson(p: AgentProvider, url: string, text: string): unknown {
+/** A JSON answer, or an error that says what came instead (a retired API may answer 200 with plain text). */
+export function parseJson(url: string, text: string): unknown {
   try {
     return JSON.parse(text)
   } catch {
-    if (p.kind === 'githubModels')
-      throw new Error('GitHub Models was retired by GitHub on 30 July 2026 and no longer answers. Use another provider (Azure AI Foundry, OpenAI, Anthropic, Ollama).')
     const shown = text.trim().replace(/\s+/g, ' ').slice(0, 80)
     throw new Error(`${url} did not answer with JSON${shown ? `: "${shown}"` : ' (empty answer)'}`)
   }
@@ -125,7 +117,7 @@ export function openAiProvider(p: AgentProvider, key: string | undefined, fetchI
     delete h['content-type']
     const res = await fetchImpl(url, { headers: h, signal, redirect: 'error' })
     await checkResponse(res, key)
-    return parseJson(p, url, await res.text())
+    return parseJson(url, await res.text())
   }
 
   async function models(signal: AbortSignal): Promise<string[]> {
@@ -135,10 +127,8 @@ export function openAiProvider(p: AgentProvider, key: string | undefined, fetchI
     else if (p.kind === 'ollama') {
       const v = (await getJson(`${base.origin}/api/tags`, signal)) as { models?: { name?: string }[] }
       ids = (v.models ?? []).map((m) => m.name ?? '')
-    } else if (p.kind === 'githubModels') {
-      const v = (await getJson(`${base.origin}/catalog/models`, signal)) as { id?: string }[]
-      ids = (Array.isArray(v) ? v : []).map((m) => m.id ?? '')
     } else {
+
       const v = (await getJson(`${trimSlash(base.href)}/models`, signal)) as { data?: { id?: string }[] }
       ids = (v.data ?? []).map((m) => m.id ?? '')
     }

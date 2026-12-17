@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AGENT_LIMITS, checkEndpoint, PROVIDER_DEFAULTS, type AgentConfig, type AgentProvider, type ProviderKind } from '@shared/agent'
 import { ipcError, newProviderId } from './lib/agent'
 import { Mn } from './Accel'
@@ -45,24 +45,10 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
   const [models, setModels] = useState<Record<string, string[]>>({})
   const [tempText, setTempText] = useState(value.temperature === null ? '' : String(value.temperature))
 
-  const [logins, setLogins] = useState<Record<string, string>>({})
-  // A GitHub sign-in waiting for the user to enter the code on GitHub.
-  const [gh, setGh] = useState<{ id: string; code: string; uri: string } | null>(null)
-  const ghRunning = useRef(false)
-
   const refreshKeys = (): void => {
     void window.pc.agentSecretStatus().then(setKeys).catch(() => undefined)
-    void window.pc.agentGithubLogins().then(setLogins).catch(() => undefined)
   }
   useEffect(refreshKeys, [])
-  // Leaving Settings ends a sign-in still waiting for GitHub.
-  useEffect(
-    () => () => {
-      if (ghRunning.current) window.pc.agentGithubCancel()
-    },
-    [],
-  )
-
   const p = value.providers.find((x) => x.id === selected)
   const set = (patch: Partial<AgentConfig>): void => onChange({ ...value, ...patch })
   const setProvider = (patch: Partial<AgentProvider>): void => {
@@ -100,29 +86,6 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
     refreshKeys()
   }
 
-  const signIn = async (): Promise<void> => {
-    if (!p) return
-    const id = p.id
-    setTest(null)
-    ghRunning.current = true
-    try {
-      const c = await window.pc.agentGithubStart(id)
-      setGh({ id, code: c.userCode, uri: c.verificationUri })
-      void window.pc.openUrl(c.verificationUri)
-      const login = await window.pc.agentGithubWait(id)
-      onKeyStored(id)
-      setTest({ id, ok: true, text: `Signed in as ${login}: its token is stored as the key (encrypted).` })
-    } catch (e) {
-      setTest({ id, ok: false, text: ipcError(e) })
-    } finally {
-      ghRunning.current = false
-      setGh((g) => (g?.id === id ? null : g))
-      refreshKeys()
-    }
-  }
-
-  const cancelSignIn = (): void => window.pc.agentGithubCancel()
-
   const runTest = async (): Promise<void> => {
     if (!p) return
     setTest({ id: p.id, ok: true, text: 'Testing…' })
@@ -143,7 +106,6 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
 
   return (
     <>
-
       <fieldset className="settings-group">
         <legend>Providers</legend>
         <div className="agent-providers">
@@ -162,7 +124,7 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
             {value.providers.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.name} — {PROVIDER_DEFAULTS[x.kind].name}
-                {logins[x.id] ? ` · ${logins[x.id]}` : keys[x.id] ? ' · key stored' : PROVIDER_DEFAULTS[x.kind].needsKey ? ' · no key' : ''}
+                {keys[x.id] ? ' · key stored' : PROVIDER_DEFAULTS[x.kind].needsKey ? ' · no key' : ''}
                 {x.id === value.provider ? ' · in use' : ''}
               </option>
             ))}
@@ -183,7 +145,7 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
             </button>
           </div>
         </div>
-        {value.providers.length === 0 && <p className="settings-hint">Add a provider: OpenAI, Claude, Azure AI Foundry, GitHub Models, Ollama or any OpenAI-compatible server.</p>}
+        {value.providers.length === 0 && <p className="settings-hint">Add a provider: OpenAI, Claude, Azure AI Foundry, Ollama or any OpenAI-compatible server.</p>}
 
         {p && (
           <>
@@ -221,41 +183,6 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
                   />
                 </label>
               </>
-            )}
-            {p.kind === 'githubModels' && (
-              <div className="settings-row">
-                <span>GitHub</span>
-                {gh?.id === p.id ? (
-                  <span className="agent-github">
-                    <code className="agent-github-code" title="Copied to the clipboard">
-                      {gh.code}
-                    </code>
-                    <span className="settings-hint">copied: enter it on GitHub</span>
-                    <button type="button" className="btn" onClick={() => void window.pc.openUrl(gh.uri)}>
-                      Open GitHub
-                    </button>
-                    <button type="button" className="btn btn-ghost" onClick={cancelSignIn}>
-                      Cancel
-                    </button>
-                  </span>
-                ) : logins[p.id] ? (
-                  <span className="agent-github">
-                    <span>
-                      Signed in as <b>{logins[p.id]}</b>
-                    </span>
-                    <button type="button" className="btn btn-ghost" onClick={() => void storeKey('')}>
-                      Sign out
-                    </button>
-                  </span>
-                ) : (
-                  <span className="agent-github">
-                    <button type="button" className="btn" data-accel="g" disabled={gh !== null} onClick={() => void signIn()}>
-                      <Mn>Sign in with &GitHub</Mn>
-                    </button>
-                    <span className="settings-hint">or store a token with the "Models: read" permission below</span>
-                  </span>
-                )}
-              </div>
             )}
             <label className="settings-row" title="Stored encrypted with Windows (DPAPI), never in config.json. It cannot be read back here.">
               <Mn>API &key</Mn>

@@ -1,7 +1,6 @@
 // The agent in the Tauri build. The conversation runs in the page with Electron main's own AgentService
 // (loop, providers, SSE, system prompt). Rust holds what the page must not: the keys, which it puts into
-// requests itself (a header carries secretToken(id) instead), the HTTP calls, the GitHub sign-in and the
-// agent's files (src-tauri/src/agent).
+// requests itself (a header carries secretToken(id) instead), the HTTP calls and the agent's files (src-tauri/src/agent).
 import { AgentService } from '../../../main/agent/service'
 import type { AgentEvent, Capabilities } from '@shared/agent'
 import { AGENT_TOOLS } from '@shared/agentTools'
@@ -107,10 +106,6 @@ type AgentApi = Pick<
   | 'openAgentInstructions'
   | 'agentInstructionsPath'
   | 'agentSetCaps'
-  | 'agentGithubStart'
-  | 'agentGithubWait'
-  | 'agentGithubCancel'
-  | 'agentGithubLogins'
   | 'agentScriptSave'
   | 'agentScriptInfo'
   | 'openAgentScripts'
@@ -154,10 +149,6 @@ export function createTauriAgent(t: Transport, fetchImpl: typeof fetch = tauriFe
     agentSetCaps: (c) => {
       caps = c
     },
-    agentGithubStart: (id) => call('agent_github_start', { id }),
-    agentGithubWait: (id) => call('agent_github_wait', { id }),
-    agentGithubCancel: () => void call('agent_github_cancel').catch(() => undefined),
-    agentGithubLogins: () => call('agent_github_logins'),
     agentScriptSave: (name, description, script) => call('agent_script_save', { name, description, script }),
     agentScriptInfo: (name) => call('agent_script_info', { name }),
     openAgentScripts: () => call('open_agent_scripts'),

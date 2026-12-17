@@ -283,13 +283,13 @@ Each terminal starts with one line from `init.ps1` (source: `bridge/PwshCommande
 
 ## Agent
 
-Design: `docs/design/specs/2026-12-13-agent-design.md` (phases 1–5; phase 5 is GitHub sign-in for GitHub Models: GitHub offers no public Copilot chat API, so there is no Copilot provider).
+Design: `docs/design/specs/2026-12-13-agent-design.md` (phases 1–5). Phase 5, the GitHub sign-in for GitHub Models, is removed: GitHub retired GitHub Models on 30 July 2026. A GitHub Copilot provider through the Copilot SDK is issue #125.
 
 - **Main** (`src/main/agent/`) owns the network and the keys.
   - `service.ts` (`AgentService`) runs one conversation, `loop.ts` (`AgentChat`): steps, cancel, reset (a generation counter, so an unwinding run never writes into a new conversation), trimming.
-  - Providers: `providers/openai.ts` (OpenAI, Azure, GitHub Models, Ollama, OpenAI-compatible) and `providers/anthropic.ts`, over SSE (`sse.ts`), with `redirect: 'error'`. Endpoints must be https, or http on loopback (`checkEndpoint`).
+  - Providers: `providers/openai.ts` (OpenAI, Azure, Ollama, OpenAI-compatible; a model list that is not JSON fails with what came instead, `parseJson`) and `providers/anthropic.ts`, over SSE (`sse.ts`), with `redirect: 'error'`. Endpoints must be https, or http on loopback (`checkEndpoint`).
   - Keys: `secrets.ts` → `%APPDATA%\pwshCommander\secrets.json`, encrypted with `safeStorage` (DPAPI). The renderer can only set (`agentSetSecret`, '' deletes; it also drops a GitHub login) and ask which exist (`agentSecretStatus`).
-  - GitHub sign-in (`github.ts`, `GithubSignIn`): the OAuth device flow with the public client ID `GITHUB_CLIENT_ID` (a GitHub App with Device Flow and account permission "Models: read", token expiration off). `agentGithubStart(id)` asks for a device code, copies the user code to the clipboard and returns it with the verification page (only on github.com); `agentGithubWait(id)` resolves with the login once the token is stored as that provider's key and the login under `loginKey(id)`; `agentGithubCancel`; `agentGithubLogins`. One sign-in at a time; a cancelled one stores nothing. Tests: `PWSHCMD_GITHUB_URL` (loopback only) replaces github.com and api.github.com, `PWSHCMD_GITHUB_CLIENT_ID` the ID. Without a client ID the button says to store a token.
+  - GitHub Models is gone (retired by GitHub): config.json entries of that kind are dropped by `parseAgentConfig` (unknown kinds), and at start both builds remove the tokens its sign-in stored (`SecretStore.dropGithubSignIns`, `Secrets::drop_github_sign_ins`: every `<id>#github-login` and the `<id>` key next to it).
   - `service.ts`, `loop.ts`, `providers/`, `sse.ts` and `systemPrompt.ts` have no Node imports: the Tauri prototype (`src-tauri`, branch of PR #120) runs them in the page through `platform/agent.ts`, with keys, HTTP and files in Rust. Keep them that way; file and key access stay behind `AgentService`'s options.
   - System prompt (`prompt.ts`, built by `systemPrompt.ts`): the shipped `resources/agent/instructions.md` (extra resource `agent`), then "Available commands" (the `Capabilities` the renderer sent with `agentSetCaps`), then the user's `%APPDATA%\pwshCommander\agent.md`, then the turn's state text from the renderer (`lib/agent.ts` `agentContext`).
   - Tools: main offers `AGENT_TOOLS` (`src/shared/agentTools.ts`: `READ_TOOLS`, `PANEL_TOOLS`, `CHANGE_TOOLS`), one call at a time; each goes out as `{t:'tool'}` and waits for `agentToolResult`.
@@ -329,7 +329,7 @@ Design: `docs/design/specs/2026-12-13-agent-design.md` (phases 1–5; phase 5 is
   - `toggleAgent` (Ctrl+Shift+A, in `IN_TERMINAL` too): open at the last dock, focus, or close.
   - `agentExplainError` (Ctrl+Shift+E), `agentDockRight`, `agentDockBottom`, `agentNewChat`, `agentSettings`, `editAgentInstructions`, `viewAgentInstructions`.
 - **Settings** has General and Agent tabs (Ctrl+Tab; `store.settingsTab`). The Agent tab is `SettingsAgent.tsx`:
-  - providers: add, remove, name, base URL, Azure deployment/api-version; on GitHub Models "Sign in with GitHub" (the code, Open GitHub, Cancel; then "Signed in as <login>" and Sign out; leaving Settings cancels it)
+  - providers: add, remove, name, base URL, Azure deployment/api-version
   - write-only key field
   - Test: saves the providers first, because main tests the saved config. Cancel restores them.
   - provider in use, model (datalist from the test), max steps, temperature, the error hint, and the instructions buttons

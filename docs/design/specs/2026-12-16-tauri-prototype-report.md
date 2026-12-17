@@ -209,7 +209,7 @@ Ported, with one implementation for both builds instead of a Rust copy. The conv
 
 - **Keys** (`secrets.rs`): `secrets.json` in Electron's own safeStorage format (`v10`, AES-256-GCM, the key in `Local State` under DPAPI), so both builds read each other's keys. Checked: the Rust store decrypts the key Electron saved.
 - **HTTP** (`http.rs`, reqwest with Windows' SChannel): the page sends `{{pc-secret:<id>}}` in place of a key. Rust puts the key in only for a request to that provider's configured origin (https, or http on loopback), refuses redirects, and masks the key as `***` in everything it sends back, line by line, so a key split across reads is masked too.
-- **GitHub sign-in** (`github.rs`): the device flow; the token goes straight into `secrets.json`.
+- **GitHub sign-in** (`github.rs`): the device flow; the token went straight into `secrets.json`. Removed on 2026-12-17 with GitHub Models, which GitHub retired (issue #125 for a Copilot provider).
 - **Files**: the shipped and user instructions, `agent.md`, the script library (`scripts.rs`, the same `scripts.md` format).
 
 Checked in the release build against a local fake OpenAI server: the real key arrived in the header and the placeholder never left the app; a key echoed in an error body shows as `***`; the pane (Ctrl+Shift+A) streamed a reply with Markdown and token counts. With the user's real Claude key, stored by Electron, the connection test listed the models. Tool calls go through the store unchanged (unit test with an immediate tool result). Checked by hand afterwards: chats with the real provider work in the Tauri build.

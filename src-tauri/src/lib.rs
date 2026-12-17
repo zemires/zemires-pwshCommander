@@ -22,7 +22,6 @@ pub fn run() {
         .manage(updater::AppUpdater::default())
         .manage(agent::secrets::Secrets::new(files::Files::from_env().dir))
         .manage(agent::http::AgentHttp::default())
-        .manage(agent::github::GithubSignIn::default())
         // Used from Rust commands only (shell.rs): the page has no permissions for them.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -31,6 +30,10 @@ pub fn run() {
         .setup(|app| {
             // Temp folders of earlier drops, older than a day.
             std::thread::spawn(|| drop_files::DropFiles::from_env().sweep());
+            // GitHub retired GitHub Models, and its provider and sign-in are gone: drop the GitHub tokens it stored.
+            if let Err(e) = app.state::<agent::secrets::Secrets>().drop_github_sign_ins() {
+                eprintln!("secrets: could not remove the GitHub sign-in tokens: {e}");
+            }
             updater::AppUpdater::start(app.handle());
             if let Some(w) = app.get_webview_window("main") {
                 w.with_webview(|wv| {
@@ -96,10 +99,6 @@ pub fn run() {
             agent::open_agent_script_index,
             agent::http::agent_http,
             agent::http::agent_http_abort,
-            agent::github::agent_github_start,
-            agent::github::agent_github_wait,
-            agent::github::agent_github_cancel,
-            agent::github::agent_github_logins,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Tauri application")
