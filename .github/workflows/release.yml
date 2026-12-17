@@ -151,7 +151,7 @@ jobs:
           allow-no-subscriptions: true
 
       # The version and the signing settings come in as a config overlay, so tauri.conf.json stays as local
-      # builds need it (unsigned, version 0.0.0). createUpdaterArtifacts writes <installer>.sig with the key.
+      # builds need it (unsigned, version 0.0.0-dev). createUpdaterArtifacts writes <installer>.sig with the key.
       - name: Build and sign installer
         env:
           VERSION: ${{ steps.version.outputs.version }}
