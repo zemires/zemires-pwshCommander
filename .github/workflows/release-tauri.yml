@@ -70,8 +70,12 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # The Rust crate's build script checks the bundled resources (tauri.conf.json bundle.resources), so the
+      # bridge and the shipped plugins must exist before `cargo test` (tauri:build would build them later).
       - name: Typecheck, lint, unit tests, Rust tests
         run: |
+          pnpm bridge
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm typecheck
           pnpm lint
           pnpm test
