@@ -16,3 +16,10 @@ Invoke-TrustedSigning `
   -FileDigest SHA256 `
   -TimestampRfc3161 'http://timestamp.acs.microsoft.com' `
   -TimestampDigest SHA256
+# Tauri restores the app exe in target/release after bundling, so a check there sees it unsigned: check each
+# file here, right after signing, and stop the build on a bad one.
+$sig = Get-AuthenticodeSignature -LiteralPath $File
+if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(^|, )CN=zemires GmbH(,|$)' -or -not $sig.TimeStamperCertificate) {
+  throw "$File is not signed by zemires GmbH with a timestamp: $($sig.Status) $($sig.StatusMessage)"
+}
+"verified: $(Split-Path -Leaf $File) · $($sig.Status) · $($sig.SignerCertificate.Subject)"
