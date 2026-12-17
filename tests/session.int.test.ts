@@ -2835,9 +2835,12 @@ describe('plugins', () => {
         const ev = waitFor(s, 'dialog')
         await s.request('run', { kind: 'silent', script: `Show-ProcessPriorityDialog 'Proc:\\pwsh (${child})'` })
         const d = await ev
-        expect(d.fields).toEqual([expect.objectContaining({ name: 'Priority', type: 'choice', default: 'Normal' })])
-        expect((await s.request('dialogOk', { dialog: d.id, values: { Priority: 'BelowNormal' } }))?.success).toBe(true)
-        expect(await evaluate(`(Get-Process -Id ${child}).PriorityClass`)).toBe('BelowNormal')
+        // The default is the process's priority now: a child inherits ours (CI runners run below normal).
+        const now = await evaluate(`(Get-Process -Id ${child}).PriorityClass`)
+        expect(d.fields).toEqual([expect.objectContaining({ name: 'Priority', type: 'choice', default: now })])
+        const want = now === 'Idle' ? 'BelowNormal' : 'Idle'
+        expect((await s.request('dialogOk', { dialog: d.id, values: { Priority: want } }))?.success).toBe(true)
+        expect(await evaluate(`(Get-Process -Id ${child}).PriorityClass`)).toBe(want)
 
         const exe = await evaluate(`(Get-PcProcess -Id ${child}).Path`)
         s.setSelection(
