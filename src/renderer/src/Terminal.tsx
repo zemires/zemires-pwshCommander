@@ -5,7 +5,7 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { store } from './store'
 import { useStore } from './useStore'
-import { chord, keyHints, TERMINAL_KEYS } from './lib/keys'
+import { chord, keyHints, terminalKeyAction } from './lib/keys'
 import { fontStack } from './lib/layout'
 import { tabTitle } from './lib/sessions'
 import { dropText } from './lib/terminalDrop'
@@ -43,9 +43,6 @@ function fontOptions(family: string, fontSize: number, lineHeight: number): Font
 async function loadFont(o: FontOptions): Promise<void> {
   await document.fonts.load(`${o.fontWeight === 300 ? 300 : 400} ${o.fontSize}px ${o.fontFamily}`).catch(() => undefined)
 }
-
-/** Actions whose keys.ps1 keys are taken from the terminal as well as from the panels. */
-const IN_TERMINAL = new Set(['toggleTerminal', 'toggleAgent', 'agentExplainError', 'newSession', 'closeSession', 'nextSession', 'prevSession'])
 
 const noFocus =(e: React.MouseEvent): void => e.preventDefault()
 
@@ -210,6 +207,9 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
     idRef.current = id
   }, [id])
   const focus = useStore((s) => s.focus)
+  // A dialog, menu, jobs dropdown or list popup takes the keyboard while it is open; the focus state stays
+  // 'terminal' (a key from the terminal opened it), so the terminal takes the keyboard back when it closes.
+  const overlay = useStore((s) => s.dialog !== null || s.jobsOpen || s.contextMenu !== null || s.list !== null)
   const fontFamily = useStore((s) => s.config.terminalFontFamily)
   const fontSize = useStore((s) => s.config.terminalFontSize)
   const lineHeight = useStore((s) => s.config.terminalLineHeight)
@@ -283,11 +283,16 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
       term.attachCustomKeyEventHandler((ev) => {
         if (ev.type !== 'keydown') return true
         const c = chord(ev)
-        // Keys bound to these actions in keys.ps1 work in the terminal too (they win over PSReadLine).
-        const bound = store.keymap.get(c)
-        const action = TERMINAL_KEYS[c] ?? (bound && IN_TERMINAL.has(bound) ? bound : undefined)
+        // App keys, session/agent keys and keys.ps1's -InTerminal keys win over PSReadLine.
+        const action = terminalKeyAction(c, store.keymap, store.terminalKeys)
         if (action) {
           ev.preventDefault()
+          // Ctrl+Shift+C over a terminal selection copies that, as in Windows Terminal; else the panel's paths.
+          if (action === 'copyPaths' && term.hasSelection()) {
+            void navigator.clipboard.writeText(term.getSelection())
+            term.clearSelection()
+            return false
+          }
           store.dispatch(action)
           return false
         }
@@ -454,9 +459,9 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
   useEffect(() => {
     const t = termRef.current
     if (!t) return
-    if (active && focus === 'terminal') t.focus()
-    else t.blur()
-  }, [focus, active])
+    if (active && focus === 'terminal' && !overlay) t.focus()
+    else if (!overlay) t.blur()
+  }, [focus, active, overlay])
 
   return <div ref={host} className={`terminal-xterm${active ? '' : ' is-hidden'}`} />
 }

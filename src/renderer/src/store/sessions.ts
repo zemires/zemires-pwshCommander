@@ -4,7 +4,7 @@ import { shouldAskUpdate, updateText, type UpdateState } from '@shared/update'
 import { startDock } from '../lib/agent'
 import { samePath, setDateFormat } from '../lib/entries'
 import { isJobActive } from '../lib/jobs'
-import { defaultKeymap, keymapFromDef, problemsFlash } from '../lib/keys'
+import { defaultBaseKeymap, keymapFromDef, problemsFlash } from '../lib/keys'
 import * as ps from '../lib/ps'
 import { toolbarIconError } from '../lib/toolbar'
 import { keysReloaded, mirrored, newSessionInfo, other, type SessionInfo } from './types'
@@ -242,7 +242,7 @@ export function onKeys(this: Store, def: PcKeysDef): void {
     // A reload of a broken file (syntax error): keep the keys that work until it is fixed.
     errors.push('no keys defined, keeping the previous ones')
   } else {
-    this.baseKeymap = { map: defaultKeymap(), scripts: [], titles: new Map(), scoped: [], errors: [] }
+    this.baseKeymap = defaultBaseKeymap()
     this.keyScripts = []
     this.set({ keysDef: def })
     errors.push('no keys defined, using the built-in ones')

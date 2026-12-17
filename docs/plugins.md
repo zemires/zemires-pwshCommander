@@ -195,7 +195,7 @@ The second argument of `Set-PcKey`, `Add-PcMenuItem` and `Add-PcToolbarItem` say
 #### Functions
 
 ```
-Set-PcKey [-Chord] <string> [[-Do] <action|command|scriptblock>] [-Prompt <string>] [-Edit] [-Title <string>] [-Silent] [-Terminal] [-Provider <string[]>] [-Path <string[]>]
+Set-PcKey [-Chord] <string> [[-Do] <action|command|scriptblock>] [-Prompt <string>] [-Edit] [-Title <string>] [-Silent] [-Terminal] [-InTerminal] [-Provider <string[]>] [-Path <string[]>]
 Remove-PcKey [-Chord] <string[]> [-Provider <string[]>] [-Path <string[]>]
 Add-PcCommand [-Name] <string> [-Script] <scriptblock> [-Title <string>] [-Silent] [-Terminal] [-Provider <string[]>] [-Path <string[]>]
 Add-PcPrompt [-Name] <string> [-Prompt] <string> [-Title <string>] [-Edit] [-Provider <string[]>] [-Path <string[]>]
@@ -213,6 +213,14 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist]
 - **Chords** are written as `F5`, `Shift+F12`, `Ctrl+Q`, `Alt+X`, `Ctrl+Shift+H`, `Num+`, `Ctrl+\`, with letters
   in upper case. `Ctrl+Alt+…` is AltGr on many keyboards; avoid it.
 - **Set-PcKey `-Title`** labels the key in the F-key bar.
+- **Set-PcKey `-InTerminal`** makes the key work while the terminal (or the agent's input) has focus too: it acts
+  on the active panel and never reaches PSReadLine. Use it for chords PSReadLine leaves unbound
+  (`Get-PSReadLineKeyHandler -Bound` lists the bound ones). The default keys.ps1 marks, among others, Ctrl+Tab
+  (focus terminal → left → right panel → agent), Ctrl+Up/Down, Alt+Left/Right/Down, Alt+F1/F2, Ctrl+D, Ctrl+U, Ctrl+P
+  and Ctrl+F3…F6. A later `Set-PcKey` of the chord without the switch gives it back to PSReadLine. Keys bound to
+  `toggleTerminal`, `toggleAgent`, `agentExplainError`, `newSession`, `closeSession`, `nextSession` and
+  `prevSession` work in the terminal anyway. Keys that type on the command line (`nameToCmd`, `pathToCmd`,
+  `dirToCmd`) are not taken from the agent's input.
 - **Menu entries** show for an item only if every target matches: `-Extension` takes extensions without the dot,
   `-File` and `-Directory` limit the entry to files or folders. `-Before`/`-After` place an entry next to another
   one by title. The default menu has Open, View, Edit, Copy, Move, Rename, Delete, Calculate size, Extract here,
@@ -265,7 +273,7 @@ toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown se
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow edit copy copyHere move rename
 mkdir delete deletePermanent pack unpack drivesLeft drivesRight find openInOther swapPanels back forward
 folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd toggleHidden
-toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter contextMenu
+toggleTerminal focusNext focusPrev commandPalette settings about jobs quickFilter quickSearch clearFilter contextMenu
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings
 editAgentInstructions viewAgentInstructions clipboardCopy clipboardCut copyPaths toggleView

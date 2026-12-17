@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
 import type { BridgeEvent, DialogEvent, DialogPreview, DriveInfo, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../src/shared/protocol'
-import { defaultKeymap, keymapFromDef } from '../src/renderer/src/lib/keys'
+import { DEFAULT_IN_TERMINAL, defaultKeymap, keymapFromDef } from '../src/renderer/src/lib/keys'
 import * as ps from '../src/renderer/src/lib/ps'
 import { toolbarIconError } from '../src/renderer/src/lib/toolbar'
 import { q } from '../src/renderer/src/lib/ps'
@@ -643,6 +643,7 @@ describe('PwshSession + bridge', () => {
       const km = keymapFromDef(def.keys)
       expect(km.errors).toEqual([])
       expect(Object.fromEntries(km.map)).toEqual(Object.fromEntries(defaultKeymap()))
+      expect([...km.inTerminal].sort()).toEqual([...DEFAULT_IN_TERMINAL].sort())
       // The folder commands (Ctrl+T, Ctrl+E) come from the shipped ShellExtensions plugin, not the default keys.
       expect(def.commands.map((c) => c.name)).toEqual(['zip'])
       expect(def.menu.map((m) => m.title)).not.toContain('Open in new terminal')

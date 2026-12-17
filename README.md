@@ -44,7 +44,7 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 
 ### PowerShell at the core
 
-- **A real terminal**: full pwsh with PSReadLine, your `$PROFILE`, colours and progress. Printable keys typed in a panel go straight to the command line.
+- **A real terminal**: full pwsh with PSReadLine, your `$PROFILE`, colours and progress. Printable keys typed in a panel go straight to the command line, and panel keys PSReadLine has no use for work from the terminal: Ctrl+Up/Down move the panel's cursor, Ctrl+Tab cycles terminal → left → right panel, and Alt+F1/F2, Ctrl+D, Alt+Left/Right, Ctrl+P and the sort keys act on the active panel (`Set-PcKey … -InTerminal`).
 - **Several sessions** as terminal tabs (Ctrl+N), each with its own location and history.
 - **Your selection lives in the session** as variables you can use in any command:
 

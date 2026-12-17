@@ -179,6 +179,7 @@ export class Store extends StoreCore {
   runBinding = actions.runBinding
   openToolbarMenu = actions.openToolbarMenu
   isPromptAction = actions.isPromptAction
+  cycleFocus = actions.cycleFocus
 }
 
 export const store = new Store()
