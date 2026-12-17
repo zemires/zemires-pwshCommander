@@ -178,7 +178,7 @@ Remaining work, in working days with Claude Code doing the implementation (the p
 
 | Item | State | Days |
 |---|---|---|
-| **Signed release in CI**: the first run of `release-tauri.yml` from `main` (does `signCommand` sign the uninstaller; is the `.sig` written after Authenticode signing), the upload to `win-x64-tauri/`, the real version instead of 0.0.0 | built and checked locally, never run in CI | 0.5 |
+| ~~Signed release in CI~~: `release-tauri.yml` from `main` | done 2026-12-17, see "First CI runs" below; the upload to `win-x64-tauri/` goes with the first real release | — |
 | **Moving Electron users over**: one last Electron release whose `latest.yml` points at an installer that installs the Tauri build and removes the Electron one; the final product name and install folder (now `pwshCommander (Tauri)`, per user); the winget manifest for the new installer | not started | 0.5–1 |
 | ~~Viewer windows~~ (#84, Alt+F3) | done 2026-12-17, see "Viewer windows" below | — |
 | **Installer prerequisite check**: Electron's `installer.nsh` (PowerShell 7.4.6+, Store alias and `Program Files\PowerShell\7`, its own page with "Check again") into `src-tauri/nsis/hooks.nsh` | only a presence check (`where pwsh.exe`, a message box) | 0.5 |
@@ -187,11 +187,11 @@ Remaining work, in working days with Claude Code doing the implementation (the p
 | **CI** (`ci.yml`: `cargo test`, clippy, `tauri build`, `check-package.ps1` on the Tauri output) and the switch of `release.yml`; docs (CLAUDE.md, README: build commands, architecture of the Rust layer) | `release-tauri.yml` only | 1 |
 | **Checks by hand**: classic Outlook attachments (virtual files), the UAC prompt of Run as administrator, the Explorer menu at 100 % scaling | open | with the above |
 | **Removing Electron**: `src/main` (except what the page and the integration tests use: the agent's TypeScript, `session.ts`), the preload, electron-builder and its config | after the release | 0.5 |
-| **Total** | | **about 4–4.5** |
+| **Total** | | **about 3.5–4** |
 
 An earlier version of this report said 22–29 days. That counted conventional developer days and a port of the integration tests that is not needed.
 
-The risk is in two items: code signing and the feed can only be proven through a real run from `main`, and the switch of existing Electron installs has to work the first time, because a broken last Electron update cannot be fixed by another one.
+Code signing and the feed are now proven by a run from `main`. The risk left is the switch of existing Electron installs has to work the first time, because a broken last Electron update cannot be fixed by another one.
 
 Conditions:
 
@@ -227,11 +227,25 @@ Ported on tauri-plugin-updater 2.14.1 (native TLS, no zip). `src-tauri/src/updat
 
 The trust differs from Electron's. electron-updater installs only a file signed by the publisher name in `app-update.yml` (Authenticode); Tauri's updater installs only a file whose minisign signature matches the public key built into the app (`plugins.updater.pubkey`). The key pair is ours: the private half signs each release in CI (`TAURI_SIGNING_PRIVATE_KEY`), and losing it means installed apps accept no further update. Authenticode signing stays, for SmartScreen and for winget.
 
-Feed: `pwshCommander-releases/win-x64-tauri/latest.json` (version, URL, signature) next to `pwshCommander-Tauri-Setup-<version>.exe`, written by `scripts/tauri-feed.ts`. Release: `.github/workflows/release-tauri.yml`, run by hand from `main` (the `signing` environment allows no other branch): tests, `tauri build` with `createUpdaterArtifacts` and `bundle.windows.signCommand` → `scripts/tauri-sign.ps1` (Artifact Signing, same account and profile as Electron), a signature check, the feed as an artifact and, if asked, uploaded. `release.yml` and Electron's feed are untouched. Not run yet.
+Feed: `pwshCommander-releases/win-x64-tauri/latest.json` (version, URL, signature) next to `pwshCommander-Tauri-Setup-<version>.exe`, written by `scripts/tauri-feed.ts`. Release: `.github/workflows/release-tauri.yml`, run by hand from `main` (the `signing` environment allows no other branch): tests, `tauri build` with `createUpdaterArtifacts` and `bundle.windows.signCommand` → `scripts/tauri-sign.ps1` (Artifact Signing, same account and profile as Electron), a signature check, the feed as an artifact and, if asked, uploaded. `release.yml` and Electron's feed are untouched. First CI runs: see below.
 
 Checked locally: versions 0.0.1 and 0.0.2 built and signed with a test key; the installed 0.0.1, pointed at a loopback feed, found 0.0.2 after 5 s and opened the update dialog; "Download and install" fetched it, the app closed after 4 s, and 0.0.2 ran from the same folder with its pwsh (Windows' uninstall entry also said 0.0.2). An installer altered by one byte was refused ("The signature verification failed") and nothing ran.
 
-Open: the first CI run (does `signCommand` sign the uninstaller too; is the `.sig` written after Authenticode signing, as it must be); the winget manifest for the Tauri installer; and moving Electron users over. The Tauri app installs per user into its own folder (`%LOCALAPPDATA%\pwshCommander (Tauri)`), so the switch needs one last Electron release whose `latest.yml` points at an installer that installs the Tauri build and removes the Electron one. Both builds share `%APPDATA%\pwshCommander` and `secrets.json`, so settings, keys and agent keys carry over.
+Open: the first upload of the feed (with the first real release); the winget manifest for the Tauri installer; and moving Electron users over. The Tauri app installs per user into its own folder (`%LOCALAPPDATA%\pwshCommander (Tauri)`), so the switch needs one last Electron release whose `latest.yml` points at an installer that installs the Tauri build and removes the Electron one. Both builds share `%APPDATA%\pwshCommander` and `secrets.json`, so settings, keys and agent keys carry over.
+
+### First CI runs (2026-12-17)
+
+`release-tauri.yml` ran from `main` with version 0.0.1 and the upload off. The fifth run passed ([49955674476](https://github.com/zemires/zemires-pwshCommander/actions/runs/49955674476)). Each failure before it was fixed by a one-file change to the workflow:
+
+1. #126: the Rust tests failed because the crate's build script checks that the bundle's resources exist. The bridge is now built first.
+2. #127: Tauri splits a string `signCommand` at spaces and passes quotes on literally, so pwsh got a broken script path; the installer's name has spaces too. The workflow now writes the object form (`{cmd, args}`), which passes each argument whole.
+3. #128 and #129: the check found the app exe unsigned, though the log showed it signed. Tauri patches the exe, signs it and packs it into the installer, then restores `target/release`'s exe to its unpatched, unsigned state (shown locally by hashing the file at signing and after the build). The check now unpacks the exe from the installer with 7-Zip, and `tauri-sign.ps1` verifies each file right after signing it.
+
+What the passing run showed:
+
+- `signCommand` signs every file Tauri hands it: the app exe, the bridge and Azure dlls, NSIS's plugin dlls, the uninstaller (a `nst*.tmp`) and the installer. Each is Valid, signed by CN=zemires GmbH and timestamped.
+- The updater's `.sig` is written after the installer's Authenticode signing, as it must be. The minisign signature in `latest.json` matched the downloaded installer against the app's public key (checked with `minisign-verify`, the crate the updater uses), and a copy with one byte changed was refused.
+- The artifact `update-feed-win-x64-tauri` holds `latest.json` (0.0.1, URL under `public.zemires.io/pwshCommander-releases/win-x64-tauri/`) and `pwshCommander-Tauri-Setup-0.0.1.exe` (2.8 MB).
 
 ### Viewer windows (2026-12-17)
 
@@ -252,7 +266,7 @@ Checked in the release build: a script opened in a viewer window with its find t
 Order:
 
 1. **Risky pieces first:**
-   - The update path: done (see "Updates") and checked locally; the signed CI run from `main` (`release-tauri.yml`) is left.
+   - The update path: done (see "Updates"), checked locally and built signed by CI from `main` (see "First CI runs").
    - Drops: done (see "Drops"); classic Outlook is left to check by hand.
 2. **If both work:** port the rest (installer check, guards, notices, CI, docs, see "What is left"), move Electron users over with a last Electron release, then release the Tauri build as the next minor version.
 3. **If either hits a wall:** stop, stay on Electron, and keep this branch as the reference. Little is lost.
