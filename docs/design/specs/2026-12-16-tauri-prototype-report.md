@@ -1,6 +1,6 @@
 # Tauri 2 prototype: report
 
-Plan: `docs/design/plans/2026-12-16-tauri-prototype.md`. Measured with `scripts/bench.ps1` (see its help for what each number means).
+Plan: `docs/design/plans/2026-12-16-tauri-prototype.md`. Measured with `scripts/bench.ps1` (see its help for what each number means). The script was removed with Electron (2026-12-17); it is in the history, e.g. `git show 0452741:scripts/bench.ps1`.
 
 ## Machine
 
