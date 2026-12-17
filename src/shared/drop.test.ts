@@ -1,42 +1,53 @@
 import { describe, expect, it } from 'vitest'
-import { safeFileName, uniqueName } from './drop'
+import { effectAllowedOf, parseNativeDrag } from './drop'
 
-describe('safeFileName', () => {
-  it('keeps ordinary names', () => {
-    expect(safeFileName('Report Q4.pdf')).toBe('Report Q4.pdf')
-    expect(safeFileName('Re: Meeting.msg')).toBe('Re_ Meeting.msg')
+describe('parseNativeDrag', () => {
+  it('reads hover messages', () => {
+    expect(parseNativeDrag({ pcDrag: 'over', x: 10.5, y: 20, shift: true, effects: 3, kind: 'virtual' })).toEqual({
+      pcDrag: 'over',
+      x: 10.5,
+      y: 20,
+      shift: true,
+      effects: 3,
+      kind: 'virtual',
+    })
+    expect(parseNativeDrag({ pcDrag: 'enter', x: 1, y: 2, effects: 1 })).toMatchObject({ kind: 'files', shift: false })
+    expect(parseNativeDrag({ pcDrag: 'leave', x: 'junk' })).toEqual({ pcDrag: 'leave' })
   })
 
-  it('replaces separators, reserved and control characters', () => {
-    expect(safeFileName('..\\..\\evil.exe')).toBe('.._.._evil.exe')
-    expect(safeFileName('a/b<c>d|e?f*g"h')).toBe('a_b_c_d_e_f_g_h')
-    expect(safeFileName('tab\there\n')).toBe('tab_here_')
+  it('reads drops of paths and of virtual files', () => {
+    expect(parseNativeDrag({ pcDrag: 'drop', x: 1, y: 2, effects: 3, effect: 1, paths: ['C:\\a', 3, ''] })).toEqual({
+      pcDrag: 'drop',
+      x: 1,
+      y: 2,
+      shift: false,
+      effects: 3,
+      effect: 1,
+      paths: ['C:\\a'],
+      drop: null,
+    })
+    const d = parseNativeDrag({ pcDrag: 'drop', x: 1, y: 2, effects: 3, effect: 2, drop: { id: 4, names: ['Re: a.msg'], move: true } })
+    expect(d).toMatchObject({ paths: [], drop: { id: 4, names: ['Re: a.msg'], move: true } })
+    expect(parseNativeDrag({ pcDrag: 'drop', x: 1, y: 2, effects: 3, drop: { id: 0 } })).toMatchObject({ effect: 0, drop: null })
   })
 
-  it('drops trailing dots and spaces, and fills empty names', () => {
-    expect(safeFileName('name. . ')).toBe('name')
-    expect(safeFileName('')).toBe('attachment')
-    expect(safeFileName('...')).toBe('attachment')
-  })
-
-  it('prefixes reserved device names', () => {
-    expect(safeFileName('CON')).toBe('_CON')
-    expect(safeFileName('nul.txt')).toBe('_nul.txt')
-    expect(safeFileName('console.txt')).toBe('console.txt')
-  })
-
-  it('shortens long names and keeps the extension', () => {
-    const n = safeFileName(`${'x'.repeat(300)}.docx`)
-    expect(n.length).toBe(200)
-    expect(n.endsWith('.docx')).toBe(true)
+  it('ignores everything else', () => {
+    expect(parseNativeDrag(null)).toBeNull()
+    expect(parseNativeDrag('pcDrag')).toBeNull()
+    expect(parseNativeDrag({ pcPaths: 1 })).toBeNull()
+    expect(parseNativeDrag({ pcDrag: 'over', x: 1, y: Number.NaN, effects: 1 })).toBeNull()
+    expect(parseNativeDrag({ pcDrag: 'drag', x: 1, y: 1, effects: 1 })).toBeNull()
   })
 })
 
-describe('uniqueName', () => {
-  it('numbers names already taken, case-insensitively', () => {
-    const taken = new Set(['a.txt', 'a (2).txt', 'readme'])
-    expect(uniqueName('b.txt', taken)).toBe('b.txt')
-    expect(uniqueName('A.txt', taken)).toBe('A (3).txt')
-    expect(uniqueName('README', taken)).toBe('README (2)')
+describe('effectAllowedOf', () => {
+  it('names the DROPEFFECT bits as HTML does', () => {
+    expect(effectAllowedOf(0)).toBe('none')
+    expect(effectAllowedOf(1)).toBe('copy')
+    expect(effectAllowedOf(2)).toBe('move')
+    expect(effectAllowedOf(3)).toBe('copyMove')
+    expect(effectAllowedOf(5)).toBe('copyLink')
+    expect(effectAllowedOf(6)).toBe('linkMove')
+    expect(effectAllowedOf(7)).toBe('all')
   })
 })

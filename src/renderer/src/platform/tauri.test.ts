@@ -195,18 +195,15 @@ describe('tauri window.pc', () => {
     expect(b).toHaveLength(2)
   })
 
-  it('streams virtual dropped files as raw bytes, the name URI-encoded', async () => {
-    const f = fakeTransport((cmd) => (cmd === 'drop_start' ? 4 : cmd === 'drop_write' ? 'C:\\t\\Re_ ü.pdf' : undefined))
+  it('shares and finishes drops of virtual files', async () => {
+    const f = fakeTransport((cmd) => (cmd === 'drop_share' ? { names: ['Re_ ü.pdf'] } : undefined))
     const pc = createTauriApi(f.t)
-    const id = await pc.dropStart()
-    const data = new Uint8Array([1, 2, 3])
-    expect(await pc.dropWrite(id, 2, 'Re: ü.pdf', data)).toBe('C:\\t\\Re_ ü.pdf')
-    pc.dropEnd(id)
+    expect(await pc.dropShare(4)).toEqual({ names: ['Re_ ü.pdf'] })
+    pc.dropFinish(4, 'move')
     await flush()
     expect(f.calls.map((c) => [c.cmd, c.args])).toEqual([
-      ['drop_start', {}],
-      ['drop_write', { body: data, headers: { 'x-drop-id': '4', 'x-drop-index': '2', 'x-drop-name': 'Re%3A%20%C3%BC.pdf' } }],
-      ['drop_end', { id: 4 }],
+      ['drop_share', { id: 4 }],
+      ['drop_finish', { id: 4, effect: 'move' }],
     ])
   })
 

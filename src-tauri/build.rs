@@ -4,9 +4,8 @@
 // list equal to generate_handler!.
 const COMMANDS: &[&str] = &[
     "set_title",
-    "drop_start",
-    "drop_write",
-    "drop_end",
+    "drop_share",
+    "drop_finish",
     "update_state",
     "update_check",
     "update_subscribe",

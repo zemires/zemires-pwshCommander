@@ -4,6 +4,7 @@ import type { MediaKind } from './media'
 import type { UpdateState } from './update'
 import type { AgentEvent, Capabilities, CopilotCode, CopilotRuntime, CopilotStatus } from './agent'
 import type { DeviceJoin, LicenceInfo } from './licence'
+import type { NativeDrag } from './drop'
 
 /**
  * What an F3 viewer moved into a window of its own shows: the file (text or media) and the colours its
@@ -183,16 +184,19 @@ export interface PcApi {
   dialogRequest<K extends 'dialogPreview' | 'dialogOk' | 'dialogClose'>(id: number, op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
   /** Windows' file (or folder) picker, starting at `start`; null when cancelled. */
   browsePath(folder: boolean, start: string): Promise<string | null>
-  /** The file-system paths of Files dropped on the page, in order ("" for one that has none). */
-  pathsForFiles(files: File[]): Promise<string[]>
   /**
-   * Virtual files (dropped with no path, e.g. Outlook attachments) are saved in a temp folder of their own:
-   * dropStart gives its id, dropWrite sends a file's bytes in chunks of at most DROP_CHUNK (the first chunk
-   * of an index creates the file) and returns its path, dropEnd forgets the drop.
+   * Drags over the window (the app's own drop target, src/shared/drop.ts): each enter/over is answered with
+   * `answerDrag` (DROPEFFECT bits, 0 refuses), which the next step of the drag returns to the source.
    */
-  dropStart(): Promise<number>
-  dropWrite(id: number, index: number, name: string, data: Uint8Array): Promise<string>
-  dropEnd(id: number): void
+  onDrag(cb: (e: NativeDrag) => void): void
+  answerDrag(effect: number): void
+  /**
+   * Virtual files of a drop (VirtualDrop): dropShare hands them to the active session, where they are
+   * `Drop:\<id>\<name>`, and gives the names there; dropFinish ends the drop (`none`: cancelled or failed), telling
+   * a source that waits for it how it went.
+   */
+  dropShare(id: number): Promise<{ names: string[] }>
+  dropFinish(id: number, effect: 'copy' | 'move' | 'none'): void
   /** Automatic updates (src-tauri/src/updater.rs). */
   updateState(): Promise<UpdateState>
   checkUpdate(): Promise<UpdateState>

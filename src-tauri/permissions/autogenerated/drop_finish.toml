@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-drop-finish"
+description = "Enables the drop_finish command without any pre-configured scope."
+commands.allow = ["drop_finish"]
+
+[[permission]]
+identifier = "deny-drop-finish"
+description = "Denies the drop_finish command without any pre-configured scope."
+commands.deny = ["drop_finish"]

@@ -64,13 +64,18 @@ pub struct Sessions {
 }
 
 impl Sessions {
-    fn get(&self, id: u32) -> Option<Arc<PwshSession>> {
+    pub(crate) fn get(&self, id: u32) -> Option<Arc<PwshSession>> {
         self.inner.lock().unwrap().map.get(&id).map(|e| e.session.clone())
     }
 
     pub(crate) fn active(&self) -> Option<Arc<PwshSession>> {
+        self.active_with_id().map(|(_, s)| s)
+    }
+
+    /// The active session and its id.
+    pub(crate) fn active_with_id(&self) -> Option<(u32, Arc<PwshSession>)> {
         let i = self.inner.lock().unwrap();
-        i.map.get(&i.active).map(|e| e.session.clone())
+        i.map.get(&i.active).map(|e| (i.active, e.session.clone()))
     }
 
     pub fn dispose_all(&self) {

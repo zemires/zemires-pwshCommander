@@ -1,5 +1,6 @@
 import { StoreCore } from './core'
 import * as actions from './actions'
+import * as drops from './drops'
 import * as agent from './agent'
 import * as licence from './licence'
 import * as listPopup from './listPopup'
@@ -131,7 +132,10 @@ export class Store extends StoreCore {
   transferDialog = operations.transferDialog
   dropFiles = operations.dropFiles
   dropVirtual = operations.dropVirtual
-  saveVirtual = operations.saveVirtual
+  copyVirtual = operations.copyVirtual
+  onNativeDrag = drops.onNativeDrag
+  dropHitAt = drops.dropHitAt
+  setDropHover = drops.setDropHover
   toClipboard = operations.toClipboard
   copyPaths = operations.copyPaths
   copyPanelPath = operations.copyPanelPath

@@ -8,6 +8,7 @@ import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
 import type { AgentView, Focus } from '../lib/agent'
 import type { ToolbarIcon } from '../lib/toolbar'
+import type { DropHover } from '../lib/drop'
 
 export type Side = 'left' | 'right'
 export const other = (s: Side): Side => (s === 'left' ? 'right' : 'left')
@@ -169,6 +170,8 @@ export interface State {
   /** The session's 10 most recent PowerShell jobs, newest first. */
   jobs: JobInfo[]
   jobsOpen: boolean
+  /** A drag over the window: the panel (folder row, move) or terminal that would take the drop (store/drops.ts). */
+  dropHover: DropHover | null
   /** Progress bars of the command running in the terminal, shown bottom right. */
   progress: ProgressBar[]
   /** What keys.ps1 defined (null until it has loaded). */

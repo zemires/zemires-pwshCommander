@@ -531,6 +531,18 @@
           "markdownDescription": "Enables the drop_end command without any pre-configured scope."
         },
         {
+          "description": "Enables the drop_finish command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-drop-finish",
+          "markdownDescription": "Enables the drop_finish command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the drop_share command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-drop-share",
+          "markdownDescription": "Enables the drop_share command without any pre-configured scope."
+        },
+        {
           "description": "Enables the drop_start command without any pre-configured scope.",
           "type": "string",
           "const": "allow-drop-start",
@@ -925,6 +937,18 @@
           "type": "string",
           "const": "deny-drop-end",
           "markdownDescription": "Denies the drop_end command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the drop_finish command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-drop-finish",
+          "markdownDescription": "Denies the drop_finish command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the drop_share command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-drop-share",
+          "markdownDescription": "Denies the drop_share command without any pre-configured scope."
         },
         {
           "description": "Denies the drop_start command without any pre-configured scope.",

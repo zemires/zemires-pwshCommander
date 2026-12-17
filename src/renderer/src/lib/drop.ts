@@ -43,25 +43,51 @@ export function dropEffectFor(effectAllowed: string, want: DropEffect, noMove = 
   return order.find((e) => !(noMove && e === 'move') && allowsEffect(effectAllowed, e)) ?? null
 }
 
-/**
- * Splits dropped files into real ones (a path on disk) and virtual ones (no path: Outlook attachments, a
- * mail), which must be saved from their content.
- */
-export function splitDrop<F>(files: F[], pathFor: (f: F) => string): { paths: string[]; virtual: F[] } {
-  const out = { paths: [] as string[], virtual: [] as F[] }
-  for (const f of files) {
-    const p = pathFor(f)
-    if (p) out.paths.push(p)
-    else out.virtual.push(f)
-  }
-  return out
+/** The confirmation's title for a drop of virtual files: "Save "a.pdf"", "Save 2 attachments", "Move "a.msg"". */
+export function virtualDropTitle(names: string[], move = false): string {
+  const verb = move ? 'Move' : 'Save'
+  return names.length === 1 ? `${verb} "${names[0]}"` : `${verb} ${names.length} attachments`
 }
 
-/** The confirmation's title for a drop holding virtual files: "Save "a.pdf"", "Save 2 attachments", "Copy 3 items". */
-export function virtualDropTitle(virtualNames: string[], realCount: number): string {
-  const n = virtualNames.length + realCount
-  if (realCount > 0) return `Copy ${n} items`
-  return n === 1 ? `Save "${virtualNames[0]}"` : `Save ${n} attachments`
+/** The paths of a shared drop's items in the session: `Drop:\<id>\<name>` (names as the session made them safe). */
+export function virtualPaths(id: number, names: string[]): string[] {
+  return names.map((n) => `Drop:\\${id}\\${n}`)
+}
+
+/** What lies under a dragging pointer: a panel (and the folder row there, -1 for none) or the terminal. */
+export type DropHit = { target: 'panel'; side: 'left' | 'right'; canDrop: boolean; row: number } | { target: 'terminal' } | null
+
+/** The feedback while dragging: the panel (row, move badge) or the terminal that would take the drop. */
+export type DropHover = { target: 'panel'; side: 'left' | 'right'; row: number; move: boolean } | { target: 'terminal' }
+
+/**
+ * The effect to answer a drag over `hit` with (null: refuse) and the feedback to show. Panels (file system and zip)
+ * take files and virtual files, Shift moving where the source allows it (or moving when it allows nothing else);
+ * the terminal takes paths only, never by move (that tells the source to delete its item).
+ */
+export function dropHoverFor(
+  hit: DropHit,
+  kind: 'files' | 'virtual',
+  effectAllowed: string,
+  shift: boolean,
+): { effect: DropEffect | null; hover: DropHover | null } {
+  if (hit?.target === 'panel' && hit.canDrop) {
+    const effect = dropEffectFor(effectAllowed, shift ? 'move' : 'copy')
+    if (!effect) return { effect: null, hover: null }
+    const move = shift || dropEffectFor(effectAllowed, 'copy') === 'move'
+    return { effect, hover: { target: 'panel', side: hit.side, row: hit.row, move } }
+  }
+  if (hit?.target === 'terminal' && kind === 'files') {
+    const effect = dropEffectFor(effectAllowed, 'copy', true)
+    return effect ? { effect, hover: { target: 'terminal' } } : { effect: null, hover: null }
+  }
+  return { effect: null, hover: null }
+}
+
+export function sameHover(a: DropHover | null, b: DropHover | null): boolean {
+  if (a === null || b === null) return a === b
+  if (a.target === 'terminal' || b.target === 'terminal') return a.target === b.target
+  return a.side === b.side && a.row === b.row && a.move === b.move
 }
 
 /** Splits dropped paths into those that can go into `dest` and those that cannot. */

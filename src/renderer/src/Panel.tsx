@@ -20,7 +20,6 @@ import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { formatColumns, listMetrics } from './lib/layout'
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
 import { altSearchChar, keyHints } from './lib/keys'
-import { dropEffectFor, splitDrop } from './lib/drop'
 
 const OVERSCAN = 6
 
@@ -46,53 +45,13 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const [scrollTop, setScrollTop] = useState(0)
   const [height, setHeight] = useState(400)
   // Drag and drop: rows drag out of file-system panels; files drop on a folder row (dropRow) or the panel
-  // (dropRow -1). null = no drag over this panel.
-  const [dropRow, setDropRow] = useState<number | null>(null)
-  // Shift held while dragging over the panel: the drop moves.
-  const [dropMove, setDropMove] = useState(false)
+  // (dropRow -1). null = no drag over this panel. The drag itself comes from the app's drop target
+  // (store/drops.ts), which finds the panel and row under the pointer (data-side, the row's data-index).
+  const hover = useStore((s) => s.dropHover)
+  const dropRow = hover?.target === 'panel' && hover.side === side ? hover.row : null
+  // Shift held while dragging over the panel, or a source that allows nothing but a move: the drop moves.
+  const dropMove = hover?.target === 'panel' && hover.side === side && hover.move
   const canDrag = p.provider === 'FileSystem'
-  const canDrop = p.provider === 'FileSystem' || p.provider === 'Archive'
-
-  /** The folder row under the pointer (index), or -1 for the panel's own folder. */
-  const dropIndex = (target: EventTarget): number => {
-    const row = (target as Element).closest?.('.row') as HTMLElement | null
-    const i = row ? Number(row.dataset.index) : -1
-    const e = p.entries[i]
-    return e && e !== UP && e.d ? i : -1
-  }
-  const hasFiles = (ev: React.DragEvent): boolean => canDrop && ev.dataTransfer.types.includes('Files')
-  const onDragOver = (ev: React.DragEvent): void => {
-    if (!hasFiles(ev)) return
-    const effect = dropEffectFor(ev.dataTransfer.effectAllowed, ev.shiftKey ? 'move' : 'copy')
-    if (!effect) return
-    ev.preventDefault()
-    // Shift = move. The move cursor only where the source allows it (Explorer does); our own drags
-    // (webContents.startDrag) allow copy/link only, so they keep the copy cursor (the badge says move).
-    // A source that allows only move (some apps' documents) moves.
-    ev.dataTransfer.dropEffect = effect
-    const move = dropMoves(ev)
-    const i = dropIndex(ev.target)
-    if (i !== dropRow) setDropRow(i)
-    if (move !== dropMove) setDropMove(move)
-  }
-  const onDragLeave = (ev: React.DragEvent): void => {
-    if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setDropRow(null)
-  }
-  const onDrop = (ev: React.DragEvent): void => {
-    setDropRow(null)
-    if (!hasFiles(ev)) return
-    ev.preventDefault()
-    // Everything the event holds is read now: the paths arrive later.
-    const files = Array.from(ev.dataTransfer.files)
-    const i = dropIndex(ev.target)
-    const into = i >= 0 ? p.entries[i].n : undefined
-    const move = dropMoves(ev)
-    void window.pc.pathsForFiles(files).then((found) => {
-      // Files without a path are virtual (Outlook attachments): saved from their content.
-      const { paths, virtual } = splitDrop(files, (f) => found[files.indexOf(f)] ?? '')
-      store.dropFiles(side, paths, into, move, virtual)
-    })
-  }
 
   useLayoutEffect(() => {
     const el = list.current
@@ -223,9 +182,6 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     <section
       className={`panel${active ? ' is-active' : ''}${focused ? ' is-focused' : ''}${dropRow === -1 ? ' is-drop-target' : ''}`}
       data-side={side}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
       style={
         fmt
           ? ({ '--cols': formatColumns(fmt.columns, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
@@ -397,11 +353,6 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       </footer>
     </section>
   )
-}
-
-/** Whether a drop on a panel moves: Shift held, or a source that allows nothing but a move. */
-function dropMoves(ev: React.DragEvent): boolean {
-  return ev.shiftKey || dropEffectFor(ev.dataTransfer.effectAllowed, 'copy') === 'move'
 }
 
 /** Filter: number of shown items; search: whether the text matches anything. */
