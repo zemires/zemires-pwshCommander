@@ -7,8 +7,29 @@ import { agentKeyAction, recallHistory, type AgentEntry, type HistoryPos } from 
 import type { Card, CardStatus } from './lib/agentChanges'
 import { CodeBlock, InlineCode, Markdown, loadHighlighter } from './AgentMarkdown'
 import { DEFAULT_TERMINAL_FONT, FALLBACK, THEME } from './Terminal'
+import { PROVIDER_ICONS } from './lib/providerIcons'
+import type { ProviderKind } from '@shared/agent'
 
 const noFocus = (e: React.MouseEvent): void => e.preventDefault()
+
+/** The provider kind's mark, before its name in the status line. */
+function ProviderMark({ kind }: { kind: ProviderKind }): React.JSX.Element {
+  const icon = PROVIDER_ICONS[kind]
+  return (
+    <svg
+      className={`agent-provider-icon is-${kind}`}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      {...(icon.stroke
+        ? { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round' as const }
+        : { fill: 'currentColor', fillRule: 'evenodd' as const })}
+    >
+      {icon.paths.map((p, i) => (
+        <path key={i} d={p.d} fillOpacity={p.opacity} />
+      ))}
+    </svg>
+  )
+}
 
 /** Input history of this app run, newest last (kept while the pane is closed). */
 const history: string[] = []
@@ -435,6 +456,7 @@ export function AgentPane(): React.JSX.Element {
       <header className="agent-status">
         <span className={`agent-dot is-${agent.state}`} />
         <span className="agent-provider" title={provider ? `${provider.name} · ${provider.baseUrl}` : undefined}>
+          {provider && <ProviderMark kind={provider.kind} />}
           {provider?.name ?? 'no provider'}
         </span>
         <ModelPicker model={cfg.model} onDone={() => input.current?.focus()} />

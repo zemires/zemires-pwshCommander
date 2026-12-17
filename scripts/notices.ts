@@ -226,6 +226,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`
 
+// The agent pane's provider marks (src/renderer/src/lib/providerIcons.ts) are path data copied from these
+// icon sets; keep the versions in step with that file.
+const LOBE_ICONS_VERSION = '1.107.0'
+const SIMPLE_ICONS_VERSION = '16.41.0'
+const LOBE_ICONS_LICENSE = `MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`
+const SIMPLE_ICONS_NOTE = `The Claude and Ollama marks come from Simple Icons (https://simpleicons.org), dedicated to the
+public domain under CC0 1.0 Universal. The marks are trademarks of their owners and identify their
+services only.`
+
 /** The notices text (LF line ends). Crates sharing a license text get it once. */
 export function buildNotices(root: string): string {
   const parts: string[] = []
@@ -246,6 +275,8 @@ export function buildNotices(root: string): string {
   const font = clean(readFileSync(join(root, 'src/renderer/src/design-system/fonts/StackSansText-OFL.txt'), 'utf8'))
   parts.push(section('Stack Sans Text (font)', 'OFL-1.1', font))
   parts.push(section("ConPTY (conpty.dll, OpenConsole.exe, from Microsoft's Windows Terminal, shipped with node-pty)", 'MIT', CONPTY_LICENSE))
+  parts.push(section(`Lobe Icons ${LOBE_ICONS_VERSION} (OpenAI and Azure AI Foundry marks in the agent pane)`, 'MIT', LOBE_ICONS_LICENSE))
+  parts.push(section(`Simple Icons ${SIMPLE_ICONS_VERSION} (Claude and Ollama marks in the agent pane)`, 'CC0-1.0', SIMPLE_ICONS_NOTE))
 
   for (const p of shippedPackages(root, BUNDLED)) {
     const body = p.texts.length
@@ -323,6 +354,28 @@ export function sbomInput(root: string, version: string): SbomInput {
     type: 'file',
     deps: [],
   }
+  const icons: SbomComponent[] = [
+    {
+      ref: `icons:lobe-icons@${LOBE_ICONS_VERSION}`,
+      name: '@lobehub/icons-static-svg',
+      version: LOBE_ICONS_VERSION,
+      license: 'MIT',
+      purl: npmPurl('@lobehub/icons-static-svg', LOBE_ICONS_VERSION),
+      repository: 'https://github.com/lobehub/lobe-icons',
+      type: 'file',
+      deps: [],
+    },
+    {
+      ref: `icons:simple-icons@${SIMPLE_ICONS_VERSION}`,
+      name: 'simple-icons',
+      version: SIMPLE_ICONS_VERSION,
+      license: 'CC0-1.0',
+      purl: npmPurl('simple-icons', SIMPLE_ICONS_VERSION),
+      repository: 'https://github.com/simple-icons/simple-icons',
+      type: 'file',
+      deps: [],
+    },
+  ]
   const npm = shippedPackages(root, BUNDLED).map(
     (p): SbomComponent => ({
       ref: `npm:${p.name}@${p.version}`,
@@ -362,8 +415,9 @@ export function sbomInput(root: string, version: string): SbomInput {
       ...direct.map((d) => `cargo:${d}`),
       conpty.ref,
       font.ref,
+      ...icons.map((c) => c.ref),
     ],
-    components: [...npm, ...rust, conpty, font],
+    components: [...npm, ...rust, conpty, font, ...icons],
   }
 }
 

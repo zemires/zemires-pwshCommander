@@ -25,6 +25,8 @@ const NOTICES: [string, string][] = [
   ['@ungap/structured-clone', 'ISC'],
   ['@tauri-apps/api', 'MIT or Apache-2.0'],
   ['Stack Sans Text font, © 2025 The Stack Sans Project Authors', 'SIL Open Font License 1.1'],
+  ['Lobe Icons (agent provider marks), © 2023 LobeHub', 'MIT'],
+  ['Simple Icons (agent provider marks)', 'CC0 1.0'],
 ]
 
 function openNotices(): void {
