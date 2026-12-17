@@ -51,6 +51,8 @@ export class Store extends StoreCore {
   installUpdate = sessions.installUpdate
   initLicence = licence.initLicence
   chooseUsage = licence.chooseUsage
+  askLicence = licence.askLicence
+  answerCompanyDevice = licence.answerCompanyDevice
   setLicence = licence.setLicence
   registerLicence = licence.registerLicence
   removeLicence = licence.removeLicence

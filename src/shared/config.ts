@@ -52,6 +52,11 @@ export interface Config {
   usage: Usage
   /** The first day of the business evaluation (YYYY-MM-DD, local), '' before switching to business. */
   evaluationStart: string
+  /**
+   * The company-device hint (#58) was answered on this join (`DeviceJoin.key`: `entra:<tenant>` or `domain:<name>`),
+   * so it is not asked again; '' = never answered.
+   */
+  companyDevice: string
 }
 
 /**
@@ -92,6 +97,7 @@ export const DEFAULT_CONFIG: Config = {
   skippedUpdate: '',
   usage: '',
   evaluationStart: '',
+  companyDevice: '',
 }
 
 export const LIMITS = {
@@ -128,5 +134,6 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     skippedUpdate: typeof user.skippedUpdate === 'string' ? user.skippedUpdate : '',
     usage: parseUsage(user.usage),
     evaluationStart: isDate(user.evaluationStart) ? user.evaluationStart : '',
+    companyDevice: typeof user.companyDevice === 'string' ? user.companyDevice : '',
   }
 }

@@ -2,7 +2,7 @@ import type { DateFormat, DialogEvent, DiskSpace, Entry, FileHead, JobInfo, Last
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
-import type { LicenceInfo } from '@shared/licence'
+import type { DeviceJoin, LicenceInfo } from '@shared/licence'
 import type { PanelHistory } from '@shared/ipc'
 import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
@@ -120,7 +120,9 @@ export type Dialog =
   /** A new version: Download and install / Skip this version / Later, then the download's progress. */
   | { kind: 'update'; title: string }
   /** First start: how is pwshCommander used, personal or at work (store/licence.ts). */
-  | { kind: 'usage'; title: string }
+  | { kind: 'usage'; title: string; join?: DeviceJoin | null }
+  /** Personal mode on a company device (#58): keep personal or switch to business (store/licence.ts). */
+  | { kind: 'companyDevice'; title: string; join: DeviceJoin }
   | {
       kind: 'find'
       title: string

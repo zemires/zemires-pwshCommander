@@ -1,31 +1,52 @@
-import { isDate, toDate, usagePatch, type LicenceInfo, type Usage } from '@shared/licence'
+import { asksCompanyDevice, isDate, toDate, usagePatch, type DeviceJoin, type LicenceInfo, type Usage } from '@shared/licence'
+import type { Dialog } from './types'
 import type { Store } from './index'
 
 /**
- * Business mode (#57, src/shared/licence.ts) and licence keys (#56): the first start asks how pwshCommander is
- * used, unless a licence key is registered. The question waits for other dialogs (core.openDialog), and one closed
- * without an answer comes again at the next start.
+ * Business mode (#57, src/shared/licence.ts), licence keys (#56) and the company-device hint (#58): the first start
+ * asks how pwshCommander is used, unless a licence key is registered; Personal mode on a device joined to Entra ID or
+ * a domain asks once per join whether it is used at work. A question waits for other dialogs (core.openDialog), and
+ * one closed without an answer comes again at the next start.
  */
 export function initLicence(this: Store): void {
   const c = this.state.config
   // A business evaluation needs its first day: one lost or broken in config.json starts today.
   if (c.usage === 'business' && !isDate(c.evaluationStart)) void this.saveConfig({ evaluationStart: toDate(new Date()) })
-  void window.pc
-    .licenceStatus()
-    .catch(() => null)
-    .then((licence) => {
-      this.set({ licence })
-      if (licence || this.state.config.usage !== '') return
-      if (this.state.dialog) this.usageAsk = true
-      else this.openDialog({ kind: 'usage', title: 'Welcome to pwshCommander' })
-    })
+  // Both from the app, read locally; neither waits for pwsh.
+  void Promise.all([window.pc.licenceStatus().catch(() => null), window.pc.deviceJoin().catch(() => null)]).then(([licence, join]) => {
+    this.set({ licence })
+    const config = this.state.config
+    if (licence) return
+    if (config.usage === '') this.askLicence({ kind: 'usage', title: 'Welcome to pwshCommander', join })
+    else if (asksCompanyDevice(config, licence, join)) this.askLicence({ kind: 'companyDevice', title: 'Company device', join })
+  })
+}
+
+/** Shows a licence question now, or after the open dialog. */
+export function askLicence(this: Store, dialog: Dialog): void {
+  if (this.state.dialog) this.licenceAsk = dialog
+  else this.openDialog(dialog)
 }
 
 /** The answer of the first-start question (null: closed without one) or of Settings. */
 export function chooseUsage(this: Store, usage: Usage | null): void {
-  this.usageAsk = false
-  if (this.state.dialog?.kind === 'usage') this.openDialog(null)
-  if (usage) void this.saveConfig(usagePatch(usage, this.state.config, new Date()))
+  const d = this.state.dialog
+  this.licenceAsk = null
+  if (d?.kind === 'usage') this.openDialog(null)
+  if (!usage) return
+  // Personal chosen in a question that already said this is a company device answers the hint too.
+  const join = d?.kind === 'usage' ? d.join : null
+  void this.saveConfig({ ...usagePatch(usage, this.state.config, new Date()), ...(join ? { companyDevice: join.key } : {}) })
+}
+
+/**
+ * The company-device hint's answer: keep personal or switch to business (the evaluation starts). Either way it is
+ * remembered for this join; null (Esc) asks again at the next start.
+ */
+export function answerCompanyDevice(this: Store, join: DeviceJoin, usage: Usage | null): void {
+  this.licenceAsk = null
+  if (this.state.dialog?.kind === 'companyDevice') this.openDialog(null)
+  if (usage) void this.saveConfig({ ...usagePatch(usage, this.state.config, new Date()), companyDevice: join.key })
 }
 
 /**
@@ -35,7 +56,7 @@ export function chooseUsage(this: Store, usage: Usage | null): void {
 export async function setLicence(this: Store, text: string): Promise<LicenceInfo> {
   const licence = await window.pc.licenceRegister(text)
   this.set({ licence })
-  this.usageAsk = false
+  this.licenceAsk = null
   if (this.state.config.usage !== 'business') await this.saveConfig(usagePatch('business', this.state.config, new Date()))
   return licence
 }

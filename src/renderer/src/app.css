@@ -967,6 +967,7 @@ kbd {
 .usage-note { font-size: var(--fs-small); color: var(--text-muted); }
 /* The key link sits left, the two answers right. */
 .usage-key { margin-right: auto; }
+.usage-device { font-size: var(--fs-small); color: var(--status-warn); }
 
 /* A downloaded update: restart to install it. */
 .topbar-update {
