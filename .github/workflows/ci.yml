@@ -1,6 +1,6 @@
 # CI: every pull request to main (and pushes to main) runs the same checks as a release and builds the app
-# with its installer, unsigned, so a PR is only merged once it is green. The Electron build is still built
-# until it is removed (docs/design/plans/2026-12-17-installer-switch.md).
+# with its installer, unsigned, so a PR is only merged once it is green. The Electron app is no longer built
+# (docs/design/plans/2026-12-17-installer-switch.md).
 name: CI
 
 on:
@@ -41,7 +41,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # postinstall downloads the Electron binary.
       - name: Install
         run: pnpm install --frozen-lockfile
 
@@ -91,10 +90,3 @@ jobs:
           $setup = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*_x64-setup.exe')
           if ($setup.Count -ne 1) { Write-Error "Expected one installer, found $($setup.Count)"; exit 1 }
           ./scripts/check-names.ps1 -Installer $setup[0].FullName -Install
-
-      # The Electron build, until it is removed: proves the build and electron-builder config still work.
-      - name: Build the Electron app
-        run: pnpm dist:dir
-
-      - name: Check the Electron package's plugins
-        run: ./scripts/check-package.ps1
