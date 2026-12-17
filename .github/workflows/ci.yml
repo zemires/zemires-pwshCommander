@@ -21,6 +21,11 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 45
+    # A smaller Rust cache: no incremental data (useless on a fresh runner) and no debug info in test builds.
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     defaults:
       run:
         shell: pwsh
@@ -44,12 +49,29 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # ~/.cargo and src-tauri/target's dependencies, keyed on Cargo.lock and the Rust version: the Rust steps
-      # below otherwise compile every crate twice (debug for tests and clippy, release for the build). Not in
-      # release.yml: a release builds from nothing, never from what an earlier run (a PR's) left in a cache.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Cargo's downloads and src-tauri/target's compiled dependencies, keyed on Cargo.lock and the Rust
+      # version: the Rust steps below otherwise compile every crate twice (debug for tests and clippy, release
+      # for the build). actions/cache, because the repository allows only GitHub's own actions, verified
+      # creators and a few named ones. Not in release.yml: a release builds from nothing, never from what an
+      # earlier run (a PR's) left in a cache.
+      - name: Rust version
+        id: rust
+        run: |
+          $v = (rustc -V) -replace '^rustc (\S+).*$', '$1'
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "rustc $v"
+
+      - name: Restore the Rust cache
+        id: rust-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          workspaces: src-tauri -> target
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: rust-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-${{ steps.rust.outputs.version }}-
 
       - name: Typecheck, lint, unit tests
         run: |
@@ -97,3 +119,27 @@ jobs:
           $setup = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*_x64-setup.exe')
           if ($setup.Count -ne 1) { Write-Error "Expected one installer, found $($setup.Count)"; exit 1 }
           ./scripts/check-names.ps1 -Installer $setup[0].FullName -Install
+
+      # Last, and only when the key was not found (a new Cargo.lock or Rust version) and everything passed. Our
+      # own crate, the installers and incremental data are left out: they change with every commit.
+      - name: Trim the Rust cache
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        run: |
+          foreach ($profile in 'debug', 'release') {
+            $t = "src-tauri/target/$profile"
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$t/incremental", "$t/bundle", "$t/nsis", "$t/wix"
+            Get-ChildItem -Path $t, "$t/deps", "$t/.fingerprint", "$t/build" -Filter 'pwshcommander*' -ErrorAction SilentlyContinue |
+              Remove-Item -Recurse -Force
+          }
+          "{0:N0} MB" -f ((Get-ChildItem src-tauri/target -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: Save the Rust cache
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
