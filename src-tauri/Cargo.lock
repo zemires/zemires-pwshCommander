@@ -2912,7 +2912,7 @@ dependencies = [
 
 [[package]]
 name = "pwshcommander"
-version = "0.0.0"
+version = "0.0.0-dev"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
