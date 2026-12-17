@@ -18,7 +18,7 @@ import {
 } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { formatColumns, listMetrics } from './lib/layout'
-import { spaceText, spaceTitle } from './lib/diskSpace'
+import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
 import { altSearchChar, keyHints } from './lib/keys'
 import { dropEffectFor, splitDrop } from './lib/drop'
 
@@ -276,8 +276,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         )}
         {p.loading && <span className="panel-loading" aria-label="loading" />}
         {p.space && (
-          <span className="panel-space" title={spaceTitle(p.space)}>
-            {spaceText(p.space)}
+          <span className={`panel-space is-${spaceLevel(p.space)}`} title={spaceTitle(p.space)}>
+            <span className="panel-space-text">{spaceText(p.space)}</span>
+            <span className="panel-space-bar" aria-hidden="true">
+              <span style={{ width: `${usedShare(p.space) * 100}%` }} />
+            </span>
           </span>
         )}
         <div className="panel-tools">

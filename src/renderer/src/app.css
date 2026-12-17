@@ -131,10 +131,26 @@ html, body, #root {
   flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: clip;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
   font-size: var(--fs-caption);
+  line-height: 1.2;
   color: var(--text-muted);
 }
+.panel-space-text { overflow: hidden; text-overflow: clip; }
+/* How full the drive is, as wide as the text above: free gray, used cyan (yellow over 70% used,
+   red over 90%: `spaceLevel`). */
+.panel-space-bar {
+  display: flex;
+  height: 2px;
+  border-radius: 1px;
+  overflow: hidden;
+  background: var(--text-faint);
+}
+.panel-space-bar > span { background: var(--zem-blue); }
+.panel-space.is-warn .panel-space-bar > span { background: var(--status-warn); }
+.panel-space.is-crit .panel-space-bar > span { background: var(--status-crit); }
 .panel-provider { color: var(--accent); font-size: var(--fs-caption); }
 .panel-provider:empty { display: none; }
 .panel-loading {
