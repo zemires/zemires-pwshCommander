@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-copilot-runtime-install"
+description = "Enables the agent_copilot_runtime_install command without any pre-configured scope."
+commands.allow = ["agent_copilot_runtime_install"]
+
+[[permission]]
+identifier = "deny-agent-copilot-runtime-install"
+description = "Denies the agent_copilot_runtime_install command without any pre-configured scope."
+commands.deny = ["agent_copilot_runtime_install"]

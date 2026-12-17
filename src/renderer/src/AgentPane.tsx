@@ -464,8 +464,12 @@ export function AgentPane(): React.JSX.Element {
           {stateText(agent.state, agent.step, agent.detail)}
         </span>
         {agent.usage && (
-          <span className="agent-usage" title="Tokens of the last reply: sent ↑, received ↓">
+          <span
+            className="agent-usage"
+            title={`Tokens of the last reply: sent ↑, received ↓${agent.usage.model ? `\nAnswered by ${agent.usage.model}` : ''}`}
+          >
             ↑{agent.usage.input} ↓{agent.usage.output}
+            {agent.usage.model && ` · ${agent.usage.model}`}
           </span>
         )}
         <span className="agent-spacer" />

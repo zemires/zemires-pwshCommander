@@ -27,6 +27,11 @@ const NOTICES: [string, string][] = [
   ['Stack Sans Text font, © 2025 The Stack Sans Project Authors', 'SIL Open Font License 1.1'],
   ['Lobe Icons (agent provider marks), © 2023 LobeHub', 'MIT'],
   ['Simple Icons (agent provider marks)', 'CC0 1.0'],
+  ['GitHub Copilot SDK (copilot-sdk crate), © GitHub, Inc.', 'MIT'],
+  [
+    'GitHub Copilot runtime: not shipped; downloaded from GitHub on request (Settings → Agent)',
+    'GitHub Copilot CLI License (LICENSE.md in %LOCALAPPDATA%\\pwshCommander\\copilot-runtime)',
+  ],
 ]
 
 function openNotices(): void {

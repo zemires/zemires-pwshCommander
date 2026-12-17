@@ -2,7 +2,8 @@
 // (loop, providers, SSE, system prompt). Rust holds what the page must not: the keys, which it puts into
 // requests itself (a header carries secretToken(id) instead), the HTTP calls and the agent's files (src-tauri/src/agent).
 import { AgentService } from '../agent/service'
-import type { AgentEvent, Capabilities } from '@shared/agent'
+import type { AgentEvent, Capabilities, CopilotCode, CopilotRuntime } from '@shared/agent'
+import type { OwnedLoop, OwnedPart } from '../agent/providers/copilot'
 import { AGENT_TOOLS } from '@shared/agentTools'
 import { mergeConfig } from '@shared/config'
 import type { PcApi } from '@shared/ipc'
@@ -110,7 +111,26 @@ type AgentApi = Pick<
   | 'agentScriptInfo'
   | 'openAgentScripts'
   | 'openAgentScriptIndex'
+  | 'copilotStatus'
+  | 'copilotRuntimeInstall'
+  | 'copilotRuntimeCancel'
+  | 'copilotRuntimeRemove'
+  | 'copilotSignIn'
+  | 'copilotSignInCancel'
+  | 'copilotSignOut'
 >
+
+/** GitHub Copilot's runtime over the agent_copilot_* commands (src-tauri/src/agent/copilot). */
+export function copilotLoop(t: Transport): OwnedLoop {
+  const call = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => t.invoke<T>(cmd, args).catch((e: unknown) => Promise.reject(asError(e)))
+  return {
+    turn: (request, onPart) => call('agent_copilot_turn', { request, events: t.channel<OwnedPart>(onPart) }),
+    toolResult: (callId, result) => call('agent_copilot_tool_result', { callId, result }),
+    abort: () => void call('agent_copilot_abort').catch(() => undefined),
+    reset: () => call('agent_copilot_reset'),
+    models: () => call('agent_copilot_models'),
+  }
+}
 
 export function createTauriAgent(t: Transport, fetchImpl: typeof fetch = tauriFetch(t)): AgentApi {
   const call = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => t.invoke<T>(cmd, args).catch((e: unknown) => Promise.reject(asError(e)))
@@ -130,6 +150,7 @@ export function createTauriAgent(t: Transport, fetchImpl: typeof fetch = tauriFe
     tools: () => AGENT_TOOLS,
     capabilities: () => caps,
     scripts: () => call('agent_scripts_index'),
+    copilot: copilotLoop(t),
   })
   return {
     agentSend: (text, context) => service.send(text, context),
@@ -153,5 +174,12 @@ export function createTauriAgent(t: Transport, fetchImpl: typeof fetch = tauriFe
     agentScriptInfo: (name) => call('agent_script_info', { name }),
     openAgentScripts: () => call('open_agent_scripts'),
     openAgentScriptIndex: () => call('open_agent_script_index'),
+    copilotStatus: () => call('agent_copilot_status'),
+    copilotRuntimeInstall: (progress) => call('agent_copilot_runtime_install', { events: t.channel<CopilotRuntime>(progress) }),
+    copilotRuntimeCancel: () => call('agent_copilot_runtime_cancel'),
+    copilotRuntimeRemove: () => call('agent_copilot_runtime_remove'),
+    copilotSignIn: (code) => call('agent_copilot_sign_in', { events: t.channel<{ t: 'code' } & CopilotCode>((e) => code({ userCode: e.userCode, verificationUri: e.verificationUri, expiresIn: e.expiresIn })) }),
+    copilotSignInCancel: () => call('agent_copilot_sign_in_cancel'),
+    copilotSignOut: () => call('agent_copilot_sign_out'),
   }
 }

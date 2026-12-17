@@ -5,7 +5,7 @@
 /** This computer: the only place an endpoint may be plain http. */
 export const isLoopback = (url: URL): boolean => url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
 
-export type ProviderKind = 'anthropic' | 'openai' | 'azure' | 'ollama' | 'openaiCompatible'
+export type ProviderKind = 'anthropic' | 'openai' | 'azure' | 'ollama' | 'openaiCompatible' | 'copilot'
 
 export const PROVIDER_DEFAULTS: Record<ProviderKind, { name: string; baseUrl: string; needsKey: boolean }> = {
   anthropic: { name: 'Claude', baseUrl: 'https://api.anthropic.com', needsKey: true },
@@ -13,7 +13,42 @@ export const PROVIDER_DEFAULTS: Record<ProviderKind, { name: string; baseUrl: st
   azure: { name: 'Azure AI Foundry', baseUrl: '', needsKey: true },
   ollama: { name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', needsKey: false },
   openaiCompatible: { name: 'OpenAI-compatible', baseUrl: '', needsKey: false },
+  // No URL and no key: GitHub's runtime (downloaded on demand) talks to Copilot, signed in with its own device flow.
+  copilot: { name: 'GitHub Copilot', baseUrl: '', needsKey: false },
 }
+
+/** A provider kind whose runtime runs the tool loop itself (src-tauri/src/agent/copilot): no URL, no key. */
+export const ownsLoop = (kind: ProviderKind): boolean => kind === 'copilot'
+
+/** Copilot's routing to a model it picks; offered as a model id besides the listed ones. */
+export const COPILOT_AUTO = 'auto'
+
+/** GitHub Copilot's runtime, downloaded on demand (RuntimeStatus in src-tauri/src/agent/copilot/runtime.rs). */
+export type CopilotRuntime =
+  | { state: 'missing'; version: string; size: number }
+  | { state: 'outdated'; version: string; installed: string; size: number }
+  | { state: 'installing'; received: number; total: number; verifying: boolean }
+  | { state: 'ready'; version: string }
+
+/** The runtime and the GitHub sign-in (CopilotStatus in copilot/mod.rs). */
+export interface CopilotStatus {
+  runtime: CopilotRuntime
+  signedIn: boolean
+  login: string | null
+  /** The chat allowance, e.g. "Chat: 99.9% left of 200 a month, resets 2027-01-01". */
+  quota: string | null
+  error: string | null
+}
+
+/** The device code to enter on GitHub (SignInEvent in copilot/mod.rs); it is on the clipboard already. */
+export interface CopilotCode {
+  userCode: string
+  verificationUri: string
+  expiresIn: number
+}
+
+/** "118 MB" */
+export const megabytes = (bytes: number): string => `${Math.round(bytes / 1_000_000)} MB`
 
 const KINDS = Object.keys(PROVIDER_DEFAULTS) as ProviderKind[]
 
@@ -145,6 +180,8 @@ export type ChatMessage =
 export interface Usage {
   input: number
   output: number
+  /** The model that answered, when the provider picks it (GitHub Copilot's "auto"). */
+  model?: string
 }
 
 export type StreamPart = { t: 'text'; text: string } | { t: 'toolCall'; call: ToolCall } | { t: 'done'; usage?: Usage }

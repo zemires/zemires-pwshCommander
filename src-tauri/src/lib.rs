@@ -44,6 +44,7 @@ pub fn run() {
         .manage(viewer::Viewers::default())
         .manage(agent::secrets::Secrets::new(files::Files::from_env().dir))
         .manage(agent::http::AgentHttp::default())
+        .manage(agent::copilot::Copilot::from_env())
         // Used from Rust commands only (shell.rs): the page has no permissions for them.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -145,6 +146,18 @@ pub fn run() {
             agent::open_agent_script_index,
             agent::http::agent_http,
             agent::http::agent_http_abort,
+            agent::copilot::agent_copilot_status,
+            agent::copilot::agent_copilot_runtime_install,
+            agent::copilot::agent_copilot_runtime_cancel,
+            agent::copilot::agent_copilot_runtime_remove,
+            agent::copilot::agent_copilot_sign_in,
+            agent::copilot::agent_copilot_sign_in_cancel,
+            agent::copilot::agent_copilot_sign_out,
+            agent::copilot::agent_copilot_models,
+            agent::copilot::agent_copilot_turn,
+            agent::copilot::agent_copilot_tool_result,
+            agent::copilot::agent_copilot_abort,
+            agent::copilot::agent_copilot_reset,
             viewer::viewer_open,
             viewer::viewer_content,
             viewer::viewer_request,
@@ -157,6 +170,8 @@ pub fn run() {
                 // A downloaded update installs on quit (it ends the sessions and waits for them first).
                 updater::AppUpdater::install_on_exit(app);
                 app.state::<sessions::Sessions>().dispose_all();
+                // GitHub Copilot's runtime is a child process; its conversation transcripts go with it.
+                app.state::<agent::copilot::Copilot>().shutdown();
             }
         });
 }

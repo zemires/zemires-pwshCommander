@@ -21,15 +21,16 @@ describe('parseAgentConfig', () => {
       providers: [
         { id: 'a', kind: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
         { id: 'b', kind: 'nope', name: 'X', baseUrl: 'https://x' },
-        { id: 'g', kind: 'copilot', name: 'Copilot', baseUrl: 'https://api.githubcopilot.com' },
+        { id: 'g', kind: 'github', name: 'GitHub Models (retired)', baseUrl: 'https://models.github.ai/inference' },
+        { id: 'h', kind: 'copilot', name: 'GitHub Copilot', baseUrl: '' },
         { kind: 'openai', name: 'no id', baseUrl: 'https://x' },
         { id: 'a', kind: 'ollama', name: 'dup', baseUrl: 'http://127.0.0.1:11434/v1' },
         { id: 'c', kind: 'anthropic', name: 'C', baseUrl: 5 },
         { id: 'd', kind: 'azure', name: 'Az', baseUrl: 'https://r.openai.azure.com', deployment: 'gpt', apiVersion: 7 },
       ],
     })
-    expect(c.providers.map((p) => p.id)).toEqual(['a', 'd'])
-    expect(c.providers[1]).toEqual({ id: 'd', kind: 'azure', name: 'Az', baseUrl: 'https://r.openai.azure.com', deployment: 'gpt' })
+    expect(c.providers.map((p) => p.id)).toEqual(['a', 'h', 'd'])
+    expect(c.providers[2]).toEqual({ id: 'd', kind: 'azure', name: 'Az', baseUrl: 'https://r.openai.azure.com', deployment: 'gpt' })
   })
 
   it('clamps numbers', () => {

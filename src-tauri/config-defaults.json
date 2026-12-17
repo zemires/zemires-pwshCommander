@@ -42,6 +42,6 @@
     "syntaxTheme": ["powershell", "vs-dark", "vs"],
     "usage": ["", "personal", "business"]
   },
-  "providerKinds": ["anthropic", "openai", "azure", "ollama", "openaiCompatible"],
+  "providerKinds": ["anthropic", "openai", "azure", "ollama", "openaiCompatible", "copilot"],
   "agentLimits": { "maxSteps": [1, 50], "temperature": [0, 2] }
 }

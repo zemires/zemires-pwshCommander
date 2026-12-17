@@ -5,6 +5,7 @@
 
 import {
   PROVIDER_DEFAULTS,
+  ownsLoop,
   type AgentConfig,
   type AgentEvent,
   type AgentProvider,
@@ -13,9 +14,10 @@ import {
   type ToolSpec,
 } from '@shared/agent'
 import { AgentChat } from './loop'
-import { buildSystemPrompt } from './systemPrompt'
+import { buildSystemPrompt, withContext } from './systemPrompt'
 import { createProvider } from './providers'
 import type { Fetch } from './providers/types'
+import type { OwnedLoop } from './providers/copilot'
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -33,6 +35,8 @@ export interface AgentServiceOptions {
   capabilities?(): Capabilities | undefined
   /** The script library's folder and scripts.md, read at every message. */
   scripts?(): MaybePromise<{ dir: string; index: string }>
+  /** GitHub Copilot's runtime (Rust), which runs the tool loop itself. */
+  copilot?: OwnedLoop
 }
 
 export class AgentService {
@@ -56,6 +60,23 @@ export class AgentService {
     const p = cfg.providers.find((x) => x.id === cfg.provider)
     const fail = (detail: string): void => this.o.emit({ t: 'state', state: 'error', step: 0, detail })
     if (!p || !cfg.model) return fail('Choose a provider and model in Settings → Agent')
+    if (ownsLoop(p.kind)) {
+      const loop = this.o.copilot
+      if (!loop) return fail(`${p.name} is not available in this build`)
+      const { instructions, overlay } = await this.o.instructions()
+      // The runtime keeps the system prompt for the whole conversation, so the turn's state rides on the message.
+      const system = buildSystemPrompt({ instructions, overlay, caps: this.o.capabilities?.(), scripts: await this.o.scripts?.(), context: null })
+      await this.chat.sendOwned(text, {
+        loop,
+        model: cfg.model,
+        system,
+        tools: this.o.tools?.() ?? [],
+        maxSteps: cfg.maxSteps,
+        runTool: (call, signal) => this.waitForTool(call, signal),
+        prompt: withContext(context, text),
+      })
+      return
+    }
     const key = await this.key(p)
     if (!key && PROVIDER_DEFAULTS[p.kind].needsKey) return fail(`No API key stored for ${p.name}: add it in Settings → Agent`)
     let provider
@@ -110,11 +131,17 @@ export class AgentService {
 
   reset(): void {
     this.chat.reset()
+    // The runtime's session (and its transcript) goes with the conversation.
+    void this.o.copilot?.reset().catch(() => undefined)
   }
 
   async models(providerId: string): Promise<string[]> {
     const p = await this.find(providerId)
     if (!p) throw new Error(`Unknown provider: ${providerId}`)
+    if (ownsLoop(p.kind)) {
+      if (!this.o.copilot) throw new Error(`${p.name} is not available in this build`)
+      return this.o.copilot.models()
+    }
     return createProvider(p, await this.key(p), this.o.fetchImpl).models(AbortSignal.timeout(20_000))
   }
 

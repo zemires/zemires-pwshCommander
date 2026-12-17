@@ -2,7 +2,7 @@ import type { BridgeEvent, BridgeOp, BridgeOps, FileHead, IconRequest, Overwrite
 import type { Config, SyntaxTheme } from './config'
 import type { MediaKind } from './media'
 import type { UpdateState } from './update'
-import type { AgentEvent, Capabilities } from './agent'
+import type { AgentEvent, Capabilities, CopilotCode, CopilotRuntime, CopilotStatus } from './agent'
 import type { DeviceJoin, LicenceInfo } from './licence'
 
 /**
@@ -229,6 +229,16 @@ export interface PcApi {
   /** Opens the script folder (created when missing) / scripts.md. */
   openAgentScripts(): Promise<void>
   openAgentScriptIndex(): Promise<void>
+  /** GitHub Copilot (src-tauri/src/agent/copilot): its runtime and the GitHub sign-in. */
+  copilotStatus(): Promise<CopilotStatus>
+  /** Downloads and installs the pinned runtime; `progress` gets each step. */
+  copilotRuntimeInstall(progress: (s: CopilotRuntime) => void): Promise<CopilotRuntime>
+  copilotRuntimeCancel(): Promise<void>
+  copilotRuntimeRemove(): Promise<void>
+  /** GitHub's device flow: `code` gets the code to enter; resolves with the login once signed in. */
+  copilotSignIn(code: (c: CopilotCode) => void): Promise<string>
+  copilotSignInCancel(): Promise<void>
+  copilotSignOut(): Promise<void>
   /** Opens an F3 viewer's content in a window of its own. */
   openViewerWindow(content: ViewerContent): Promise<void>
   /** In a viewer window: what it shows. Main refuses every other call from such a window. */

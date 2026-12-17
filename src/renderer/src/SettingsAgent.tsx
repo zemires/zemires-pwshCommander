@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import { AGENT_LIMITS, checkEndpoint, PROVIDER_DEFAULTS, type AgentConfig, type AgentProvider, type ProviderKind } from '@shared/agent'
+import { AGENT_LIMITS, checkEndpoint, COPILOT_AUTO, ownsLoop, PROVIDER_DEFAULTS, type AgentConfig, type AgentProvider, type ProviderKind } from '@shared/agent'
 import { ipcError, newProviderId } from './lib/agent'
 import { Mn } from './Accel'
 import { Combo } from './Combo'
+import { CopilotSettings } from './SettingsCopilot'
 
 const ADD_KINDS = Object.keys(PROVIDER_DEFAULTS) as ProviderKind[]
 
 function endpointError(p: AgentProvider): string | null {
+  if (ownsLoop(p.kind)) return null
   if (!p.baseUrl.trim()) return 'Enter the endpoint URL.'
   try {
     checkEndpoint(p.baseUrl)
@@ -59,7 +61,9 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
     const d = PROVIDER_DEFAULTS[addKind]
     const np: AgentProvider = { id: newProviderId(addKind, value.providers), kind: addKind, name: uniqueName(d.name, value.providers), baseUrl: d.baseUrl }
     if (addKind === 'azure') np.apiVersion = ''
-    set({ providers: [...value.providers, np], provider: value.provider || np.id })
+    // Copilot's "auto" works on every plan.
+    const model = !value.provider && addKind === 'copilot' && !value.model ? { model: COPILOT_AUTO } : {}
+    set({ providers: [...value.providers, np], provider: value.provider || np.id, ...model })
     setSelected(np.id)
     setKey('')
     setTest(null)
@@ -93,7 +97,10 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
       await saveForTest(value)
       const r = await window.pc.agentTest(p.id)
       if (r.ok) setModels((m) => ({ ...m, [p.id]: r.models }))
-      setTest({ id: p.id, ok: r.ok, text: r.ok ? `OK · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : (r.error ?? 'Failed') })
+      // Copilot's list starts with "auto".
+      const n = r.models.length - (ownsLoop(p.kind) ? 1 : 0)
+      const text = ownsLoop(p.kind) ? `OK · auto and ${n} model${n === 1 ? '' : 's'}` : `OK · ${n} model${n === 1 ? '' : 's'}`
+      setTest({ id: p.id, ok: r.ok, text: r.ok ? text : (r.error ?? 'Failed') })
     } catch (e) {
       setTest({ id: p.id, ok: false, text: (e as Error).message })
     }
@@ -101,6 +108,14 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
 
   const needsKey = p ? PROVIDER_DEFAULTS[p.kind].needsKey : false
   const urlError = p ? endpointError(p) : null
+  const testRow = p && (
+    <div className="agent-test">
+      <button type="button" className="btn" data-accel="t" disabled={!!urlError} onClick={() => void runTest()}>
+        <Mn>&Test connection</Mn>
+      </button>
+      {test?.id === p.id && <span className={`settings-hint${test.ok ? '' : ' is-error'}`}>{test.text}</span>}
+    </div>
+  )
   const inUseModels = models[value.provider] ?? []
   const [tLo, tHi] = AGENT_LIMITS.temperature
 
@@ -145,7 +160,9 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
             </button>
           </div>
         </div>
-        {value.providers.length === 0 && <p className="settings-hint">Add a provider: OpenAI, Claude, Azure AI Foundry, Ollama or any OpenAI-compatible server.</p>}
+        {value.providers.length === 0 && (
+          <p className="settings-hint">Add a provider: OpenAI, Claude, Azure AI Foundry, Ollama, GitHub Copilot or any OpenAI-compatible server.</p>
+        )}
 
         {p && (
           <>
@@ -153,6 +170,11 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
               <Mn>&Name</Mn>
               <input className="input" data-accel="n" value={p.name} spellCheck={false} onChange={(e) => setProvider({ name: e.target.value })} />
             </label>
+            {ownsLoop(p.kind) && <CopilotSettings test={testRow} />}
+          </>
+        )}
+        {p && !ownsLoop(p.kind) && (
+          <>
             <label className="settings-row">
               <Mn>&Base URL</Mn>
               <input
@@ -212,12 +234,7 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
                 )}
               </span>
             </label>
-            <div className="agent-test">
-              <button type="button" className="btn" data-accel="t" disabled={!!urlError} onClick={() => void runTest()}>
-                <Mn>&Test connection</Mn>
-              </button>
-              {test?.id === p.id && <span className={`settings-hint${test.ok ? '' : ' is-error'}`}>{test.text}</span>}
-            </div>
+            {testRow}
           </>
         )}
       </fieldset>

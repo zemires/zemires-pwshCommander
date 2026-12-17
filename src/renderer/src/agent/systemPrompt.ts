@@ -8,7 +8,8 @@ export function buildSystemPrompt(o: {
   caps?: Capabilities
   /** The script library: its folder and scripts.md. */
   scripts?: { dir: string; index: string }
-  context: string
+  /** The turn's state; null when it comes with each message instead (`withContext`: GitHub Copilot). */
+  context: string | null
 }): string {
   const parts = [o.instructions.trim()]
   if (o.caps) {
@@ -41,6 +42,13 @@ export function buildSystemPrompt(o: {
     )
   }
   if (o.overlay.trim()) parts.push(`## User instructions\n\n${o.overlay.trim()}`)
-  parts.push(`## Current state\n\n${o.context.trim()}`)
+  parts.push(
+    o.context === null
+      ? '## Current state\n\nEach user message starts with the current state (panels, selection, terminal) under "Current state"; the newest one is what holds now.'
+      : `## Current state\n\n${o.context.trim()}`,
+  )
   return parts.join('\n\n')
 }
+
+/** A user message carrying the turn's state, for a provider whose system prompt is fixed for the conversation. */
+export const withContext = (context: string, text: string): string => `## Current state\n\n${context.trim()}\n\n## Message\n\n${text}`

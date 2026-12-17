@@ -1,7 +1,8 @@
 //! The agent's Rust side. The conversation, providers and system prompt run in the
 //! page (src/renderer/src/agent, through platform/agent.ts); here are only what must not be in the page or
 //! needs the disk: keys (secrets.rs), HTTP with the key put in (http.rs), the script library (scripts.rs) and
-//! the instruction files.
+//! the instruction files. GitHub Copilot, whose runtime runs the tool loop itself, is in copilot/.
+pub mod copilot;
 pub mod http;
 pub mod scripts;
 pub mod secrets;
