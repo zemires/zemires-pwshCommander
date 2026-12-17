@@ -20,6 +20,9 @@ use tauri::Manager;
 /// installer puts on the shortcuts): the window groups with existing shortcuts and pins.
 pub const APP_USER_MODEL_ID: &str = "ch.zemires.pwshcommander";
 
+/// electron-updater's download folder under %LOCALAPPDATA% (`<package.json name>-updater`).
+const ELECTRON_UPDATER_CACHE: &str = "zemires-pwshcommander-updater";
+
 /// Sets the process's AppUserModelID; it has to happen before the first window exists.
 fn set_app_user_model_id() {
     let id = windows::core::HSTRING::from(APP_USER_MODEL_ID);
@@ -47,6 +50,18 @@ pub fn run() {
         .setup(|app| {
             // Temp folders of earlier drops, older than a day.
             std::thread::spawn(|| drop_files::DropFiles::from_env().sweep());
+            // electron-updater's cache from the Electron build, which held the installer that replaced it (so
+            // the installer could not remove it). Nothing of this build is kept there.
+            std::thread::spawn(|| {
+                if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                    let cache = std::path::Path::new(&local).join(ELECTRON_UPDATER_CACHE);
+                    if cache.is_dir()
+                        && let Err(e) = std::fs::remove_dir_all(&cache)
+                    {
+                        eprintln!("{}: {e}", cache.display());
+                    }
+                }
+            });
             // GitHub retired GitHub Models, and its provider and sign-in are gone: drop the GitHub tokens it stored.
             if let Err(e) = app.state::<agent::secrets::Secrets>().drop_github_sign_ins() {
                 eprintln!("secrets: could not remove the GitHub sign-in tokens: {e}");
@@ -175,6 +190,14 @@ mod tests {
         }
         assert_eq!(c["productName"], "pwshCommander");
         assert_eq!(c["mainBinaryName"], "pwshCommander");
+    }
+
+    /// The installer hooks name the product before Tauri defines PRODUCTNAME.
+    #[test]
+    fn installer_hooks_know_the_product_name() {
+        let hooks = include_str!("../nsis/hooks.nsh");
+        let line = format!("!define PC_PRODUCT {}", conf()["productName"]);
+        assert!(hooks.lines().any(|l| l.trim() == line), "hooks.nsh lacks `{line}`");
     }
 
     fn names_between<'a>(text: &'a str, start: &str, end: &str) -> Vec<&'a str> {
