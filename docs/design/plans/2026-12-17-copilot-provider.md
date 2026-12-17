@@ -34,7 +34,7 @@ providers already cover it), Copilot's own first-party tools (shell, file edit, 
 
 Answer the issue's open questions in a short note appended to this plan:
 
-- [ ] **Plain model call or runtime?** Can the SDK (Rust crate, or the Node runtime as a child over stdio) be driven as
+- [x] **Plain model call or runtime?** Can the SDK (Rust crate, or the Node runtime as a child over stdio) be driven as
   "send these messages and tool specs, stream one reply with tool calls back", with its built-in tools off and no
   agent loop of its own? Check: a session option to disable first-party tools; registering external tools whose
   handler only *reports* the call; whether a turn can end on a tool call so our loop answers it next step.
@@ -44,14 +44,14 @@ Answer the issue's open questions in a short note appended to this plan:
     forwards each call to the page as a `{t:'tool'}` event and waits for `agentToolResult`, and `AgentChat` gets a
     second mode where the provider owns the loop (steps and `maxSteps` reported by the SDK). Bigger change; take it only
     if A is impossible.
-- [ ] **Sign-in.** Does the SDK accept a `ghu_` token from a GitHub App user (device flow, no client secret)? Which
+- [x] **Sign-in.** Does the SDK accept a `ghu_` token from a GitHub App user (device flow, no client secret)? Which
   account permission does Copilot need? Fallback: the user's `copilot` CLI login (`useLoggedInUser`), which needs no
   token of ours at all.
 - [ ] **Plans and policies.** Try Free, Pro and a Business seat; record what a user without entitlement or with an
   organization policy blocking third-party apps gets back (status, message), for the error text.
-- [ ] **Packaging.** Size added to the installer, its licence (and the runtime's), crash isolation: if the runtime is
+- [x] **Packaging.** Size added to the installer, its licence (and the runtime's), crash isolation: if the runtime is
   in-process and can abort the app, run it as a child process.
-- [ ] Record the decision (A/B, sign-in path, process model) here and in the spec.
+- [x] Record the decision (A/B, sign-in path, process model) here and in the spec.
 
 ### Spike findings, part 1: the documentation (2026-12-17)
 
@@ -161,8 +161,8 @@ signed in with the `gh` CLI's OAuth token (`gho_`, passed as `github.token`, `us
 - [x] **Size.** The Windows x64 runtime package is **218 MB** unpacked, of which `runtime.node` is 176 MB
   (`prebuilds/win32-x64`: `copilot-runtime.exe` 0.8 MB, `copilot-launcher.exe` 0.5 MB, `MicrosoftAuthClientCore.dll`
   6 MB, plus ripgrep, tgrep, plugins, schemas). Shipping it would multiply the installer's size. See the decision below.
-- [ ] **Not tried:** the Rust crate's Windows build (OpenSSL), a paid plan's model list, the "not entitled" and
-  "allowance used up" errors, an organization policy block.
+- [ ] **Not tried:** a paid plan's model list, the "not entitled" and
+  "allowance used up" errors, an organization policy block. (The Rust crate builds on Windows without OpenSSL with `local-runtime`.)
 
 ### Decision after the spike
 
@@ -180,109 +180,87 @@ signed in with the `gh` CLI's OAuth token (`gho_`, passed as `github.token`, `us
 
 ## Task 1: Provider kind and config
 
-- [ ] `src/shared/agent.ts`: `ProviderKind` gains `copilot`; `PROVIDER_DEFAULTS.copilot = { name: 'GitHub Copilot',
-  baseUrl: '', needsKey: true }` (the "key" is the sign-in token). `parseProvider` accepts it; unit tests in
-  `src/shared/agent.test.ts` (or the existing agent tests).
-- [ ] `lib/providerIcons.ts`: add `copilot` with Simple Icons' GitHub Copilot path (CC0, already fetched for the icon
-  work; see "Provider icons" in CLAUDE.md "Agent"). The `Record<ProviderKind, …>` type makes this a compile error until
-  done.
-- [ ] `SettingsAgent.tsx`: a Copilot provider shows no base URL field, no key field; instead the sign-in block (Task 2).
+- [x] `src/shared/agent.ts`: `ProviderKind` gains `copilot`; `PROVIDER_DEFAULTS.copilot = { name: 'GitHub Copilot',
+  baseUrl: '', needsKey: false }` (the runtime holds the sign-in, not secrets.json); `ownsLoop(kind)`, `COPILOT_AUTO`.
+  `parseProvider` accepts it through `KINDS`; `config-defaults.json`'s `providerKinds` too.
+- [x] `lib/providerIcons.ts`: `copilot` with Simple Icons' GitHub Copilot path (CC0).
+- [x] `SettingsAgent.tsx`: a Copilot provider shows no base URL or key field but `SettingsCopilot.tsx` (Task 4).
+  Adding the first provider as Copilot sets the model to `auto`.
 
-## Task 2: Sign-in (device flow, back from the removed Phase 5)
+## Task 2: Sign-in (the runtime's device flow)
 
-- [ ] `src-tauri/src/agent/github.rs` (new; Phase 5's removed code is the model): `agent_github_sign_in(provider_id)`
-  requests a device code from github.com with the zemires GitHub App's public client ID (Device Flow on, the
-  permission the spike found, no client secret), copies the user code to the clipboard, returns `{userCode,
-  verificationUri}`; polls (`interval`, `slow_down` +5 s, `expired_token`, `access_denied`), reads the login from
-  `/user`, stores the token as the provider's secret and the login as `<id>#copilot-login`.
-  `agent_github_sign_out(provider_id)` deletes both. `agent_secret_status` reports the login.
-- [ ] Test hooks, loopback only (as before): `PWSHCMD_GITHUB_URL`, `PWSHCMD_GITHUB_CLIENT_ID`. A build without a client
-  ID says sign-in is unavailable.
-- [ ] Do **not** re-add `Secrets::drop_github_sign_ins`'s keys: it removes `#github-login` entries; the new suffix is
-  `#copilot-login`, so old GitHub Models tokens are still dropped and new Copilot ones kept. Add a Rust test for that.
-- [ ] Page: "Sign in with GitHub" (code + "Open GitHub", `openUrl`, github.com only), "Signed in as <login>", "Sign
-  out". Guarded commands in `build.rs`, `capabilities/main.json`, `guard.rs`.
-- [ ] If the spike chose the CLI login instead: no device flow; Settings shows "Uses your `copilot` CLI login" and Test
-  reports when there is none (`copilot login` hint, typed visibly in the terminal like `azure-signin`).
+- [x] `agent_copilot_sign_in(events)` (`src-tauri/src/agent/copilot/mod.rs`): `account.authenticate.begin`
+  `{kind: 'gitHub', method: 'device-code'}`, then `advance` until `completed` or `failed`. A `device-code` step goes to
+  the page (`SignInEvent::Code`: user code, verification URI, expiry) and onto the clipboard;
+  `plaintext-consent-required` is answered with `allowPlaintext: true`, because Empty mode turns Windows' credential
+  store off (`COPILOT_DISABLE_KEYTAR`): the credential lives in the runtime's folder,
+  `%LOCALAPPDATA%\pwshCommander\copilot` (our `COPILOT_HOME`). After `completed` the runtime is restarted so the
+  saved account becomes the active one, and the login is read back with `getAuthStatus`.
+- [x] `agent_copilot_sign_in_cancel` (`account.authenticate.cancel`), `agent_copilot_sign_out` (`account.logoutCurrent`,
+  then a restart), `agent_copilot_status` (runtime state, signed in, login, the chat allowance from
+  `account.getQuota` as one line).
+- [x] No GitHub App of ours, no test hooks for GitHub, no secrets.json entry: `drop_github_sign_ins` is unchanged.
 
 ## Task 2b: The runtime, downloaded on demand
 
-Where it comes from (checked 2026-12-17): the crate's `build.rs` takes the runtime from the `github/copilot-cli`
-release `v<runtime version>` (1.0.128 for SDK 2.0.15): `github-copilot-<v>-win32-x64.tgz` (117.7 MB) and
-`-win32-arm64.tgz`, listed with their SHA-256 in the release's `SHA256SUMS.txt`. Unpacked it is the runtime package
-(about 218 MB: `copilot-runtime.exe`, `copilot-launcher.exe`, `runtime.node`, `MicrosoftAuthClientCore.dll`, ripgrep,
-assets). The executables, `runtime.node` and the dll are Authenticode-signed (CN="GitHub, Inc." and CN=Microsoft
-Corporation, status Valid). The same bytes are on npm as `@microsoft/copilot-sdk-win32-x64` (sha512 integrity),
-which is the fallback source if the release layout changes.
+- [x] **Pin.** `copilot-sdk = "=2.0.15"` with `default-features = false, features = ["local-runtime"]` (no download or
+  embedding at build time, no OpenSSL on Windows; the runtime runs as a child with `CliProgram::Path`).
+  `src-tauri/copilot-runtime.json` pins the version, and per platform the URL, SHA-256 and size;
+  `scripts/copilot-runtime-pin.ts` writes it from the crate's `cli-version-in-process.txt` (version and hashes) and
+  the release's asset sizes (unit-tested in `tests/copilotRuntimePin.test.ts`). The Rust test
+  `the_pin_matches_the_copilot_sdk_crate` (cargo metadata) fails when the crate moves on without the pin.
+- [x] **Download** (`src-tauri/src/agent/copilot/runtime.rs`, `RuntimeStore`): commands
+  `agent_copilot_runtime_install(events)`, `_cancel`, `_remove`; the status is part of `agent_copilot_status`
+  (`missing` / `outdated` / `installing` with bytes / `ready`). reqwest (SChannel) with redirects only to
+  `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` over https (or loopback);
+  `PWSHCMD_COPILOT_RUNTIME_URL` is honoured only on loopback. It writes `<version>.partial\runtime.tgz` hashing as it
+  goes (size and SHA-256 must match), unpacks with the tar and flate2 crates (`package/` stripped, every name through
+  `safe_join`: `..`, rooted, drive and `:` names fail the whole archive; links skipped; the SDK's exclusion list
+  applied, except LICENSE.md, which stays), checks `copilot-runtime.exe` and `runtime.node` with `WinVerifyTrust`
+  (signer CN "GitHub, Inc."), renames the folder to `<version>` and removes older versions. One install at a time;
+  cancel stops download and unpacking; a failure leaves nothing.
+- [x] **No admin rights, no PATH:** the runtime gets an explicit environment (`runtime_env`: Windows' basics, proxy
+  settings, `COPILOT_HOME`, telemetry off; nothing of ours).
+- [x] **Tests:** pin vs crate, safe names, an archive with an unsafe name, the exclusion list, redirect hosts, an
+  install from a loopback server (older version removed), a wrong hash, a failed verification, cancel, signatures
+  (a Windows binary and an unsigned file).
+- [ ] Not done: a "Download" action on the agent's error when the runtime is missing (the error names Settings →
+  Agent), and offering "Remove runtime" when the last Copilot provider is removed.
 
-- [ ] **Pin, don't trust the network.** The crate is added with `default-features = false, features = ["runtime"]`
-  (no embedded artifacts, no in-process library; the runtime is a child process with `CliProgram::Path`). A small
-  `src-tauri/copilot-runtime.json` pins, per architecture, the runtime version (from the crate's `cli-version.txt`),
-  the URL and the SHA-256 copied from `SHA256SUMS.txt`. A Rust test checks the pinned version equals the crate's, so a
-  crate update fails until the pin is updated (a script, `scripts/copilot-runtime-pin.ts`, fills it from the
-  release). The app never reads `SHA256SUMS.txt` at run time: a compromised release cannot change the hash we accept.
-- [ ] **Download** (`src-tauri/src/agent/copilot_runtime.rs`): command `agent_copilot_runtime(action)` with
-  `status` (missing / downloading n% / ready <version> / failed <reason>), `install` and `remove`. `install` streams
-  the tgz with reqwest (SChannel, as `agent_http`), https only, redirects allowed only to `github.com` /
-  `objects.githubusercontent.com` / `release-assets.githubusercontent.com`, into
-  `%LOCALAPPDATA%\pwshCommander\copilot-runtime\<version>.partial\`, hashing while it writes; on a hash mismatch the
-  folder is deleted and the reason shown. Then it unpacks (tar + gzip crates, no shell; every entry name through a
-  safe join like `ArchivePath.SafeJoin`: no `..`, rooted or drive paths), checks the Authenticode signature of
-  `copilot-runtime.exe` and `runtime.node` (`WinVerifyTrust`, subject CN="GitHub, Inc."), and renames the folder to
-  `<version>\` (atomic). Older version folders are removed after a successful install. Progress goes to the page as
-  `agentEvent {t:'runtime', …}`; one install at a time; cancel with `agent_copilot_runtime('cancel')`.
-- [ ] **Where it shows:** adding a "GitHub Copilot" provider in Settings → Agent shows "GitHub Copilot needs its
-  runtime (118 MB download from GitHub)" with "Download" (and the progress, Cancel, then "Sign in with GitHub");
-  sending to a Copilot provider without the runtime fails with that sentence and a "Download" action. The About
-  dialog and Settings show the installed runtime version. "Remove runtime" deletes the folder (and is offered when
-  the last Copilot provider is removed).
-- [ ] **Updates:** an app update that pins a new runtime version finds the old folder outdated; the provider then
-  says "GitHub Copilot's runtime needs an update (n MB)" and downloads on the user's click, never by itself.
-- [ ] **No admin rights, no PATH:** the folder is per user; the runtime runs with `CliProgram::Path` and an explicit
-  environment (`PATH`, `SystemRoot`, `COPILOT_HOME` = `%LOCALAPPDATA%\pwshCommander\copilot`, telemetry off).
-- [ ] **Notices and SBOM:** the runtime is not shipped by us, so it is not in THIRD_PARTY_NOTICES.txt or the SBOM;
-  the crate is (cargo metadata, automatic). Settings links GitHub's terms for the runtime before the download, and
-  its licence files (`OneAuthInterop.LICENSE.txt`, `Unicode.LICENSE.txt`) stay in its folder.
-- [ ] **Tests:** Rust unit tests for the pin check, the safe unpack (a tgz with `../x`, an absolute and a drive
-  path), a hash mismatch and cancel, against a local test server (loopback-only `PWSHCMD_COPILOT_RUNTIME_URL`
-  override, honoured only on loopback, as `PWSHCMD_UPDATE_URL`); the signature check against a signed and an
-  unsigned file.
+## Task 3: The provider (approach B)
 
-## Task 3: The provider (shape per Task 0)
-
-**A, plain calls:**
-- [ ] `src-tauri/src/agent/copilot.rs`: owns the SDK client (lazily started, one per token; child process if Task 0
-  said so, killed with the app). Commands `agent_copilot_models(provider_id)` and `agent_copilot_stream(provider_id,
-  request, channel)` (+ `agent_copilot_abort(stream_id)`), the request being `ChatRequest` (model, system, messages,
-  tools, temperature), streamed back as the same `StreamPart`s (`text`, `toolCalls`, `usage`, `done`) over a Tauri
-  channel. The token is read from `secrets.rs` there and never sent back; errors are masked like `agent_http`.
-- [ ] `src/renderer/src/agent/providers/copilot.ts`: `copilotProvider(p, bridge)` implementing `ChatProvider` over
-  those commands (the bridge comes through `AgentServiceOptions`, so `agent/` still takes no IPC of its own);
-  `createProvider` routes `copilot` there. `AbortSignal` → `agent_copilot_abort`.
-- [ ] Tests: `tests/agent/copilot.test.ts` with a fake bridge (text stream, tool calls, error, abort); Rust tests of the
-  message/tool mapping with a fake SDK transport.
-
-**B, runtime-driven** (only if A is impossible):
-- [ ] As A, plus: Rust forwards the SDK's tool requests as `{t:'tool'}` events and resolves them from
-  `agentToolResult`; first-party tools refused in the permission handler (deny by default, allow only `AGENT_TOOLS`
-  names). `AgentChat` gets `provider.ownsLoop`: it skips its step loop, relays events, and Stop/reset cancel the SDK
-  turn. Tests for deny-by-default and Stop mid-tool.
+- [x] Rust (`copilot/mod.rs`, state `Copilot`): one client, started on first use (a crash leftover `session-state`
+  folder is removed first), at most one session, kept while the page's conversation id and the model stay.
+  `agent_copilot_turn(request, events)` creates the session (Empty mode, `availableTools` = our tool names, each
+  declared with `skip_permission` and no handler, system message `replace`, streaming, `max_tool_turns` =
+  `agent.maxSteps`, one tool call at a time, no built-in agents, telemetry off), sends the message and streams
+  `TurnEvent`s: `text`, `tool` (id = toolCallId, the requestId kept in Rust), `usage` (tokens and the model that
+  answered), `done`; it returns at `session.idle`, an error, or after Stop (`agent_copilot_abort` → `session.abort`).
+  `agent_copilot_tool_result(callId, result)` → `session.tools.handlePendingToolCall`. `agent_copilot_reset` ends the
+  conversation (disconnect, `delete_session`). Quitting force-stops the child and deletes `session-state`.
+- [x] Page: `agent/providers/copilot.ts` (`OwnedLoop`, `OwnedTurn`, `OwnedPart`); `AgentChat.sendOwned` (each tool
+  call is a step: emitted, run through the usual `runTool`, answered; usage summed over the turn);
+  `AgentService` routes `ownsLoop` kinds there with `buildSystemPrompt({context: null})` and the turn's state prepended
+  to the message (`withContext`), since the session keeps its system prompt; `reset()` also resets the runtime's
+  conversation; `models()`/`test()` go to `agent_copilot_models` ("auto" first). `platform/agent.ts` `copilotLoop`.
+- [x] Tests: `tests/agent/copilot.test.ts` (fake runtime: state on the message, a tool round trip, usage, error, Stop,
+  new conversation id after reset, models, no bridge); Rust tests for models, quota text, errors, request bounds and
+  the runtime's environment.
 
 ## Task 4: Errors, limits, UI
 
-- [ ] Map not signed in, expired token (401), no Copilot entitlement, organization policy and allowance exhausted
-  (429 or the SDK's code) to one line each, e.g. "GitHub Copilot: your allowance for this month is used up".
-- [ ] Usage: show tokens when the SDK reports them, else hide the usage chip.
-- [ ] Agent pane: the provider icon shows Copilot's mark (Task 1).
+- [x] `friendly_error`: not signed in / 401, model not available ("choose auto"), allowance used up, 429, policy, no
+  Copilot access; one line each.
+- [x] Usage: tokens of the turn plus the model that answered (`Usage.model`, shown in the pane's usage chip).
+- [x] `SettingsCopilot.tsx` (`lib/copilot.ts` texts, unit-tested): runtime state, Download / Update / progress /
+  Cancel / Remove (click twice); sign-in with the code, "Open github.com/login/device" and "Waiting for GitHub…";
+  "Signed in as" with the allowance; Sign out; Test lists "auto" and the plan's models.
 
 ## Task 5: Packaging, notices, docs
 
-- [ ] `pnpm notices` and the SBOM include the `copilot-sdk` crate and its new dependencies (cargo metadata,
-  automatic: run `pnpm notices` after the Cargo.lock change); About `NOTICES` line. The downloaded runtime is not
-  ours to list (Task 2b).
-- [ ] Nothing new in `bundle.resources`; `check-package.ps1` and `check-names.ps1` still pass, and the installer's
-  size stays within a few MB of today's.
-- [ ] CLAUDE.md "Agent" (provider list, sign-in, IPC), the spec's Phase 6, `resources/agent/instructions.md` unchanged
-  (the model sees the same tools).
-- [ ] Manual check with a real Copilot account (Free and Pro): sign in, Test, a chat with a read tool, a change with a
-  card, Stop mid-stream, sign out.
+- [x] `pnpm notices` (copilot-sdk and its crates); About lists the SDK and says the runtime is downloaded, not shipped,
+  under GitHub's licence.
+- [x] Nothing new in `bundle.resources`.
+- [x] CLAUDE.md "Agent", the spec's Phase 6; `resources/agent/instructions.md` unchanged.
+- [ ] Manual check with a real Copilot account: download the runtime, sign in (device code), Test, a chat with a read
+  tool, a change with a card, Stop mid-stream, New, sign out. The installer-size and package checks run in CI.

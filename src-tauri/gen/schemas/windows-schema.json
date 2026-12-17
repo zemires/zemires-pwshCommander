@@ -351,6 +351,78 @@
           "markdownDescription": "Enables the about command without any pre-configured scope."
         },
         {
+          "description": "Enables the agent_copilot_abort command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-abort",
+          "markdownDescription": "Enables the agent_copilot_abort command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_models command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-models",
+          "markdownDescription": "Enables the agent_copilot_models command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_reset command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-reset",
+          "markdownDescription": "Enables the agent_copilot_reset command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_runtime_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-runtime-cancel",
+          "markdownDescription": "Enables the agent_copilot_runtime_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_runtime_install command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-runtime-install",
+          "markdownDescription": "Enables the agent_copilot_runtime_install command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_runtime_remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-runtime-remove",
+          "markdownDescription": "Enables the agent_copilot_runtime_remove command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-sign-in",
+          "markdownDescription": "Enables the agent_copilot_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_sign_in_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-sign-in-cancel",
+          "markdownDescription": "Enables the agent_copilot_sign_in_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_sign_out command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-sign-out",
+          "markdownDescription": "Enables the agent_copilot_sign_out command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-status",
+          "markdownDescription": "Enables the agent_copilot_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_tool_result command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-tool-result",
+          "markdownDescription": "Enables the agent_copilot_tool_result command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_copilot_turn command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-copilot-turn",
+          "markdownDescription": "Enables the agent_copilot_turn command without any pre-configured scope."
+        },
+        {
           "description": "Enables the agent_has_key command without any pre-configured scope.",
           "type": "string",
           "const": "allow-agent-has-key",
@@ -673,6 +745,78 @@
           "type": "string",
           "const": "deny-about",
           "markdownDescription": "Denies the about command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_abort command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-abort",
+          "markdownDescription": "Denies the agent_copilot_abort command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_models command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-models",
+          "markdownDescription": "Denies the agent_copilot_models command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_reset command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-reset",
+          "markdownDescription": "Denies the agent_copilot_reset command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_runtime_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-runtime-cancel",
+          "markdownDescription": "Denies the agent_copilot_runtime_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_runtime_install command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-runtime-install",
+          "markdownDescription": "Denies the agent_copilot_runtime_install command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_runtime_remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-runtime-remove",
+          "markdownDescription": "Denies the agent_copilot_runtime_remove command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-sign-in",
+          "markdownDescription": "Denies the agent_copilot_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_sign_in_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-sign-in-cancel",
+          "markdownDescription": "Denies the agent_copilot_sign_in_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_sign_out command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-sign-out",
+          "markdownDescription": "Denies the agent_copilot_sign_out command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-status",
+          "markdownDescription": "Denies the agent_copilot_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_tool_result command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-tool-result",
+          "markdownDescription": "Denies the agent_copilot_tool_result command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_copilot_turn command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-copilot-turn",
+          "markdownDescription": "Denies the agent_copilot_turn command without any pre-configured scope."
         },
         {
           "description": "Denies the agent_has_key command without any pre-configured scope.",

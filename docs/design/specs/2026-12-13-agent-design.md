@@ -167,3 +167,9 @@ Plan and spike findings: `docs/design/plans/2026-12-17-copilot-provider.md`. In 
   demand** when the user sets up a Copilot provider, from the `github/copilot-cli` release the crate pins, checked
   against a SHA-256 pinned in the app and GitHub's Authenticode signature, into `%LOCALAPPDATA%\pwshCommander`; the
   installer does not grow.
+
+Implemented (2026-12-17): `src-tauri/src/agent/copilot/` (`mod.rs`: client, session, sign-in, commands;
+`runtime.rs`: download), `src/renderer/src/agent/providers/copilot.ts` and `AgentChat.sendOwned`,
+`SettingsCopilot.tsx`. Because the runtime keeps the system prompt for the whole session, the turn's state is
+prepended to each user message instead (`withContext`); the system prompt says so. The sign-in is the runtime's own
+(file-based in its `COPILOT_HOME`, since Empty mode turns Windows' credential store off), not a secrets.json entry.

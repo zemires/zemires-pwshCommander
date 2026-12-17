@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-copilot-sign-out"
+description = "Enables the agent_copilot_sign_out command without any pre-configured scope."
+commands.allow = ["agent_copilot_sign_out"]
+
+[[permission]]
+identifier = "deny-agent-copilot-sign-out"
+description = "Denies the agent_copilot_sign_out command without any pre-configured scope."
+commands.deny = ["agent_copilot_sign_out"]

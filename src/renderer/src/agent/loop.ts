@@ -3,8 +3,21 @@
 
 import type { AgentEvent, ChatMessage, ToolCall, ToolSpec, Usage } from '@shared/agent'
 import type { ChatProvider } from './providers/types'
+import type { OwnedLoop } from './providers/copilot'
 
 export type ToolRunner = (call: ToolCall, signal: AbortSignal) => Promise<string>
+
+/** A turn of a provider that runs the loop itself (GitHub Copilot): it keeps the history, we run the tools. */
+export interface OwnedSendOptions {
+  loop: OwnedLoop
+  model: string
+  system: string
+  tools: ToolSpec[]
+  maxSteps: number
+  runTool: ToolRunner
+  /** What goes to the runtime instead of `text` (the text with the turn's state). */
+  prompt?: string
+}
 
 export interface SendOptions {
   provider: ChatProvider
@@ -39,6 +52,8 @@ export class AgentChat {
   running = false
   private controller: AbortController | undefined
   private generation = 0
+  /** Names this chat's conversations for a runtime that keeps them (a page reload starts another). */
+  private readonly id = Math.random().toString(36).slice(2, 10)
   private readonly maxContextChars: number
   private readonly maxToolResultChars: number
 
@@ -129,6 +144,91 @@ export class AgentChat {
       if (this.controller === controller) this.controller = undefined
     }
   }
+  /** The conversation's id for a runtime that keeps it: new after each reset(). */
+  get conversation(): string {
+    return `${this.id}-${this.generation}`
+  }
+
+  /**
+   * One message to a provider that runs the tool loop (GitHub Copilot). Each tool call it asks for is a step:
+   * emitted, run and answered here; the runtime stops after `maxSteps` tool turns.
+   */
+  async sendOwned(text: string, o: OwnedSendOptions): Promise<void> {
+    if (this.running) throw new Error('Agent is busy')
+    this.running = true
+    const controller = new AbortController()
+    this.controller = controller
+    const { signal } = controller
+    const emit = this.opts.emit
+    const generation = this.generation
+    const push = (m: ChatMessage): void => {
+      if (generation === this.generation) this.messages.push(m)
+    }
+    push({ role: 'user', content: text })
+    let step = 1
+    let reply = ''
+    let usage: Usage | undefined
+    const tools: Promise<void>[] = []
+    const onAbort = (): void => o.loop.abort()
+    signal.addEventListener('abort', onAbort)
+    emit({ t: 'state', state: 'thinking', step })
+    try {
+      const req = {
+        conversation: this.conversation,
+        model: o.model,
+        system: o.system,
+        prompt: o.prompt ?? text,
+        tools: o.tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
+        maxSteps: o.maxSteps,
+      }
+      await o.loop.turn(req, (p) => {
+        if (p.t === 'text') {
+          reply += p.delta
+          emit({ t: 'text', delta: p.delta })
+        } else if (p.t === 'usage') {
+          // One usage per model call: the turn's total, and the model that answered last.
+          const model = p.model ?? usage?.model
+          usage = { input: (usage?.input ?? 0) + p.input, output: (usage?.output ?? 0) + p.output, ...(model ? { model } : {}) }
+        } else if (p.t === 'tool') {
+          const call: ToolCall = { id: p.id, name: p.name, args: p.args }
+          push({ role: 'assistant', content: reply, toolCalls: [call] })
+          reply = ''
+          step++
+          emit({ t: 'tool', call })
+          emit({ t: 'state', state: 'tool', step, detail: call.name })
+          tools.push(
+            o
+              .runTool(call, signal)
+              .catch((e: unknown) => (signal.aborted ? 'cancelled by user' : `Error: ${(e as Error).message}`))
+              .then(async (result) => {
+                if (signal.aborted) return
+                const content = this.truncate(result)
+                push({ role: 'tool', callId: call.id, name: call.name, content })
+                emit({ t: 'state', state: 'thinking', step })
+                await o.loop.toolResult(call.id, content).catch(() => undefined)
+              }),
+          )
+        }
+      })
+      await Promise.all(tools)
+      if (signal.aborted) {
+        if (reply) push({ role: 'assistant', content: `${reply} [cancelled]` })
+        emit({ t: 'state', state: 'idle', step })
+        return
+      }
+      push({ role: 'assistant', content: reply })
+      emit(usage ? { t: 'done', usage } : { t: 'done' })
+      emit({ t: 'state', state: 'idle', step })
+    } catch (e) {
+      if (signal.aborted) emit({ t: 'state', state: 'idle', step })
+      else emit({ t: 'state', state: 'error', step, detail: (e as Error).message })
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+      this.running = false
+      if (this.controller === controller) this.controller = undefined
+    }
+  }
+
   cancel(): void {
     this.controller?.abort()
   }

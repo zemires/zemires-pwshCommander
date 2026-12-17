@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-copilot-sign-in"
+description = "Enables the agent_copilot_sign_in command without any pre-configured scope."
+commands.allow = ["agent_copilot_sign_in"]
+
+[[permission]]
+identifier = "deny-agent-copilot-sign-in"
+description = "Denies the agent_copilot_sign_in command without any pre-configured scope."
+commands.deny = ["agent_copilot_sign_in"]

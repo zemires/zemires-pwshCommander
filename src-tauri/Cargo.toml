@@ -22,6 +22,9 @@ windows = { version = "=0.62.2", features = [
   "Win32_NetworkManagement_NetManagement",
   "Win32_Security",
   "Win32_Security_Cryptography",
+  "Win32_Security_Cryptography_Catalog",
+  "Win32_Security_Cryptography_Sip",
+  "Win32_Security_WinTrust",
   "Win32_System_Console",
   "Win32_System_LibraryLoader",
   "Win32_System_Pipes",
@@ -43,6 +46,13 @@ futures-util = { version = "=0.3.34", default-features = false }
 url = "=2.5.9"
 aes-gcm = "=0.10.3"
 base64 = "=0.23.1"
+# GitHub Copilot (src/agent/copilot): the SDK without its bundled runtime (local-runtime: no download or embedding at
+# build time); the runtime is downloaded on demand, checked against copilot-runtime.json, and runs as a child process.
+copilot-sdk = { version = "=2.0.15", default-features = false, features = ["local-runtime"] }
+sha2 = "=0.11.3"
+hex = "=0.4.3"
+tar = { version = "=0.4.47", default-features = false }
+flate2 = "=1.1.11"
 # Licence keys (licence.rs): ECDSA P-256 signatures from Azure Key Vault (ES256), checked offline.
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "std"] }
 
