@@ -273,12 +273,12 @@ public sealed partial class Resolver
         return ParseProcessJson(r.Stdout, "aws configure export-credentials");
     }
 
-    /// <summary>The AWS CLI on PATH: aws.exe, else aws.cmd.</summary>
+    /// <summary>The AWS CLI on PATH as a shell finds it: the first folder holding aws.exe or aws.cmd (the exe first).</summary>
     internal static string? FindAwsCli()
     {
         var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        foreach (var name in new[] { "aws.exe", "aws.cmd" })
-            foreach (var dir in dirs)
+        foreach (var dir in dirs)
+            foreach (var name in new[] { "aws.exe", "aws.cmd" })
             {
                 try
                 {
