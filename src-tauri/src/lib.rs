@@ -1,4 +1,4 @@
-//! pwshCommander's Tauri core (prototype, docs/design/plans/2026-12-16-tauri-prototype.md).
+//! pwshCommander's app: the window, its commands and the Windows integration (see CLAUDE.md, Architecture).
 pub mod agent;
 pub mod drop_files;
 pub mod drop_paths;

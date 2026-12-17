@@ -124,7 +124,7 @@ impl Files {
         Files { dir, keys_migrated: Mutex::new(None) }
     }
 
-    /// %APPDATA%\pwshCommander, as Electron's app.getPath('appData').
+    /// %APPDATA%\pwshCommander, from the `APPDATA` variable (the folder the Electron build used too).
     pub fn from_env() -> Self {
         let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
         Files::new(appdata.join("pwshCommander"))

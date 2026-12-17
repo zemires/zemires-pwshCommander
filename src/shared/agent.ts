@@ -1,7 +1,9 @@
-// The agent: provider settings, chat messages and events shared by the agent (src/renderer/src/agent), the store and Rust (src-tauri/src/agent).
-// Pure. API keys are never part of these types: Rust keeps them in secrets.json.
+// The agent: provider settings, chat messages and events shared by the agent (src/renderer/src/agent), the
+// store and Rust (src-tauri/src/agent). Pure. API keys are never part of these types: Rust keeps them in
+// secrets.json.
 
-import { isLoopback } from './update'
+/** This computer: the only place an endpoint may be plain http. */
+export const isLoopback = (url: URL): boolean => url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
 
 export type ProviderKind = 'anthropic' | 'openai' | 'azure' | 'ollama' | 'openaiCompatible'
 
@@ -149,7 +151,7 @@ export type StreamPart = { t: 'text'; text: string } | { t: 'toolCall'; call: To
 
 export type AgentState = 'idle' | 'thinking' | 'tool' | 'approval' | 'error'
 
-/** Main → renderer (IPC.agentEvent). */
+/** The agent service → the store (`agentEvent`). */
 export type AgentEvent =
   | { t: 'state'; state: AgentState; step: number; detail?: string }
   | { t: 'text'; delta: string }

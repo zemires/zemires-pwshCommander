@@ -89,11 +89,11 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 - **Keys, commands and menu in PowerShell**: every key binding, named command, right-click menu entry and toolbar button is defined in one editable script, `keys.ps1` (see [Customise](#customise)).
 - **Toolbar** in the title bar for functions the F-key bar doesn't show: back/forward, find files, pack/unpack, swap panels, hotlist and more. It shows icons, icons and text, or text only (Settings, or right click the toolbar).
 - **Item context menu** on right click or Shift+F10, with entries per file type. Shift+right-click, or Ctrl+Shift+F10, opens the Windows Explorer menu, and Alt+Enter shows Windows Properties.
-- **Automatic updates** in the background, installed on restart.
+- **Automatic updates**: a new version is announced, and installed when you say so.
 
 ## Requirements
 
-- Windows
+- Windows 10 or 11 (64-bit), with the Microsoft Edge WebView2 Runtime, which is part of Windows 11. Where it is missing, the installer downloads it.
 - [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) (7.4.6 or later) with `pwsh` on `PATH`. The installer checks for it and, if it is missing, links to the download (or `winget install --id Microsoft.PowerShell --source winget`).
 
 ## Install
@@ -106,9 +106,9 @@ winget install --id zemires.pwshCommander --source winget
 
 Or download the latest installer, `pwshCommander-Setup-<version>.exe`, from the [releases page](https://github.com/zemires/zemires-pwshCommander/releases/latest). A zip of the unpacked app is there too, to run it without installing. To build it yourself, see [Build from source](#build-from-source).
 
-Release builds are code-signed by zemires GmbH (Azure Artifact Signing), and updates install only when signed by the same publisher. Builds you make yourself are unsigned.
+Release builds are code-signed by zemires GmbH (Azure Artifact Signing), and every update is also signed with the release key: the app installs an update only when that signature checks out. Builds you make yourself are unsigned.
 
-**Updates:** the app checks for a new version at start-up and every few hours, downloads it in the background, then shows **Update x · Restart** in the top bar. Restarting (or simply quitting) installs it. The About dialog shows the update status, and "Check for updates" in the command palette checks right away. Only the app's version is sent to the update server.
+**Updates:** the app checks for a new version at start-up and every few hours and asks you: **Download and install**, **Skip this version** or **Later**. Once downloaded, the app restarts into the new version (it asks first while a command runs). The About dialog shows the update status, and "Check for updates" in the command palette checks right away. Only the app's version and platform are sent to the update server.
 
 ## Customise
 
@@ -154,13 +154,12 @@ A plugin packages keys, commands, menu entries, toolbar buttons, drives (`Regist
 
 ## Build from source
 
-You need [Node.js](https://nodejs.org/) 26 or later, [pnpm](https://pnpm.io/) and the [.NET 8 SDK](https://dotnet.microsoft.com/download) (for the small C# bridge that is loaded into pwsh).
+You need [Node.js](https://nodejs.org/) 26 or later, [pnpm](https://pnpm.io/), [Rust](https://rustup.rs/) (stable, MSVC toolchain, with the Visual Studio C++ build tools) and the [.NET 8 SDK](https://dotnet.microsoft.com/download) (for the small C# bridge that is loaded into pwsh).
 
 ```powershell
 pnpm install
 pnpm dev          # run with hot reload
-pnpm dist         # installer in dist/
-pnpm dist:dir     # unpacked app only, in dist/win-unpacked/
+pnpm build        # app and installer in src-tauri/target/release (bundle/nsis/ for the installer)
 ```
 
 Checks:
@@ -170,14 +169,15 @@ pnpm typecheck
 pnpm lint
 pnpm test         # unit tests
 pnpm test:int     # integration tests against a real pwsh
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 Stop a running pwshCommander before `pnpm bridge` / `pnpm dev`: the app's pwsh holds the bridge DLL open.
 
 ## How it works
 
-- **Electron main process**: starts `pwsh` under ConPTY (node-pty) and runs a named-pipe server for it.
-- **Renderer**: draws the panels (a virtualised list) and the terminal (xterm.js with WebGL). It turns keys into PowerShell commands.
+- **App** (Rust, [Tauri](https://tauri.app/), in `src-tauri`): starts `pwsh` under ConPTY and runs a named-pipe server for it; keeps the settings, API keys and updates; shows the window with WebView2.
+- **Page** (TypeScript and React, in `src/renderer`): draws the panels (a virtualised list) and the terminal (xterm.js with WebGL). It turns keys into PowerShell commands.
 - **Bridge**: a C# assembly loaded *inside* your pwsh session. It connects back to the pipe, lists folders on a background runspace pool so the prompt never blocks, and exposes the selection variables. Commands from the UI are injected through PSReadLine on the pipeline thread, exactly as if typed.
 
 See [CLAUDE.md](CLAUDE.md) for the architecture in detail.
@@ -191,6 +191,6 @@ pwshCommander is **source-available**, not open source.
 
 Contributions are welcome under a CLA, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-pwshCommander ships third-party open-source software under its own licenses: see [THIRD_PARTY_NOTICES.txt](resources/THIRD_PARTY_NOTICES.txt), and for Electron's Chromium (BSD, LGPL-2.1 for FFmpeg, MPL-2.0 and others) `LICENSES.chromium.html` in the installation folder. The About dialog opens both.
+pwshCommander ships third-party open-source software under its own licenses: see [THIRD_PARTY_NOTICES.txt](resources/THIRD_PARTY_NOTICES.txt), which the About dialog opens.
 
 © 2026 zemires GmbH

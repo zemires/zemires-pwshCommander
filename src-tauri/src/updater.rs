@@ -181,7 +181,7 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateState, String> {
     Ok(check(&app).await)
 }
 
-/// Every state change goes to `events`, as Electron's IPC.updateChanged.
+/// Every state change goes to `events`, as the page subscribes to it (`update_subscribe`).
 #[tauri::command]
 pub fn update_subscribe(updater: State<'_, AppUpdater>, events: Channel<UpdateState>) {
     updater.0.lock().unwrap().listeners.push(events);

@@ -1,8 +1,7 @@
-// The agent as main runs it: one conversation, the configured provider and its key, the system prompt.
-// index.ts only wires IPC to it. Tools run in the renderer: a tool call goes out as an AgentEvent
-// ({t:'tool'}) and its result comes back through toolResult().
-// No Node imports: the Tauri build runs the same service in the page (platform/agent.ts), with keys,
-// network and files behind Rust commands. Its options may therefore answer asynchronously.
+// The agent: one conversation, the configured provider and its key, the system prompt. It runs in the page
+// (platform/agent.ts wires it to window.pc). Tools run in the store: a tool call goes out as an AgentEvent
+// ({t:'tool'}) and its result comes back through toolResult(). Keys, network and files are behind Rust
+// commands (src-tauri/src/agent), so its options may answer asynchronously.
 
 import {
   PROVIDER_DEFAULTS,

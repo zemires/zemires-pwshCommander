@@ -31,6 +31,8 @@ Date: 2026-12-17. Follows `2026-12-17-installer-switch.md`: v0.10.0 shipped the 
 2. **Layout.** Move the agent core into the renderer, the session harness and remaining tests into `tests/`; rename `platform/tauri.ts` comments from "prototype"; `@shared` alias unchanged.
 3. **Docs.** CLAUDE.md and README describe the Tauri build only; the design docs of the Electron era stay as history.
 
+Status (2026-12-17): step 1 merged (#135), step 2 in #138 (#137 was closed by GitHub when step 1's branch was deleted). Step 3 also removed code that only the Electron build used: the `IPC` channel table in `src/shared/ipc.ts` and `resolveFeedUrl` in `src/shared/update.ts` (Rust's `resolve_feed` replaces it).
+
 ## Not removed
 
 - Electron-era design docs and plans (history).

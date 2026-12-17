@@ -318,7 +318,7 @@ export interface BridgeOps {
     args: { paths: string[]; x: number; y: number; owner: string; extended?: boolean; verb?: string }
     reply: { verb: string | null; invoked: boolean }
   }
-  /** The answer to an `overwrite` question; sent by main to the session that asked (IPC.overwriteAnswer). */
+  /** The answer to an `overwrite` question; sent by the app to the session that asked (`overwriteAnswer`). */
   overwrite: { args: { ask: string; answer: OverwriteAnswer }; reply: Record<string, never> }
   /** Find-PcItem in the background lane (the agent's find_items): at most max results (default 200), more = there were more. */
   find: { args: FindArgs; reply: { items: FindHit[]; more: boolean } }

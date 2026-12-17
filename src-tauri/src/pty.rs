@@ -1,7 +1,7 @@
 //! A pseudo console (ConPTY) running one program, set up as node-pty does it (src/win/conpty.cc):
 //! flags 0 (no inherited cursor, no win32-input-mode), no inherited handles, and with `conpty_dll`
-//! the sideloaded conpty.dll/OpenConsole.exe (node-pty's `useConptyDll`, which the Electron app
-//! uses) instead of kernel32's.
+//! the sideloaded conpty.dll/OpenConsole.exe (node-pty's `useConptyDll`; the app bundles
+//! them) instead of kernel32's.
 use std::ffi::{OsStr, c_void};
 use std::fs::File;
 use std::io::{Read, Write};
