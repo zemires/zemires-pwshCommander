@@ -12,6 +12,10 @@ there with the same `Name` as one here replaces it.
 `ShellExtensions` is script only and lives here as source: "Open in new terminal" (Ctrl+T), "Open in Windows
 Explorer" (Ctrl+E) and, when Visual Studio Code is installed, "Open in VS Code".
 
+`Containers` is script only too: Docker or Podman (whichever is on PATH) as the drive `Container:\` with
+containers, images, volumes and networks; F3 inspect, F4 logs and Shift+F4 a shell in a new tab, start/stop/restart
+in the item menu, "Pull image…" and "Prune…" in the palette.
+
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
 checks this folder and the samples.

@@ -87,13 +87,18 @@ pub fn parse_content(v: &Value) -> Result<Value, String> {
                 None | Some(Value::Null) => Value::Null,
                 t => Value::String(bounded(t, TEXT_MAX, "The text")?),
             };
-            json!({
+            let mut head = json!({
                 "path": bounded(h.get("path"), 32768, "The path")?,
                 "size": number_value(h.get("size"), "The size")?,
                 "truncated": boolean(h.get("truncated"), "truncated")?,
                 "binary": boolean(h.get("binary"), "binary")?,
                 "text": text,
-            })
+            });
+            // A plugin drive's -Read language hint (json, yaml…): a short id, else dropped.
+            if let Some(lang) = h.get("language").and_then(Value::as_str).filter(|l| valid_language(l)) {
+                head["language"] = Value::String(lang.to_string());
+            }
+            head
         }
     };
     let media = match o.get("media") {
@@ -228,6 +233,11 @@ pub fn viewer_close(window: WebviewWindow) -> Result<(), String> {
     window.close().map_err(|e| e.to_string())
 }
 
+/// A viewer language id from a plugin's -Read: lower-case letters, digits, `+`, `#`, `-`; at most 32.
+fn valid_language(l: &str) -> bool {
+    !l.is_empty() && l.len() <= 32 && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+#-".contains(&b))
+}
+
 /// Viewer windows belong to the app window: they go with it.
 pub fn close_all(app: &AppHandle) {
     for (label, w) in app.webview_windows() {
@@ -257,6 +267,12 @@ mod tests {
             json!({ "title": "C:\\a.ps1", "provider": "FileSystem", "head": head(), "media": null, "find": "b",
                     "syntax": "vs", "psColors": { "command": "\u{1b}[93m" } })
         );
+        // A plugin drive's language hint is kept when it is a plain id, dropped otherwise.
+        let mut h = head();
+        h["language"] = json!("json");
+        assert_eq!(parse_content(&json!({ "title": "x", "head": h })).unwrap()["head"]["language"], "json");
+        h["language"] = json!("<script>");
+        assert!(parse_content(&json!({ "title": "x", "head": h })).unwrap()["head"].get("language").is_none());
         let media = json!({ "kind": "image", "url": "http://pcmedia.localhost/C%3A%5Ca.png?v=1", "size": 9 });
         let c = parse_content(&json!({ "title": "a.png", "media": media, "syntax": "nope", "content": true })).unwrap();
         assert_eq!(c["syntax"], "powershell");

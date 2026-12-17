@@ -2,6 +2,7 @@ import { viewerMedia } from '@shared/media'
 import type { ViewerContent } from '@shared/ipc'
 import { loadViewer, type ViewerRequest } from '@shared/viewer'
 import { joinPath, UP } from '../lib/entries'
+import { driveOpBlocked } from '../lib/scriptDrive'
 import type { ViewerDialog } from './types'
 import type { Store } from './index'
 
@@ -14,6 +15,9 @@ export function viewItem(this: Store, inWindow = false): void {
   const p = this.panel()
   const e = this.cursorEntry()
   if (!e || e === UP || e.d) return
+  // A plugin drive views its items only through its -Read.
+  const blocked = driveOpBlocked(p.pcDrive, 'read')
+  if (blocked) return this.flash(blocked)
   this.viewPath(joinPath(p.path, e.n), p.provider, e.s, undefined, inWindow, p.content)
 }
 

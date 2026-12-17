@@ -7,13 +7,15 @@ namespace PwshCommander.Bridge;
 /// <summary>
 /// A plugin's drive (Register-PcDrive): the scriptblocks that list its folders and change its items. Each runspace
 /// that loads the plugin (the main session, every listing runspace, the administrator helper) registers its own,
-/// so the scriptblocks always run in the runspace that created them. The root is the drive's name, so a provider
-/// path's first segment names its drive (<c>Demo\sub</c> is <c>Demo:\sub</c>).
+/// so the scriptblocks always run in the runspace that created them. The root is the drive's name and a separator,
+/// so a provider path's first segment names its drive (<c>Demo\sub</c> is <c>Demo:\sub</c>). The separator matters:
+/// PowerShell strips the root from provider paths as a plain prefix, so a root <c>Demo</c> would turn the folder
+/// <c>Demo:\Demos</c> into <c>s</c>.
 /// </summary>
 public sealed class PcDriveInfo : PSDriveInfo
 {
     public PcDriveInfo(string name, ProviderInfo provider, string description)
-        : base(name, provider, name, description, null) { }
+        : base(name, provider, name + "\\", description, null) { }
 
     public ScriptBlock List { get; internal set; } = ScriptBlock.Create("");
     public ScriptBlock? Item { get; internal set; }
@@ -21,6 +23,8 @@ public sealed class PcDriveInfo : PSDriveInfo
     public ScriptBlock? Rename { get; internal set; }
     public ScriptBlock? NewItem { get; internal set; }
     public ScriptBlock? Copy { get; internal set; }
+    /// <summary>param($Path): the item's text for the viewer (F3): a string, or an object with Text and Language.</summary>
+    public ScriptBlock? Read { get; internal set; }
     /// <summary>A toolbar icon name or a glyph, for the drive menu.</summary>
     public string Icon { get; internal set; } = "";
     /// <summary>How often a panel showing the drive re-lists it; zero = never.</summary>
@@ -28,13 +32,41 @@ public sealed class PcDriveInfo : PSDriveInfo
     /// <summary>The plugin that registered it ($PcPlugin.Name while it loaded), or ''.</summary>
     public string Plugin { get; internal set; } = "";
 
-    /// <summary>The panel operations it supports: remove (F8), rename (Shift+F6), newItem (F7), copy (F5).</summary>
+    /// <summary>The panel operations it supports: remove (F8), rename (Shift+F6), newItem (F7), copy (F5), read (F3).</summary>
     public string[] Ops =>
-        new (string op, ScriptBlock? sb)[] { ("remove", Remove), ("rename", Rename), ("newItem", NewItem), ("copy", Copy) }
+        new (string op, ScriptBlock? sb)[] { ("remove", Remove), ("rename", Rename), ("newItem", NewItem), ("copy", Copy), ("read", Read) }
             .Where(x => x.sb is not null).Select(x => x.op).ToArray();
 
     /// <summary>What a listing reports about the drive (Listing.pcDrive).</summary>
     internal object Describe() => new { name = Name, ops = Ops, refresh = (long)Refresh.TotalMilliseconds };
+
+    /// <summary>
+    /// The viewer's text for an item (F3): runs -Read on the calling pipeline thread (the runspace that registered
+    /// the drive) and returns { Text, Language }. Throws when the drive has no -Read, the path is the root or a
+    /// folder, or -Read gives nothing.
+    /// </summary>
+    public PSObject ReadItem(string providerPath)
+    {
+        var rel = string.Join('\\', ScriptDriveProvider.Split(providerPath).Skip(1));
+        if (Read is null) throw new NotSupportedException($"{Name}: cannot view items (the plugin gave no -Read).");
+        if (rel.Length == 0) throw new InvalidOperationException("Not a file: " + Name + ":\\");
+        string? text = null, language = null;
+        foreach (var o in Read.Invoke(rel))
+        {
+            if (o?.BaseObject is null) continue;
+            if (o.BaseObject is string s) { text = text is null ? s : text + "\n" + s; continue; }
+            var t = o.Properties["Text"]?.Value;
+            if (t is null && o.BaseObject is System.Collections.IDictionary dict) { t = dict["Text"]; language ??= dict["Language"]?.ToString(); }
+            else language ??= o.Properties["Language"]?.Value?.ToString();
+            text = t?.ToString() ?? o.ToString();
+            break;
+        }
+        if (text is null) throw new InvalidOperationException("Not a file: " + Name + ":\\" + rel);
+        var r = new PSObject();
+        r.Properties.Add(new PSNoteProperty("Text", text));
+        r.Properties.Add(new PSNoteProperty("Language", string.IsNullOrWhiteSpace(language) ? null : language.Trim().ToLowerInvariant()));
+        return r;
+    }
 }
 
 /// <summary>
@@ -355,6 +387,8 @@ public sealed class RegisterDriveCmdlet : PSCmdlet
     [Parameter] public ScriptBlock? NewItem { get; set; }
     /// <summary><c>param($Path, $Destination)</c>: copies the item to $Destination, a path in any provider (F5, Copy-PcDriveItem).</summary>
     [Parameter] public ScriptBlock? Copy { get; set; }
+    /// <summary><c>param($Path)</c>: the item's text for the viewer (F3): a string, or @{ Text; Language } (API 1.3).</summary>
+    [Parameter] public ScriptBlock? Read { get; set; }
 
     [Parameter] public string Description { get; set; } = "";
     [Parameter] public string Icon { get; set; } = "";
@@ -412,6 +446,7 @@ public sealed class RegisterDriveCmdlet : PSCmdlet
         d.Rename = Rename;
         d.NewItem = NewItem;
         d.Copy = Copy;
+        d.Read = Read;
         d.Icon = Icon;
         d.Refresh = refresh;
         d.Plugin = plugin?.Name ?? "";
