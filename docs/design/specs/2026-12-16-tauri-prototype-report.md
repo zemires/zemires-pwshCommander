@@ -154,9 +154,8 @@ Installed release build, 150 % scaling, unless a row says otherwise. "Dev" means
 | IME / AltGr (`@`, `{`, `\` on Swiss German) | ✓ | checked by hand (2026-12-16): terminal, quick filter (Ctrl+S) and rename (Shift+F6) |
 
 ## Decision
-## Decision
 
-**Against the plan's criteria: go with conditions. Recommendation: go, after a time-boxed step that proves the two risky pieces** (see "Recommendation" at the end). The pull request stays a draft until then.
+**Against the plan's criteria: go with conditions. Recommendation: go, after a time-boxed step that proves the two risky pieces** (see "Recommendation" at the end).
 
 Against the plan's criteria:
 
@@ -169,30 +168,36 @@ Against the plan's criteria:
 
 The gain is size and memory. The installer and the installed app are about 2 % of Electron's, and the app commits about a fifth less memory. Start time and throughput are no worse.
 
-### What is left
+### What is left (2026-12-17)
 
-The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. The prototype ports sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops and the media protocol. The agent is ported too (below). Drops are WebView2's own now (below). The updater is ported (below). What is not ported is viewer windows.
+The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. Ported so far: sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops (WebView2's own), the media protocol, the agent and the updater. Since the first version of this report the branch also took main's changes (ShellExtensions plugin, terminal resize, settings fixes), the themed dropdowns with the full font list (the bridge's `fonts` op, so no font permission prompt), and the removal of GitHub Models (retired by GitHub; a Copilot provider is #125, not part of the migration).
 
-The integration tests need no port. They drive the bridge and `init.ps1` through the Node `PwshSession`, not through Electron, so they keep running in Node as they are; the Rust layer gets its own tests (`src-tauri/tests/session.rs` already runs real pwsh).
+The integration tests need no port. They drive the bridge and `init.ps1` through the Node `PwshSession`, not through Electron, so they keep running in Node as they are; the Rust layer has its own tests (`cargo test`, 40, `src-tauri/tests/session.rs` runs real pwsh).
 
-Effort, in working days with Claude Code doing the implementation (the prototype's eight tasks took about one such day):
+Remaining work, in working days with Claude Code doing the implementation (the prototype's eight tasks took about one such day):
 
-| Item | Days |
-|---|---|
-| Updater: the first signed release through `release-tauri.yml`, the production feed, winget, moving Electron users over | 0.5–1 |
-| Viewer windows (#84), installer (PowerShell 7.4.6 check, Store alias, "Check again"), config and keys guards in Rust, notices for Rust crates (`cargo about`) | 1.5 |
-| CI (`ci.yml`, `release.yml`), docs (CLAUDE.md, README), tests for the Rust layer | 1 |
-| **Total** | **about 3.5–4.5** |
+| Item | State | Days |
+|---|---|---|
+| **Signed release in CI**: the first run of `release-tauri.yml` from `main` (does `signCommand` sign the uninstaller; is the `.sig` written after Authenticode signing), the upload to `win-x64-tauri/`, the real version instead of 0.0.0 | built and checked locally, never run in CI | 0.5 |
+| **Moving Electron users over**: one last Electron release whose `latest.yml` points at an installer that installs the Tauri build and removes the Electron one; the final product name and install folder (now `pwshCommander (Tauri)`, per user); the winget manifest for the new installer | not started | 0.5–1 |
+| **Viewer windows** (#84, Alt+F3): a second webview window on `#viewer`, `viewerOpen`/`viewerContent`/`viewerReload`, closed with the main window | not ported; the shim has no `viewerOpen` | 0.5 |
+| **Installer prerequisite check**: Electron's `installer.nsh` (PowerShell 7.4.6+, Store alias and `Program Files\PowerShell\7`, its own page with "Check again") into `src-tauri/nsis/hooks.nsh` | only a presence check (`where pwsh.exe`, a message box) | 0.5 |
+| **IPC guards in Rust**: `saveConfig` keeping only `DEFAULT_CONFIG` keys of the default's type, and the argument checks of `ipcGuard.ts` that Rust commands do not repeat yet | partly (sizes, ids, renderer ops) | 0.5 |
+| **Third-party notices** for the Rust crates (`cargo about` into `THIRD_PARTY_NOTICES.txt`, WebView2 instead of the Chromium note, the About dialog's `NOTICES`) | not started | 0.5 |
+| **CI** (`ci.yml`: `cargo test`, clippy, `tauri build`, `check-package.ps1` on the Tauri output) and the switch of `release.yml`; docs (CLAUDE.md, README: build commands, architecture of the Rust layer) | `release-tauri.yml` only | 1 |
+| **Checks by hand**: classic Outlook attachments (virtual files), the UAC prompt of Run as administrator, the Explorer menu at 100 % scaling | open | with the above |
+| **Removing Electron**: `src/main` (except what the page and the integration tests use: the agent's TypeScript, `session.ts`), the preload, electron-builder and its config | after the release | 0.5 |
+| **Total** | | **about 4.5–5** |
 
 An earlier version of this report said 22–29 days. That counted conventional developer days and a port of the integration tests that is not needed.
 
-Two items carry most of the risk: code signing in CI can only be proven through a real run from `main`, and classic Outlook attachments still need a check by hand.
+The risk is in two items: code signing and the feed can only be proven through a real run from `main`, and the switch of existing Electron installs has to work the first time, because a broken last Electron update cannot be fixed by another one.
 
 Conditions:
 
 1. Done: AltGr input and drops from Explorer (Shift = move included) were checked by hand.
-2. Done: the agent is ported (see "The agent" below); no Node sidecar.
-3. Accept the updater change: Tauri's updater signs with its own key and reads its own `latest.json`, so the feed, the release workflow and the winget flow change (see "Updates" below).
+2. Done: the agent is ported (see "The agent" below); no Node sidecar. Checked by hand with a real provider.
+3. Done: the updater change is accepted and built: Tauri's updater signs with its own key (stored as `TAURI_SIGNING_PRIVATE_KEY` in the `signing` environment) and reads its own `latest.json` (see "Updates" below).
 
 ### Drops (2026-12-16)
 
@@ -233,15 +238,15 @@ Open: the first CI run (does `signCommand` sign the uninstaller too; is the `.si
 **Go, risky pieces first.** At under a week of work the cost no longer outweighs the gain:
 
 - **Gains:** a 2.4 MB installer instead of 118 MB, about a fifth less private memory, no slower start or terminal output. For users the download is the visible part; updates already download only changed blocks with Electron.
-- **Costs:** about 3.5–4.5 more working days, and Rust next to TypeScript, C# and PowerShell. In return the app no longer follows Electron's major release every 8 weeks and its security releases; WebView2 gets Chromium's fixes with Windows.
+- **Costs:** about 4.5–5 more working days, and Rust next to TypeScript, C# and PowerShell. In return the app no longer follows Electron's major release every 8 weeks and its security releases; WebView2 gets Chromium's fixes with Windows.
 - **Risk that stays:** WebView2 updates outside our releases. Drops no longer depend on a Chromium quirk: they are WebView2's own, as in Electron.
 
 Order:
 
-1. **Time-boxed step, about 3 days**, on a branch of its own:
-   - The update path: done in the prototype (see "Updates") and checked locally; the signed CI run from `main` (`release-tauri.yml`) is left.
-   - Drops: done in the prototype (see "Drops"); classic Outlook is left to check by hand.
-2. **If both work:** port the rest (viewer windows, installer check, guards, notices, CI, docs), then release the Tauri build as the next minor version.
+1. **Risky pieces first:**
+   - The update path: done (see "Updates") and checked locally; the signed CI run from `main` (`release-tauri.yml`) is left.
+   - Drops: done (see "Drops"); classic Outlook is left to check by hand.
+2. **If both work:** port the rest (viewer windows, installer check, guards, notices, CI, docs, see "What is left"), move Electron users over with a last Electron release, then release the Tauri build as the next minor version.
 3. **If either hits a wall:** stop, stay on Electron, and keep this branch as the reference. Little is lost.
 
-Pull request #120 stays a draft until step 1 is done.
+Pull request #120 is open for review (2026-12-17).
