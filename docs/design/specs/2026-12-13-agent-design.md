@@ -149,3 +149,21 @@ GitHub offers no public Copilot chat API for third-party apps: its endpoint take
 - **Status:** "Signed in as <login>" with Sign out (deletes token and login). Storing a key by hand replaces the sign-in. A 401 from GitHub Models means sign in again.
 - **Kind `copilot` is removed** (it could never be added).
 - **Tests:** loopback-only `PWSHCMD_GITHUB_URL` points github.com and api.github.com at a mock server; `PWSHCMD_GITHUB_CLIENT_ID` overrides the built-in ID. A build without a client ID says to store a token instead.
+
+## Phase 6: GitHub Copilot through the Copilot SDK (#125, spike 2026-12-17)
+
+Plan and spike findings: `docs/design/plans/2026-12-17-copilot-provider.md`. In short:
+
+- The SDK has no single-model-call API: its runtime runs the tool-use loop and keeps the conversation. Our tools fit
+  it as **declaration-only tools** (no handler): each call arrives as `external_tool.requested`, goes to the page as
+  `{t:'tool'}` (cards unchanged) and is answered with `session.tools.handlePendingToolCall`; a call waited 90 s in the
+  spike without trouble. `mode: "empty"` plus `availableTools` limits the model to our tools; our tools need
+  `skipPermission: true`, everything else is denied. `session.abort()` is Stop.
+- The conversation lives in the runtime session (`AgentChat` keeps only the transcript for display for this
+  provider); the runtime writes each session's transcript under its `baseDirectory`, which the app owns and cleans.
+- Sign-in is the runtime's own device-code flow (`account.authenticate`), so no GitHub App of ours is needed.
+- Copilot Free offers no named models, only `auto` routing; the picker needs an Auto entry.
+- The runtime runs as a child process. Its Windows package (118 MB download, 218 MB unpacked) is **downloaded on
+  demand** when the user sets up a Copilot provider, from the `github/copilot-cli` release the crate pins, checked
+  against a SHA-256 pinned in the app and GitHub's Authenticode signature, into `%LOCALAPPDATA%\pwshCommander`; the
+  installer does not grow.
