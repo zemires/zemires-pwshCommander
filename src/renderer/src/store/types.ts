@@ -2,6 +2,7 @@ import type { DateFormat, DialogEvent, DiskSpace, Entry, FileHead, JobInfo, Last
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
+import type { LicenceInfo } from '@shared/licence'
 import type { PanelHistory } from '@shared/ipc'
 import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
@@ -174,6 +175,8 @@ export interface State {
   plugins: PluginInfo[]
   /** PSReadLine's token colours in the active session (null until it sent them): code highlighting uses them. */
   psColors: PsColors | null
+  /** The registered licence key (#56), as the app checked it; null without one. */
+  licence: LicenceInfo | null
   /** The regional date format of the first session (Date columns); null until its hello. */
   dateFormat: DateFormat | null
   /** chord → Set-PcKey -Title, for the F-key bar. */

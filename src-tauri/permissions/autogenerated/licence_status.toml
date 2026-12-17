@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-licence-status"
+description = "Enables the licence_status command without any pre-configured scope."
+commands.allow = ["licence_status"]
+
+[[permission]]
+identifier = "deny-licence-status"
+description = "Denies the licence_status command without any pre-configured scope."
+commands.deny = ["licence_status"]

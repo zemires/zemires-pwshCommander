@@ -4,6 +4,7 @@ pub mod drop_files;
 pub mod drop_paths;
 pub mod files;
 pub mod guard;
+pub mod licence;
 pub mod media;
 pub mod permissions;
 pub mod pipe;
@@ -110,6 +111,9 @@ pub fn run() {
             shell::open_user_path,
             shell::open_notices,
             shell::about,
+            licence::licence_status,
+            licence::licence_register,
+            licence::licence_remove,
             shell::clipboard_read_text,
             shell::clipboard_write_text,
             files::config_raw,

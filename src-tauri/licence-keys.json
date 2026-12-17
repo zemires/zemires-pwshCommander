@@ -1,0 +1,11 @@
+{
+  "$comment": "Public halves of the licence signing keys (licence.rs, scripts/issue-licence.ps1). Each is an EC P-256 key in Azure Key Vault that never leaves it; x and y as Key Vault gives them (base64). A new key gets a new kid; keep the old ones, or the keys they signed stop working.",
+  "keys": [
+    {
+      "kid": "1",
+      "vaultKey": "https://zmrs-p1-kv-signing.vault.azure.net/keys/pwshcommander-licence/37e93153127f4d418dcfaef7b7d33533",
+      "x": "cMR+qDbd99nVTyiHJ5CZ3szjPD22dizPZITsLZMFTfI=",
+      "y": "G07T1VKbvP1PVgeCrmJv1r2561Us9MPzQ7A085m0wMk="
+    }
+  ]
+}

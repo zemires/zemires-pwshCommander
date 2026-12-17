@@ -20,6 +20,9 @@ const COMMANDS: &[&str] = &[
     "open_user_path",
     "open_notices",
     "about",
+    "licence_status",
+    "licence_register",
+    "licence_remove",
     "clipboard_read_text",
     "clipboard_write_text",
     "config_raw",
@@ -56,6 +59,9 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
+    // The build's date for the licence's "updates until" (licence.rs): release.yml sets it; local builds leave it empty.
+    println!("cargo:rerun-if-env-changed=PWSHCMD_BUILD_DATE");
+    println!("cargo:rustc-env=PWSHCMD_BUILD_DATE={}", std::env::var("PWSHCMD_BUILD_DATE").unwrap_or_default());
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)))
         .expect("tauri-build failed");
 }

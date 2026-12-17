@@ -166,6 +166,8 @@ jobs:
             version = $env:VERSION
             bundle = @{ createUpdaterArtifacts = $true; windows = @{ signCommand = $sign } }
           } | ConvertTo-Json -Depth 6 | Set-Content tauri-release.json
+          # The release's date, which a licence key's "updates until" is compared with (licence.rs, build.rs).
+          $env:PWSHCMD_BUILD_DATE = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
           pnpm exec tauri build --config tauri-release.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
