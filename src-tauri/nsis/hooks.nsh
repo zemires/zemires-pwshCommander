@@ -1,8 +1,8 @@
-; Installer hooks for the Tauri build (bundle.windows.nsis.installerHooks), as Electron's resources/installer.nsh.
+; Installer hooks (bundle.windows.nsis.installerHooks), after the Electron build's installer.nsh.
 ; pwshCommander hosts PowerShell 7 (pwsh.exe on PATH, 7.4.6 or later: the bridge targets .NET 8 and is compiled
 ; against System.Management.Automation 7.4.x, whose reference assembly has version 7.4.6.500; an older pwsh
 ; provides an older one, which .NET refuses to bind the bridge to). Keep PWSH_MIN_VERSION in step with the
-; csproj's package and installer.nsh. When pwsh is missing or too old, a page before the others says so, with the
+; csproj's package. When pwsh is missing or too old, a page before the others says so, with the
 ; download link and the winget command. Installing goes on either way: the app works once PowerShell is
 ; installed. Silent and passive runs (the updater installs with /P) show nothing.
 ;
@@ -26,7 +26,7 @@
 ; tauri.conf.json's productName (a Rust test keeps them equal).
 !define PC_PRODUCT "pwshCommander"
 ; The Electron build's uninstall key and install key: electron-builder's UUID v5 of its appId
-; ch.zemires.pwshcommander (a unit test keeps it in step with electron-builder.yml).
+; ch.zemires.pwshcommander (tests/installerHooks.test.ts derives it).
 !define PC_ELECTRON_GUID "34ae2e20-d05f-5c0f-bdce-69bb453b2ff2"
 !define PC_UNINSTALL_KEYS "Software\Microsoft\Windows\CurrentVersion\Uninstall"
 

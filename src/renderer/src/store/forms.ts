@@ -1,5 +1,5 @@
 // Plugin forms (Show-PcDialog). The bridge keeps the dialog; the app shows it once no other dialog is open and
-// sends its preview, OK and close to the session that showed it (IPC.dialogRequest), which may not be the active one.
+// sends its preview, OK and close to the session that showed it (`dialogRequest`), which may not be the active one.
 import type { DialogPreview, PcDialogValues } from '@shared/protocol'
 import * as ps from '../lib/ps'
 import type { Store } from './index'

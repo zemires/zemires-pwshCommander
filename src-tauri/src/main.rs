@@ -1,4 +1,4 @@
-// pwshCommander on Tauri 2: prototype (docs/design/plans/2026-12-16-tauri-prototype.md).
+// pwshCommander on Tauri 2.
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
