@@ -1051,6 +1051,25 @@ describe('PwshSession + bridge', () => {
     await expect(s.request('dirSize', { path: join(root, 'one.bin') })).rejects.toThrow(/Not a folder/)
   })
 
+  it('tells where a .lnk shortcut points (#134)', async () => {
+    const root = join(dir, 'links')
+    mkdirSync(join(root, 'target dir'), { recursive: true })
+    writeFileSync(join(root, 'doc.txt'), 'x')
+    mkdirSync(join(root, 'gone'))
+    const make = (lnk: string, target: string): string =>
+      `$l = (New-Object -ComObject WScript.Shell).CreateShortcut(${q(join(root, lnk))}); $l.TargetPath = ${q(target)}; $l.Save()`
+    execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', [
+      make('folder.lnk', join(root, 'target dir')),
+      make('file.lnk', join(root, 'doc.txt')),
+      make('gone.lnk', join(root, 'gone')),
+    ].join('; ')], { stdio: 'pipe' })
+    rmSync(join(root, 'gone'), { recursive: true })
+    expect(await s.request('shortcut', { path: join(root, 'folder.lnk') })).toEqual({ target: join(root, 'target dir'), kind: 'folder' })
+    expect(await s.request('shortcut', { path: join(root, 'file.lnk') })).toEqual({ target: join(root, 'doc.txt'), kind: 'file' })
+    expect(await s.request('shortcut', { path: join(root, 'gone.lnk') })).toEqual({ target: join(root, 'gone'), kind: 'missing' })
+    await expect(s.request('shortcut', { path: join(root, 'none.lnk') })).rejects.toThrow(/Cannot find/)
+  }, 30000)
+
   describe('administrator', () => {
     const sid = '*$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)'
 
