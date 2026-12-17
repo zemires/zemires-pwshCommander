@@ -1,12 +1,77 @@
 //! The user's files in %APPDATA%\pwshCommander (src/main/configFiles.ts): config.json, session.json and the
-//! user's keys.ps1. Only file access lives here; what goes into them is decided by the shared TypeScript
-//! (mergeConfig, configPatch, parseLastPaths, buildUserKeys) in the shim.
+//! user's keys.ps1. What the page may write into config.json is checked here (guard::config_patch), and the
+//! user's keys.ps1 is created here (ensure_keys), never from text the page sends: it runs in every session.
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use serde_json::{Map, Value};
 use tauri::State;
+
+use crate::guard;
+
+/// USER_KEYS_TEMPLATE, read from src/shared/keysfile.ts itself so the two builds write the same file. A
+/// template literal's line ends are LF whatever the file's (a Windows checkout has CRLF).
+static USER_KEYS_TEMPLATE: LazyLock<String> = LazyLock::new(|| {
+    let src = include_str!("../../src/shared/keysfile.ts");
+    let start = src.find("USER_KEYS_TEMPLATE = `").expect("USER_KEYS_TEMPLATE") + "USER_KEYS_TEMPLATE = `".len();
+    src[start..start + src[start..].find('`').expect("end of USER_KEYS_TEMPLATE")].replace("\r\n", "\n")
+});
+
+/// PowerShell's single-quoted literal, doubling typographic single quotes too (keysfile.ts `quote`).
+fn quote(s: &str) -> String {
+    let mut out = String::from("'");
+    for c in s.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
+/// Whether a keys.ps1 is a full copy of the default, as versions before the overlay created it (isOldFullCopy).
+fn is_old_full_copy(text: &str) -> bool {
+    text.to_lowercase().contains("copied from the app's default on first start")
+}
+
+/// A new user keys.ps1 (buildUserKeys): the template, plus legacy config.json `keys` (chord → action,
+/// "cmd:<name>" for commands, "" to unbind) and `commands`.
+fn build_user_keys(legacy: &Map<String, Value>) -> String {
+    let template = USER_KEYS_TEMPLATE.as_str();
+    let mut extra: Vec<String> = Vec::new();
+    for c in legacy.get("commands").and_then(Value::as_array).into_iter().flatten() {
+        let (Some(name), Some(script)) = (c["name"].as_str(), c["script"].as_str()) else { continue };
+        // The default keys.ps1 already defines zip; a legacy copy of it would replace it with an old one.
+        if name == "zip" {
+            continue;
+        }
+        let mut line = format!("Add-PcCommand {}", quote(name));
+        if let Some(t) = c["title"].as_str().filter(|t| !t.is_empty()) {
+            line += &format!(" -Title {}", quote(t));
+        }
+        if c["kind"] == "silent" {
+            line += " -Silent";
+        }
+        if c["terminal"] == true {
+            line += " -Terminal";
+        }
+        extra.push(format!("{line} {{\n    {script}\n}}"));
+    }
+    for (chord, action) in legacy.get("keys").and_then(Value::as_object).into_iter().flatten() {
+        let Some(action) = action.as_str() else { continue };
+        if action.is_empty() {
+            extra.push(format!("Remove-PcKey {}", quote(chord)));
+            continue;
+        }
+        extra.push(format!("Set-PcKey {} {}", quote(chord), quote(action.strip_prefix("cmd:").unwrap_or(action))));
+    }
+    if extra.is_empty() {
+        return template.to_string();
+    }
+    format!("{template}\n# ---------------------------------------------------------------- from config.json\n{}\n", extra.join("\n"))
+}
 
 /// Writes `<file>.tmp`, then renames it over the file, so a crash or a full disk never leaves a half-written
 /// file. If the rename is refused (an editor or a virus scanner holding the file), it writes in place.
@@ -82,14 +147,25 @@ impl Files {
         read_object(&self.config_path())
     }
 
-    /// Patches config.json, keeping whatever else the user has in the file (in its order). Returns the file's
-    /// new content.
-    pub fn save_config_raw(&self, patch: Map<String, Value>) -> io::Result<Map<String, Value>> {
+    /// Patches config.json with the checked patch (guard::config_patch), keeping whatever else the user has in
+    /// the file (in its order). Returns the file's new content.
+    pub fn save_config_raw(&self, patch: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+        let patch = guard::config_patch(patch)?;
         let mut next = self.config_raw();
         next.extend(patch);
         next.shift_remove("fontSize"); // superseded by terminalFontSize
-        write_atomic(&self.config_path(), &serde_json::to_string_pretty(&next)?)?;
+        let text = serde_json::to_string_pretty(&next).map_err(|e| e.to_string())?;
+        write_atomic(&self.config_path(), &text).map_err(err)?;
         Ok(next)
+    }
+
+    /// config.json, written with the defaults when missing (ensureConfigFile), to open in an editor.
+    pub fn ensure_config(&self) -> io::Result<PathBuf> {
+        let p = self.config_path();
+        if !p.exists() {
+            write_atomic(&p, &serde_json::to_string_pretty(guard::default_config())?)?;
+        }
+        Ok(p)
     }
 
     /// session.json, or null when missing or invalid (the shim parses it).
@@ -109,31 +185,38 @@ impl Files {
         }
     }
 
-    pub fn keys_read(&self) -> Option<String> {
-        std::fs::read_to_string(self.keys_path()).ok()
-    }
-
-    /// Writes the user's keys.ps1. With `backup`, the existing file is first renamed to keys.ps1.bak (or
-    /// .bak-2, -3 …), and that path is returned and kept for the next session to report.
-    pub fn keys_write(&self, text: &str, backup: bool) -> io::Result<Option<String>> {
+    /// The user's keys.ps1 before a session starts or the file is opened (ensureKeysFile): created from the
+    /// template plus legacy config.json keys; a full copy of the default, as earlier versions made, is moved
+    /// to keys.ps1.bak (or .bak-2, -3 …), replaced by the template, and reported once by the next session.
+    /// A file of the user's own is left alone. Errors are logged: the session starts without it.
+    pub fn ensure_keys(&self) -> PathBuf {
         let path = self.keys_path();
-        let mut bak = None;
-        if backup && path.exists() {
-            let base = path.display().to_string();
-            let mut b = format!("{base}.bak");
-            let mut n = 2;
-            while Path::new(&b).exists() {
-                b = format!("{base}.bak-{n}");
-                n += 1;
+        let result = (|| -> io::Result<()> {
+            match std::fs::read_to_string(&path) {
+                Ok(text) if !is_old_full_copy(&text) => Ok(()),
+                Ok(_) => {
+                    let base = path.display().to_string();
+                    let mut bak = format!("{base}.bak");
+                    let mut n = 2;
+                    while Path::new(&bak).exists() {
+                        bak = format!("{base}.bak-{n}");
+                        n += 1;
+                    }
+                    std::fs::rename(&path, &bak)?;
+                    write_atomic(&path, &build_user_keys(&Map::new()))?;
+                    *self.keys_migrated.lock().unwrap() = Some(bak);
+                    Ok(())
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => write_atomic(&path, &build_user_keys(&self.config_raw())),
+                // Not UTF-8: not a file this app wrote.
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(()),
+                Err(e) => Err(e),
             }
-            std::fs::rename(&path, &b)?;
-            bak = Some(b);
+        })();
+        if let Err(e) = result {
+            eprintln!("Could not create keys.ps1: {e}");
         }
-        write_atomic(&path, text)?;
-        if bak.is_some() {
-            *self.keys_migrated.lock().unwrap() = bak.clone();
-        }
-        Ok(bak)
+        path
     }
 
     pub fn take_keys_migrated(&self) -> Option<String> {
@@ -152,7 +235,7 @@ pub fn config_raw(files: State<'_, Files>) -> Map<String, Value> {
 
 #[tauri::command]
 pub fn save_config_raw(files: State<'_, Files>, patch: Map<String, Value>) -> Result<Map<String, Value>, String> {
-    files.save_config_raw(patch).map_err(err)
+    files.save_config_raw(&patch)
 }
 
 #[tauri::command]
@@ -166,16 +249,6 @@ pub fn save_last_paths(files: State<'_, Files>, value: Value) -> Result<(), Stri
         return Err("session state must be an object".into());
     }
     files.save_last_paths(&value).map_err(err)
-}
-
-#[tauri::command]
-pub fn keys_read(files: State<'_, Files>) -> Option<String> {
-    files.keys_read()
-}
-
-#[tauri::command]
-pub fn keys_write(files: State<'_, Files>, text: String, backup: bool) -> Result<Option<String>, String> {
-    files.keys_write(&text, backup).map_err(err)
 }
 
 #[cfg(test)]
@@ -219,13 +292,36 @@ mod tests {
     #[test]
     fn save_config_keeps_the_users_keys_in_order_and_drops_font_size() {
         let files = Files::new(temp_dir("config"));
-        std::fs::write(files.config_path(), r#"{"zeta":1,"fontSize":12,"alpha":{"x":1}}"#).unwrap();
+        std::fs::write(files.config_path(), r#"{"zeta":1,"fontSize":12,"alpha":{"x":1},"showHidden":false}"#).unwrap();
         let mut patch = Map::new();
         patch.insert("listFontSize".into(), json!(14));
+        patch.insert("showHidden".into(), json!(true));
+        // Not a setting: the page may not write it, even though the user's file has it.
         patch.insert("zeta".into(), json!(2));
-        files.save_config_raw(patch).unwrap();
+        files.save_config_raw(&patch).unwrap();
         let text = std::fs::read_to_string(files.config_path()).unwrap();
-        assert_eq!(text, "{\n  \"zeta\": 2,\n  \"alpha\": {\n    \"x\": 1\n  },\n  \"listFontSize\": 14\n}");
+        assert_eq!(text, "{\n  \"zeta\": 1,\n  \"alpha\": {\n    \"x\": 1\n  },\n  \"showHidden\": true,\n  \"listFontSize\": 14\n}");
+    }
+
+    #[test]
+    fn save_config_refuses_a_setting_of_the_wrong_type_and_writes_nothing() {
+        let files = Files::new(temp_dir("config-bad"));
+        std::fs::write(files.config_path(), r#"{"editor":"code {path}"}"#).unwrap();
+        let mut patch = Map::new();
+        patch.insert("editor".into(), json!(["calc.exe"]));
+        assert!(files.save_config_raw(&patch).is_err());
+        assert_eq!(std::fs::read_to_string(files.config_path()).unwrap(), r#"{"editor":"code {path}"}"#);
+    }
+
+    #[test]
+    fn a_missing_config_is_written_with_the_defaults_and_an_existing_one_kept() {
+        let files = Files::new(temp_dir("config-new"));
+        let p = files.ensure_config().unwrap();
+        let written: Map<String, Value> = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(&written, guard::default_config());
+        std::fs::write(&p, "{}").unwrap();
+        files.ensure_config().unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "{}");
     }
 
     #[test]
@@ -244,16 +340,51 @@ mod tests {
         assert_eq!(files.disabled_plugins(), vec!["Azure".to_string(), "X".to_string()]);
     }
 
+    const OLD_COPY: &str = "# pwshCommander keys, copied from the app's default on first start\nSet-PcKey F5 copy\n";
+
     #[test]
-    fn keys_backup_takes_the_next_free_name_and_is_reported_once() {
-        let files = Files::new(temp_dir("keys"));
-        std::fs::write(files.keys_path(), "old 1").unwrap();
+    fn the_template_is_keysfile_ts_text() {
+        let t = USER_KEYS_TEMPLATE.as_str();
+        assert!(t.starts_with("# pwshCommander: your key mappings and item context menu.\n"), "{t}");
+        assert!(t.ends_with("-Title 'Explain this folder'\n"), "{t}");
+        // Taken as it is: no escapes or substitutions may be in the TypeScript literal.
+        assert!(!t.contains('\\') && !t.contains("${"));
+    }
+
+    #[test]
+    fn a_new_keys_file_carries_legacy_config_keys_and_commands_over() {
+        let files = Files::new(temp_dir("keys-new"));
+        std::fs::write(
+            files.config_path(),
+            r#"{"keys":{"F2":"rename","Ctrl+U":"","F9":"cmd:hash","F10":3},
+                "commands":[{"name":"hash","title":"Ha’sh","script":"Get-FileHash $selPaths","kind":"silent","terminal":true},
+                            {"name":"zip","script":"old"},{"name":"bad"}]}"#,
+        )
+        .unwrap();
+        let p = files.ensure_keys();
+        let text = std::fs::read_to_string(&p).unwrap();
+        let tail = "\n# ---------------------------------------------------------------- from config.json\n\
+            Add-PcCommand 'hash' -Title 'Ha’’sh' -Silent -Terminal {\n    Get-FileHash $selPaths\n}\n\
+            Set-PcKey 'F2' 'rename'\nRemove-PcKey 'Ctrl+U'\nSet-PcKey 'F9' 'hash'\n";
+        assert_eq!(text, format!("{}{tail}", USER_KEYS_TEMPLATE.as_str()));
+        assert_eq!(files.take_keys_migrated(), None);
+    }
+
+    #[test]
+    fn an_old_full_copy_is_moved_aside_and_reported_once_and_a_users_file_is_kept() {
+        let files = Files::new(temp_dir("keys-old"));
+        std::fs::write(files.keys_path(), OLD_COPY).unwrap();
         std::fs::write(files.dir.join("keys.ps1.bak"), "older").unwrap();
-        let bak = files.keys_write("template", true).unwrap().unwrap();
+        files.ensure_keys();
+        let bak = files.take_keys_migrated().unwrap();
         assert!(bak.ends_with("keys.ps1.bak-2"), "{bak}");
-        assert_eq!(std::fs::read_to_string(&bak).unwrap(), "old 1");
-        assert_eq!(files.keys_read().unwrap(), "template");
-        assert_eq!(files.take_keys_migrated(), Some(bak));
+        assert_eq!(std::fs::read_to_string(&bak).unwrap(), OLD_COPY);
+        assert_eq!(std::fs::read_to_string(files.keys_path()).unwrap(), *USER_KEYS_TEMPLATE);
+        assert_eq!(files.take_keys_migrated(), None);
+
+        std::fs::write(files.keys_path(), "Set-PcKey F2 rename\n").unwrap();
+        files.ensure_keys();
+        assert_eq!(std::fs::read_to_string(files.keys_path()).unwrap(), "Set-PcKey F2 rename\n");
         assert_eq!(files.take_keys_migrated(), None);
     }
 }

@@ -471,18 +471,6 @@
           "markdownDescription": "Enables the icons command without any pre-configured scope."
         },
         {
-          "description": "Enables the keys_read command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-keys-read",
-          "markdownDescription": "Enables the keys_read command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the keys_write command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-keys-write",
-          "markdownDescription": "Enables the keys_write command without any pre-configured scope."
-        },
-        {
           "description": "Enables the last_paths_raw command without any pre-configured scope.",
           "type": "string",
           "const": "allow-last-paths-raw",
@@ -781,18 +769,6 @@
           "type": "string",
           "const": "deny-icons",
           "markdownDescription": "Denies the icons command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the keys_read command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-keys-read",
-          "markdownDescription": "Denies the keys_read command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the keys_write command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-keys-write",
-          "markdownDescription": "Denies the keys_write command without any pre-configured scope."
         },
         {
           "description": "Denies the last_paths_raw command without any pre-configured scope.",

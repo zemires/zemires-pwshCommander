@@ -3,9 +3,8 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { createTauriAgent } from './agent'
 import { createPathLookup, refuseStrayDrops, type WebviewMessaging } from './dropPaths'
-import { DEFAULT_CONFIG, mergeConfig } from '@shared/config'
+import { mergeConfig } from '@shared/config'
 import { parseLastPaths, type LastPaths, type PcApi, type ViewerContent } from '@shared/ipc'
-import { buildUserKeys, isOldFullCopy } from '@shared/keysfile'
 // Pure: it imports only src/shared. One set of rules for what a renderer may write into config.json.
 import { configPatch } from '../../../main/ipcGuard'
 import type { BridgeEvent, PanelSnapshot } from '@shared/protocol'
@@ -113,23 +112,6 @@ export function createTauriApi(
     (value) => t.invoke('save_last_paths', { value }),
     (_, next) => next,
   )
-  /**
-   * The user's keys.ps1 before a session starts (Electron: ensureKeysFile): created from the template plus
-   * legacy config.json keys, or, when it is a full copy of the default, moved aside and replaced.
-   */
-  const ensureKeys = async (): Promise<void> => {
-    try {
-      const text = await t.invoke<string | null>('keys_read')
-      if (typeof text !== 'string') {
-        const raw = await t.invoke<Record<string, unknown>>('config_raw')
-        await t.invoke('keys_write', { text: buildUserKeys(raw ?? {}), backup: false })
-      } else if (isOldFullCopy(text)) {
-        await t.invoke('keys_write', { text: buildUserKeys({}), backup: true })
-      }
-    } catch (e) {
-      console.error('Could not create keys.ps1:', e)
-    }
-  }
 
   let updateListeners: Set<(s: UpdateState) => void> | undefined
   const ported: Partial<PcApi> = {
@@ -158,14 +140,14 @@ export function createTauriApi(
     // The agent (platform/agent.ts): Electron's AgentService in the page, keys and network in Rust.
     ...agent,
     getConfig: async () => mergeConfig(await t.invoke('config_raw')),
-    // Filtered here with Electron main's own rules (only DEFAULT_CONFIG keys with the default's type).
+    // Filtered with Electron main's own rules here, and again in Rust (src-tauri/src/guard.rs), which writes.
     saveConfig: async (patch) => mergeConfig(await t.invoke('save_config_raw', { patch: configPatch(patch) })),
     lastPaths: async () => parseLastPaths((await t.invoke('last_paths_raw')) ?? {}),
     saveLastPaths: (paths) => sendLastPaths(parseLastPaths(paths)),
 
-    start: async (cols, rows) => {
-      await ensureKeys()
-      return t.invoke('start', {
+    // Rust creates the user's keys.ps1 before each session (files.rs ensure_keys).
+    start: (cols, rows) =>
+      t.invoke('start', {
         cols,
         rows,
         out: t.channel<{ id: number; data: string }>((m) => {
@@ -174,12 +156,8 @@ export function createTauriApi(
         events: t.channel<{ id: number; e: BridgeEvent }>((m) => {
           for (const l of eventListeners) l(m.id, m.e)
         }),
-      })
-    },
-    newSession: async (cols, rows, cwd, command) => {
-      await ensureKeys()
-      return t.invoke('session_new', { cols, rows, cwd, command: command ?? null })
-    },
+      }),
+    newSession: (cols, rows, cwd, command) => t.invoke('session_new', { cols, rows, cwd, command: command ?? null }),
     closeSession: async (id) => {
       writers.delete(id)
       await t.invoke('session_close', { id })
@@ -227,17 +205,15 @@ export function createTauriApi(
       return { ...c, head, media }
     },
     openNotices: (which) => t.invoke('open_notices', { which }),
-    openConfig: () => t.invoke('open_user_path', { kind: 'config', defaultText: JSON.stringify(DEFAULT_CONFIG, null, 2) }),
-    openKeys: async () => {
-      await ensureKeys()
-      await t.invoke('open_user_path', { kind: 'keys' })
-    },
+    // Rust writes a missing config.json with the defaults and creates keys.ps1 (files.rs).
+    openConfig: () => t.invoke('open_user_path', { kind: 'config' }),
+    openKeys: () => t.invoke('open_user_path', { kind: 'keys' }),
     openPlugins: () => t.invoke('open_user_path', { kind: 'plugins' }),
-    // AppInfo has Electron's fields; the About dialog shows them as they are.
+    // The About dialog shows Tauri and WebView2 when 	auri is set.
     about: async () => {
       const a = await t.invoke<{ version: string; tauri: string }>('about')
       const chrome = /Chrome\/([\d.]+)/.exec(nav.userAgent)?.[1]
-      return { version: a.version, electron: `none (Tauri ${a.tauri})`, chrome: chrome ? `${chrome} (WebView2)` : 'WebView2', node: 'none' }
+      return { version: a.version, electron: '', chrome: chrome ?? '', node: '', tauri: a.tauri }
     },
   }
 

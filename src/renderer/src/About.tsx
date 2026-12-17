@@ -8,6 +8,16 @@ import { useStore } from './useStore'
 const LOGO = new URL('./design-system/assets/zemires_icon.svg', import.meta.url).href
 const SITE = 'https://www.zemires.io'
 
+/** Parts both builds ship: the page's packages and the font. */
+const PAGE_NOTICES: [string, string][] = [
+  ['React', 'MIT'],
+  ['xterm.js', 'MIT'],
+  ['highlight.js', 'BSD-3-Clause'],
+  ['react-markdown, remark-gfm, unified, micromark and their packages', 'MIT'],
+  ['@ungap/structured-clone', 'ISC'],
+  ['Stack Sans Text font, © 2025 The Stack Sans Project Authors', 'SIL Open Font License 1.1'],
+]
+
 /**
  * Open-source parts shipped with the app, and their licenses. The full texts are in THIRD_PARTY_NOTICES.txt
  * (pnpm notices) and Chromium's LICENSES.chromium.html, both opened from the dialog.
@@ -15,15 +25,24 @@ const SITE = 'https://www.zemires.io'
 const NOTICES: [string, string][] = [
   ['Electron', 'MIT'],
   ['Chromium, in Electron', 'BSD-3-Clause and others; FFmpeg (ffmpeg.dll): LGPL-2.1; parts MPL-2.0'],
-  ['React', 'MIT'],
-  ['xterm.js', 'MIT'],
+  ...PAGE_NOTICES.slice(0, 2),
   ['node-pty', 'MIT'],
   ['winpty, © Ryan Prichard', 'MIT'],
-  ['highlight.js', 'BSD-3-Clause'],
-  ['react-markdown, remark-gfm, unified, micromark and their packages', 'MIT'],
-  ['@ungap/structured-clone', 'ISC'],
+  ...PAGE_NOTICES.slice(2, 5),
   ['electron-updater and its packages', 'MIT, ISC, BlueOak-1.0.0, Python-2.0'],
-  ['Stack Sans Text font, © 2025 The Stack Sans Project Authors', 'SIL Open Font License 1.1'],
+  ...PAGE_NOTICES.slice(5),
+]
+
+/** The Tauri build's (pnpm notices:tauri). WebView2 is part of Windows, so it has no notices of ours. */
+const TAURI_NOTICES: [string, string][] = [
+  ['Tauri', 'MIT or Apache-2.0'],
+  ['Rust crates: tokio, serde, reqwest, windows-rs, webview2-com and others', 'MIT, Apache-2.0 and others'],
+  ['Microsoft Edge WebView2, part of Windows', "Microsoft's license"],
+  ...PAGE_NOTICES.slice(0, 2),
+  ["ConPTY (conpty.dll, OpenConsole.exe), from Microsoft's Windows Terminal", 'MIT'],
+  ...PAGE_NOTICES.slice(2, 5),
+  ['@tauri-apps/api', 'MIT or Apache-2.0'],
+  ...PAGE_NOTICES.slice(5),
 ]
 
 function openNotices(which: 'app' | 'chromium'): void {
@@ -77,7 +96,10 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
         <dt>Runtime</dt>
         <dd>
           PowerShell {psVersion || '…'}
-          {info && ` · Electron ${info.electron} · Chromium ${info.chrome} · Node ${info.node}`}
+          {info &&
+            (info.tauri
+              ? ` · Tauri ${info.tauri} · WebView2${info.chrome ? ` ${info.chrome}` : ''}`
+              : ` · Electron ${info.electron} · Chromium ${info.chrome} · Node ${info.node}`)}
         </dd>
         <dt>Updates</dt>
         <dd className="about-update">
@@ -119,7 +141,7 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
       <details className="about-notices">
         <summary>Third-party notices</summary>
         <ul>
-          {NOTICES.map(([name, license]) => (
+          {(info?.tauri ? TAURI_NOTICES : NOTICES).map(([name, license]) => (
             <li key={name}>
               {name} <span>{license}</span>
             </li>
@@ -129,9 +151,11 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
           <button className="btn" onClick={() => openNotices('app')}>
             Full license texts…
           </button>
-          <button className="btn" onClick={() => openNotices('chromium')}>
-            Chromium licenses…
-          </button>
+          {!info?.tauri && (
+            <button className="btn" onClick={() => openNotices('chromium')}>
+              Chromium licenses…
+            </button>
+          )}
         </p>
         <p>
           PowerShell and Windows are trademarks of Microsoft Corporation. Total Commander is a trademark of Christian

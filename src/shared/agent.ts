@@ -87,8 +87,10 @@ export function parseAgentConfig(v: unknown): AgentConfig {
   }
 }
 
+export const AGENT_DOCKS: readonly AgentDock[] = ['right', 'bottom', 'hidden']
+
 export function parseDock(v: unknown): AgentDock {
-  return v === 'bottom' || v === 'hidden' ? v : 'right'
+  return AGENT_DOCKS.includes(v as AgentDock) ? (v as AgentDock) : 'right'
 }
 
 /** A provider's base URL: https, or http on this computer only (Ollama, LM Studio). */

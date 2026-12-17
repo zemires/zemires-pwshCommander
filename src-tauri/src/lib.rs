@@ -3,6 +3,7 @@ pub mod agent;
 pub mod drop_files;
 pub mod drop_paths;
 pub mod files;
+pub mod guard;
 pub mod media;
 pub mod permissions;
 pub mod pipe;
@@ -86,8 +87,6 @@ pub fn run() {
             files::save_config_raw,
             files::last_paths_raw,
             files::save_last_paths,
-            files::keys_read,
-            files::keys_write,
             sessions::start,
             sessions::session_new,
             sessions::session_close,

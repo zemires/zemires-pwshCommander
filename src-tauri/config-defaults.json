@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "leftPath": "",
+    "rightPath": "",
+    "showHidden": false,
+    "deleteToRecycleBin": true,
+    "editor": "Start-Process notepad.exe -ArgumentList {path}",
+    "editorInTerminal": false,
+    "terminalHeight": 0.4,
+    "listFontFamily": "",
+    "listFontSize": 13,
+    "showIcons": true,
+    "terminalFontFamily": "",
+    "terminalFontSize": 13,
+    "terminalLineHeight": 1,
+    "hotlist": [],
+    "hotlistFolders": true,
+    "disabledPlugins": [],
+    "agent": {
+      "providers": [],
+      "provider": "",
+      "model": "",
+      "maxSteps": 20,
+      "temperature": null,
+      "errorHint": true,
+      "scriptsPath": "",
+      "showOnStartup": false
+    },
+    "agentDock": "right",
+    "agentSize": 0.35,
+    "toolbarStyle": "icon",
+    "showFkeyBar": true,
+    "syntaxTheme": "powershell",
+    "skippedUpdate": ""
+  },
+  "choices": {
+    "agentDock": ["right", "bottom", "hidden"],
+    "toolbarStyle": ["icon", "iconText", "text", "hidden"],
+    "syntaxTheme": ["powershell", "vs-dark", "vs"]
+  },
+  "providerKinds": ["anthropic", "openai", "azure", "ollama", "openaiCompatible"],
+  "agentLimits": { "maxSteps": [1, 50], "temperature": [0, 2] }
+}
