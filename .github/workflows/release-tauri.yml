@@ -109,9 +109,14 @@ jobs:
       - name: Check packaged plugins
         run: ./scripts/check-package.ps1 -App src-tauri/target/release -Plugins plugins
 
+      # The app is the exe named by tauri.conf.json's mainBinaryName, which Tauri signs and packs. Cargo's own
+      # output (the crate name, lower case) stays unsigned next to it: on the runner both files exist.
       - name: Check the signatures
         run: |
-          $files = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*_x64-setup.exe') + (Get-Item 'src-tauri/target/release/pwshcommander-tauri.exe')
+          $main = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).mainBinaryName
+          $app = Get-ChildItem 'src-tauri/target/release' -Filter '*.exe' | Where-Object { $_.Name -ceq "$main.exe" }
+          if (-not $app) { Write-Error "$main.exe was not built"; exit 1 }
+          $files = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*_x64-setup.exe') + $app
           $bad = 0
           foreach ($file in $files) {
             $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
