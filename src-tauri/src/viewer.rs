@@ -164,13 +164,13 @@ pub async fn viewer_open(app: AppHandle, viewers: State<'_, Viewers>, content: V
         .min_inner_size(360.0, 240.0)
         .background_color(tauri::window::Color(0x14, 0x12, 0x10, 0xff))
         .visible(true);
-    if let Some(main) = app.get_webview_window("main") {
-        if let (Ok(pos), Ok(size), Ok(scale)) = (main.outer_position(), main.outer_size(), main.scale_factor()) {
-            let (x, y) = (pos.x as f64 / scale, pos.y as f64 / scale);
-            let (w, h) = (size.width as f64 / scale, size.height as f64 / scale);
-            let offset = 24.0 * (open % 8) as f64;
-            b = b.position((x + (w - WIDTH) / 2.0 + offset).round(), (y + (h - HEIGHT) / 2.0 + offset).round());
-        }
+    if let Some(main) = app.get_webview_window("main")
+        && let (Ok(pos), Ok(size), Ok(scale)) = (main.outer_position(), main.outer_size(), main.scale_factor())
+    {
+        let (x, y) = (pos.x as f64 / scale, pos.y as f64 / scale);
+        let (w, h) = (size.width as f64 / scale, size.height as f64 / scale);
+        let offset = 24.0 * (open % 8) as f64;
+        b = b.position((x + (w - WIDTH) / 2.0 + offset).round(), (y + (h - HEIGHT) / 2.0 + offset).round());
     }
     if let Err(e) = b.build() {
         viewers.remove(&label);

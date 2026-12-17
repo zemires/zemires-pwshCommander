@@ -1,7 +1,7 @@
 [package]
-name = "pwshcommander-tauri"
+name = "pwshcommander"
 version = "0.0.0"
-description = "pwshCommander on Tauri 2 (prototype)"
+description = "pwshCommander"
 authors = ["zemires"]
 license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
 edition = "2024"
@@ -26,6 +26,7 @@ windows = { version = "=0.62.2", features = [
   "Win32_System_Pipes",
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
 ] }
 tokio = { version = "=1.54.2", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
 tauri-plugin-dialog = "=2.9.0"

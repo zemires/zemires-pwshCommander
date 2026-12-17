@@ -1,5 +1,6 @@
-# CI: every pull request to main (and pushes to main) runs the same checks as a release, and builds the
-# unpacked app, so a PR is only merged once it is green.
+# CI: every pull request to main (and pushes to main) runs the same checks as a release and builds the app
+# with its installer, unsigned, so a PR is only merged once it is green. The Electron app is no longer built
+# (docs/design/plans/2026-12-17-installer-switch.md).
 name: CI
 
 on:
@@ -20,6 +21,11 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 45
+    # A smaller Rust cache: no incremental data (useless on a fresh runner) and no debug info in test builds.
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     defaults:
       run:
         shell: pwsh
@@ -40,9 +46,32 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # postinstall downloads the Electron binary.
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      # Cargo's downloads and src-tauri/target's compiled dependencies, keyed on Cargo.lock and the Rust
+      # version: the Rust steps below otherwise compile every crate twice (debug for tests and clippy, release
+      # for the build). actions/cache, because the repository allows only GitHub's own actions, verified
+      # creators and a few named ones. Not in release.yml: a release builds from nothing, never from what an
+      # earlier run (a PR's) left in a cache.
+      - name: Rust version
+        id: rust
+        run: |
+          $v = (rustc -V) -replace '^rustc (\S+).*$', '$1'
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "rustc $v"
+
+      - name: Restore the Rust cache
+        id: rust-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: rust-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-${{ steps.rust.outputs.version }}-
 
       - name: Typecheck, lint, unit tests
         run: |
@@ -64,10 +93,53 @@ jobs:
           $PSVersionTable.PSVersion.ToString()
           pnpm test:int --reporter=verbose
 
-      # The packaged app without the installer: proves the build and electron-builder config still work.
-      - name: Build app
-        run: pnpm dist:dir
+      # The bridge and plugins are built by the integration tests (pnpm test:int runs pnpm bridge); the Rust
+      # crate's build script needs them as bundle resources.
+      - name: Rust tests and clippy
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/notices.ts --tauri --check
 
-      # The shipped plugins (resources/plugins: ShellExtensions, Azure…) are in the package.
+      # The app and its installer, unsigned (release.yml signs).
+      - name: Build app and installer
+        run: pnpm exec tauri build
+
+      # The shipped plugins next to the exe.
       - name: Check packaged plugins
-        run: ./scripts/check-package.ps1
+        run: ./scripts/check-package.ps1 -App src-tauri/target/release -Plugins plugins
+
+      # No Tauri name where users look (installed once on the runner). A step of its own: after a script that
+      # runs no native command, $LASTEXITCODE is $null, and `if ($LASTEXITCODE -ne 0) { exit … }` ends the
+      # step there, green.
+      - name: Check the names
+        run: |
+          $setup = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*_x64-setup.exe')
+          if ($setup.Count -ne 1) { Write-Error "Expected one installer, found $($setup.Count)"; exit 1 }
+          ./scripts/check-names.ps1 -Installer $setup[0].FullName -Install
+
+      # Last, and only when the key was not found (a new Cargo.lock or Rust version) and everything passed. Our
+      # own crate, the installers and incremental data are left out: they change with every commit.
+      - name: Trim the Rust cache
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        run: |
+          foreach ($profile in 'debug', 'release') {
+            $t = "src-tauri/target/$profile"
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$t/incremental", "$t/bundle", "$t/nsis", "$t/wix"
+            Get-ChildItem -Path $t, "$t/deps", "$t/.fingerprint", "$t/build" -Filter 'pwshcommander*' -ErrorAction SilentlyContinue |
+              Remove-Item -Recurse -Force
+          }
+          "{0:N0} MB" -f ((Get-ChildItem src-tauri/target -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: Save the Rust cache
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}

@@ -4,7 +4,7 @@
 // current and makes every new devDependency say whether it is bundled into the app.
 // `--tauri` does the same for the Tauri build (resources/THIRD_PARTY_NOTICES.tauri.txt, bundled as
 // THIRD_PARTY_NOTICES.txt): the page's npm packages and the Rust crates the app is built from (cargo
-// metadata, so it needs cargo); release-tauri.yml checks it.
+// metadata, so it needs cargo); ci.yml and release.yml check it.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'

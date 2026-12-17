@@ -39,6 +39,8 @@ type CreateFn = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut *mut 
 type ResizeFn = unsafe extern "system" fn(*mut c_void, COORD) -> HRESULT;
 type CloseFn = unsafe extern "system" fn(*mut c_void);
 type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> HRESULT;
+/// What GetProcAddress returns, before it is cast to the function's real signature.
+type FarProc = unsafe extern "system" fn() -> isize;
 
 #[derive(Clone, Copy)]
 struct ConptyApi {
@@ -55,18 +57,22 @@ impl ConptyApi {
             None => (unsafe { LoadLibraryW(windows::core::w!("kernel32.dll")) }, ""),
         };
         let module = module.map_err(|e| format!("loading ConPTY ({}): {e}", dll.map(|p| p.display().to_string()).unwrap_or("kernel32".into())))?;
-        let get = |name: &str| -> Option<unsafe extern "system" fn() -> isize> {
+        let get = |name: &str| -> Option<FarProc> {
             let c = std::ffi::CString::new(format!("{prefix}{name}")).unwrap();
             unsafe { GetProcAddress(module, PCSTR(c.as_ptr() as *const u8)) }
         };
         let need = |name: &str| get(name).ok_or_else(|| format!("{prefix}{name} not found"));
         unsafe {
             Ok(ConptyApi {
-                create: std::mem::transmute::<_, CreateFn>(need("CreatePseudoConsole")?),
-                resize: std::mem::transmute::<_, ResizeFn>(need("ResizePseudoConsole")?),
-                close: std::mem::transmute::<_, CloseFn>(need("ClosePseudoConsole")?),
+                create: std::mem::transmute::<FarProc, CreateFn>(need("CreatePseudoConsole")?),
+                resize: std::mem::transmute::<FarProc, ResizeFn>(need("ResizePseudoConsole")?),
+                close: std::mem::transmute::<FarProc, CloseFn>(need("ClosePseudoConsole")?),
                 // Only conpty.dll: the console host then ends with its last client.
-                release: if dll.is_some() { get("ReleasePseudoConsole").map(|f| std::mem::transmute::<_, ReleaseFn>(f)) } else { None },
+                release: if dll.is_some() {
+                    get("ReleasePseudoConsole").map(|f| std::mem::transmute::<FarProc, ReleaseFn>(f))
+                } else {
+                    None
+                },
             })
         }
     }
