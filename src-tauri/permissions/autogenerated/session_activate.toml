@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-session-activate"
+description = "Enables the session_activate command without any pre-configured scope."
+commands.allow = ["session_activate"]
+
+[[permission]]
+identifier = "deny-session-activate"
+description = "Denies the session_activate command without any pre-configured scope."
+commands.deny = ["session_activate"]

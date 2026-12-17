@@ -170,7 +170,7 @@ The gain is size and memory. The installer and the installed app are about 2 % o
 
 ### What is left (2026-12-17)
 
-The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. Ported so far: sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops (WebView2's own), the media protocol, the agent and the updater. Since the first version of this report the branch also took main's changes (ShellExtensions plugin, terminal resize, settings fixes), the themed dropdowns with the full font list (the bridge's `fonts` op, so no font permission prompt), and the removal of GitHub Models (retired by GitHub; a Copilot provider is #125, not part of the migration).
+The renderer, the C# bridge, `init.ps1` and the plugins carry over unchanged; they are by far most of the code. Only Electron's main process (`src/main`, about 2 700 lines of TypeScript without tests) is replaced. Ported so far: sessions and the terminal, the bridge pipe, IPC, the user files, the Explorer menu, icons, the clipboard, drag-out, file drops (WebView2's own), the media protocol, the agent, the updater and viewer windows. No member of `window.pc` is a stub any more. Since the first version of this report the branch also took main's changes (ShellExtensions plugin, terminal resize, settings fixes), the themed dropdowns with the full font list (the bridge's `fonts` op, so no font permission prompt), and the removal of GitHub Models (retired by GitHub; a Copilot provider is #125, not part of the migration).
 
 The integration tests need no port. They drive the bridge and `init.ps1` through the Node `PwshSession`, not through Electron, so they keep running in Node as they are; the Rust layer has its own tests (`cargo test`, 40, `src-tauri/tests/session.rs` runs real pwsh).
 
@@ -180,14 +180,14 @@ Remaining work, in working days with Claude Code doing the implementation (the p
 |---|---|---|
 | **Signed release in CI**: the first run of `release-tauri.yml` from `main` (does `signCommand` sign the uninstaller; is the `.sig` written after Authenticode signing), the upload to `win-x64-tauri/`, the real version instead of 0.0.0 | built and checked locally, never run in CI | 0.5 |
 | **Moving Electron users over**: one last Electron release whose `latest.yml` points at an installer that installs the Tauri build and removes the Electron one; the final product name and install folder (now `pwshCommander (Tauri)`, per user); the winget manifest for the new installer | not started | 0.5–1 |
-| **Viewer windows** (#84, Alt+F3): a second webview window on `#viewer`, `viewerOpen`/`viewerContent`/`viewerReload`, closed with the main window | not ported; the shim has no `viewerOpen` | 0.5 |
+| ~~Viewer windows~~ (#84, Alt+F3) | done 2026-12-17, see "Viewer windows" below | — |
 | **Installer prerequisite check**: Electron's `installer.nsh` (PowerShell 7.4.6+, Store alias and `Program Files\PowerShell\7`, its own page with "Check again") into `src-tauri/nsis/hooks.nsh` | only a presence check (`where pwsh.exe`, a message box) | 0.5 |
 | **IPC guards in Rust**: `saveConfig` keeping only `DEFAULT_CONFIG` keys of the default's type, and the argument checks of `ipcGuard.ts` that Rust commands do not repeat yet | partly (sizes, ids, renderer ops) | 0.5 |
 | **Third-party notices** for the Rust crates (`cargo about` into `THIRD_PARTY_NOTICES.txt`, WebView2 instead of the Chromium note, the About dialog's `NOTICES`) | not started | 0.5 |
 | **CI** (`ci.yml`: `cargo test`, clippy, `tauri build`, `check-package.ps1` on the Tauri output) and the switch of `release.yml`; docs (CLAUDE.md, README: build commands, architecture of the Rust layer) | `release-tauri.yml` only | 1 |
 | **Checks by hand**: classic Outlook attachments (virtual files), the UAC prompt of Run as administrator, the Explorer menu at 100 % scaling | open | with the above |
 | **Removing Electron**: `src/main` (except what the page and the integration tests use: the agent's TypeScript, `session.ts`), the preload, electron-builder and its config | after the release | 0.5 |
-| **Total** | | **about 4.5–5** |
+| **Total** | | **about 4–4.5** |
 
 An earlier version of this report said 22–29 days. That counted conventional developer days and a port of the integration tests that is not needed.
 
@@ -233,12 +233,20 @@ Checked locally: versions 0.0.1 and 0.0.2 built and signed with a test key; the 
 
 Open: the first CI run (does `signCommand` sign the uninstaller too; is the `.sig` written after Authenticode signing, as it must be); the winget manifest for the Tauri installer; and moving Electron users over. The Tauri app installs per user into its own folder (`%LOCALAPPDATA%\pwshCommander (Tauri)`), so the switch needs one last Electron release whose `latest.yml` points at an installer that installs the Tauri build and removes the Electron one. Both builds share `%APPDATA%\pwshCommander` and `secrets.json`, so settings, keys and agent keys carry over.
 
+### Viewer windows (2026-12-17)
+
+Ported (#84, Alt+F3 and the viewer's detach button). `src-tauri/src/viewer.rs` opens the app's page with `#viewer` in a window of its own (`viewer-<n>`), over the app window and offset per open viewer, titled with the file's name; the content is checked as Electron's `ipcGuard.viewerContent` does (text, or media only from `http://pcmedia.localhost/`; known colour tokens). The window asks for its content (`viewer_content`); its refresh button reads the same file again through the active session (`viewer_request`: only `read` and `media`, only of that path) and the page builds the new content with the shared `loadViewer`, as Electron main does. Esc closes it through Rust, because WebView2 ignores `window.close()` for a window no script opened. Closing the app window closes every viewer. `viewer_open` is async: building a window in a synchronous command deadlocks on Windows.
+
+What a viewer window may call is enforced by Tauri's ACL, which the app did not use before: `build.rs` declares every command (`AppManifest`), `capabilities/main.json` allows the app window all of them but the viewer's own, and `capabilities/viewer.json` allows `viewer-*` windows only `viewer_content`, `viewer_request`, `viewer_close`, `set_title` and `clipboard_write_text`. A unit test in `lib.rs` keeps `build.rs`, `generate_handler!` and both capabilities in step, so a new command has to be added to `build.rs` and `main.json`.
+
+Checked in the release build: a script opened in a viewer window with its find text marked, the refresh button showed the file after it changed, a PNG showed through pcmedia, Esc closed a viewer, and closing the app window closed the other viewer and ended the app. From a viewer window, `bridge_request`, `config_raw` and `viewer_open` were refused by the ACL and `viewer_request` for another file or op was refused by Rust; the app window was refused `viewer_content`.
+
 ### Recommendation (2026-12-16)
 
 **Go, risky pieces first.** At under a week of work the cost no longer outweighs the gain:
 
 - **Gains:** a 2.4 MB installer instead of 118 MB, about a fifth less private memory, no slower start or terminal output. For users the download is the visible part; updates already download only changed blocks with Electron.
-- **Costs:** about 4.5–5 more working days, and Rust next to TypeScript, C# and PowerShell. In return the app no longer follows Electron's major release every 8 weeks and its security releases; WebView2 gets Chromium's fixes with Windows.
+- **Costs:** about 4–4.5 more working days, and Rust next to TypeScript, C# and PowerShell. In return the app no longer follows Electron's major release every 8 weeks and its security releases; WebView2 gets Chromium's fixes with Windows.
 - **Risk that stays:** WebView2 updates outside our releases. Drops no longer depend on a Chromium quirk: they are WebView2's own, as in Electron.
 
 Order:
@@ -246,7 +254,7 @@ Order:
 1. **Risky pieces first:**
    - The update path: done (see "Updates") and checked locally; the signed CI run from `main` (`release-tauri.yml`) is left.
    - Drops: done (see "Drops"); classic Outlook is left to check by hand.
-2. **If both work:** port the rest (viewer windows, installer check, guards, notices, CI, docs, see "What is left"), move Electron users over with a last Electron release, then release the Tauri build as the next minor version.
+2. **If both work:** port the rest (installer check, guards, notices, CI, docs, see "What is left"), move Electron users over with a last Electron release, then release the Tauri build as the next minor version.
 3. **If either hits a wall:** stop, stay on Electron, and keep this branch as the reference. Little is lost.
 
 Pull request #120 is open for review (2026-12-17).

@@ -345,6 +345,630 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the about command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-about",
+          "markdownDescription": "Enables the about command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_has_key command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-has-key",
+          "markdownDescription": "Enables the agent_has_key command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_http command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-http",
+          "markdownDescription": "Enables the agent_http command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_http_abort command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-http-abort",
+          "markdownDescription": "Enables the agent_http_abort command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_instructions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-instructions",
+          "markdownDescription": "Enables the agent_instructions command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_instructions_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-instructions-path",
+          "markdownDescription": "Enables the agent_instructions_path command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_script_info command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-script-info",
+          "markdownDescription": "Enables the agent_script_info command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_script_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-script-save",
+          "markdownDescription": "Enables the agent_script_save command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_scripts_index command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-scripts-index",
+          "markdownDescription": "Enables the agent_scripts_index command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_secret_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-secret-status",
+          "markdownDescription": "Enables the agent_secret_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the agent_set_secret command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-agent-set-secret",
+          "markdownDescription": "Enables the agent_set_secret command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bridge_request command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bridge-request",
+          "markdownDescription": "Enables the bridge_request command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the browse_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-browse-path",
+          "markdownDescription": "Enables the browse_path command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the clipboard_read_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-clipboard-read-text",
+          "markdownDescription": "Enables the clipboard_read_text command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the clipboard_write_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-clipboard-write-text",
+          "markdownDescription": "Enables the clipboard_write_text command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the config_raw command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-config-raw",
+          "markdownDescription": "Enables the config_raw command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dialog_request command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dialog-request",
+          "markdownDescription": "Enables the dialog_request command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the drop_end command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-drop-end",
+          "markdownDescription": "Enables the drop_end command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the drop_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-drop-start",
+          "markdownDescription": "Enables the drop_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the drop_write command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-drop-write",
+          "markdownDescription": "Enables the drop_write command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the icons command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-icons",
+          "markdownDescription": "Enables the icons command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the keys_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-keys-read",
+          "markdownDescription": "Enables the keys_read command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the keys_write command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-keys-write",
+          "markdownDescription": "Enables the keys_write command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the last_paths_raw command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-last-paths-raw",
+          "markdownDescription": "Enables the last_paths_raw command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_agent_instructions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-agent-instructions",
+          "markdownDescription": "Enables the open_agent_instructions command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_agent_script_index command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-agent-script-index",
+          "markdownDescription": "Enables the open_agent_script_index command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_agent_scripts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-agent-scripts",
+          "markdownDescription": "Enables the open_agent_scripts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_notices command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-notices",
+          "markdownDescription": "Enables the open_notices command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_url command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-url",
+          "markdownDescription": "Enables the open_url command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_user_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-user-path",
+          "markdownDescription": "Enables the open_user_path command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the overwrite_answer command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-overwrite-answer",
+          "markdownDescription": "Enables the overwrite_answer command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pty_resize command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pty-resize",
+          "markdownDescription": "Enables the pty_resize command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pty_write command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pty-write",
+          "markdownDescription": "Enables the pty_write command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_config_raw command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-config-raw",
+          "markdownDescription": "Enables the save_config_raw command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_last_paths command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-last-paths",
+          "markdownDescription": "Enables the save_last_paths command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the session_activate command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-session-activate",
+          "markdownDescription": "Enables the session_activate command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the session_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-session-close",
+          "markdownDescription": "Enables the session_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the session_new command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-session-new",
+          "markdownDescription": "Enables the session_new command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_selection command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-selection",
+          "markdownDescription": "Enables the set_selection command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_title command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-title",
+          "markdownDescription": "Enables the set_title command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shell_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shell-menu",
+          "markdownDescription": "Enables the shell_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start",
+          "markdownDescription": "Enables the start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the start_drag command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start-drag",
+          "markdownDescription": "Enables the start_drag command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_check command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-check",
+          "markdownDescription": "Enables the update_check command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_download command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-download",
+          "markdownDescription": "Enables the update_download command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_install command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-install",
+          "markdownDescription": "Enables the update_install command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-state",
+          "markdownDescription": "Enables the update_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_subscribe command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-subscribe",
+          "markdownDescription": "Enables the update_subscribe command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the viewer_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-viewer-close",
+          "markdownDescription": "Enables the viewer_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the viewer_content command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-viewer-content",
+          "markdownDescription": "Enables the viewer_content command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the viewer_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-viewer-open",
+          "markdownDescription": "Enables the viewer_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the viewer_request command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-viewer-request",
+          "markdownDescription": "Enables the viewer_request command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the about command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-about",
+          "markdownDescription": "Denies the about command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_has_key command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-has-key",
+          "markdownDescription": "Denies the agent_has_key command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_http command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-http",
+          "markdownDescription": "Denies the agent_http command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_http_abort command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-http-abort",
+          "markdownDescription": "Denies the agent_http_abort command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_instructions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-instructions",
+          "markdownDescription": "Denies the agent_instructions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_instructions_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-instructions-path",
+          "markdownDescription": "Denies the agent_instructions_path command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_script_info command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-script-info",
+          "markdownDescription": "Denies the agent_script_info command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_script_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-script-save",
+          "markdownDescription": "Denies the agent_script_save command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_scripts_index command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-scripts-index",
+          "markdownDescription": "Denies the agent_scripts_index command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_secret_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-secret-status",
+          "markdownDescription": "Denies the agent_secret_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the agent_set_secret command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-agent-set-secret",
+          "markdownDescription": "Denies the agent_set_secret command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bridge_request command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bridge-request",
+          "markdownDescription": "Denies the bridge_request command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the browse_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-browse-path",
+          "markdownDescription": "Denies the browse_path command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the clipboard_read_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-clipboard-read-text",
+          "markdownDescription": "Denies the clipboard_read_text command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the clipboard_write_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-clipboard-write-text",
+          "markdownDescription": "Denies the clipboard_write_text command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the config_raw command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-config-raw",
+          "markdownDescription": "Denies the config_raw command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dialog_request command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dialog-request",
+          "markdownDescription": "Denies the dialog_request command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the drop_end command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-drop-end",
+          "markdownDescription": "Denies the drop_end command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the drop_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-drop-start",
+          "markdownDescription": "Denies the drop_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the drop_write command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-drop-write",
+          "markdownDescription": "Denies the drop_write command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the icons command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-icons",
+          "markdownDescription": "Denies the icons command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the keys_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-keys-read",
+          "markdownDescription": "Denies the keys_read command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the keys_write command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-keys-write",
+          "markdownDescription": "Denies the keys_write command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the last_paths_raw command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-last-paths-raw",
+          "markdownDescription": "Denies the last_paths_raw command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_agent_instructions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-agent-instructions",
+          "markdownDescription": "Denies the open_agent_instructions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_agent_script_index command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-agent-script-index",
+          "markdownDescription": "Denies the open_agent_script_index command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_agent_scripts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-agent-scripts",
+          "markdownDescription": "Denies the open_agent_scripts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_notices command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-notices",
+          "markdownDescription": "Denies the open_notices command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_url command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-url",
+          "markdownDescription": "Denies the open_url command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_user_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-user-path",
+          "markdownDescription": "Denies the open_user_path command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the overwrite_answer command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-overwrite-answer",
+          "markdownDescription": "Denies the overwrite_answer command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pty_resize command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pty-resize",
+          "markdownDescription": "Denies the pty_resize command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pty_write command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pty-write",
+          "markdownDescription": "Denies the pty_write command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_config_raw command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-config-raw",
+          "markdownDescription": "Denies the save_config_raw command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_last_paths command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-last-paths",
+          "markdownDescription": "Denies the save_last_paths command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the session_activate command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-session-activate",
+          "markdownDescription": "Denies the session_activate command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the session_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-session-close",
+          "markdownDescription": "Denies the session_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the session_new command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-session-new",
+          "markdownDescription": "Denies the session_new command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_selection command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-selection",
+          "markdownDescription": "Denies the set_selection command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_title command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-title",
+          "markdownDescription": "Denies the set_title command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shell_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shell-menu",
+          "markdownDescription": "Denies the shell_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start",
+          "markdownDescription": "Denies the start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_drag command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-drag",
+          "markdownDescription": "Denies the start_drag command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_check command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-check",
+          "markdownDescription": "Denies the update_check command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_download command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-download",
+          "markdownDescription": "Denies the update_download command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_install command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-install",
+          "markdownDescription": "Denies the update_install command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-state",
+          "markdownDescription": "Denies the update_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_subscribe command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-subscribe",
+          "markdownDescription": "Denies the update_subscribe command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the viewer_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-viewer-close",
+          "markdownDescription": "Denies the viewer_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the viewer_content command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-viewer-content",
+          "markdownDescription": "Denies the viewer_content command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the viewer_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-viewer-open",
+          "markdownDescription": "Denies the viewer_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the viewer_request command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-viewer-request",
+          "markdownDescription": "Denies the viewer_request command without any pre-configured scope."
+        },
+        {
           "description": "No features are enabled by default, as we believe\nthe clipboard can be inherently dangerous and it is \napplication specific if read and/or write access is needed.\n\nClipboard interaction needs to be explicitly enabled.\n",
           "type": "string",
           "const": "clipboard-manager:default",

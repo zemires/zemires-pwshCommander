@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-config-raw"
+description = "Enables the save_config_raw command without any pre-configured scope."
+commands.allow = ["save_config_raw"]
+
+[[permission]]
+identifier = "deny-save-config-raw"
+description = "Denies the save_config_raw command without any pre-configured scope."
+commands.deny = ["save_config_raw"]

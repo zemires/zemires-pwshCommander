@@ -98,11 +98,26 @@ describe('tauri window.pc', () => {
     expect(mine.calls.some((c) => c.cmd === 'keys_write')).toBe(false)
   })
 
+  it('reloads a viewer window through its own requests only', async () => {
+    const content = { title: 'C:\\a.txt', provider: 'FileSystem', head: null, media: null, find: '', syntax: 'vs', psColors: null }
+    const head = { path: 'C:\\a.txt', size: 3, truncated: false, binary: false, text: 'new' }
+    const f = fakeTransport((cmd) => (cmd === 'viewer_content' ? content : cmd === 'viewer_request' ? head : undefined))
+    const pc = createTauriApi(f.t)
+    expect(await pc.viewerReload()).toEqual({ ...content, head, media: null })
+    expect(f.calls.map((c) => c.cmd)).toEqual(['viewer_content', 'viewer_request'])
+    expect(f.calls[1].args).toEqual({ op: 'read', args: { path: 'C:\\a.txt', max: 4 * 1024 * 1024 } })
+
+    const fixed = fakeTransport((cmd) => (cmd === 'viewer_content' ? { ...content, provider: '' } : undefined))
+    await expect(createTauriApi(fixed.t).viewerReload()).rejects.toThrow(/cannot be read again/)
+    const bin = fakeTransport((cmd) => (cmd === 'viewer_content' ? content : { ...head, binary: true }))
+    await expect(createTauriApi(bin.t).viewerReload()).rejects.toThrow(/binary/)
+  })
+
   it('rejects members that are not ported, warning once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const pc = createTauriApi(fakeTransport().t)
-    await expect(pc.viewerContent()).rejects.toThrow('tauri: viewerContent not ported')
-    await expect(pc.viewerContent()).rejects.toThrow()
+    const pc = createTauriApi(fakeTransport().t) as unknown as Record<string, () => Promise<unknown>>
+    await expect(pc.notYetThere()).rejects.toThrow('tauri: notYetThere not ported')
+    await expect(pc.notYetThere()).rejects.toThrow()
     expect(warn).toHaveBeenCalledTimes(1)
     warn.mockRestore()
   })

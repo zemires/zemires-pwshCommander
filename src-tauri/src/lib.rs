@@ -11,6 +11,7 @@ pub mod session;
 pub mod sessions;
 pub mod shell;
 pub mod updater;
+pub mod viewer;
 
 use tauri::Manager;
 
@@ -20,6 +21,7 @@ pub fn run() {
         .manage(files::Files::from_env())
         .manage(drop_files::DropFiles::from_env())
         .manage(updater::AppUpdater::default())
+        .manage(viewer::Viewers::default())
         .manage(agent::secrets::Secrets::new(files::Files::from_env().dir))
         .manage(agent::http::AgentHttp::default())
         // Used from Rust commands only (shell.rs): the page has no permissions for them.
@@ -46,6 +48,16 @@ pub fn run() {
                 })?;
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                let label = window.label();
+                if label == "main" {
+                    viewer::close_all(window.app_handle());
+                } else {
+                    window.state::<viewer::Viewers>().remove(label);
+                }
+            }
         })
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, |_ctx, req, responder| {
             std::thread::spawn(move || responder.respond(media::respond(&req)));
@@ -99,6 +111,10 @@ pub fn run() {
             agent::open_agent_script_index,
             agent::http::agent_http,
             agent::http::agent_http_abort,
+            viewer::viewer_open,
+            viewer::viewer_content,
+            viewer::viewer_request,
+            viewer::viewer_close,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Tauri application")
@@ -109,4 +125,44 @@ pub fn run() {
                 app.state::<sessions::Sessions>().dispose_all();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    fn names_between<'a>(text: &'a str, start: &str, end: &str) -> Vec<&'a str> {
+        let from = text.find(start).expect("start") + start.len();
+        let body = &text[from..from + text[from..].find(end).expect("end")];
+        body.split(',').map(|x| x.trim().trim_matches('"')).filter(|x| !x.is_empty()).map(|x| x.rsplit("::").next().unwrap()).collect()
+    }
+
+    fn allowed(capability: &str) -> BTreeSet<String> {
+        let v: serde_json::Value = serde_json::from_str(capability).unwrap();
+        v["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.as_str()?.strip_prefix("allow-").map(|c| c.replace('-', "_")))
+            .collect()
+    }
+
+    /// Every command registered is declared in build.rs (else the ACL refuses it) and allowed to some window;
+    /// a viewer window gets only its own few.
+    #[test]
+    fn commands_are_declared_and_allowed() {
+        let handlers = names_between(include_str!("lib.rs"), "generate_handler![", "]");
+        let declared = names_between(include_str!("../build.rs"), "COMMANDS: &[&str] = &[", "];");
+        assert_eq!(handlers, declared, "build.rs COMMANDS must equal generate_handler!");
+        let main = allowed(include_str!("../capabilities/main.json"));
+        let viewer = allowed(include_str!("../capabilities/viewer.json"));
+        for c in &handlers {
+            assert!(main.contains(*c) || viewer.contains(*c), "{c} is allowed to no window");
+        }
+        let expected: BTreeSet<String> = ["set_title", "clipboard_write_text", "viewer_content", "viewer_request", "viewer_close"]
+            .map(String::from)
+            .into();
+        assert_eq!(viewer, expected);
+        assert!(!main.contains("viewer_content") && main.contains("viewer_open"));
+    }
 }

@@ -4,12 +4,13 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { createTauriAgent } from './agent'
 import { createPathLookup, refuseStrayDrops, type WebviewMessaging } from './dropPaths'
 import { DEFAULT_CONFIG, mergeConfig } from '@shared/config'
-import { parseLastPaths, type LastPaths, type PcApi } from '@shared/ipc'
+import { parseLastPaths, type LastPaths, type PcApi, type ViewerContent } from '@shared/ipc'
 import { buildUserKeys, isOldFullCopy } from '@shared/keysfile'
 // Pure: it imports only src/shared. One set of rules for what a renderer may write into config.json.
 import { configPatch } from '../../../main/ipcGuard'
 import type { BridgeEvent, PanelSnapshot } from '@shared/protocol'
 import type { UpdateState } from '@shared/update'
+import { loadViewer, type ViewerRequest } from '@shared/viewer'
 
 /** Tauri's IPC, injectable for tests. A channel is passed to a command as an argument. */
 export interface Transport {
@@ -212,6 +213,19 @@ export function createTauriApi(
     startDrag: (paths) => fire('start_drag', { paths }),
     browsePath: (folder, start) => t.invoke('browse_path', { folder: folder === true, start }),
     openUrl: (url) => t.invoke('open_url', { url }),
+    // F3 viewers in windows of their own (src-tauri/src/viewer.rs). A viewer window may only ask for its
+    // content and read its own file again (`read`/`media` of that path); the new content is built here, with
+    // the same loadViewer Electron main uses.
+    openViewerWindow: (content) => t.invoke('viewer_open', { content }),
+    viewerContent: () => t.invoke<ViewerContent>('viewer_content'),
+    viewerReload: async () => {
+      const c = await t.invoke<ViewerContent>('viewer_content')
+      if (!c.provider) throw new Error('This view cannot be read again')
+      const request: ViewerRequest = (op, args) => t.invoke('viewer_request', { op, args })
+      const { head, media } = await loadViewer(request, c.title, c.provider, c.media?.size ?? 0, c.content === true)
+      if (head?.binary) throw new Error('The file is binary now')
+      return { ...c, head, media }
+    },
     openNotices: (which) => t.invoke('open_notices', { which }),
     openConfig: () => t.invoke('open_user_path', { kind: 'config', defaultText: JSON.stringify(DEFAULT_CONFIG, null, 2) }),
     openKeys: async () => {
@@ -259,6 +273,9 @@ export function installTauriApi(): void {
   api.pathsForFiles = createPathLookup(webview)
   refuseStrayDrops(window)
   followTitle(tauriTransport, document)
+  // A viewer window (main.tsx, #viewer) closes itself with window.close(), which WebView2 ignores for a
+  // window it did not open from script: Rust closes it.
+  if (location.hash === '#viewer') window.close = () => void tauriTransport.invoke('viewer_close').catch(() => {})
   window.pc = api
   // Own properties on the instance shadow Clipboard.prototype's, so navigator.clipboard.* goes through Rust.
   const clip = tauriClipboard(tauriTransport)

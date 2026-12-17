@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-script-save"
+description = "Enables the agent_script_save command without any pre-configured scope."
+commands.allow = ["agent_script_save"]
+
+[[permission]]
+identifier = "deny-agent-script-save"
+description = "Denies the agent_script_save command without any pre-configured scope."
+commands.deny = ["agent_script_save"]

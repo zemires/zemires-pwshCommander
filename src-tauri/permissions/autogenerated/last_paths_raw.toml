@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-last-paths-raw"
+description = "Enables the last_paths_raw command without any pre-configured scope."
+commands.allow = ["last_paths_raw"]
+
+[[permission]]
+identifier = "deny-last-paths-raw"
+description = "Denies the last_paths_raw command without any pre-configured scope."
+commands.deny = ["last_paths_raw"]
