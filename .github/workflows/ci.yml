@@ -1,5 +1,6 @@
-# CI: every pull request to main (and pushes to main) runs the same checks as a release, and builds the
-# unpacked app, so a PR is only merged once it is green.
+# CI: every pull request to main (and pushes to main) runs the same checks as a release and builds the app
+# with its installer, unsigned, so a PR is only merged once it is green. The Electron build is still built
+# until it is removed (docs/design/plans/2026-12-17-installer-switch.md).
 name: CI
 
 on:
@@ -64,10 +65,31 @@ jobs:
           $PSVersionTable.PSVersion.ToString()
           pnpm test:int --reporter=verbose
 
-      # The packaged app without the installer: proves the build and electron-builder config still work.
-      - name: Build app
+      # The bridge and plugins are built by the integration tests (pnpm test:int runs pnpm bridge); the Rust
+      # crate's build script needs them as bundle resources.
+      - name: Rust tests and clippy
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/notices.ts --tauri --check
+
+      # The app and its installer, unsigned (release.yml signs).
+      - name: Build app and installer
+        run: pnpm exec tauri build
+
+      # The shipped plugins next to the exe, and no Tauri name where users look (installed once on the runner).
+      - name: Check the package
+        run: |
+          ./scripts/check-package.ps1 -App src-tauri/target/release -Plugins plugins
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*_x64-setup.exe')
+          ./scripts/check-names.ps1 -Installer $setup[0].FullName -Install
+
+      # The Electron build, until it is removed: proves the build and electron-builder config still work.
+      - name: Build the Electron app
         run: pnpm dist:dir
 
-      # The shipped plugins (resources/plugins: ShellExtensions, Azure…) are in the package.
-      - name: Check packaged plugins
+      - name: Check the Electron package's plugins
         run: ./scripts/check-package.ps1
