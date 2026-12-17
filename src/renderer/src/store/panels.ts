@@ -89,6 +89,7 @@ export async function load(
       content: l.content ?? false,
       columns: l.columns ?? [],
       columnsCut: l.columnsCut ?? false,
+      space: l.space ?? null,
       raw: l.items,
       entries,
       cursor,
@@ -232,6 +233,7 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
       content: l.content ?? false,
       columns: l.columns ?? [],
       columnsCut: l.columnsCut ?? false,
+      space: l.space ?? null,
       dirSizes: keepExisting(cur.dirSizes, l.items),
       format: l.format ?? null,
     })

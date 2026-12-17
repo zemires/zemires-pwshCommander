@@ -90,12 +90,19 @@ describe('PwshSession + bridge', () => {
     expect(names).toEqual(['a.txt', "it's.txt", 'sub'])
     expect(l.items.find((i) => i.n === 'sub')?.d).toBe(true)
     expect(l.items.find((i) => i.n === 'a.txt')?.s).toBe(5)
+    // The drive's free and total size, for the panel header.
+    expect(l.space?.total).toBeGreaterThan(0)
+    expect(l.space!.free).toBeGreaterThanOrEqual(0)
+    expect(l.space!.free).toBeLessThanOrEqual(l.space!.total)
+    expect(l.space!.used).toBeGreaterThan(0)
+    expect(l.space!.used).toBeLessThanOrEqual(l.space!.total)
   })
 
   it('lists other providers', async () => {
     const l = await s.request('list', { path: 'HKCU:\\Software' })
     expect(l.provider).toBe('Registry')
     expect(l.items.length).toBeGreaterThan(0)
+    expect(l.space ?? null).toBeNull()
     // Their items arrive unwrapped (DictionaryEntry, FunctionInfo, AliasInfo).
     expect((await s.request('list', { path: 'Env:\\' })).items.some((i) => i.n.toLowerCase() === 'path')).toBe(true)
     expect((await s.request('list', { path: 'Alias:\\' })).items.some((i) => i.n === 'gci')).toBe(true)
@@ -386,6 +393,8 @@ describe('PwshSession + bridge', () => {
       expect((await typed(ps.packCmd(q(src), zip)))?.success).toBe(true)
       const root = await s.request('list', { path: zip })
       expect(root).toMatchObject({ provider: 'Archive', path: zip, parent: join(dir, 'zout'), archive: zip })
+      // Inside a zip, the space of the drive the archive is on.
+      expect(root.space?.total).toBe((await s.request('list', { path: dir })).space?.total)
       expect(root.items.map((i) => `${i.n}${i.d ? '/' : ''}`)).toEqual(['zsrc/'])
       const inner = await s.request('list', { path: join(zip, 'zsrc') })
       expect(inner.parent).toBe(zip)
