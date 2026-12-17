@@ -1,4 +1,4 @@
-//! Real pwsh.exe under ConPTY with the built bridge (`pnpm bridge` first), like src/main/session.int.test.ts.
+//! Real pwsh.exe under ConPTY with the built bridge (`pnpm bridge` first), like tests/session.int.test.ts.
 //! Run: cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored --test-threads 1
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -16,7 +16,7 @@ struct Harness {
     out: Arc<Mutex<String>>,
 }
 
-/// node-pty's conpty.dll, which the Electron app uses (`pnpm install` first).
+/// node-pty's conpty.dll, which the app bundles (`pnpm install` first).
 fn node_pty_conpty() -> PathBuf {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../node_modules/node-pty/third_party/conpty/1.23.251008001/win10-x64/conpty.dll");
     assert!(p.exists(), "{} missing: run `pnpm install`", p.display());

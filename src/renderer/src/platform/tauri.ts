@@ -119,7 +119,7 @@ export function createTauriApi(
     dropWrite: (id, index, name, data) =>
       t.invoke<string>('drop_write', data, { 'x-drop-id': String(id), 'x-drop-index': String(index), 'x-drop-name': encodeURIComponent(name) }),
     dropEnd: (id) => void t.invoke('drop_end', { id }).catch(() => {}),
-    // Updates (src-tauri/src/updater.rs): the same UpdateState as Electron's updater.
+    // Updates (src-tauri/src/updater.rs): UpdateState (src/shared/update.ts).
     updateState: () => t.invoke<UpdateState>('update_state'),
     checkUpdate: () => t.invoke<UpdateState>('update_check'),
     downloadUpdate: () => t.invoke<void>('update_download'),
@@ -136,10 +136,10 @@ export function createTauriApi(
       updateListeners.add(cb)
       return () => updateListeners?.delete(cb)
     },
-    // The agent (platform/agent.ts): Electron's AgentService in the page, keys and network in Rust.
+    // The agent (platform/agent.ts): AgentService in the page (src/renderer/src/agent), keys and network in Rust.
     ...agent,
     getConfig: async () => mergeConfig(await t.invoke('config_raw')),
-    // Filtered with Electron main's own rules here, and again in Rust (src-tauri/src/guard.rs), which writes.
+    // Filtered with @shared/configPatch here, and again in Rust (src-tauri/src/guard.rs), which writes.
     saveConfig: async (patch) => mergeConfig(await t.invoke('save_config_raw', { patch: configPatch(patch) })),
     lastPaths: async () => parseLastPaths((await t.invoke('last_paths_raw')) ?? {}),
     saveLastPaths: (paths) => sendLastPaths(parseLastPaths(paths)),
@@ -192,7 +192,7 @@ export function createTauriApi(
     openUrl: (url) => t.invoke('open_url', { url }),
     // F3 viewers in windows of their own (src-tauri/src/viewer.rs). A viewer window may only ask for its
     // content and read its own file again (`read`/`media` of that path); the new content is built here, with
-    // the same loadViewer Electron main uses.
+    // the same loadViewer the store uses.
     openViewerWindow: (content) => t.invoke('viewer_open', { content }),
     viewerContent: () => t.invoke<ViewerContent>('viewer_content'),
     viewerReload: async () => {

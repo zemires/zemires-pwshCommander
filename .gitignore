@@ -15,8 +15,8 @@ test-results/
 src/renderer/src/design-system/fonts/CaskaydiaCove-*.woff2
 
 # Integration-test fixture builds
-src/main/fixtures/**/bin/
-src/main/fixtures/**/obj/
+tests/fixtures/**/bin/
+tests/fixtures/**/obj/
 
 # Tauri prototype build output (src-tauri/gen holds generated schemas and is kept)
 src-tauri/target/

@@ -1,6 +1,6 @@
 // Claude: Anthropic's Messages API with streaming and tool use.
 
-import { checkEndpoint, type AgentProvider, type ChatMessage, type StreamPart, type ToolCall } from '../../../shared/agent'
+import { checkEndpoint, type AgentProvider, type ChatMessage, type StreamPart, type ToolCall } from '@shared/agent'
 import { sseEvents } from '../sse'
 import { checkResponse, ProviderError, type ChatProvider, type ChatRequest, type Fetch } from './types'
 

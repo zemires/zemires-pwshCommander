@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const root = join(__dirname, '..', '..')
+const root = join(__dirname, '..')
 
 /** electron-builder's key for the uninstall entry: a UUID v5 of the appId in its own namespace. */
 function electronBuilderGuid(appId: string): string {

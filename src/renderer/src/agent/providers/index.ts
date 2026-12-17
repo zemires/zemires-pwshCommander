@@ -1,4 +1,4 @@
-import type { AgentProvider } from '../../../shared/agent'
+import type { AgentProvider } from '@shared/agent'
 import { anthropicProvider } from './anthropic'
 import { openAiProvider } from './openai'
 import type { ChatProvider, Fetch } from './types'

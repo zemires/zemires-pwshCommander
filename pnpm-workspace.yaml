@@ -7,5 +7,5 @@ minimumReleaseAgeExclude:
   - vitest@5.1.2
   - node-pty@1.1.0
 allowBuilds:
-  # The integration tests' pwsh sessions (src/main/session.ts); N-API prebuilds, no compiler.
+  # The integration tests' pwsh sessions (tests/session.ts); N-API prebuilds, no compiler.
   node-pty: true

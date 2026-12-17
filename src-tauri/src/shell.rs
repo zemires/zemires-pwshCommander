@@ -1,4 +1,4 @@
-//! Windows integration (src/main/index.ts: icons, shellMenu, startDrag, browsePath, openUrl, openConfig/
+//! Windows integration (the Electron build's main process: icons, shellMenu, startDrag, browsePath, openUrl, openConfig/
 //! openKeys/openPlugins, openNotices, about) and the clipboard text the page cannot read in WebView2.
 //! The plugins are called from Rust, so the page gets no plugin permissions and every argument is checked
 //! here, as Electron's ipcGuard does.
@@ -164,7 +164,7 @@ pub fn open_user_path(app: AppHandle, files: State<'_, Files>, kind: String) -> 
     app.opener().open_path(path.display().to_string(), None::<&str>).map_err(err)
 }
 
-/// Our third-party notices. Chromium's list ships with Electron only: WebView2 is part of Windows.
+/// Our third-party notices. WebView2 is part of Windows, so it has none of ours.
 #[tauri::command]
 pub fn open_notices(app: AppHandle, which: String) -> Result<(), String> {
     match which.as_str() {

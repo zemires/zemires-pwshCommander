@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sseEvents } from './sse'
+import { sseEvents } from '../../src/renderer/src/agent/sse'
 
 function stream(chunks: (string | Uint8Array)[]): ReadableStream<Uint8Array> {
   const enc = new TextEncoder()

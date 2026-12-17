@@ -1,5 +1,5 @@
 //! One hosted pwsh: a ConPTY running pwsh.exe plus the named-pipe server its bridge connects back to.
-//! A port of src/main/session.ts; the protocol is src/shared/protocol.ts (newline-delimited JSON).
+//! A port of tests/session.ts (the Electron build's session); the protocol is src/shared/protocol.ts (newline-delimited JSON).
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};

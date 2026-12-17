@@ -1,4 +1,4 @@
-// Wire protocol between the Electron main process and the PwshCommander.Bridge module
+// Wire protocol between the app (src-tauri/src/session.rs; tests/session.ts in the integration tests) and the PwshCommander.Bridge module
 // running inside pwsh. Newline-delimited JSON over a per-session named pipe.
 
 /** One directory entry, kept short on the wire (thousands per listing). */

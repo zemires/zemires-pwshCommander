@@ -1,4 +1,4 @@
-//! The agent's API keys and tokens: %APPDATA%\pwshCommander\secrets.json (src/main/agent/secrets.ts).
+//! The agent's API keys and tokens: %APPDATA%\pwshCommander\secrets.json (formerly src/main/agent/secrets.ts in the Electron build).
 //! Written in Electron's safeStorage format, so both builds read each other's keys: each value is base64 of
 //! `v10` + a 12-byte nonce + AES-256-GCM ciphertext and tag. The AES key is Chromium's, in the `Local State`
 //! file next to it (`os_crypt.encrypted_key`: base64 of `DPAPI` + the key protected with DPAPI for this
