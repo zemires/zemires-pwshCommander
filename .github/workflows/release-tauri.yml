@@ -112,14 +112,20 @@ jobs:
       - name: Check packaged plugins
         run: ./scripts/check-package.ps1 -App src-tauri/target/release -Plugins plugins
 
-      # The app is the exe named by tauri.conf.json's mainBinaryName, which Tauri signs and packs. Cargo's own
-      # output (the crate name, lower case) stays unsigned next to it: on the runner both files exist.
+      # The installer, and the app exe as the installer holds it: Tauri restores target/release's exe to its
+      # unpatched, unsigned state after bundling. 7-Zip (on GitHub's Windows images) unpacks NSIS installers.
+      # tauri-sign.ps1 also checks every file right after signing it.
       - name: Check the signatures
         run: |
           $main = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).mainBinaryName
-          $app = Get-ChildItem 'src-tauri/target/release' -Filter '*.exe' | Where-Object { $_.Name -ceq "$main.exe" }
-          if (-not $app) { Write-Error "$main.exe was not built"; exit 1 }
-          $files = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*_x64-setup.exe') + $app
+          $setup = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*_x64-setup.exe')
+          if ($setup.Count -ne 1) { Write-Error "Expected one installer, found $($setup.Count)"; exit 1 }
+          $out = Join-Path $env:RUNNER_TEMP 'setup-contents'
+          & 'C:\Program Files\7-Zip\7z.exe' e -y -bso0 "-o$out" $setup[0].FullName "$main.exe" -r
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $app = Get-ChildItem $out -Filter "$main.exe"
+          if (-not $app) { Write-Error "$main.exe is not in the installer"; exit 1 }
+          $files = @($setup) + $app
           $bad = 0
           foreach ($file in $files) {
             $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
