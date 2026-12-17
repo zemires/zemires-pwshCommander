@@ -1,7 +1,7 @@
 // Writes the Tauri update feed (tauri-plugin-updater's static `latest.json`) for one signed NSIS build:
 //   node scripts/tauri-feed.ts <out dir> <feed url> [bundle dir]
-// It copies the installer into <out dir> as pwshCommander-Tauri-Setup-<version>.exe (no spaces, apart from
-// Electron's pwshCommander-Setup-<version>.exe in the same folder) and writes latest.json next to it, with
+// It copies the installer into <out dir> as pwshCommander-Setup-<version>.exe (Electron's name, in the same
+// folder: from the switch on, both apps' feeds name this installer) and writes latest.json next to it, with
 // the minisign signature `tauri build` wrote as <installer>.sig (createUpdaterArtifacts, needs
 // TAURI_SIGNING_PRIVATE_KEY). The app checks that signature against tauri.conf.json's updater pubkey.
 
@@ -21,7 +21,7 @@ export function installerVersion(fileName: string): string | undefined {
 }
 
 export function feedName(version: string): string {
-  return `pwshCommander-Tauri-Setup-${version}.exe`
+  return `pwshCommander-Setup-${version}.exe`
 }
 
 export function buildFeed(version: string, signature: string, feedUrl: string, date: Date): Feed {

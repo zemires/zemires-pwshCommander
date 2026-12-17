@@ -98,7 +98,7 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
           PowerShell {psVersion || '…'}
           {info &&
             (info.tauri
-              ? ` · Tauri ${info.tauri} · WebView2${info.chrome ? ` ${info.chrome}` : ''}`
+              ? ` · WebView2${info.chrome ? ` ${info.chrome}` : ''}`
               : ` · Electron ${info.electron} · Chromium ${info.chrome} · Node ${info.node}`)}
         </dd>
         <dt>Updates</dt>

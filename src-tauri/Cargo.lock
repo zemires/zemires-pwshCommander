@@ -2911,7 +2911,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pwshcommander-tauri"
+name = "pwshcommander"
 version = "0.0.0"
 dependencies = [
  "aes-gcm",

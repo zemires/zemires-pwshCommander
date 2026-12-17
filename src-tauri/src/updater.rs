@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn feed_as_electron() {
-        let shipped = url("https://public.zemires.io/pwshCommander-releases/win-x64-tauri/latest.json");
+        let shipped = url("https://public.zemires.io/pwshCommander-releases/win-x64/latest.json");
         assert_eq!(resolve_feed(None, Some(&shipped), true), Some(shipped.clone()));
         assert_eq!(resolve_feed(Some("  "), Some(&shipped), true), Some(shipped.clone()));
         // Loopback feeds for tests, in any build; another server only in a dev build.

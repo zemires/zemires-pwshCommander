@@ -16,7 +16,21 @@ pub mod viewer;
 
 use tauri::Manager;
 
+/// The taskbar identity, Electron's `app.setAppUserModelId` and tauri.conf.json's `identifier` (which the
+/// installer puts on the shortcuts): the window groups with existing shortcuts and pins.
+pub const APP_USER_MODEL_ID: &str = "ch.zemires.pwshcommander";
+
+/// Sets the process's AppUserModelID; it has to happen before the first window exists.
+fn set_app_user_model_id() {
+    let id = windows::core::HSTRING::from(APP_USER_MODEL_ID);
+    // SAFETY: a valid null-terminated wide string that outlives the call.
+    if let Err(e) = unsafe { windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&id) } {
+        eprintln!("AppUserModelID: {e}");
+    }
+}
+
 pub fn run() {
+    set_app_user_model_id();
     tauri::Builder::default()
         .manage(sessions::Sessions::default())
         .manage(files::Files::from_env())
@@ -116,7 +130,7 @@ pub fn run() {
             viewer::viewer_close,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building the Tauri application")
+        .expect("pwshCommander could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 // A downloaded update installs on quit (it ends the sessions and waits for them first).
@@ -129,6 +143,39 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+
+    fn conf() -> serde_json::Value {
+        serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json")
+    }
+
+    #[test]
+    fn app_user_model_id_is_the_identifier() {
+        assert_eq!(conf()["identifier"], super::APP_USER_MODEL_ID);
+    }
+
+    /// Users see these: the exe, the install folder, the Apps entry, the shortcuts, the update URL.
+    #[test]
+    fn user_visible_names_do_not_say_tauri() {
+        let c = conf();
+        let b = &c["bundle"];
+        let names = [
+            &c["productName"],
+            &c["mainBinaryName"],
+            &c["identifier"],
+            &c["app"]["windows"][0]["title"],
+            &b["publisher"],
+            &b["copyright"],
+            &b["shortDescription"],
+            &b["longDescription"],
+            &c["plugins"]["updater"]["endpoints"],
+        ];
+        for n in names {
+            assert!(!n.is_null(), "a name is missing from tauri.conf.json");
+            assert!(!n.to_string().to_lowercase().contains("tauri"), "{n} names Tauri");
+        }
+        assert_eq!(c["productName"], "pwshCommander");
+        assert_eq!(c["mainBinaryName"], "pwshCommander");
+    }
 
     fn names_between<'a>(text: &'a str, start: &str, end: &str) -> Vec<&'a str> {
         let from = text.find(start).expect("start") + start.len();

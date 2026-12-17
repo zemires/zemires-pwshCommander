@@ -51,7 +51,9 @@ Renderer: the About dialog's runtime line shows `WebView2 <version>` only, not `
 
 CI file names: rename the installer to `pwshCommander-Setup-<version>.exe` (Tauri writes `pwshCommander_<version>_x64-setup.exe`; rename before the updater `.sig` is checked and the feed written, and keep the `.sig` matching), and the feed script's output accordingly. Internal names (`src-tauri/`, `tauri:build`, `TAURI_SIGNING_PRIVATE_KEY`, `THIRD_PARTY_NOTICES.tauri.txt` in the repo) stay; they never reach a user.
 
-A check that keeps it so (extend `scripts/check-package.ps1`, run in CI on the built installer): no `tauri` (case-insensitive) in the installer's file name, the exe's name and version info (FileDescription, ProductName, CompanyName, OriginalFilename), the NSIS caption and branding text, and, after a test install on the runner, the uninstall entry (DisplayName, Publisher), the Start menu and desktop shortcut names, and the install folder.
+The feed moves to `win-x64/` now, next to Electron's files: the upload never replaces an installer that is already there (Electron's installers share the name pattern, and `latest.yml` holds their hash).
+
+A check that keeps it so (`scripts/check-names.ps1`, run by the release workflow on the built installer, `-Install` on the runner; a Rust test covers the names in tauri.conf.json): no `tauri` (case-insensitive) in the installer's file name, the exe's name and version info (FileDescription, ProductName, CompanyName, OriginalFilename), the NSIS caption and branding text, and, after a test install on the runner, the uninstall entry (DisplayName, Publisher), the Start menu and desktop shortcut names, and the install folder.
 
 ### PR 2 — installer: same folder, Electron removed, app restarted
 
