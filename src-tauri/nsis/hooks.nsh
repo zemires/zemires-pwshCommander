@@ -134,8 +134,10 @@ Var pcHandle
       ${EndIf}
     ${EndIf}
     ; What the uninstaller leaves or did not remove: itself (run with _?=), and Electron's own files, by name
-    ; (the top level of the v0.9.1 installer's app-64.7z, plus names of older Electron versions).
+    ; (the top level of the v0.9.1 installer's app-64.7z, plus names of older Electron versions), and
+    ; uninstallerIcon.ico, which electron-builder's installer writes itself (electron-builder.yml uninstallerIcon).
     Delete "$pcElectronDir\Uninstall ${PC_PRODUCT}.exe"
+    Delete "$pcElectronDir\uninstallerIcon.ico"
     RMDir /r "$pcElectronDir\resources"
     RMDir /r "$pcElectronDir\locales"
     Delete "$pcElectronDir\chrome_100_percent.pak"
