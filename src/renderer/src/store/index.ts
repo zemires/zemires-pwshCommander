@@ -97,6 +97,7 @@ export class Store extends StoreCore {
   closeQuick = panels.closeQuick
   applyFilter = panels.applyFilter
   calcDirSize = panels.calcDirSize
+  openShortcut = panels.openShortcut
   selectWhere = panels.selectWhere
   activate = panels.activate
   menuTargets = panels.menuTargets

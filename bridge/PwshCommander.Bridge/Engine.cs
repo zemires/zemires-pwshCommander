@@ -133,6 +133,16 @@ public static class Engine
             var path = Str(m, "path");
             return Background(() => _lister!.DirSize(path));
         },
+        // Enter on a .lnk (#134): where the shortcut points, so a folder target opens in the panel.
+        ["shortcut"] = m =>
+        {
+            var path = Str(m, "path");
+            return Background(() =>
+            {
+                var i = Shortcut.Read(path);
+                return new { target = i.Target, kind = i.Kind };
+            });
+        },
         ["icons"] = m => Boxed(_icons!.Get(Required(m, "items").Clone())),
         // A local file for the media viewer: downloaded from a content store (in the background lane), extracted
         // from a zip and/or decoded (HEIC, TIFF) on its own thread.

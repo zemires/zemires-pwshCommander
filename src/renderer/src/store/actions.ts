@@ -6,6 +6,7 @@ import { TOOLBAR_STYLES, type ToolbarStyle } from '@shared/config'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { driveOpBlocked } from '../lib/scriptDrive'
+import { isShortcut } from '../lib/shortcut'
 import { commandFor, commandsFor } from '../lib/scope'
 import { type MenuItem, other } from './types'
 import type { Store } from './index'
@@ -148,7 +149,9 @@ export function createActions(s: Store): Record<string, () => void> {
       if (p.provider === 'Archive') return void s.run(ps.archiveOpenCmd(joinPath(p.path, e.n)))
       if (p.provider !== 'FileSystem') return s.actions.view()
       const { script, terminal } = ps.openCmd(e.n, samePath(p.path, s.shellLocation) ? null : p.path)
-      s.run(script, { terminal })
+      const run = (): void => void s.run(script, { terminal })
+      if (isShortcut(e.n)) return void s.openShortcut(joinPath(p.path, e.n), run)
+      run()
     },
     openWith: () => {
       const e = s.cursorEntry()

@@ -297,6 +297,12 @@ export interface PluginInfo {
   modules?: string[]
 }
 
+/** The `shortcut` op's reply. */
+export interface ShortcutInfo {
+  target: string | null
+  kind: 'folder' | 'file' | 'missing' | 'other'
+}
+
 /** Requests the app sends, keyed by op, with their reply payloads. */
 export interface BridgeOps {
   list: { args: { path: string; format?: boolean }; reply: Listing }
@@ -304,6 +310,11 @@ export interface BridgeOps {
   read: { args: { path: string; max?: number }; reply: FileHead }
   /** Recursive size of a folder (no junctions followed, unreadable parts skipped). */
   dirSize: { args: { path: string }; reply: { size: number; files: number; dirs: number } }
+  /**
+   * Where a Windows shortcut (.lnk) points (#134). kind: folder or file (exists), missing (a path that does not
+   * exist), other (no file-system path: This PC, a URL, an advertised MSI link; target null).
+   */
+  shortcut: { args: { path: string }; reply: ShortcutInfo }
   /** Typed: replies at the next prompt; denied = the command failed with "access denied" (offer admin). */
   run: { args: { script: string; kind: RunKind }; reply: { success?: boolean; denied?: boolean; command?: string | null } | null }
   cd: { args: { path: string }; reply: { superseded?: boolean } | null }

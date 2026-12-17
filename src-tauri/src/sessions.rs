@@ -15,9 +15,9 @@ use crate::guard;
 use crate::session::{PwshSession, SessionOptions};
 
 /// The ops the renderer may send (the Electron build's RENDERER_OPS).
-pub const RENDERER_OPS: [&str; 16] = [
+pub const RENDERER_OPS: [&str; 17] = [
     "list", "drives", "read", "dirSize", "run", "cd", "media", "jobStop", "clipboard", "find", "help", "agentCaps", "checkScript",
-    "hotlistFolders", "hotlistItems", "fonts",
+    "hotlistFolders", "hotlistItems", "fonts", "shortcut",
 ];
 
 /// How long terminal output is gathered before it goes to the page (well under one frame).
