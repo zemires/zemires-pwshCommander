@@ -2,6 +2,7 @@
 // Key mappings, commands and the item menu live in keys.ps1 (resources/keys.ps1 is the default).
 
 import { AGENT_LIMITS, DEFAULT_AGENT, parseAgentConfig, parseDock, type AgentConfig, type AgentDock } from './agent'
+import { isDate, parseUsage, type Usage } from './licence'
 
 export interface Config {
   /** Starting folders when the last run's folder (session.json) is gone. Empty = user profile. */
@@ -47,6 +48,10 @@ export interface Config {
   syntaxTheme: SyntaxTheme
   /** An update version the user chose to skip: automatic checks do not offer it again. */
   skippedUpdate: string
+  /** How pwshCommander is used: '' until the first-start dialog asks (src/shared/licence.ts). */
+  usage: Usage
+  /** The first day of the business evaluation (YYYY-MM-DD, local), '' before switching to business. */
+  evaluationStart: string
 }
 
 /**
@@ -85,6 +90,8 @@ export const DEFAULT_CONFIG: Config = {
   showFkeyBar: true,
   syntaxTheme: 'powershell',
   skippedUpdate: '',
+  usage: '',
+  evaluationStart: '',
 }
 
 export const LIMITS = {
@@ -119,5 +126,7 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     showFkeyBar: typeof user.showFkeyBar === 'boolean' ? user.showFkeyBar : DEFAULT_CONFIG.showFkeyBar,
     syntaxTheme: parseSyntaxTheme(user.syntaxTheme),
     skippedUpdate: typeof user.skippedUpdate === 'string' ? user.skippedUpdate : '',
+    usage: parseUsage(user.usage),
+    evaluationStart: isDate(user.evaluationStart) ? user.evaluationStart : '',
   }
 }

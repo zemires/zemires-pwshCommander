@@ -118,6 +118,8 @@ export type Dialog =
   | { kind: 'about'; title: string }
   /** A new version: Download and install / Skip this version / Later, then the download's progress. */
   | { kind: 'update'; title: string }
+  /** First start: how is pwshCommander used, personal or at work (store/licence.ts). */
+  | { kind: 'usage'; title: string }
   | {
       kind: 'find'
       title: string

@@ -35,6 +35,8 @@ All licences are **perpetual**: a version you received while your updates were a
 
 A company may evaluate pwshCommander for up to **30 days** without a business licence. After that, continued use at work needs one.
 
+At its first start pwshCommander asks whether you use it personally or at work (you can change this in Settings). At work it counts the 30 days, shows the days left in About and afterwards a small "Unlicensed – business use" note in its title bar. It never limits a feature and never sends anything about your use.
+
 ## Buying a licence
 
 <!-- TODO: add the shop link (merchant of record) and the invoice address once sales are set up. -->

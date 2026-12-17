@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppInfo } from '@shared/ipc'
 import { updateText } from '@shared/update'
+import { LICENSING_URL, licenceState, licenceText } from '@shared/licence'
 import { ZemiresWordmark } from './design-system/ZemiresWordmark'
 import { store } from './store'
 import { useStore } from './useStore'
@@ -34,6 +35,10 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const psVersion = useStore((s) => s.psVersion)
   const update = useStore((s) => s.update)
+  const config = useStore((s) => s.config)
+  // The day the dialog opened.
+  const [now] = useState(() => new Date())
+  const licence = licenceState(config, now)
   const ok = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -78,6 +83,15 @@ export function About({ close }: { close: () => void }): React.JSX.Element {
         <dd>
           PowerShell {psVersion || '…'}
           {info && ` · Tauri ${info.tauri} · WebView2${info.chrome ? ` ${info.chrome}` : ''}`}
+        </dd>
+        <dt>Licence</dt>
+        <dd className="about-update">
+          {licenceText(licence)}
+          {licence.kind === 'unlicensed' && (
+            <button className="btn" onClick={() => void window.pc.openUrl(LICENSING_URL)}>
+              Licences…
+            </button>
+          )}
         </dd>
         <dt>Updates</dt>
         <dd className="about-update">
