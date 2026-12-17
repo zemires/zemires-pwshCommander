@@ -27,7 +27,7 @@ We aim to acknowledge a report within 5 working days and to keep you informed un
 
 Areas of particular interest:
 
-- the app's IPC boundary between renderer and main (`src/main/ipcGuard.ts`)
+- the app's IPC boundary between the page and Rust (`src-tauri/src/guard.rs`, `src-tauri/capabilities/`)
 - the named pipes between the app, the bridge and the elevated admin helper
 - archive handling (path traversal, Mark of the Web)
 - plugin loading and the agent's tools and command approval

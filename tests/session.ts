@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
 import { join } from 'node:path'
 import * as pty from 'node-pty'
-import type { BridgeEvent, BridgeOp, BridgeOps, BridgeReply, PanelSnapshot } from '../shared/protocol'
+import type { BridgeEvent, BridgeOp, BridgeOps, BridgeReply, PanelSnapshot } from '../src/shared/protocol'
 
 export interface SessionOptions {
   /** Folder holding init.ps1 and PwshCommander.Bridge.dll */

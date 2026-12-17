@@ -1,4 +1,4 @@
-// Media files the F3 viewer shows (shared by the renderer and main's pcmedia: protocol).
+// Media files the F3 viewer shows (shared by the renderer and the pcmedia: protocol, src-tauri/src/media.rs).
 
 export const MEDIA_SCHEME = 'pcmedia'
 

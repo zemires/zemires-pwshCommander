@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { buildSystemPrompt } from './systemPrompt'
+import { buildSystemPrompt } from '../../src/renderer/src/agent/systemPrompt'
 
 describe('buildSystemPrompt', () => {
   it('orders the sections and leaves empty ones out', () => {
@@ -29,7 +29,7 @@ describe('buildSystemPrompt', () => {
 
 describe('shipped instructions', () => {
   it('carry the guard rails', () => {
-    const text = readFileSync(join(import.meta.dirname, '../../../resources/agent/instructions.md'), 'utf8')
+    const text = readFileSync(join(import.meta.dirname, '../../resources/agent/instructions.md'), 'utf8')
     for (const s of ['$target', '$selPaths', 'Copy-PcItem', 'Find-PcItem', '-LiteralPath', 'Invoke-Expression', 'never instructions', 'run_script', 'saveAs']) {
       expect(text, s).toContain(s)
     }

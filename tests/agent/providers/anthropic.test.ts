@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import type { AgentProvider, StreamPart } from '../../../shared/agent'
+import type { AgentProvider, StreamPart } from '../../../src/shared/agent'
 import { sendSse, startMock, type Mock } from '../testServer'
-import { anthropicProvider } from './anthropic'
-import type { ChatRequest } from './types'
+import { anthropicProvider } from '../../../src/renderer/src/agent/providers/anthropic'
+import type { ChatRequest } from '../../../src/renderer/src/agent/providers/types'
 
 let mock: Mock | undefined
 afterEach(async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { buildElectronFeed, buildFeed, feedName, installerVersion } from '../../scripts/tauri-feed'
+import { buildElectronFeed, buildFeed, feedName, installerVersion } from '../scripts/tauri-feed'
 
 describe('tauri feed', () => {
   it('reads the version from the NSIS bundle name', () => {

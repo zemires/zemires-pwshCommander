@@ -241,7 +241,7 @@ export interface PcApi {
   dropStart(): Promise<number>
   dropWrite(id: number, index: number, name: string, data: Uint8Array): Promise<string>
   dropEnd(id: number): void
-  /** Automatic updates (src/main/updater.ts). */
+  /** Automatic updates (src-tauri/src/updater.rs). */
   updateState(): Promise<UpdateState>
   checkUpdate(): Promise<UpdateState>
   /** Downloads the `available` version (the user agreed). */
@@ -249,7 +249,7 @@ export interface PcApi {
   /** Ends pwsh, quits, installs the downloaded update and starts the new version. */
   installUpdate(): Promise<void>
   onUpdate(cb: (state: UpdateState) => void): () => void
-  /** Agent (src/main/agent): sends a message with the current state; resolves when the reply is complete. */
+  /** Agent (src/renderer/src/agent, platform/agent.ts): sends a message with the current state; resolves when the reply is complete. */
   agentSend(text: string, context: string): Promise<void>
   agentCancel(): void
   /** Starts a new conversation. */

@@ -1,7 +1,7 @@
-// The agent in the Tauri build. The conversation runs in the page with Electron main's own AgentService
+// The agent in the Tauri build. The conversation runs in the page with AgentService (src/renderer/src/agent)
 // (loop, providers, SSE, system prompt). Rust holds what the page must not: the keys, which it puts into
 // requests itself (a header carries secretToken(id) instead), the HTTP calls and the agent's files (src-tauri/src/agent).
-import { AgentService } from '../../../main/agent/service'
+import { AgentService } from '../agent/service'
 import type { AgentEvent, Capabilities } from '@shared/agent'
 import { AGENT_TOOLS } from '@shared/agentTools'
 import { mergeConfig } from '@shared/config'

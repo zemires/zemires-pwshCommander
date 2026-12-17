@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   resolve: { alias: { '@shared': resolve(import.meta.dirname, 'src/shared') } },
   test: {
-    include: ['src/**/*.int.test.ts'],
+    include: ['tests/**/*.int.test.ts'],
     environment: 'node',
     fileParallelism: false,
     testTimeout: 30000,

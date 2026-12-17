@@ -1,4 +1,4 @@
-// Automatic updates for the Tauri build, the port of Electron's src/main/updater.ts on tauri-plugin-updater.
+// Automatic updates for the Tauri build, the port of the Electron build's updater on tauri-plugin-updater.
 //
 // The feed is the release workflow's `latest.json` (version, installer URL, its minisign signature) next to
 // the installer; the plugin checks the signature against `plugins.updater.pubkey` in tauri.conf.json before

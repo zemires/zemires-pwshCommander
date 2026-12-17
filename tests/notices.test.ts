@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BUILD_ONLY, BUNDLED, NOTICES_FILE } from '../../scripts/notices'
+import { BUILD_ONLY, BUNDLED, NOTICES_FILE } from '../scripts/notices'
 
-const root = resolve(import.meta.dirname, '../..')
+const root = resolve(import.meta.dirname, '..')
 
 // Whether the file is current needs cargo (the Rust crates): ci.yml and release.yml run `notices.ts --check`.
 describe('third-party notices', () => {

@@ -59,7 +59,7 @@ describe('tauri window.pc', () => {
     expect([last.left, last.right]).toEqual(['C:\\a', ''])
   })
 
-  it('saves only known config keys with the right type, as Electron main does', async () => {
+  it('saves only known config keys with the right type, as configPatch does', async () => {
     const f = fakeTransport((cmd) => (cmd === 'save_config_raw' ? { listFontSize: 14, other: 'kept' } : undefined))
     const pc = createTauriApi(f.t)
     const config = await pc.saveConfig({ fontSize: 'x', listFontSize: 14, bogus: 1 } as never)

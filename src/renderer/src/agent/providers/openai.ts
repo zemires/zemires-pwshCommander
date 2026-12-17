@@ -1,7 +1,7 @@
 // Chat Completions (OpenAI's wire format): OpenAI, Azure AI Foundry / Azure OpenAI, Ollama (/v1) and any
 // OpenAI-compatible endpoint.
 
-import { checkEndpoint, type AgentProvider, type ChatMessage, type StreamPart, type ToolCall } from '../../../shared/agent'
+import { checkEndpoint, type AgentProvider, type ChatMessage, type StreamPart, type ToolCall } from '@shared/agent'
 import { sseEvents } from '../sse'
 import { checkResponse, type ChatProvider, type ChatRequest, type Fetch } from './types'
 

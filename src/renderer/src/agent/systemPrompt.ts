@@ -1,6 +1,6 @@
 // The agent's system prompt from its parts. Pure: the Tauri build runs it in the page (platform/agent.ts).
 
-import type { Capabilities } from '../../shared/agent'
+import type { Capabilities } from '@shared/agent'
 
 export function buildSystemPrompt(o: {
   instructions: string

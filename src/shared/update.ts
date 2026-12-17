@@ -1,4 +1,4 @@
-// Automatic updates: pure helpers shared by main (src/main/updater.ts) and the renderer, free of Electron.
+// Automatic updates: pure helpers used by the renderer (the updater itself is src-tauri/src/updater.rs).
 
 /** What the app shows about updates (top-bar chip, About dialog). */
 export type UpdateState =

@@ -7,14 +7,14 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, DialogEvent, DialogPreview, DriveInfo, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../shared/protocol'
-import { defaultKeymap, keymapFromDef } from '../renderer/src/lib/keys'
-import * as ps from '../renderer/src/lib/ps'
-import { toolbarIconError } from '../renderer/src/lib/toolbar'
-import { q } from '../renderer/src/lib/ps'
+import type { BridgeEvent, DialogEvent, DialogPreview, DriveInfo, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../src/shared/protocol'
+import { defaultKeymap, keymapFromDef } from '../src/renderer/src/lib/keys'
+import * as ps from '../src/renderer/src/lib/ps'
+import { toolbarIconError } from '../src/renderer/src/lib/toolbar'
+import { q } from '../src/renderer/src/lib/ps'
 import { startFakeAzure, TEST_TOKEN } from './fixtures/fakeAzure'
 
-const bridgeDir = resolve(__dirname, '../../resources/bridge')
+const bridgeDir = resolve(__dirname, '../resources/bridge')
 const hasGit = ((): boolean => {
   try {
     execFileSync('git', ['--version'], { stdio: 'ignore' })
@@ -1256,7 +1256,7 @@ describe('PwshSession + bridge', () => {
         `ForEach-Object Name | Sort-Object -Unique) | Set-Content -LiteralPath ${q(file)}`,
     })
     const actual = readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).sort()
-    const doc = readFileSync(resolve(__dirname, '../../docs/plugins.md'), 'utf8')
+    const doc = readFileSync(resolve(__dirname, '../docs/plugins.md'), 'utf8')
     const ref = doc.slice(doc.indexOf('## API reference'), doc.indexOf('### What is private'))
     const documented = [...new Set([...ref.matchAll(/(?:^|`)([A-Z][a-z]+-(?:Pc[A-Za-z]+|ItemToRecycleBin))\b/gm)].map((m) => m[1]))].sort()
     expect(actual).toContain('Set-PcKey')
@@ -1264,10 +1264,10 @@ describe('PwshSession + bridge', () => {
   })
 
   it('documents every UI action id', () => {
-    const doc = readFileSync(resolve(__dirname, '../../docs/plugins.md'), 'utf8')
+    const doc = readFileSync(resolve(__dirname, '../docs/plugins.md'), 'utf8')
     const block = doc.slice(doc.indexOf('#### UI action ids')).split('```')[1]
     // The action table (createActions in store/actions.ts), read as text: the store needs a DOM to load.
-    const src = readFileSync(resolve(__dirname, '../renderer/src/store/actions.ts'), 'utf8')
+    const src = readFileSync(resolve(__dirname, '../src/renderer/src/store/actions.ts'), 'utf8')
     const table = src.slice(src.indexOf('export function createActions'))
     const ids = [...new Set([...table.slice(0, table.search(/\r?\n}/)).matchAll(/^ {4}(\w+):/gm)].map((m) => m[1]))]
     expect(ids).toContain('cursorUp')
@@ -2407,10 +2407,10 @@ describe('plugins', () => {
   })
 
   describe('documented sample plugin', () => {
-    const sample = resolve(__dirname, '../../docs/plugin-sample/Checksums')
+    const sample = resolve(__dirname, '../docs/plugin-sample/Checksums')
 
     it('every shipped and sample plugin passes Test-PcPlugin', async () => {
-      const folders = [resolve(__dirname, '../../resources/plugins'), resolve(__dirname, '../../docs/plugin-sample')]
+      const folders = [resolve(__dirname, '../resources/plugins'), resolve(__dirname, '../docs/plugin-sample')]
         .flatMap((p) => readdirSync(p, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(p, d.name)))
         .filter((d) => existsSync(join(d, 'plugin.psd1')))
       expect(folders.length).toBeGreaterThanOrEqual(6)
@@ -2424,7 +2424,7 @@ describe('plugins', () => {
 
     it('ShellExtensions: terminal and Explorer commands with their keys, VS Code only when installed', async () => {
       const copy = join(userDir, 'ShellExtensions')
-      cpSync(resolve(__dirname, '../../resources/plugins/ShellExtensions'), copy, { recursive: true })
+      cpSync(resolve(__dirname, '../resources/plugins/ShellExtensions'), copy, { recursive: true })
       const dir = join(root, 'shellext')
       mkdirSync(join(dir, 'sub [1]'), { recursive: true })
       writeFileSync(join(dir, 'a.txt'), '1')
@@ -2491,7 +2491,7 @@ describe('plugins', () => {
 
     it('Renamer: its dialog previews the new names and renames on OK', async () => {
       const copy = join(userDir, 'Renamer')
-      cpSync(resolve(__dirname, '../../docs/plugin-sample/Renamer'), copy, { recursive: true })
+      cpSync(resolve(__dirname, '../docs/plugin-sample/Renamer'), copy, { recursive: true })
       const dir = join(root, 'renamer')
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, 'a.txt'), '1')
@@ -2545,7 +2545,7 @@ describe('plugins', () => {
 
     it.skipIf(!hasGit)("GitStatus: shows each file's git state", async () => {
       const copy = join(userDir, 'GitStatus')
-      cpSync(resolve(__dirname, '../../docs/plugin-sample/GitStatus'), copy, { recursive: true })
+      cpSync(resolve(__dirname, '../docs/plugin-sample/GitStatus'), copy, { recursive: true })
       const repo = join(root, 'repo')
       mkdirSync(join(repo, 'sub'), { recursive: true })
       const git = (...args: string[]): void => void execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'ignore' })
@@ -2579,7 +2579,7 @@ describe('plugins', () => {
 
     it('Duplicates: lists duplicate files with its actions', async () => {
       const copy = join(userDir, 'Duplicates')
-      cpSync(resolve(__dirname, '../../docs/plugin-sample/Duplicates'), copy, { recursive: true })
+      cpSync(resolve(__dirname, '../docs/plugin-sample/Duplicates'), copy, { recursive: true })
       const dir = join(root, 'dups')
       mkdirSync(join(dir, 'sub'), { recursive: true })
       writeFileSync(join(dir, 'a.txt'), 'same')
@@ -2610,7 +2610,7 @@ describe('plugins', () => {
 
     it('LogTail: follows a file in a new tab', async () => {
       const copy = join(userDir, 'LogTail')
-      cpSync(resolve(__dirname, '../../docs/plugin-sample/LogTail'), copy, { recursive: true })
+      cpSync(resolve(__dirname, '../docs/plugin-sample/LogTail'), copy, { recursive: true })
       const log = join(root, "it's app.log")
       writeFileSync(log, 'line\r\n')
       try {
@@ -2658,7 +2658,7 @@ describe('plugins', () => {
 
     it('Bookmarks: a drive the panels list, with new, rename, delete and copy', async () => {
       const copy = join(userDir, 'Bookmarks')
-      cpSync(resolve(__dirname, '../../docs/plugin-sample/Bookmarks'), copy, { recursive: true })
+      cpSync(resolve(__dirname, '../docs/plugin-sample/Bookmarks'), copy, { recursive: true })
       try {
         const { def, plugins } = await reload()
         expect(plugins.find((p) => p.name === 'Bookmarks')).toMatchObject({ status: 'ok' })
@@ -2895,7 +2895,7 @@ describe('plugins', () => {
 })
 
 /**
- * Builds the PcMem test provider and content store (src/main/fixtures/PcMem, against the bridge project) and copies
+ * Builds the PcMem test provider and content store (tests/fixtures/PcMem, against the bridge project) and copies
  * PcMem.dll to <dir>. The build output stays in the fixture's bin folder, so later runs are incremental.
  */
 function buildMemStore(dir: string): string {

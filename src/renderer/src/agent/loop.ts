@@ -1,7 +1,7 @@
 // The agent loop: one conversation, the model asked again after each round of tool calls.
 // Tools run in the renderer (ToolRunner); this module only keeps the history and drives the provider.
 
-import type { AgentEvent, ChatMessage, ToolCall, ToolSpec, Usage } from '../../shared/agent'
+import type { AgentEvent, ChatMessage, ToolCall, ToolSpec, Usage } from '@shared/agent'
 import type { ChatProvider } from './providers/types'
 
 export type ToolRunner = (call: ToolCall, signal: AbortSignal) => Promise<string>

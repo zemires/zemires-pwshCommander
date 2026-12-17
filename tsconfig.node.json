@@ -13,5 +13,5 @@
     "resolveJsonModule": true,
     "paths": { "@shared/*": ["./src/shared/*"] }
   },
-  "include": ["vite.tauri.config.ts", "vitest.config.ts", "vitest.int.config.ts", "scripts/**/*.ts", "src/main/**/*", "src/shared/**/*"]
+  "include": ["vite.tauri.config.ts", "vitest.config.ts", "vitest.int.config.ts", "scripts/**/*.ts", "tests/**/*.ts", "src/shared/**/*"]
 }

@@ -1,5 +1,5 @@
-// The agent: provider settings, chat messages and events shared by main (src/main/agent) and the renderer.
-// Pure, free of Electron. API keys are never part of these types: main keeps them in secrets.json.
+// The agent: provider settings, chat messages and events shared by the agent (src/renderer/src/agent), the store and Rust (src-tauri/src/agent).
+// Pure. API keys are never part of these types: Rust keeps them in secrets.json.
 
 import { isLoopback } from './update'
 

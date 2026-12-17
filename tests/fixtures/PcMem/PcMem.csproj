@@ -19,7 +19,7 @@
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
     <!-- Loaded by pwsh already (init.ps1): compile against it, never copy it. -->
-    <ProjectReference Include="..\..\..\..\bridge\PwshCommander.Bridge\PwshCommander.Bridge.csproj" Private="false" />
+    <ProjectReference Include="..\..\..\bridge\PwshCommander.Bridge\PwshCommander.Bridge.csproj" Private="false" />
   </ItemGroup>
 
 </Project>
