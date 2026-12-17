@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_AGENT, type AgentConfig, type AgentEvent } from '../../shared/agent'
 import { SecretStore, type Cipher } from './secrets'
+import { readInstructions } from './prompt'
 import { AgentService } from './service'
 import { sendSse, startMock, type Mock } from './testServer'
 
@@ -25,7 +26,7 @@ function setup(config: Partial<AgentConfig>, key?: string): { service: AgentServ
   const service = new AgentService({
     secrets,
     config: () => ({ ...DEFAULT_AGENT, ...config }),
-    instructionsPaths: () => ({ def: join(dir, 'instructions.md'), user: join(dir, 'agent.md') }),
+    instructions: () => readInstructions(join(dir, 'instructions.md'), join(dir, 'agent.md')),
     emit: (e) => events.push(e),
   })
   return { service, events, dir }

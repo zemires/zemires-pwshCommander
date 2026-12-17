@@ -1,0 +1,63 @@
+// The app's commands are declared here, so each one gets a permission (allow-<name>) and a window may call
+// only those its capability lists: capabilities/main.json for the app window, capabilities/viewer.json for
+// F3 viewer windows (src/viewer.rs). A command missing here is refused at run time; lib.rs's test keeps this
+// list equal to generate_handler!.
+const COMMANDS: &[&str] = &[
+    "set_title",
+    "drop_start",
+    "drop_write",
+    "drop_end",
+    "update_state",
+    "update_check",
+    "update_subscribe",
+    "update_download",
+    "update_install",
+    "icons",
+    "shell_menu",
+    "start_drag",
+    "browse_path",
+    "open_url",
+    "open_user_path",
+    "open_notices",
+    "about",
+    "clipboard_read_text",
+    "clipboard_write_text",
+    "config_raw",
+    "save_config_raw",
+    "last_paths_raw",
+    "save_last_paths",
+    "keys_read",
+    "keys_write",
+    "start",
+    "session_new",
+    "session_close",
+    "session_activate",
+    "pty_write",
+    "pty_resize",
+    "bridge_request",
+    "set_selection",
+    "overwrite_answer",
+    "dialog_request",
+    "agent_instructions",
+    "agent_instructions_path",
+    "open_agent_instructions",
+    "agent_set_secret",
+    "agent_secret_status",
+    "agent_has_key",
+    "agent_scripts_index",
+    "agent_script_save",
+    "agent_script_info",
+    "open_agent_scripts",
+    "open_agent_script_index",
+    "agent_http",
+    "agent_http_abort",
+    "viewer_open",
+    "viewer_content",
+    "viewer_request",
+    "viewer_close",
+];
+
+fn main() {
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)))
+        .expect("tauri-build failed");
+}

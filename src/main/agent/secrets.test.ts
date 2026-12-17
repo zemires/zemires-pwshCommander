@@ -31,6 +31,18 @@ describe('SecretStore', () => {
     expect(s.ids()).toEqual(['a', 'b#github-login'])
   })
 
+  it('drops the tokens of the retired GitHub sign-in, nothing else', () => {
+    const s = new SecretStore(file(), reverse)
+    s.set('gh', 'ghu_token')
+    s.set('gh#github-login', 'octocat')
+    s.set('claude', 'sk-ant')
+    // A login whose token was already removed by hand.
+    s.set('old#github-login', 'octocat')
+    expect(s.dropGithubSignIns()).toEqual(['gh', 'old'])
+    expect(s.ids()).toEqual(['claude'])
+    expect(s.dropGithubSignIns()).toEqual([])
+  })
+
   it('deletes with an empty value', () => {
     const s = new SecretStore(file(), reverse)
     s.set('a', 'x')

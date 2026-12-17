@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-drop-write"
+description = "Enables the drop_write command without any pre-configured scope."
+commands.allow = ["drop_write"]
+
+[[permission]]
+identifier = "deny-drop-write"
+description = "Denies the drop_write command without any pre-configured scope."
+commands.deny = ["drop_write"]

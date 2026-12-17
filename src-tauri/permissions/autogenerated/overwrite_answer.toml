@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-overwrite-answer"
+description = "Enables the overwrite_answer command without any pre-configured scope."
+commands.allow = ["overwrite_answer"]
+
+[[permission]]
+identifier = "deny-overwrite-answer"
+description = "Denies the overwrite_answer command without any pre-configured scope."
+commands.deny = ["overwrite_answer"]

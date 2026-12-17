@@ -81,10 +81,16 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     setDropRow(null)
     if (!hasFiles(ev)) return
     ev.preventDefault()
-    // Files without a path are virtual (Outlook attachments): saved from their content.
-    const { paths, virtual } = splitDrop(Array.from(ev.dataTransfer.files), (f) => window.pc.pathForFile(f))
+    // Everything the event holds is read now: the paths arrive later.
+    const files = Array.from(ev.dataTransfer.files)
     const i = dropIndex(ev.target)
-    store.dropFiles(side, paths, i >= 0 ? p.entries[i].n : undefined, dropMoves(ev), virtual)
+    const into = i >= 0 ? p.entries[i].n : undefined
+    const move = dropMoves(ev)
+    void window.pc.pathsForFiles(files).then((found) => {
+      // Files without a path are virtual (Outlook attachments): saved from their content.
+      const { paths, virtual } = splitDrop(files, (f) => found[files.indexOf(f)] ?? '')
+      store.dropFiles(side, paths, into, move, virtual)
+    })
   }
 
   useLayoutEffect(() => {

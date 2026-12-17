@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-user-path"
+description = "Enables the open_user_path command without any pre-configured scope."
+commands.allow = ["open_user_path"]
+
+[[permission]]
+identifier = "deny-open-user-path"
+description = "Denies the open_user_path command without any pre-configured scope."
+commands.deny = ["open_user_path"]

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -8,10 +8,10 @@ import { handleMediaScheme, registerMediaScheme } from './media'
 import { Updater } from './updater'
 import { ConfigFiles, writeFileAtomic } from './configFiles'
 import { AgentService } from './agent/service'
+import { readInstructions } from './agent/prompt'
 import { validScriptName, type Capabilities } from '../shared/agent'
 import { AGENT_TOOLS } from '../shared/agentTools'
 import { SecretStore } from './agent/secrets'
-import { GithubSignIn, loginKey } from './agent/github'
 import { ScriptLibrary, scriptsDir } from './agent/scripts'
 import * as v from './ipcGuard'
 import { DropFiles } from './dropFiles'
@@ -434,6 +434,12 @@ const secrets = new SecretStore(join(files.dir, 'secrets.json'), {
   encrypt: (t) => safeStorage.encryptString(t),
   decrypt: (b) => safeStorage.decryptString(b),
 })
+// GitHub retired GitHub Models, and its provider and sign-in are gone: drop the GitHub tokens it stored.
+try {
+  secrets.dropGithubSignIns()
+} catch (e) {
+  console.error('secrets: could not remove the GitHub sign-in tokens:', e)
+}
 
 const agentDefaultInstructions = (): string => join(resourcesDir(), 'agent', 'instructions.md')
 
@@ -446,7 +452,7 @@ const scriptLibrary = (): ScriptLibrary => new ScriptLibrary(scriptsDir(files.lo
 const agent = new AgentService({
   secrets,
   config: () => files.loadConfig().agent,
-  instructionsPaths: () => ({ def: agentDefaultInstructions(), user: agentUserInstructions }),
+  instructions: () => readInstructions(agentDefaultInstructions(), agentUserInstructions),
   emit: (e) => win?.webContents.send(IPC.agentEvent, e),
   tools: () => AGENT_TOOLS,
   capabilities: () => agentCaps,
@@ -483,31 +489,9 @@ handle(
 handle(
   IPC.agentSetSecret,
   ([id, key]) => tuple(v.str(id), v.secretValue(key)),
-  (id, key) => {
-    // A key stored or removed by hand replaces a GitHub sign-in: its login no longer applies.
-    secrets.set(id, key)
-    secrets.set(loginKey(id), '')
-  },
+  (id, key) => secrets.set(id, key),
 )
 handle(IPC.agentSecretStatus, noArgs, () => secrets.status(files.loadConfig().agent.providers.map((p) => p.id)))
-
-// GitHub sign-in for GitHub Models: the token goes straight into secrets.json, the renderer gets the code and login.
-const githubSignIn = new GithubSignIn({ secrets })
-handle(
-  IPC.agentGithubStart,
-  ([id]) => tuple(v.str(id)),
-  async (id) => {
-    const code = await githubSignIn.start(id)
-    clipboard.writeText(code.userCode)
-    return code
-  },
-)
-handle(
-  IPC.agentGithubWait,
-  ([id]) => tuple(v.str(id)),
-  (id) => githubSignIn.wait(id),
-)
-on(IPC.agentGithubCancel, noArgs, () => githubSignIn.cancel())
 
 // Script library: the renderer saves a script the user approved on a card (it can type any command anyway).
 handle(
@@ -535,8 +519,6 @@ handle(IPC.openAgentScriptIndex, noArgs, async () => {
   if (!existsSync(lib.indexPath)) throw new Error('No scripts saved yet')
   await shell.openPath(lib.indexPath)
 })
-// Any provider id, also one added in Settings and not saved yet (it may have signed in already).
-handle(IPC.agentGithubLogins, noArgs, () => githubSignIn.logins(secrets.ids()))
 handle(IPC.agentInstructionsPath, noArgs, agentDefaultInstructions)
 handle(IPC.openAgentInstructions, noArgs, async () => {
   if (!existsSync(agentUserInstructions)) writeFileAtomic(agentUserInstructions, AGENT_MD_TEMPLATE)

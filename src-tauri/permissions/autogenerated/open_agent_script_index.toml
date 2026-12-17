@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-agent-script-index"
+description = "Enables the open_agent_script_index command without any pre-configured scope."
+commands.allow = ["open_agent_script_index"]
+
+[[permission]]
+identifier = "deny-open-agent-script-index"
+description = "Denies the open_agent_script_index command without any pre-configured scope."
+commands.deny = ["open_agent_script_index"]

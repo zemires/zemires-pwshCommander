@@ -21,6 +21,10 @@ export const BUNDLED = [
 
 /** devDependencies used only to build, test or lint: nothing of them ships. Electron is listed apart. */
 export const BUILD_ONLY = [
+  // Tauri prototype (docs/design/plans/2026-12-16-tauri-prototype.md): not in the Electron app. The
+  // Tauri build would need its own notices (npm and crates) if it ever ships.
+  '@tauri-apps/api',
+  '@tauri-apps/cli',
   '@types/node',
   '@types/react',
   '@types/react-dom',

@@ -157,6 +157,16 @@ describe('openAiProvider', () => {
     expect(await openAiProvider(prov({ kind: 'azure', deployment: 'dep' }), 'k').models(s)).toEqual(['dep'])
   })
 
+  it('says what came instead of JSON', async () => {
+    // What the retired GitHub Models catalog answers (models.github.ai/catalog/models).
+    mock = await startMock((_r, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' })
+      res.end('OK\n')
+    })
+    const s = new AbortController().signal
+    await expect(openAiProvider(prov(), 'k').models(s)).rejects.toThrow(/\/v1\/models did not answer with JSON: "OK"$/)
+  })
+
   it('rejects an http base that is not on this computer', async () => {
     const p = openAiProvider({ id: 'x', kind: 'openaiCompatible', name: 'X', baseUrl: 'http://example.com/v1' }, undefined)
     await expect(parts(p.stream(req(), new AbortController().signal))).rejects.toThrow(/https/)

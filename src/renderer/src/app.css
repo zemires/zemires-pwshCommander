@@ -974,6 +974,92 @@ kbd {
 }
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
 
+/* Selects drawn by us, not Windows: Chromium's customizable select (appearance: base-select, Chromium 135+;
+   Electron 45 and WebView2 both have it). The picker and its options take the app's colours. */
+select.input,
+select.input::picker(select) { appearance: base-select; }
+select.input { display: inline-flex; align-items: center; gap: var(--sp-2); padding-right: var(--sp-2); cursor: default; }
+/* The same chevron as Combo's button. */
+select.input::picker-icon {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: var(--text-muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: rotate 0.12s;
+}
+select.input:hover::picker-icon { background: var(--text-strong); }
+select.input:open::picker-icon { rotate: 180deg; }
+select.input::picker(select) {
+  margin-top: 2px;
+  padding: 4px;
+  max-height: 320px;
+  color: var(--text-body);
+  background: var(--surface-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+select.input option {
+  padding: 4px var(--sp-3);
+  font-size: var(--fs-small);
+  border-radius: var(--radius-sm);
+}
+select.input option::checkmark { color: var(--accent); }
+select.input option:hover,
+select.input option:focus-visible { background: var(--surface-raised); color: var(--text-strong); outline: none; }
+select.input option:checked { color: var(--accent); }
+/* A list box (size > 1, the providers list) keeps its in-place look. */
+select.input[size],
+select.input[multiple] { appearance: auto; }
+
+/* Combo.tsx: a text field with a themed dropdown in place of <datalist>. */
+.combo { position: relative; display: flex; min-width: 0; }
+.combo-input { flex: 1; min-width: 0; padding-right: 30px; }
+.combo-button {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 28px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: default;
+}
+.combo-button:hover { color: var(--text-strong); }
+.combo-button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: rotate 0.12s; }
+.combo.is-open .combo-button svg { rotate: 180deg; }
+/* A popover (top layer); Combo places it at the field. */
+.combo-list {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-height: 320px;
+  color: inherit;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.combo-option {
+  padding: 4px var(--sp-3);
+  font-size: var(--fs-small);
+  color: var(--text-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: var(--radius-sm);
+}
+.combo-option.is-current { color: var(--accent); }
+.combo-option.is-active { background: var(--surface-raised); color: var(--text-strong); }
+.combo-option.is-current.is-active { color: var(--accent); }
+
 .btn {
   height: 30px;
   padding: 0 var(--sp-4);
@@ -1055,8 +1141,6 @@ kbd {
 .agent-provider-add { display: flex; gap: var(--sp-2); }
 .agent-provider-add select { flex: 1; min-width: 0; }
 .agent-key-buttons { display: flex; gap: var(--sp-1); }
-.agent-github { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.agent-github-code { font-family: var(--font-mono); font-size: 1.1em; letter-spacing: 0.08em; color: var(--accent); user-select: all; }
 .agent-test { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .agent-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
 .plugin-row { display: flex; flex-direction: column; gap: 2px; }

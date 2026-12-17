@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-drop-end"
+description = "Enables the drop_end command without any pre-configured scope."
+commands.allow = ["drop_end"]
+
+[[permission]]
+identifier = "deny-drop-end"
+description = "Denies the drop_end command without any pre-configured scope."
+commands.deny = ["drop_end"]
