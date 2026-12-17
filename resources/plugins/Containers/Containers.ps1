@@ -454,7 +454,8 @@ if ($script:ContainerCliFound) {
     } -Read {
         param($Path)
         $t = ConvertTo-ContainerTarget $Path
-        if ($t.Kind -eq 'folder') { throw "Not a file: Container:\$Path" }
+        # A folder gives nothing: the viewer shows its properties.
+        if ($t.Kind -eq 'folder') { return }
         @{ Text = "$(Invoke-ContainerCli $t.Kind, 'inspect', $t.Ref -TimeoutSec 30)".Trim(); Language = 'json' }
     }
 

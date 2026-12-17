@@ -97,6 +97,15 @@ export interface Listing {
   columnsCut?: boolean
   /** The folder's provider registered a content store (API 1.2): copy, move, view and folder sizes work on its items. */
   content?: boolean
+  /** The volume of a file-system folder (inside a zip: the archive's), in bytes; other providers: null. */
+  space?: DiskSpace | null
+}
+
+/** Free, used and total size of a volume, in bytes (free: what the user may still write). */
+export interface DiskSpace {
+  free: number
+  used: number
+  total: number
 }
 
 /** A drive's operations: F8 (remove), Shift+F6 (rename), F7 (newItem), F5 (copy), F3 (read, API 1.3). */
@@ -210,6 +219,8 @@ export interface PcKey extends PcBinding {
   /** Remove-PcKey: unbinds the chord (a default binding, usually). */
   remove?: boolean
   scope?: PcScope
+  /** -InTerminal: the key also works while the terminal (or the agent input) has focus, instead of PSReadLine. */
+  inTerminal?: boolean
 }
 
 /** Add-PcCommand (script) or Add-PcPrompt (prompt). */

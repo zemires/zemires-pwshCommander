@@ -1,6 +1,6 @@
 [package]
 name = "pwshcommander"
-version = "0.0.0"
+version = "0.0.0-dev"
 description = "pwshCommander"
 authors = ["zemires"]
 license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
@@ -42,6 +42,8 @@ futures-util = { version = "=0.3.34", default-features = false }
 url = "=2.5.9"
 aes-gcm = "=0.10.3"
 base64 = "=0.23.1"
+# Licence keys (licence.rs): ECDSA P-256 signatures from Azure Key Vault (ES256), checked offline.
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "std"] }
 
 [lib]
 name = "pwshcommander"

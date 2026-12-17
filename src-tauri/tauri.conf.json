@@ -2,11 +2,11 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "pwshCommander",
   "mainBinaryName": "pwshCommander",
-  "version": "0.0.0",
+  "version": "0.0.0-dev",
   "identifier": "ch.zemires.pwshcommander",
   "build": {
     "beforeDevCommand": "pnpm exec vite --config vite.tauri.config.ts",
-    "beforeBuildCommand": "pnpm exec vite build --config vite.tauri.config.ts",
+    "beforeBuildCommand": "node scripts/installer-licence.ts && pnpm exec vite build --config vite.tauri.config.ts",
     "devUrl": "http://localhost:5174",
     "frontendDist": "../out/tauri"
   },
@@ -43,6 +43,7 @@
     "shortDescription": "pwshCommander",
     "longDescription": "pwshCommander: a two-panel file manager on PowerShell 7",
     "homepage": "https://zemires.io",
+    "licenseFile": "../out/installer-licence.txt",
     "icon": ["../resources/icon.ico", "../resources/icon.png"],
     "resources": {
       "../resources/bridge/": "bridge/",

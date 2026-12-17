@@ -3,7 +3,7 @@ import { DEFAULT_CONFIG } from '@shared/config'
 import type { LastPaths } from '@shared/ipc'
 import { joinPath, samePath, UP } from '../lib/entries'
 import { emptyAgentView, type Focus } from '../lib/agent'
-import { defaultKeymap, type Keymap, keymapFor } from '../lib/keys'
+import { defaultBaseKeymap, type Keymap, keymapFor } from '../lib/keys'
 import { contextKey, type KeyContext, keyContextOf } from '../lib/scope'
 import type { FindOptions } from '../lib/ps'
 import * as ps from '../lib/ps'
@@ -46,6 +46,7 @@ export class StoreCore {
     keysDef: null,
     plugins: [],
     psColors: null,
+    licence: null,
     dateFormat: null,
     contextMenu: null,
     admin: false,
@@ -56,16 +57,16 @@ export class StoreCore {
   }
   /** chord → UI action id, keys.ps1 command name, or "ps:<n>" (PowerShell from Set-PcKey). */
   /** All keys keys.ps1 and plugins defined, scoped ones included; `keymap` is the view for the current context. */
-  baseKeymap: Keymap = { map: defaultKeymap(), scripts: [], titles: new Map(), scoped: [], errors: [] }
+  baseKeymap: Keymap = defaultBaseKeymap()
   keyScripts: PcBinding[] = []
-  private resolved: { km: Keymap; ctx: string; map: Map<string, string>; titles: Map<string, string> } | null = null
+  private resolved: { km: Keymap; ctx: string; map: Map<string, string>; titles: Map<string, string>; inTerminal: Set<string> } | null = null
 
   /** Where keys, commands and menu entries resolve: the list popup, else the active panel. */
   get keyContext(): KeyContext {
     return keyContextOf(this.state)
   }
 
-  private resolvedKeys(): { map: Map<string, string>; titles: Map<string, string> } {
+  private resolvedKeys(): { map: Map<string, string>; titles: Map<string, string>; inTerminal: Set<string> } {
     const ctx = this.keyContext
     const k = contextKey(ctx)
     if (!this.resolved || this.resolved.km !== this.baseKeymap || this.resolved.ctx !== k) {
@@ -82,6 +83,11 @@ export class StoreCore {
   /** chord → Set-PcKey -Title in the current context (the F-key bar). */
   get keyTitles(): ReadonlyMap<string, string> {
     return this.resolvedKeys().titles
+  }
+
+  /** Chords bound with Set-PcKey -InTerminal in the current context: taken from the terminal too. */
+  get terminalKeys(): ReadonlySet<string> {
+    return this.resolvedKeys().inTerminal
   }
   /** Rows visible per panel; set by the panel component, used for PageUp/PageDown. */
   pageSize: Record<Side, number> = { left: 20, right: 20 }
@@ -249,6 +255,8 @@ export class StoreCore {
   formQueue: FormAsk[] = []
   /** The update question waits until other dialogs close (store.askUpdate). */
   updateAsk = false
+  /** The first-start usage question waits until other dialogs close (store.initLicence). */
+  usageAsk = false
   /** A check the user started ("Check for updates"): asks even for a skipped or deferred version. */
   updateManual = false
   /** The version answered "Later" in this run: asked again at the next start. */
@@ -265,7 +273,11 @@ export class StoreCore {
     // Then the next plugin form (Show-PcDialog returned at once; its dialog waits for its turn).
     const form = this.formQueue[0]
     if (dialog === null && form) dialog = { kind: 'form', title: form.e.title, form }
-    // Then a waiting update question.
+    // Then the first-start usage question, then a waiting update question.
+    if (dialog === null && this.usageAsk) {
+      this.usageAsk = false
+      dialog = { kind: 'usage', title: 'Welcome to pwshCommander' }
+    }
     if (dialog === null && this.updateAsk) {
       this.updateAsk = false
       dialog = { kind: 'update', title: 'pwshCommander update' }

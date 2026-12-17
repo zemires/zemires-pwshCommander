@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { LIMITS, SYNTAX_THEMES, TOOLBAR_STYLES, type Config, type SyntaxTheme, type ToolbarStyle } from '@shared/config'
+import { coverageText, EVALUATION_DAYS, licenceText, USAGES, usagePatch, type Usage } from '@shared/licence'
 import { TOOLBAR_STYLE_LABELS } from './store/actions'
 import type { AgentProvider } from '@shared/agent'
 import { store } from './store'
+import { useStore } from './useStore'
 import { Mn, handleAccel } from './Accel'
 import { Combo } from './Combo'
 import { AgentSettings } from './SettingsAgent'
@@ -28,6 +30,7 @@ type FontKeys =
   | 'showFkeyBar'
   | 'syntaxTheme'
   | 'disabledPlugins'
+  | 'usage'
 type Draft = Pick<Config, FontKeys>
 type NumKey = 'listFontSize' | 'terminalFontSize' | 'terminalLineHeight'
 
@@ -83,7 +86,14 @@ const pick = (c: Config): Draft => ({
   showFkeyBar: c.showFkeyBar,
   syntaxTheme: c.syntaxTheme,
   disabledPlugins: c.disabledPlugins,
+  usage: c.usage,
 })
+
+const USAGE_LABELS: Record<Usage, string> = {
+  '': 'Not chosen yet',
+  personal: 'Personal use (free)',
+  business: `At work (business licence, ${EVALUATION_DAYS}-day evaluation)`,
+}
 
 const SYNTAX_THEME_LABELS: Record<SyntaxTheme, string> = {
   powershell: 'PowerShell (terminal colours)',
@@ -110,6 +120,87 @@ async function installedFonts(): Promise<string[]> {
   const seen = new Map<string, string>()
   for (const name of [...gdi, ...local]) if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name)
   return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+}
+
+/**
+ * The licence key (#56): registered at once (the app checks it and keeps it in licence.key), not on Save. Enter in
+ * the key field registers instead of saving the settings; Remove asks once more.
+ */
+function LicenceKey({ onRegistered }: { onRegistered: () => void }): React.JSX.Element {
+  const licence = useStore((s) => s.licence)
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const [confirmRemove, setConfirmRemove] = useState(false)
+
+  const register = (): void => {
+    if (!text.trim()) return
+    store.setLicence(text).then(
+      () => {
+        setText('')
+        setError('')
+        onRegistered()
+      },
+      (e: unknown) => setError(String(e).replace(/^Error: /, '')),
+    )
+  }
+
+  if (licence) {
+    const note = coverageText(licence)
+    return (
+      <div className="settings-row settings-licence">
+        <span>Licence</span>
+        <div>
+          <p>{licenceText({ kind: 'licensed', licence })}</p>
+          <p className="settings-hint">
+            {licence.id} · issued {licence.issued}
+            {note && ` · ${note}`}
+          </p>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => (confirmRemove ? void store.removeLicence().catch((e: unknown) => setError(String(e))) : setConfirmRemove(true))}
+            onBlur={() => setConfirmRemove(false)}
+          >
+            {confirmRemove ? 'Remove: click again' : 'Remove licence key'}
+          </button>
+          {error && <p className="settings-hint is-error">{error}</p>}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="settings-row settings-licence">
+      <label htmlFor="licence-key">
+        <Mn>Licenc&e key</Mn>
+      </label>
+      <div>
+        <div className="settings-licence-input">
+          <input
+            id="licence-key"
+            className="input"
+            data-accel="e"
+            placeholder="PCMD1-…"
+            spellCheck={false}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value)
+              setError('')
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                register()
+              }
+            }}
+          />
+          <button type="button" className="btn" disabled={!text.trim()} onClick={register}>
+            Register
+          </button>
+        </div>
+        {error ? <p className="settings-hint is-error">{error}</p> : <p className="settings-hint">From the mail with your business licence. It is checked here; nothing is sent.</p>}
+      </div>
+    </div>
+  )
 }
 
 export function Settings({ close }: { close: () => void }): React.JSX.Element {
@@ -168,7 +259,8 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
     store.settingsTab = tab
     close()
     const pluginsChanged = draft.disabledPlugins.join('|') !== original.disabledPlugins.join('|')
-    void store.saveConfig(draft).then(() => {
+    // Switching to business starts the evaluation (once).
+    void store.saveConfig({ ...draft, ...usagePatch(draft.usage, store.get().config, new Date()) }).then(() => {
       if (pluginsChanged) store.dispatch('reloadPlugins')
     })
   }
@@ -297,6 +389,21 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                 />
                 <Mn>Function &key bar</Mn>
               </label>
+            </fieldset>
+
+            <fieldset className="settings-group">
+              <legend>Licence</legend>
+              <label className="settings-row" title="Free for personal use; use at work needs a business licence after the evaluation. Nothing is limited or sent anywhere.">
+                <Mn>&Use</Mn>
+                <select className="input" data-accel="u" value={draft.usage} onChange={(e) => update('usage', e.target.value as Usage)}>
+                  {USAGES.filter((u) => u !== '' || original.usage === '').map((u) => (
+                    <option key={u} value={u} disabled={u === ''}>
+                      {USAGE_LABELS[u]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <LicenceKey onRegistered={() => update('usage', 'business')} />
             </fieldset>
 
             <fieldset className="settings-group">

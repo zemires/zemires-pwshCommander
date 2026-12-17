@@ -195,7 +195,7 @@ The second argument of `Set-PcKey`, `Add-PcMenuItem` and `Add-PcToolbarItem` say
 #### Functions
 
 ```
-Set-PcKey [-Chord] <string> [[-Do] <action|command|scriptblock>] [-Prompt <string>] [-Edit] [-Title <string>] [-Silent] [-Terminal] [-Provider <string[]>] [-Path <string[]>]
+Set-PcKey [-Chord] <string> [[-Do] <action|command|scriptblock>] [-Prompt <string>] [-Edit] [-Title <string>] [-Silent] [-Terminal] [-InTerminal] [-Provider <string[]>] [-Path <string[]>]
 Remove-PcKey [-Chord] <string[]> [-Provider <string[]>] [-Path <string[]>]
 Add-PcCommand [-Name] <string> [-Script] <scriptblock> [-Title <string>] [-Silent] [-Terminal] [-Provider <string[]>] [-Path <string[]>]
 Add-PcPrompt [-Name] <string> [-Prompt] <string> [-Title <string>] [-Edit] [-Provider <string[]>] [-Path <string[]>]
@@ -213,6 +213,14 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist]
 - **Chords** are written as `F5`, `Shift+F12`, `Ctrl+Q`, `Alt+X`, `Ctrl+Shift+H`, `Num+`, `Ctrl+\`, with letters
   in upper case. `Ctrl+Alt+…` is AltGr on many keyboards; avoid it.
 - **Set-PcKey `-Title`** labels the key in the F-key bar.
+- **Set-PcKey `-InTerminal`** makes the key work while the terminal (or the agent's input) has focus too: it acts
+  on the active panel and never reaches PSReadLine. Use it for chords PSReadLine leaves unbound
+  (`Get-PSReadLineKeyHandler -Bound` lists the bound ones). The default keys.ps1 marks, among others, Ctrl+Tab
+  (focus terminal → left → right panel → agent), Ctrl+Up/Down, Alt+Left/Right/Down, Alt+F1/F2, Ctrl+D, Ctrl+U, Ctrl+P
+  and Ctrl+F3…F6. A later `Set-PcKey` of the chord without the switch gives it back to PSReadLine. Keys bound to
+  `toggleTerminal`, `toggleAgent`, `agentExplainError`, `newSession`, `closeSession`, `nextSession` and
+  `prevSession` work in the terminal anyway. Keys that type on the command line (`nameToCmd`, `pathToCmd`,
+  `dirToCmd`) are not taken from the agent's input.
 - **Menu entries** show for an item only if every target matches: `-Extension` takes extensions without the dot,
   `-File` and `-Directory` limit the entry to files or folders. `-Before`/`-After` place an entry next to another
   one by title. The default menu has Open, View, Edit, Copy, Move, Rename, Delete, Calculate size, Extract here,
@@ -222,7 +230,7 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist]
     trash file edit paste sort info windows check drive terminal agent plus code settings
   - files: folder folderOpen filePlus fileText fileCode image music video archive save
   - actions: download upload sync cut link external share compare play stop pause close minus print
-  - things: terminalBox globe cloud git database server monitor package lock unlock key shield user mail
+  - things: terminalBox globe cloud git database server monitor process package lock unlock key shield user mail
     calendar clock bookmark tag flag heart bell bolt bug wrench rocket layers columns list grid hash help warning
     chat sun moon
 - **Hotlist entries** (`Add-PcHotlistItem`, API 1.1) show in the directory hotlist (Ctrl+D) after the user's folders.
@@ -265,7 +273,7 @@ toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown se
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow edit copy copyHere move rename
 mkdir delete deletePermanent pack unpack drivesLeft drivesRight find openInOther swapPanels back forward
 folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd toggleHidden
-toggleTerminal commandPalette settings about jobs quickFilter quickSearch clearFilter contextMenu
+toggleTerminal focusNext focusPrev commandPalette settings about registerLicence jobs quickFilter quickSearch clearFilter contextMenu
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings
 editAgentInstructions viewAgentInstructions clipboardCopy clipboardCut copyPaths toggleView
@@ -309,8 +317,27 @@ them:
 | `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]` | Runs an operation as a background job in the jobs dropdown. |
 | `Remove-ItemToRecycleBin [-LiteralPath] <string[]>` | Deletes to the Recycle Bin. |
 | `Invoke-PcAdmin { … }`, `Stop-PcAdmin` | Runs a script block in the elevated helper (one UAC prompt per session), and ends it. |
+| `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
+| `Show-PcProperties [-LiteralPath] <string[]>` | Opens the Windows Properties sheet of files and folders on disk, as Alt+Enter does in a panel (API 1.3). |
 
 `Get-Command <name> -Syntax` lists each one's parameters in the terminal.
+
+#### Processes: `Get-PcProcess` (API 1.3)
+
+`Get-PcProcess` writes a `PwshCommander.Bridge.PcProcess` per process: `Id`, `ParentId` (the parent in the tree;
+0 for a root), `ParentProcessId` (what Windows recorded), `Name` (without `.exe`), `ImageName`, `Path`, `User`,
+`SessionId`, `Cpu` (percent of all processors since the previous snapshot; `$null` on the first), `CpuTime`,
+`WorkingSet`, `PrivateBytes`, `Threads`, `Handles`, `Priority`, `StartTime`, `ChildCount` and, with `-Detail`,
+`CommandLine`.
+
+- **One snapshot for all:** it reads every process at once without opening them (protected ones show too), and
+  is shared by every runspace of the pwsh process; a snapshot younger than 0.5 s is reused. Listing 600 processes
+  takes about 15–40 ms.
+- **The tree:** a process's parent is the one Windows recorded only while that one runs and started before it
+  (a parent that exited, or whose id a newer process took, makes it a root). `-ChildOf 0` gives the roots,
+  `-ChildOf <id>` the children of that process.
+- `Path` and `User` stay empty where Windows refuses to tell (other users' and protected processes, when not
+  elevated).
 
 ### Drives: `Register-PcDrive`
 
@@ -336,11 +363,14 @@ Paths reach the scriptblocks relative to the drive's root, without the drive: `'
 | `-Rename` | `param($Path, $NewName)` | Renames the item. Shift+F6, `Rename-Item`. |
 | `-NewItem` | `param($Path, $ItemType, $Value)` | Creates the item. F7 creates folders (`$ItemType` = `Directory`); `New-Item -Path X:\a -Value …` passes `$Value`. |
 | `-Copy` | `param($Path, $Destination)` | Copies the item out. F5 and `Copy-PcDriveItem`. `$Destination` is a full path: a folder on disk (`C:\dir`), a path on a plugin drive (`Name:\dir`), or what was typed. |
-| `-Read` | `param($Path)` | The item's text for the viewer (F3, Alt+F3): a string, or `@{ Text = …; Language = 'json' }` so it is highlighted although the name has no extension (any language the viewer knows: `json`, `yaml`, `xml`, `ini`, `powershell`…). Without it F3 says the drive cannot view items. API 1.3: set `ApiVersion = '1.3'` and `MinAppVersion` to the first app that has it. |
+| `-Read` | `param($Path)` | The item's text for the viewer (F3, Alt+F3): a string, or `@{ Text = …; Language = 'json' }` so it is highlighted although the name has no extension (any language the viewer knows: `json`, `yaml`, `xml`, `ini`, `powershell`…). Without it, or when it gives nothing (a folder), F3 shows the item's properties as `Format-List` does. API 1.3: set `ApiVersion = '1.3'` and `MinAppVersion` to the first app that has it. |
 
 - **Items** are objects with a `Name` (no `\`) and `IsContainer` (or `PSIsContainer`) `$true` for folders.
-  `Length` (bytes) and `LastWriteTime` (a DateTime) fill the Size and Date columns. Any other properties are
-  yours: `$cur`, `Get-Item` and `Show-PcList` hand the objects back as they are.
+  `Length` (bytes) and `LastWriteTime` (a DateTime) fill the Size and Date columns; a folder with a `Length` shows
+  it too (and sorts by it) instead of `<DIR>`. Any other properties are yours: `$cur`, `Get-Item` and `Show-PcList`
+  hand the objects back as they are.
+- **F3** shows an item's properties, as `Format-List` writes them (your list view, if your format file has one),
+  folders included. Give `-Item` when the listing does not carry everything worth showing.
 - **Format view:** give the items a type name (`PSTypeName = 'MyPlugin.Item'`) and ship a `.format.ps1xml` with a
   table view for it, loaded with `Update-FormatData -AppendPath (Join-Path $PcPlugin.Dir 'MyPlugin.format.ps1xml')`
   in the entry script. The panel's format view (the table button) then shows its columns.
@@ -629,6 +659,30 @@ in the panel. Everything else is typed in the terminal: the menu actions run `In
 $selPaths`, which shows the `docker …` line and runs it; logs and shells open with `New-PcSession`. The panel
 re-lists every 5 s while it shows the drive.
 
+#### Shipped: Processes
+
+`resources/plugins/Processes` is a script-only plugin (ApiVersion 1.3) built on `Get-PcProcess`: the drive `Proc:`
+shows the processes as a tree by parent, a process with children being a folder. Items are named `<name> (<id>)`
+(`Proc:\explorer (4242)\cmd (5150)`), and a path is resolved by the process in its last part, so a panel inside a
+process keeps working when an ancestor exits; when the process itself exits, the panel goes up. It re-lists every
+2 s. The folder `Proc:\All` lists every process flat (sort by Size for memory, Ctrl+S to filter by name); the keys and
+menu work there the same.
+
+- **Columns:** Size is the working set (memory), Date the start time; plugin columns CPU %, User and Path; the
+  format view adds the id, private bytes, threads and the whole account. F3 shows a process's properties, its
+  command line included. The plugin columns do not sort; Size (memory) and Date do.
+- **Keys and menu** (in `Proc:` only): F8/Del "Kill…" (a dialog listing what will be killed; it types
+  `Stop-Process -Id … -Force`), Shift+F8/Shift+Del with the child processes (`Stop-ProcessTree -Id …`, children
+  first), Alt+Enter the executable's Windows properties (`Show-PcProperties`), and the menu entries "Priority…"
+  (`Set-ProcessPriority -Id … -Priority …`) and "Open file location" (`Show-ProcessFile`: the other panel goes to
+  the executable's folder and selects it). `Remove-Item Proc:\…` kills that process only: its children go on, as
+  with Task Manager's End task.
+- **Elevation:** when Windows denies a kill or a priority change (also a Win32 "access denied" inside another
+  error), the app offers "Retry as administrator" (`Invoke-PcAdmin`, where the plugin is loaded too).
+- Its functions work in the terminal: `Stop-ProcessTree`, `Set-ProcessPriority`, `Get-ProcessFile`,
+  `Show-ProcessFile`, `Show-ProcessKillDialog`, `Show-ProcessPriorityDialog`. A hotlist entry `Processes` opens the
+  drive.
+
 ### Checking a plugin: `Test-PcPlugin`
 
 ```powershell
@@ -826,7 +880,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

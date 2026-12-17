@@ -1,5 +1,5 @@
 import { joinPath, samePath, UP } from '../lib/entries'
-import { nextFocus } from '../lib/agent'
+import { cycleFocus as cycleFocusStop, nextFocus } from '../lib/agent'
 import { bindingLabel, keyHints } from '../lib/keys'
 import type { PcBinding } from '@shared/protocol'
 import { TOOLBAR_STYLES, type ToolbarStyle } from '@shared/config'
@@ -53,8 +53,11 @@ export const ACTION_TITLES: Record<string, string> = {
   toggleView: 'Switch view: normal / PowerShell format',
   toolbarStyle: 'Toolbar: icons, icons and text, text or hidden',
   toggleTerminal: 'Focus terminal / panels',
+  focusNext: 'Focus next: terminal, left panel, right panel, agent',
+  focusPrev: 'Focus previous: agent, right panel, left panel, terminal',
   settings: 'Settings',
   about: 'About pwshCommander',
+  registerLicence: 'Register licence key…',
   jobs: 'Background jobs',
   quickFilter: 'Quick filter',
   quickSearch: 'Quick search',
@@ -261,9 +264,12 @@ export function createActions(s: Store): Record<string, () => void> {
     hotlist: () => s.openHotlist(),
     hotlistAdd: () => void s.toggleHotlist(),
     toggleTerminal: () => s.setFocus(nextFocus(s.state.focus, s.state.config.agentDock !== 'hidden')),
+    focusNext: () => s.cycleFocus(1),
+    focusPrev: () => s.cycleFocus(-1),
     openConfig: () => void window.pc.openConfig(),
     settings: () => s.openDialog({ kind: 'settings', title: 'Settings' }),
     about: () => s.openDialog({ kind: 'about', title: 'About pwshCommander' }),
+    registerLicence: () => s.registerLicence(),
     jobs: () => s.toggleJobs(),
     quickFilter: () => s.openQuick('filter'),
     quickSearch: () => s.openQuick('search'),
@@ -360,6 +366,13 @@ export function openToolbarMenu(this: Store, x: number, y: number): void {
     { label: 'Reload key mappings and toolbar', run: () => this.dispatch('reloadKeys') },
   ]
   this.set({ contextMenu: { x, y, items } })
+}
+
+/** Ctrl+Tab / Ctrl+Shift+Tab: the next or previous of terminal, left panel, right panel and agent. */
+export function cycleFocus(this: Store, dir: 1 | -1): void {
+  const next = cycleFocusStop(this.state.focus, this.state.active, this.state.config.agentDock !== 'hidden', dir)
+  if (next.active !== this.state.active) this.activate(next.active)
+  this.setFocus(next.focus)
 }
 
 /** A UI action id, a keys.ps1 command name, or "ps:<n>" (a Set-PcKey scriptblock). */

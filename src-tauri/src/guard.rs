@@ -137,6 +137,11 @@ pub fn ask_id(s: &str) -> Result<&str, String> {
     }
 }
 
+/// A pasted licence key (licence.rs): a real one is a few hundred characters.
+pub fn licence_text(s: &str) -> Result<&str, String> {
+    if s.len() <= 4096 { Ok(s) } else { Err("This is not a pwshCommander licence key.".into()) }
+}
+
 /// OVERWRITE_ANSWERS (src/shared/protocol.ts).
 pub fn overwrite_answer(s: &str) -> Result<&str, String> {
     const ANSWERS: [&str; 5] = ["overwrite", "skip", "overwriteAll", "skipAll", "cancel"];

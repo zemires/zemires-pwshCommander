@@ -18,6 +18,7 @@ import {
 } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { formatColumns, listMetrics } from './lib/layout'
+import { spaceText, spaceTitle } from './lib/diskSpace'
 import { altSearchChar, keyHints } from './lib/keys'
 import { dropEffectFor, splitDrop } from './lib/drop'
 
@@ -136,7 +137,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         top={i * ROW}
         isCursor={i === p.cursor}
         isSelected={p.selected.has(e.n)}
-        dirSize={e.d ? p.dirSizes.get(e.n) : undefined}
+        dirSize={e.d ? folderSize(e, p.dirSizes) : undefined}
         renaming={p.renaming && i === p.cursor}
         format={fmt?.columns}
         nameCol={nameCol}
@@ -274,6 +275,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           </span>
         )}
         {p.loading && <span className="panel-loading" aria-label="loading" />}
+        {p.space && (
+          <span className="panel-space" title={spaceTitle(p.space)}>
+            {spaceText(p.space)}
+          </span>
+        )}
         <div className="panel-tools">
           <button
             type="button"
@@ -504,6 +510,15 @@ function RowIcon({ icon }: { icon: string }): React.JSX.Element {
     )
   if (!icon) return <span className="c-icon" />
   return <img className="c-icon" src={icon} alt="" draggable={false} />
+}
+
+/**
+ * A folder's size: calculated (Space; null while it runs), else the one its listing gave (a plugin drive's folder
+ * with a Length: a process with children in Proc:), else none (<DIR>).
+ */
+function folderSize(e: Entry, dirSizes: ReadonlyMap<string, number | null>): number | null | undefined {
+  if (dirSizes.has(e.n)) return dirSizes.get(e.n)
+  return e.s >= 0 ? e.s : undefined
 }
 
 function sizeCell(e: Entry, dirSize: number | null | undefined): React.JSX.Element | string {

@@ -35,6 +35,8 @@ All licences are **perpetual**: a version you received while your updates were a
 
 A company may evaluate pwshCommander for up to **30 days** without a business licence. After that, continued use at work needs one.
 
+At its first start pwshCommander asks whether you use it personally or at work (you can change this in Settings). At work it counts the 30 days, shows the days left in About and afterwards a small "Unlicensed – business use" note in its title bar. It never limits a feature and never sends anything about your use.
+
 ## Buying a licence
 
 <!-- TODO: add the shop link (merchant of record) and the invoice address once sales are set up. -->
@@ -42,7 +44,7 @@ A company may evaluate pwshCommander for up to **30 days** without a business li
 - **Online** by card: coming soon.
 - **By invoice** (purchase orders and quotes welcome): contact zemires GmbH via [zemires.io](https://zemires.io).
 
-You receive a licence key with your company name. Registering it in the app is coming soon; the key will be checked offline, and pwshCommander never sends the key or any usage data anywhere.
+You receive a licence key with your company name. To register it, paste it into **Settings → General → Licence** (or run "Register licence key…" from the command palette, F1); the About dialog then shows your licence. The key is checked offline, and pwshCommander never sends the key or any usage data anywhere. Each licence includes the updates released until its "updates until" date; later versions keep working, and About says that a renewal covers them.
 
 ## Contributions
 

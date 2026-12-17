@@ -45,11 +45,11 @@ public sealed class PcDriveInfo : PSDriveInfo
     /// the drive) and returns { Text, Language }. Throws when the drive has no -Read, the path is the root or a
     /// folder, or -Read gives nothing.
     /// </summary>
-    public PSObject ReadItem(string providerPath)
+    public PSObject? ReadItem(string providerPath)
     {
         var rel = string.Join('\\', ScriptDriveProvider.Split(providerPath).Skip(1));
-        if (Read is null) throw new NotSupportedException($"{Name}: cannot view items (the plugin gave no -Read).");
-        if (rel.Length == 0) throw new InvalidOperationException("Not a file: " + Name + ":\\");
+        // No -Read, the root, or a -Read that gives nothing: the viewer shows the item's properties instead.
+        if (Read is null || rel.Length == 0) return null;
         string? text = null, language = null;
         foreach (var o in Read.Invoke(rel))
         {
@@ -61,7 +61,7 @@ public sealed class PcDriveInfo : PSDriveInfo
             text = t?.ToString() ?? o.ToString();
             break;
         }
-        if (text is null) throw new InvalidOperationException("Not a file: " + Name + ":\\" + rel);
+        if (text is null) return null;
         var r = new PSObject();
         r.Properties.Add(new PSNoteProperty("Text", text));
         r.Properties.Add(new PSNoteProperty("Language", string.IsNullOrWhiteSpace(language) ? null : language.Trim().ToLowerInvariant()));

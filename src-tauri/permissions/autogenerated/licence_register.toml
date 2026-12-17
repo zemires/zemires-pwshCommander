@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-licence-register"
+description = "Enables the licence_register command without any pre-configured scope."
+commands.allow = ["licence_register"]
+
+[[permission]]
+identifier = "deny-licence-register"
+description = "Denies the licence_register command without any pre-configured scope."
+commands.deny = ["licence_register"]

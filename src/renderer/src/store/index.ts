@@ -1,6 +1,7 @@
 import { StoreCore } from './core'
 import * as actions from './actions'
 import * as agent from './agent'
+import * as licence from './licence'
 import * as listPopup from './listPopup'
 import * as operations from './operations'
 import * as forms from './forms'
@@ -48,6 +49,11 @@ export class Store extends StoreCore {
   answerUpdate = sessions.answerUpdate
   checkUpdate = sessions.checkUpdate
   installUpdate = sessions.installUpdate
+  initLicence = licence.initLicence
+  chooseUsage = licence.chooseUsage
+  setLicence = licence.setLicence
+  registerLicence = licence.registerLicence
+  removeLicence = licence.removeLicence
   newSession = sessions.newSession
   switchSession = sessions.switchSession
   cycleSession = sessions.cycleSession
@@ -179,6 +185,7 @@ export class Store extends StoreCore {
   runBinding = actions.runBinding
   openToolbarMenu = actions.openToolbarMenu
   isPromptAction = actions.isPromptAction
+  cycleFocus = actions.cycleFocus
 }
 
 export const store = new Store()

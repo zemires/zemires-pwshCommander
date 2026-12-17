@@ -75,6 +75,12 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Ctrl+\\': 'root',
   Tab: 'switchPanel',
   'Shift+Tab': 'switchPanel',
+  'Ctrl+Tab': 'focusNext',
+  'Ctrl+Shift+Tab': 'focusPrev',
+  'Ctrl+Up': 'cursorUp',
+  'Ctrl+Down': 'cursorDown',
+  'Ctrl+Shift+Up': 'pageUp',
+  'Ctrl+Shift+Down': 'pageDown',
   Ins: 'toggleSelect',
   Space: 'toggleSelectSize',
   'Shift+Up': 'selectUp',
@@ -147,11 +153,39 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Alt+F6': 'unpack',
 }
 
+/**
+ * The default keys marked -InTerminal in the shipped keys.ps1: they act on the active panel while the terminal
+ * has focus, too. Only keys PSReadLine leaves unbound in Windows mode, or binds to something that does nothing
+ * under xterm (Ctrl+PageUp: ScrollDisplayUpLine; Ctrl+Shift+Enter: xterm sends it as a plain Enter).
+ */
+export const DEFAULT_IN_TERMINAL: readonly string[] = [
+  'Ctrl+Tab', 'Ctrl+Shift+Tab', 'Ctrl+Up', 'Ctrl+Down', 'Ctrl+Shift+Up', 'Ctrl+Shift+Down', 'Ctrl+PageUp',
+  'Alt+Left', 'Alt+Right', 'Alt+Down', 'Alt+F1', 'Alt+F2', 'Ctrl+U', 'Ctrl+D', 'Ctrl+Shift+D',
+  'Ctrl+Shift+Enter', 'Ctrl+P', 'Ctrl+Shift+C', 'Ctrl+F3', 'Ctrl+F4', 'Ctrl+F5', 'Ctrl+F6', 'Ctrl+J',
+]
+
 /** Keys the app keeps even while the terminal has focus. */
 export const TERMINAL_KEYS: Record<string, string> = {
   'Ctrl+O': 'toggleTerminal',
   'Ctrl+Shift+P': 'commandPalette',
   'Ctrl+,': 'settings',
+}
+
+/** Actions whose keys are taken from the terminal wherever they are bound, -InTerminal or not. */
+export const IN_TERMINAL_ACTIONS: ReadonlySet<string> = new Set([
+  'toggleTerminal', 'toggleAgent', 'agentExplainError', 'newSession', 'closeSession', 'nextSession', 'prevSession',
+])
+
+/**
+ * What a key does while the terminal has focus: a fixed app key, a key bound to a session/agent action, or a
+ * key marked -InTerminal in keys.ps1. undefined = it goes to PSReadLine.
+ */
+export function terminalKeyAction(chord: string, keymap: ReadonlyMap<string, string>, inTerminal: ReadonlySet<string>): string | undefined {
+  const fixed = TERMINAL_KEYS[chord]
+  if (fixed) return fixed
+  const bound = keymap.get(chord)
+  if (!bound) return undefined
+  return inTerminal.has(chord) || IN_TERMINAL_ACTIONS.has(bound) ? bound : undefined
 }
 
 const NAMED_CANON = new Map(
@@ -188,6 +222,11 @@ export function defaultKeymap(): Map<string, string> {
   return new Map(Object.entries(DEFAULT_KEYS))
 }
 
+/** The built-in keys as a whole keymap (no scripts, nothing scoped). */
+export function defaultBaseKeymap(): Keymap {
+  return { map: defaultKeymap(), scripts: [], titles: new Map(), scoped: [], inTerminal: new Set(DEFAULT_IN_TERMINAL), errors: [] }
+}
+
 /** A key that applies only in some panels (Set-PcKey -Provider / -Path). */
 export interface ScopedKey {
   chord: string
@@ -195,6 +234,7 @@ export interface ScopedKey {
   action: string
   title?: string | null
   scope: PcScope
+  inTerminal?: boolean
 }
 
 export interface Keymap {
@@ -205,15 +245,17 @@ export interface Keymap {
   titles: Map<string, string>
   /** Scoped keys in definition order; a later one of the same chord and scope replaced the earlier. */
   scoped: ScopedKey[]
+  /** Unscoped chords bound with -InTerminal: they work while the terminal has focus, too. */
+  inTerminal: Set<string>
   errors: string[]
 }
 
 /**
- * The keymap keys.ps1 defined. A later Set-PcKey for the same chord (and scope) wins; Remove-PcKey unbinds it,
- * within its scope only.
+ * The keymap keys.ps1 defined. A later Set-PcKey for the same chord (and scope) wins, its -InTerminal included;
+ * Remove-PcKey unbinds it, within its scope only.
  */
 export function keymapFromDef(keys: PcKey[]): Keymap {
-  const km: Keymap = { map: new Map(), scripts: [], titles: new Map(), scoped: [], errors: [] }
+  const km: Keymap = { map: new Map(), scripts: [], titles: new Map(), scoped: [], inTerminal: new Set(), errors: [] }
   for (const k of keys) {
     const chord = normalizeChord(k.chord)
     if (!chord) {
@@ -226,6 +268,7 @@ export function keymapFromDef(keys: PcKey[]): Keymap {
       if (!scope) {
         km.map.delete(chord)
         km.titles.delete(chord)
+        km.inTerminal.delete(chord)
       }
       continue
     }
@@ -236,27 +279,32 @@ export function keymapFromDef(keys: PcKey[]): Keymap {
     } else if (k.action) action = k.action
     else continue
     if (scope) {
-      km.scoped.push({ chord, action, title: k.title, scope })
+      km.scoped.push({ chord, action, title: k.title, scope, inTerminal: !!k.inTerminal })
       continue
     }
     km.map.set(chord, action)
     if (k.title) km.titles.set(chord, k.title)
     else km.titles.delete(chord)
+    if (k.inTerminal) km.inTerminal.add(chord)
+    else km.inTerminal.delete(chord)
   }
   return km
 }
 
 /** The keys in a context: the unscoped ones, with every matching scoped key on top (later ones win). */
-export function keymapFor(km: Keymap, ctx: KeyContext): { map: Map<string, string>; titles: Map<string, string> } {
+export function keymapFor(km: Keymap, ctx: KeyContext): { map: Map<string, string>; titles: Map<string, string>; inTerminal: Set<string> } {
   const map = new Map(km.map)
   const titles = new Map(km.titles)
+  const inTerminal = new Set(km.inTerminal)
   for (const s of km.scoped) {
     if (!scopeMatches(s.scope, ctx)) continue
     map.set(s.chord, s.action)
     if (s.title) titles.set(s.chord, s.title)
     else titles.delete(s.chord)
+    if (s.inTerminal) inTerminal.add(s.chord)
+    else inTerminal.delete(s.chord)
   }
-  return { map, titles }
+  return { map, titles, inTerminal }
 }
 /** A key binding in the palette: its -Title, else the prompt's start or "PowerShell on <chord>". */
 export function bindingLabel(b: PcBinding | undefined, chord: string): string {

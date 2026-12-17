@@ -47,3 +47,11 @@ export function driveOpBlocked(d: PcDriveInfo | null | undefined, op: PcDriveOp)
   if (!d || d.ops.includes(op)) return null
   return `${d.name}: cannot ${OPS[op].what} (the plugin gives no ${OPS[op].param})`
 }
+
+/**
+ * A listing failed because its folder no longer exists (PowerShell's ItemNotFound: a process that exited, in
+ * Proc:), as opposed to a passing failure such as a network blip.
+ */
+export function folderGone(err: Error): boolean {
+  return /Cannot find path .* because it does not exist/i.test(err.message)
+}

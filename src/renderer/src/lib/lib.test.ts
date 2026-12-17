@@ -21,7 +21,19 @@ import {
   splitPath,
 } from './entries'
 import { cmdLineToken, copyCmd, deleteCmd, editCmd, moveCmd, openCmd, pathsArg, q } from './ps'
-import { altSearchChar, bindingLabel, chord, defaultKeymap, keyHints, keymapFromDef, normalizeChord, printable } from './keys'
+import {
+  altSearchChar,
+  bindingLabel,
+  chord,
+  DEFAULT_IN_TERMINAL,
+  defaultBaseKeymap,
+  defaultKeymap,
+  keyHints,
+  keymapFromDef,
+  normalizeChord,
+  printable,
+  terminalKeyAction,
+} from './keys'
 import { iconKey } from './icons'
 import { accelKey, mnemonic } from './accel'
 import { fontStack, formatColumns, listMetrics } from './layout'
@@ -36,7 +48,7 @@ import { sessionLabel, tabTitle, windowTitle } from './sessions'
 import { listActionMap } from './listActions'
 import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
 import type { DriveInfo } from '@shared/protocol'
-import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from './scriptDrive'
+import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked, folderGone } from './scriptDrive'
 import { driveCopyCmd } from './ps'
 import { TOOLBAR_ICONS } from './toolbar'
 import type { PcCommand, PcScope } from '@shared/protocol'
@@ -555,6 +567,12 @@ describe('entries', () => {
     expect(r.map((x) => x.n)).toEqual(['d', 'b', 'a'])
   })
 
+  it('sorts folders by the size their listing gave (a plugin drive), still above files', () => {
+    const items = [e('a', true, 5), e('b', true, 9), e('c', true, -1), e('f', false, 100)]
+    expect(sortEntries(items, { key: 'size', desc: true }, true).map((x) => x.n)).toEqual(['b', 'a', 'c', 'f'])
+    expect(sortEntries(items, { key: 'size', desc: false }, true).map((x) => x.n)).toEqual(['c', 'a', 'b', 'f'])
+  })
+
   it('sorts a new column ascending and reverses the same column', () => {
     const name = { key: 'name', desc: false } as const
     expect(nextSort(name, 'size')).toEqual({ key: 'size', desc: false })
@@ -729,6 +747,64 @@ describe('keys', () => {
     expect(km.map.has('Shift+F12')).toBe(false)
     expect(km.titles.has('Shift+F12')).toBe(false)
     expect(km.map.get('F7')).toBe('find')
+  })
+
+  it('keeps -InTerminal per chord: a later binding without it, or Remove-PcKey, drops it', () => {
+    const km = keymapFromDef([
+      { chord: 'ctrl+d', action: 'hotlist', inTerminal: true },
+      { chord: 'Ctrl+U', action: 'swapPanels', inTerminal: true },
+      { chord: 'Alt+F1', action: 'drivesLeft', inTerminal: true },
+      { chord: 'Ctrl+Shift+G', script: 'git status', inTerminal: true },
+      { chord: 'Ctrl+U', action: 'swapPanels' },
+      { chord: 'Alt+F1', remove: true },
+      { chord: 'F5', action: 'copy' },
+    ])
+    expect([...km.inTerminal].sort()).toEqual(['Ctrl+D', 'Ctrl+Shift+G'])
+    expect(km.map.get('Ctrl+U')).toBe('swapPanels')
+  })
+
+  it('resolves -InTerminal of scoped keys in their context only', () => {
+    const km = keymapFromDef([
+      { chord: 'Ctrl+D', action: 'hotlist', inTerminal: true },
+      { chord: 'Ctrl+D', action: 'find', scope: { provider: ['Registry'], path: [] } },
+      { chord: 'Ctrl+K', action: 'reread', inTerminal: true, scope: { provider: ['Registry'], path: [] } },
+    ])
+    const fs = keymapFor(km, { provider: 'FileSystem', path: 'C:\\' })
+    expect([...fs.inTerminal].sort()).toEqual(['Ctrl+D'])
+    const reg = keymapFor(km, { provider: 'Registry', path: 'HKCU:\\' })
+    expect(reg.map.get('Ctrl+D')).toBe('find')
+    expect([...reg.inTerminal].sort()).toEqual(['Ctrl+K'])
+  })
+
+  it('decides what a key does in the terminal: fixed keys, session/agent actions, -InTerminal keys', () => {
+    const map = new Map([
+      ['Ctrl+O', 'toggleTerminal'],
+      ['Ctrl+N', 'newSession'],
+      ['Ctrl+D', 'hotlist'],
+      ['Ctrl+Up', 'cursorUp'],
+      ['Ctrl+R', 'reread'],
+      ['F5', 'copy'],
+    ])
+    const inTerminal = new Set(['Ctrl+D', 'Ctrl+Up', 'Ctrl+Q'])
+    expect(terminalKeyAction('Ctrl+O', map, inTerminal)).toBe('toggleTerminal')
+    expect(terminalKeyAction('Ctrl+Shift+P', map, inTerminal)).toBe('commandPalette')
+    expect(terminalKeyAction('Ctrl+N', map, inTerminal)).toBe('newSession')
+    expect(terminalKeyAction('Ctrl+D', map, inTerminal)).toBe('hotlist')
+    expect(terminalKeyAction('Ctrl+Up', map, inTerminal)).toBe('cursorUp')
+    expect(terminalKeyAction('Ctrl+R', map, inTerminal)).toBeUndefined() // PSReadLine's history search
+    expect(terminalKeyAction('F5', map, inTerminal)).toBeUndefined()
+    expect(terminalKeyAction('Ctrl+Q', map, inTerminal)).toBeUndefined() // marked but unbound
+    expect(terminalKeyAction('A', map, inTerminal)).toBeUndefined()
+  })
+
+  it('the built-in -InTerminal keys are bound and leave PSReadLine its keys', () => {
+    const km = defaultBaseKeymap()
+    for (const c of DEFAULT_IN_TERMINAL) expect(km.map.has(c), c).toBe(true)
+    for (const c of ['Ctrl+R', 'Ctrl+S', 'Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Left', 'Ctrl+Right', 'Ctrl+Enter', 'Ctrl+H', 'F1', 'F2', 'F3', 'F7', 'F8', 'Alt+F7', 'Tab', 'Esc', 'Enter']) {
+      expect(km.inTerminal.has(c), c).toBe(false)
+    }
+    expect(km.map.get('Ctrl+Tab')).toBe('focusNext')
+    expect(km.map.get('Ctrl+Shift+Tab')).toBe('focusPrev')
   })
 
   it('binds agent prompts (Set-PcKey -Prompt) like scriptblocks, keeping -Edit', () => {
@@ -1244,6 +1320,11 @@ describe('plugin drives in the renderer', () => {
     expect(driveOpBlocked(d, 'read')).toBe('Proc: cannot view items here (the plugin gives no -Read)')
     expect(driveOpBlocked({ ...d, ops: ['read'] }, 'read')).toBeNull()
     expect(driveOpBlocked(null, 'copy')).toBeNull()
+  })
+
+  it('tells a folder that is gone from a passing listing failure', () => {
+    expect(folderGone(new Error("Cannot find path 'Proc:\\cmd (42)' because it does not exist."))).toBe(true)
+    expect(folderGone(new Error('The remote server returned an error: (503) Server Unavailable.'))).toBe(false)
   })
 
   it('copies from a plugin drive with Copy-PcDriveItem', () => {

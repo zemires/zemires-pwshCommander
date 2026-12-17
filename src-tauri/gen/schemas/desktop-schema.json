@@ -477,6 +477,24 @@
           "markdownDescription": "Enables the last_paths_raw command without any pre-configured scope."
         },
         {
+          "description": "Enables the licence_register command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-licence-register",
+          "markdownDescription": "Enables the licence_register command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the licence_remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-licence-remove",
+          "markdownDescription": "Enables the licence_remove command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the licence_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-licence-status",
+          "markdownDescription": "Enables the licence_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_agent_instructions command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-agent-instructions",
@@ -775,6 +793,24 @@
           "type": "string",
           "const": "deny-last-paths-raw",
           "markdownDescription": "Denies the last_paths_raw command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the licence_register command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-licence-register",
+          "markdownDescription": "Denies the licence_register command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the licence_remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-licence-remove",
+          "markdownDescription": "Denies the licence_remove command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the licence_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-licence-status",
+          "markdownDescription": "Denies the licence_status command without any pre-configured scope."
         },
         {
           "description": "Denies the open_agent_instructions command without any pre-configured scope.",

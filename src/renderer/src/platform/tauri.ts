@@ -204,6 +204,10 @@ export function createTauriApi(
       return { ...c, head, media }
     },
     openNotices: (which) => t.invoke('open_notices', { which }),
+    // Rust checks the signature and keeps the key (licence.rs); the page only shows the result.
+    licenceStatus: () => t.invoke('licence_status'),
+    licenceRegister: (text) => t.invoke('licence_register', { text }),
+    licenceRemove: () => t.invoke('licence_remove'),
     // Rust writes a missing config.json with the defaults and creates keys.ps1 (files.rs).
     openConfig: () => t.invoke('open_user_path', { kind: 'config' }),
     openKeys: () => t.invoke('open_user_path', { kind: 'keys' }),

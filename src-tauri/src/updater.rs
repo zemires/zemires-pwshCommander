@@ -50,14 +50,22 @@ fn is_loopback(u: &Url) -> bool {
 /// The feed's `latest.json`: `PWSHCMD_UPDATE_URL` (a folder, as Electron's) or the shipped endpoint. Only https,
 /// or http on loopback for tests. A release build honours the variable only when it points at loopback:
 /// anything that can set the user's environment must not be able to redirect updates to another server.
-pub fn resolve_feed(env: Option<&str>, shipped: Option<&Url>, release: bool) -> Option<Url> {
+/// A local build (version `0.0.0-dev`, see is_dev_version) never uses the shipped feed: it checks for updates
+/// only when the variable names a feed.
+pub fn resolve_feed(env: Option<&str>, shipped: Option<&Url>, release: bool, dev: bool) -> Option<Url> {
     let over = env
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .and_then(|s| Url::parse(&format!("{}/latest.json", s.trim_end_matches('/'))).ok())
         .filter(|u| !release || is_loopback(u));
-    let url = over.or_else(|| shipped.cloned())?;
+    let url = over.or_else(|| shipped.filter(|_| !dev).cloned())?;
     (url.scheme() == "https" || (url.scheme() == "http" && is_loopback(&url))).then_some(url)
+}
+
+/// The version of a local build: tauri.conf.json keeps `0.0.0-dev`; release and CI builds get theirs from the
+/// workflow's config overlay (a tag's version, or `0.0.0-ci.<run>`).
+pub fn is_dev_version(version: &str) -> bool {
+    version == "0.0.0-dev" || version.starts_with("0.0.0-dev.")
 }
 
 /// Percent of a download, 0–100 (0 while the size is unknown).
@@ -106,7 +114,8 @@ impl AppUpdater {
             .and_then(|u| u.as_str())
             .and_then(|u| Url::parse(u).ok());
         let env = std::env::var("PWSHCMD_UPDATE_URL").ok();
-        let Some(feed) = resolve_feed(env.as_deref(), shipped.as_ref(), !cfg!(debug_assertions)) else { return };
+        let dev = is_dev_version(&app.package_info().version.to_string());
+        let Some(feed) = resolve_feed(env.as_deref(), shipped.as_ref(), !cfg!(debug_assertions), dev) else { return };
         let me = app.state::<AppUpdater>();
         me.0.lock().unwrap().feed = Some(feed);
         me.set(UpdateState::Idle);
@@ -248,22 +257,39 @@ mod tests {
     #[test]
     fn feed_as_electron() {
         let shipped = url("https://public.zemires.io/pwshCommander-releases/win-x64/latest.json");
-        assert_eq!(resolve_feed(None, Some(&shipped), true), Some(shipped.clone()));
-        assert_eq!(resolve_feed(Some("  "), Some(&shipped), true), Some(shipped.clone()));
-        // Loopback feeds for tests, in any build; another server only in a dev build.
+        assert_eq!(resolve_feed(None, Some(&shipped), true, false), Some(shipped.clone()));
+        assert_eq!(resolve_feed(Some("  "), Some(&shipped), true, false), Some(shipped.clone()));
+        // Loopback feeds for tests, in any build; another server only in a debug build.
         assert_eq!(
-            resolve_feed(Some("http://127.0.0.1:8123/feed/"), Some(&shipped), true),
+            resolve_feed(Some("http://127.0.0.1:8123/feed/"), Some(&shipped), true, false),
             Some(url("http://127.0.0.1:8123/feed/latest.json"))
         );
-        assert_eq!(resolve_feed(Some("https://evil.example/f"), Some(&shipped), true), Some(shipped.clone()));
+        assert_eq!(resolve_feed(Some("https://evil.example/f"), Some(&shipped), true, false), Some(shipped.clone()));
         assert_eq!(
-            resolve_feed(Some("https://mirror.example/f"), None, false),
+            resolve_feed(Some("https://mirror.example/f"), None, false, false),
             Some(url("https://mirror.example/f/latest.json"))
         );
         // http only on loopback.
-        assert_eq!(resolve_feed(Some("http://mirror.example/f"), None, false), None);
-        assert_eq!(resolve_feed(None, Some(&url("http://public.zemires.io/latest.json")), true), None);
-        assert_eq!(resolve_feed(None, None, true), None);
+        assert_eq!(resolve_feed(Some("http://mirror.example/f"), None, false, false), None);
+        assert_eq!(resolve_feed(None, Some(&url("http://public.zemires.io/latest.json")), true, false), None);
+        assert_eq!(resolve_feed(None, None, true, false), None);
+    }
+
+    #[test]
+    fn local_builds_do_not_use_the_shipped_feed() {
+        let shipped = url("https://public.zemires.io/pwshCommander-releases/win-x64/latest.json");
+        assert_eq!(resolve_feed(None, Some(&shipped), true, true), None);
+        assert_eq!(resolve_feed(None, Some(&shipped), false, true), None);
+        assert_eq!(resolve_feed(Some("https://evil.example/f"), Some(&shipped), true, true), None);
+        // Only a feed named in PWSHCMD_UPDATE_URL, for testing the updater.
+        assert_eq!(
+            resolve_feed(Some("http://127.0.0.1:8123/feed"), Some(&shipped), true, true),
+            Some(url("http://127.0.0.1:8123/feed/latest.json"))
+        );
+        assert!(is_dev_version("0.0.0-dev"));
+        assert!(!is_dev_version("0.0.0-ci.42"));
+        assert!(!is_dev_version("0.10.0"));
+        assert!(!is_dev_version("1.0.0-beta.1"));
     }
 
     #[test]

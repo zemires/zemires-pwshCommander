@@ -5,6 +5,7 @@ import {
   addEntry,
   agentContext,
   agentKeyAction,
+  cycleFocus,
   emptyAgentView,
   newProviderId,
   nextFocus,
@@ -173,6 +174,40 @@ describe('recallHistory', () => {
   })
   it('does nothing without history', () => {
     expect(recallHistory([], { pos: -1, draft: '' }, -1, 'x')).toBeNull()
+  })
+})
+
+describe('agentKeyAction with -InTerminal keys', () => {
+  it('takes -InTerminal keys, except those that type on the command line', () => {
+    const keymap = new Map([
+      ['Ctrl+D', 'hotlist'],
+      ['Ctrl+P', 'dirToCmd'],
+      ['Ctrl+Up', 'cursorUp'],
+      ['F5', 'copy'],
+    ])
+    const inTerminal = new Set(['Ctrl+D', 'Ctrl+P', 'Ctrl+Up'])
+    expect(agentKeyAction('Ctrl+D', keymap, undefined, inTerminal)).toBe('hotlist')
+    expect(agentKeyAction('Ctrl+Up', keymap, undefined, inTerminal)).toBe('cursorUp')
+    expect(agentKeyAction('Ctrl+P', keymap, undefined, inTerminal)).toBeUndefined()
+    expect(agentKeyAction('F5', keymap, undefined, inTerminal)).toBeUndefined()
+    expect(agentKeyAction('Ctrl+D', keymap)).toBeUndefined()
+  })
+})
+
+describe('cycleFocus', () => {
+  it('goes terminal → left → right → agent → terminal, and back', () => {
+    expect(cycleFocus('terminal', 'right', true, 1)).toEqual({ focus: 'panel', active: 'left' })
+    expect(cycleFocus('panel', 'left', true, 1)).toEqual({ focus: 'panel', active: 'right' })
+    expect(cycleFocus('panel', 'right', true, 1)).toEqual({ focus: 'agent', active: 'right' })
+    expect(cycleFocus('agent', 'right', true, 1)).toEqual({ focus: 'terminal', active: 'right' })
+    expect(cycleFocus('terminal', 'left', true, -1)).toEqual({ focus: 'agent', active: 'left' })
+    expect(cycleFocus('panel', 'left', true, -1)).toEqual({ focus: 'terminal', active: 'left' })
+  })
+
+  it('skips the agent when it is not shown', () => {
+    expect(cycleFocus('panel', 'right', false, 1)).toEqual({ focus: 'terminal', active: 'right' })
+    expect(cycleFocus('terminal', 'left', false, -1)).toEqual({ focus: 'panel', active: 'right' })
+    expect(cycleFocus('agent', 'left', false, 1)).toEqual({ focus: 'panel', active: 'left' })
   })
 })
 

@@ -3,6 +3,7 @@ import type { Config } from '@shared/config'
 import { findMatch, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
 import { transferable } from '../lib/transfer'
 import { driveKey } from '../lib/drives'
+import { folderGone } from '../lib/scriptDrive'
 import { focusAfter, historyEntries, moveTo, stepIndex, visit, without } from '../lib/history'
 import { keyHints } from '../lib/keys'
 import { menuFor } from '../lib/menu'
@@ -89,6 +90,7 @@ export async function load(
       content: l.content ?? false,
       columns: l.columns ?? [],
       columnsCut: l.columnsCut ?? false,
+      space: l.space ?? null,
       raw: l.items,
       entries,
       cursor,
@@ -232,14 +234,16 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
       content: l.content ?? false,
       columns: l.columns ?? [],
       columnsCut: l.columnsCut ?? false,
+      space: l.space ?? null,
       dirSizes: keepExisting(cur.dirSizes, l.items),
       format: l.format ?? null,
     })
     this.scheduleDriveRefresh(side)
   } catch (err) {
     if (token !== this.loadToken[side]) return
-    // A plugin drive's refresh tick: a passing failure (a network blip) must not move the panel.
-    if (opts.keepOnError) {
+    // A plugin drive's refresh tick: a passing failure (a network blip) must not move the panel; a folder that is
+    // gone (a process that exited, in Proc:) goes up like any reload.
+    if (opts.keepOnError && !folderGone(err as Error)) {
       this.flash((err as Error).message)
       return this.scheduleDriveRefresh(side)
     }

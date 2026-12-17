@@ -1,7 +1,8 @@
-import type { DateFormat, DialogEvent, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
+import type { DateFormat, DialogEvent, DiskSpace, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
+import type { LicenceInfo } from '@shared/licence'
 import type { PanelHistory } from '@shared/ipc'
 import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
@@ -25,6 +26,8 @@ export interface Panel {
   columns: PluginColumn[]
   /** Some of their cells were not computed (too many items, or too slow). */
   columnsCut: boolean
+  /** The folder's volume (Listing.space): free and total size in the header; null for other providers. */
+  space: DiskSpace | null
   raw: Entry[]
   /** Sorted and filtered; includes the ".." row first when there is a parent. */
   entries: Entry[]
@@ -116,6 +119,8 @@ export type Dialog =
   | { kind: 'about'; title: string }
   /** A new version: Download and install / Skip this version / Later, then the download's progress. */
   | { kind: 'update'; title: string }
+  /** First start: how is pwshCommander used, personal or at work (store/licence.ts). */
+  | { kind: 'usage'; title: string }
   | {
       kind: 'find'
       title: string
@@ -170,6 +175,8 @@ export interface State {
   plugins: PluginInfo[]
   /** PSReadLine's token colours in the active session (null until it sent them): code highlighting uses them. */
   psColors: PsColors | null
+  /** The registered licence key (#56), as the app checked it; null without one. */
+  licence: LicenceInfo | null
   /** The regional date format of the first session (Date columns); null until its hello. */
   dateFormat: DateFormat | null
   /** chord → Set-PcKey -Title, for the F-key bar. */
@@ -290,6 +297,7 @@ export const emptyPanel = (): Panel => ({
   content: false,
   columns: [],
   columnsCut: false,
+  space: null,
   raw: [],
   entries: [],
   cursor: 0,
