@@ -160,6 +160,7 @@ describe('explain viewer model run', () => {
     expect(md).toContain('### What it is')
     expect(md).toContain('_Facts only_')
     expect(factsTable([{ section: 'File', label: 'Size', value: '1' }])).toBe('| | |\n|---|---|\n| **File** | |\n| Size | 1 |')
+    expect(factsTable([{ section: '', label: 'Folder', value: 'C:\\a\\' }])).toBe('| | |\n|---|---|\n| Folder | C:\\\\a\\\\ |')
     expect(explainSavePath(one)).toBe('C:\\p\\a.txt.explain.md')
     expect(explainSavePath(two)).toBe('C:\\p\\explain.md')
     expect(explainSavePath([one[0], { ...one[0], path: 'D:\\q\\c.txt' }])).toBeNull()

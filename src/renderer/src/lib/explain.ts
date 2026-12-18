@@ -168,7 +168,8 @@ export function sentText(d: Described): string {
 
 /** A Markdown table of the facts (for the model and for Copy/Save). */
 export function factsTable(rows: ExplainRow[]): string {
-  const cell = (s: string): string => s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
+  // Backslashes first: a value ending in `\` would otherwise escape the cell's `|`.
+  const cell = (s: string): string => s.replace(/[\\|]/g, '\\$&').replace(/\r?\n/g, ' ')
   const lines = ['| | |', '|---|---|']
   let section = ''
   for (const r of rows) {
