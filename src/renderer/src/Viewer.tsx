@@ -6,8 +6,8 @@ import type { ViewerDialog } from './store/types'
 import { formatBytes } from './lib/entries'
 import { languageFor } from './lib/languages'
 import { FIND_LIMIT, findAll, matchFrom, stepMatch } from './lib/textFind'
-import { bytesText, fromBase64, hasBytes, RANGE_MAX } from './lib/hex'
-import { HexView, rangeFetch } from './HexView'
+import { bytesText, fromBase64, hasBytes, parseHexQuery, RANGE_MAX } from './lib/hex'
+import { HexView, rangeFetch, type FindBytes, type HexFindStep } from './HexView'
 import { docKind, RENDER_MAX } from './lib/docView'
 import type { ReadBytes } from './lib/fontInfo'
 import { CsvTable, FontPreview, MarkdownDoc, useCsv } from './DocView'
@@ -390,6 +390,90 @@ function useTextFind(
   }
 }
 
+/** The viewer's find box: the text view's (with its match count) and the hex view's (the query's kind). */
+function FindBox({
+  input,
+  query,
+  setQuery,
+  step,
+  canStep,
+  count,
+  countTitle,
+  placeholder = 'Find (Ctrl+F)',
+  onClear,
+}: {
+  input: React.RefObject<HTMLInputElement | null>
+  query: string
+  setQuery: (q: string) => void
+  step: (dir: 1 | -1) => void
+  canStep: boolean
+  count: string
+  countTitle?: string
+  placeholder?: string
+  /** After Esc emptied the box: where the focus goes. */
+  onClear: () => void
+}): React.JSX.Element {
+  return (
+    <div className="viewer-find" role="search">
+      <input
+        ref={input}
+        className="input"
+        type="search"
+        placeholder={placeholder}
+        aria-label="Find in file"
+        spellCheck={false}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'F3' && e.altKey) return // the viewer's: into its own window
+          if (e.key === 'F5') return // the viewer's: reload
+          if (e.key === 'Enter' || e.key === 'F3') {
+            e.preventDefault()
+            step(e.shiftKey ? -1 : 1)
+          } else if (e.key === 'Escape' && query) {
+            e.preventDefault()
+            setQuery('')
+            onClear()
+          } else if (e.key === 'Escape') return // closes the viewer
+          else if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+            e.preventDefault()
+            e.currentTarget.select()
+          }
+          // Typed characters (q, /, PgUp…) belong to the box, not to the viewer's keys.
+          e.stopPropagation()
+        }}
+      />
+      <span className="viewer-find-count" aria-live="polite" title={countTitle}>
+        {count}
+      </span>
+      <button
+        type="button"
+        className="viewer-find-btn"
+        title="Previous match (Shift+Enter, Shift+F3)"
+        aria-label="Previous match"
+        disabled={!canStep}
+        onClick={() => step(-1)}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m6 15 6-6 6 6" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className="viewer-find-btn"
+        title="Next match (Enter, F3)"
+        aria-label="Next match"
+        disabled={!canStep}
+        onClick={() => step(1)}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+    </div>
+  )
+}
+
 /** DOM ranges for matches of `length` at `starts` (ascending) in the text nodes under `root`. */
 function rangesAt(root: Node, starts: readonly number[], length: number): Range[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -550,6 +634,14 @@ export function Viewer({
   const viewButtons = <ViewButtons views={views} current={currentView} />
   const find = useTextFind(ref, text, shown !== null, d.find)
   const findBox = useRef<HTMLInputElement>(null)
+  // The hex view's find (#165): the same query, read as bytes or text; each step a search in the bridge.
+  const findBytes = useMemo<FindBytes | undefined>(() => request && ((args) => request('findBytes', { path: d.title, ...args })), [request, d.title])
+  const hexQuery = useMemo(() => (mode === 'hex' ? parseHexQuery(find.query) : null), [mode, find.query])
+  const [hexStep, setHexStep] = useState<HexFindStep | null>(null)
+  const hexFind = (dir: 1 | -1): void => {
+    if (hexQuery && !('error' in hexQuery)) setHexStep((s) => ({ query: hexQuery, dir, seq: (s?.seq ?? 0) + 1 }))
+  }
+  const canFind = mode === 'hex' ? findBytes !== undefined : text !== null
   const focusFind = (): void => {
     findBox.current?.focus()
     findBox.current?.select()
@@ -592,7 +684,7 @@ export function Viewer({
           // R: rendered ↔ source.
           e.preventDefault()
           setSource((s) => !s)
-        } else if (text !== null && ((e.ctrlKey && e.key.toLowerCase() === 'f') || e.key === 'F7' || e.key === '/')) {
+        } else if (canFind && ((e.ctrlKey && e.key.toLowerCase() === 'f') || e.key === 'F7' || e.key === '/')) {
           e.preventDefault()
           // Find works on the source: a rendered file shows it first.
           if (rendered) {
@@ -608,7 +700,10 @@ export function Viewer({
           // Alt+F3: into a window of its own (as Alt+F3 on a panel item); nothing in that window already.
           e.preventDefault()
           detach?.(find.query, mode)
-        } else if (e.key === 'F3' && find.count > 0) {
+        } else if (e.key === 'F3' && mode === 'hex' && hexQuery && !('error' in hexQuery)) {
+          e.preventDefault()
+          hexFind(e.shiftKey ? -1 : 1)
+        } else if (e.key === 'F3' && mode === 'text' && find.count > 0) {
           // As in TC's lister: F3 / Shift+F3 find the next / previous match once there is a search.
           e.preventDefault()
           find.step(e.shiftKey ? -1 : 1)
@@ -652,10 +747,38 @@ export function Viewer({
             </p>
             {zoomControl}
             {viewButtons}
+            {findBytes && (
+              <FindBox
+                input={findBox}
+                query={find.query}
+                setQuery={find.setQuery}
+                step={hexFind}
+                canStep={hexQuery !== null && !('error' in hexQuery)}
+                count={hexQuery === null ? '' : 'error' in hexQuery ? hexQuery.error : hexQuery.kind}
+                countTitle={
+                  hexQuery && !('error' in hexQuery)
+                    ? hexQuery.kind === 'hex'
+                      ? 'Bytes; put text in quotes to find it as text'
+                      : 'Text, any case, as Windows-1252 or UTF-16'
+                    : undefined
+                }
+                placeholder="Find bytes or text (Ctrl+F)"
+                onClear={() => root.current?.querySelector<HTMLElement>('.viewer-hex')?.focus()}
+              />
+            )}
             {reload && <ReloadButton onClick={() => reload(find.query)} />}
             {detach && <DetachButton onClick={() => detach(find.query, 'hex')} />}
           </div>
-          {fetch && <HexView key={`${version}:${d.title}`} fetch={fetch} size={d.head?.size ?? d.media?.size ?? 0} zoom={zoom} />}
+          {fetch && (
+            <HexView
+              key={`${version}:${d.title}`}
+              fetch={fetch}
+              size={d.head?.size ?? d.media?.size ?? 0}
+              zoom={zoom}
+              findBytes={findBytes}
+              findStep={hexStep}
+            />
+          )}
         </>
       )}
       {d.head && mode === 'text' && (
@@ -671,63 +794,15 @@ export function Viewer({
             {text !== null && zoomControl}
             {viewButtons}
             {text !== null && !rendered && (
-              <div className="viewer-find" role="search">
-                <input
-                  ref={findBox}
-                  className="input"
-                  type="search"
-                  placeholder="Find (Ctrl+F)"
-                  aria-label="Find in file"
-                  spellCheck={false}
-                  value={find.query}
-                  onChange={(e) => find.setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'F3' && e.altKey) return // the viewer's: into its own window
-                    if (e.key === 'F5') return // the viewer's: reload
-                    if (e.key === 'Enter' || e.key === 'F3') {
-                      e.preventDefault()
-                      find.step(e.shiftKey ? -1 : 1)
-                    } else if (e.key === 'Escape' && find.query) {
-                      e.preventDefault()
-                      find.setQuery('')
-                      ref.current?.focus()
-                    } else if (e.key === 'Escape') return // closes the viewer
-                    else if (e.ctrlKey && e.key.toLowerCase() === 'f') {
-                      e.preventDefault()
-                      e.currentTarget.select()
-                    }
-                    // Typed characters (q, /, PgUp…) belong to the box, not to the viewer's keys.
-                    e.stopPropagation()
-                  }}
-                />
-                <span className="viewer-find-count" aria-live="polite">
-                  {find.query ? (find.count ? `${find.current + 1} / ${find.count}${find.capped ? '+' : ''}` : '0 / 0') : ''}
-                </span>
-                <button
-                  type="button"
-                  className="viewer-find-btn"
-                  title="Previous match (Shift+Enter, Shift+F3)"
-                  aria-label="Previous match"
-                  disabled={find.count === 0}
-                  onClick={() => find.step(-1)}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m6 15 6-6 6 6" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className="viewer-find-btn"
-                  title="Next match (Enter, F3)"
-                  aria-label="Next match"
-                  disabled={find.count === 0}
-                  onClick={() => find.step(1)}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-              </div>
+              <FindBox
+                input={findBox}
+                query={find.query}
+                setQuery={find.setQuery}
+                step={find.step}
+                canStep={find.count > 0}
+                count={find.query ? (find.count ? `${find.current + 1} / ${find.count}${find.capped ? '+' : ''}` : '0 / 0') : ''}
+                onClear={() => ref.current?.focus()}
+              />
             )}
             {reload && <ReloadButton onClick={() => reload(find.query)} />}
             {detach && text !== null && <DetachButton onClick={() => detach(find.query, 'text')} />}

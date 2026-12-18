@@ -369,6 +369,16 @@ export interface BridgeOps {
   read: { args: { path: string; max?: number }; reply: FileHead }
   /** The viewer's hex mode (#164): up to `length` (≤ 256 KiB) bytes at `offset`, base64; `size` is the file's. */
   readRange: { args: { path: string; offset: number; length: number }; reply: { path: string; size: number; offset: number; data: string } }
+  /**
+   * The hex view's find (#165): the nearest match of any of the patterns (base64, 1–4 of 1–256 bytes) starting at or
+   * after `from`, or with `back` the last one starting before it. `ignoreCase` folds A–Z and À–Þ. `offset` null: not
+   * found, or `stopped` after 10 s with the search at `reached`; `index` is the pattern that matched.
+   */
+  findBytes: {
+    /** `budgetMs`: a shorter time budget than 10 s (tests). */
+    args: { path: string; patterns: string[]; from: number; back?: boolean; ignoreCase?: boolean; budgetMs?: number }
+    reply: { path: string; size: number; offset: number | null; index: number; stopped: boolean; reached: number }
+  }
   /** Recursive size of a folder (no junctions followed, unreadable parts skipped). */
   dirSize: { args: { path: string }; reply: { size: number; files: number; dirs: number } }
   /**

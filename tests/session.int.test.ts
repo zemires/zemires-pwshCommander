@@ -1574,6 +1574,51 @@ describe('PwshSession + bridge', () => {
     }
   }, 30000)
 
+  it('finds bytes and text for the hex view across windows, backwards, in a zip, and stops in time (#165)', async () => {
+    // 3 MiB of zeros with markers: one across the first 1 MiB window's edge, text in Windows-1252 and UTF-16LE.
+    const MiB = 1 << 20
+    const bytes = Buffer.alloc(3 * MiB)
+    const marker = Buffer.from([0xde, 0xad, 0xbe, 0xef])
+    marker.copy(bytes, MiB - 2)
+    marker.copy(bytes, 2 * MiB + 5)
+    Buffer.from('Ünïcode', 'latin1').copy(bytes, 100)
+    Buffer.from('ÜNÏCODE', 'utf16le').copy(bytes, 3 * MiB - 50)
+    const bin = join(dir, 'find.bin')
+    writeFileSync(bin, bytes)
+    const b64 = (b: Buffer): string => b.toString('base64')
+    const find = (path: string, patterns: Buffer[], from: number, more: { back?: boolean; ignoreCase?: boolean; budgetMs?: number } = {}) =>
+      s.request('findBytes', { path, patterns: patterns.map(b64), from, ...more })
+    expect(await find(bin, [marker], 0)).toMatchObject({ path: bin, size: 3 * MiB, offset: MiB - 2, index: 0, stopped: false })
+    expect((await find(bin, [marker], MiB - 1)).offset).toBe(2 * MiB + 5)
+    expect((await find(bin, [marker], 2 * MiB + 6)).offset).toBeNull()
+    // Backwards: the last match starting before `from`.
+    expect((await find(bin, [marker], 3 * MiB, { back: true })).offset).toBe(2 * MiB + 5)
+    expect((await find(bin, [marker], 2 * MiB + 5, { back: true })).offset).toBe(MiB - 2)
+    expect((await find(bin, [marker], MiB - 2, { back: true })).offset).toBeNull()
+    // Text, any case, either encoding: the nearest match and which pattern it was.
+    const text = [Buffer.from('ünïcode', 'latin1'), Buffer.from('ünïcode', 'utf16le')]
+    expect(await find(bin, text, 0, { ignoreCase: true })).toMatchObject({ offset: 100, index: 0 })
+    expect(await find(bin, text, 101, { ignoreCase: true })).toMatchObject({ offset: 3 * MiB - 50, index: 1 })
+    expect((await find(bin, text, 101)).offset).toBeNull()
+    // Out of time: no answer, and where a search on would start.
+    const stopped = await find(bin, [Buffer.from('nowhere')], 0, { budgetMs: 0 })
+    expect(stopped).toMatchObject({ offset: null, stopped: true })
+    expect(stopped.reached).toBeGreaterThan(0)
+    expect(stopped.reached).toBeLessThan(3 * MiB)
+    const back = await find(bin, [Buffer.from('nowhere')], 3 * MiB, { back: true, budgetMs: 0 })
+    expect(back).toMatchObject({ offset: null, stopped: true })
+    expect(back.reached).toBeGreaterThan(0)
+    await expect(find(bin, [], 0)).rejects.toThrow(/patterns/)
+    await expect(find(bin, [Buffer.alloc(257)], 0)).rejects.toThrow(/patterns/)
+    // A zip entry (its stream cannot seek): forward, and backward by reading up to `from`.
+    const zip = join(dir, 'find.zip')
+    expect((await s.request('run', { kind: 'typed', script: `Compress-Archive -LiteralPath ${q(bin)} -DestinationPath ${q(zip)}` }))?.success).toBe(true)
+    const entry = join(zip, 'find.bin')
+    expect((await find(entry, [marker], MiB)).offset).toBe(2 * MiB + 5)
+    expect((await find(entry, [marker], 3 * MiB, { back: true })).offset).toBe(2 * MiB + 5)
+    expect((await find(entry, [marker], 2 * MiB, { back: true })).offset).toBe(MiB - 2)
+  }, 60000)
+
   // Terminal tabs: each tab is its own PwshSession with its own pipe; neither sees the other's commands.
   it('runs a second session side by side, independently', async () => {
     const sub = join(dir, 'sub')
@@ -4345,6 +4390,11 @@ describe('azure', () => {
       expect(r).toMatchObject({ size: 200_000, offset })
       expect(Buffer.from(r.data, 'base64').toString()).toBe(text.slice(offset, offset + 20))
     }
+    // Finding bytes in it (#165), forward and back.
+    const pattern = Buffer.from('7777777777888').toString('base64')
+    const path = `${acct}\\rd\\big.txt`
+    expect(await s.request('findBytes', { path, patterns: [pattern], from: 0 })).toMatchObject({ size: 200_000, offset: 70 })
+    expect((await s.request('findBytes', { path, patterns: [pattern], from: 200_000, back: true })).offset).toBe(199_970)
   }, 30000)
 
   it('folder size', async () => {

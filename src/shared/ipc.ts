@@ -288,5 +288,5 @@ export interface PcApi {
    * In a viewer window: read, media or readRange (the hex mode, #164) of its own file, or, in a gallery window
    * (#163), read, media or thumbs of its own folder's files, through the active session; the app refuses any other path.
    */
-  viewerRequest<K extends 'read' | 'readRange' | 'media' | 'thumbs' | 'imageInfo'>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
+  viewerRequest<K extends 'read' | 'readRange' | 'findBytes' | 'media' | 'thumbs' | 'imageInfo'>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
 }
