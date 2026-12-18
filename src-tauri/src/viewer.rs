@@ -312,7 +312,15 @@ fn request_args(op: &str, args: &Value, allowed: &dyn Fn(&str) -> bool) -> Resul
         "read" => {
             Ok(json!({ "path": path, "max": number(args.get("max"), "max")?.clamp(0.0, READ_MAX as f64) as u64 }))
         }
-        "media" => Ok(json!({ "path": path, "decode": args.get("decode").and_then(Value::as_bool).unwrap_or(false) })),
+        "media" => {
+            let decode = args.get("decode").and_then(Value::as_bool).unwrap_or(false);
+            // A camera raw's preview (#166); nothing else.
+            match args.get("raw").and_then(Value::as_str) {
+                Some("preview") => Ok(json!({ "path": path, "decode": decode, "raw": "preview" })),
+                Some(_) => Err("Unknown raw mode".into()),
+                None => Ok(json!({ "path": path, "decode": decode })),
+            }
+        }
         // The hex mode (#164): bytes at an offset, at most RANGE_MAX per request.
         "readRange" => {
             let offset = number(args.get("offset"), "offset")?;
@@ -407,6 +415,11 @@ mod tests {
             request_args("media", &json!({ "path": "C:\\a.heic", "decode": true }), &|p| p == "C:\\a.heic").unwrap(),
             json!({ "path": "C:\\a.heic", "decode": true })
         );
+        assert_eq!(
+            request_args("media", &json!({ "path": "C:\\a.raf", "raw": "preview" }), &|p| p == "C:\\a.raf").unwrap(),
+            json!({ "path": "C:\\a.raf", "decode": false, "raw": "preview" })
+        );
+        assert!(request_args("media", &json!({ "path": "C:\\a.raf", "raw": "full!" }), &|p| p == "C:\\a.raf").is_err());
         assert!(request_args("read", &json!({ "path": "C:\\other.txt", "max": 0 }), &own).is_err());
         assert!(request_args("run", &json!({ "path": "C:\\a.txt" }), &own).is_err());
         assert!(request_args("thumbs", &json!({ "items": [{ "path": "C:\\b.txt", "kind": "file" }], "size": 128 }), &own).is_err());

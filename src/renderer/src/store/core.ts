@@ -352,6 +352,10 @@ export class StoreCore {
   listPage = 10
 
   viewToken = 0
+  /** The viewer's last PgUp/PgDn direction, for the raw preview prefetch (#166). */
+  viewDirection: 1 | -1 = 1
+  /** The raw preview being prefetched (its path), at most one at a time. */
+  rawPrefetch: string | null = null
 
   /** Options of the last search in this session; the dialog opens with them (and the panel's folder). */
   lastFind: FindOptions = {

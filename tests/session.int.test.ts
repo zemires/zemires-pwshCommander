@@ -614,6 +614,130 @@ describe('PwshSession + bridge', () => {
     if (err?.includes('no decoder')) expect(err).toMatch(/\.jxl images: install the JPEG XL Image Extension from the Microsoft Store/)
   }, 30000)
 
+  // Camera raws (#166): the bridge hands over the largest embedded JPEG. Synthetic containers wrap tiny JPEGs
+  // (System.Drawing's carry no EXIF orientation); real camera files are checked with scripts/raw-preview.ps1.
+  it('finds the embedded JPEG preview of camera raw files', async () => {
+    const raws = join(dir, 'raws')
+    mkdirSync(raws)
+    const jpeg = async (w: number, h: number): Promise<Buffer> => {
+      const file = join(raws, `${w}x${h}.jpg`)
+      const script = `Add-Type -AssemblyName System.Drawing; $b = [Drawing.Bitmap]::new(${w}, ${h}); $b.Save(${q(file)}, [Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose()`
+      expect((await s.request('run', { kind: 'typed', script }))?.success).toBe(true)
+      return readFileSync(file)
+    }
+    const small = await jpeg(3, 2)
+    const big = await jpeg(6, 4)
+
+    // A TIFF: IFD entries [tag, type, count, value]; SHORT (3) values sit in the entry's first two bytes.
+    type Entry = [number, number, number, number]
+    const ifd = (entries: Entry[], next: number, be = false): Buffer => {
+      const b = Buffer.alloc(2 + entries.length * 12 + 4)
+      const u16 = (v: number, at: number): number => (be ? b.writeUInt16BE(v, at) : b.writeUInt16LE(v, at))
+      const u32 = (v: number, at: number): number => (be ? b.writeUInt32BE(v, at) : b.writeUInt32LE(v, at))
+      u16(entries.length, 0)
+      entries.forEach(([tag, type, count, value], i) => {
+        const e = 2 + i * 12
+        u16(tag, e)
+        u16(type, e + 2)
+        u32(count, e + 4)
+        if (type === 3) u16(value, e + 8)
+        else u32(value, e + 8)
+      })
+      u32(next, 2 + entries.length * 12)
+      return b
+    }
+    const header = (be = false): Buffer => Buffer.from(be ? [0x4d, 0x4d, 0, 42, 0, 0, 0, 8] : [0x49, 0x49, 42, 0, 8, 0, 0, 0])
+    const ifdSize = (n: number): number => 2 + n * 12 + 4
+    const preview = async (name: string, bytes: Buffer): Promise<{ path: string; width?: number; height?: number }> => {
+      const path = join(raws, name)
+      writeFileSync(path, bytes)
+      return s.request('media', { path, raw: 'preview' })
+    }
+
+    // IFD0's JPEGInterchangeFormat (513/514), little- and big-endian.
+    const at = 8 + ifdSize(2)
+    let r = await preview('le.nef', Buffer.concat([header(), ifd([[513, 4, 1, at], [514, 4, 1, small.length]], 0), small]))
+    expect(r).toMatchObject({ width: 3, height: 2 })
+    expect(readFileSync(r.path).equals(small)).toBe(true)
+    r = await preview('be.pef', Buffer.concat([header(true), ifd([[513, 4, 1, at], [514, 4, 1, small.length]], 0, true), small]))
+    expect(r).toMatchObject({ width: 3, height: 2 })
+
+    // The largest wins: a SubIFD's (330) bigger preview over IFD0's.
+    const sub = 8 + ifdSize(3)
+    const subData = sub + ifdSize(2)
+    r = await preview(
+      'sub.dng',
+      Buffer.concat([
+        header(),
+        ifd([[513, 4, 1, subData + big.length], [514, 4, 1, small.length], [330, 4, 1, sub]], 0),
+        ifd([[513, 4, 1, subData], [514, 4, 1, big.length]], 0),
+        big,
+        small,
+      ]),
+    )
+    expect(r).toMatchObject({ width: 6, height: 4 })
+
+    // IFD0's orientation (274) turns a preview that has none of its own.
+    const at3 = 8 + ifdSize(3)
+    r = await preview('turned.cr2', Buffer.concat([header(), ifd([[274, 3, 1, 6], [513, 4, 1, at3], [514, 4, 1, big.length]], 0), big]))
+    expect(r).toMatchObject({ width: 4, height: 6 })
+
+    // JPEG-compressed strips of raw sensor data (CFA) are not a preview, however large; a loop of IFDs ends.
+    const at6 = 8 + ifdSize(6)
+    r = await preview(
+      'cfa.arw',
+      Buffer.concat([
+        header(),
+        ifd([[259, 3, 1, 7], [262, 3, 1, 32803], [273, 4, 1, at6], [279, 4, 1, big.length], [513, 4, 1, at6 + big.length], [514, 4, 1, small.length]], 8),
+        big,
+        small,
+      ]),
+    )
+    expect(r).toMatchObject({ width: 3, height: 2 })
+    const at5 = 8 + ifdSize(5)
+    // No preview left (and Windows cannot decode these): an error, not a hang.
+    await expect(
+      preview('loop.orf', Buffer.concat([header(), ifd([[259, 3, 1, 7], [262, 3, 1, 32803], [273, 4, 1, at5], [279, 4, 1, big.length], [330, 4, 1, 8]], 8), big])),
+    ).rejects.toThrow()
+
+    // Offsets past the end are refused, not read.
+    await expect(preview('cut.nef', Buffer.concat([header(), ifd([[513, 4, 1, 4000], [514, 4, 1, small.length]], 0), small]))).rejects.toThrow()
+
+    // Fujifilm RAF: a big-endian offset at 84 and length at 88.
+    const raf = Buffer.alloc(100)
+    raf.write('FUJIFILMCCD-RAW 0201', 0, 'latin1')
+    raf.writeUInt32BE(100, 84)
+    raf.writeUInt32BE(big.length, 88)
+    r = await preview('x.raf', Buffer.concat([raf, big]))
+    expect(r).toMatchObject({ width: 6, height: 4 })
+
+    // Canon CR3: ftyp, then a uuid box holding 8 more bytes and the PRVW box (a few fields, then the JPEG).
+    const box = (type: string, body: Buffer): Buffer => {
+      const b = Buffer.alloc(8)
+      b.writeUInt32BE(8 + body.length, 0)
+      b.write(type, 4, 'latin1')
+      return Buffer.concat([b, body])
+    }
+    const ftyp = box('ftyp', Buffer.from('crx \0\0\0\x01crx isom', 'latin1'))
+    const prvw = box('PRVW', Buffer.concat([Buffer.alloc(16), big]))
+    r = await preview('x.cr3', Buffer.concat([ftyp, box('uuid', Buffer.concat([Buffer.alloc(16, 0xea), Buffer.alloc(8), prvw]))]))
+    expect(r).toMatchObject({ width: 6, height: 4 })
+
+    // Canon CRW (CIFF): the heap holds the JPEG (tag 0x2007); its table's offset is in its last 4 bytes.
+    const crwHeader = Buffer.alloc(26)
+    crwHeader.write('II', 0, 'latin1')
+    crwHeader.writeUInt32LE(26, 2)
+    crwHeader.write('HEAPCCDR', 6, 'latin1')
+    const table = Buffer.alloc(2 + 10 + 4)
+    table.writeUInt16LE(1, 0)
+    table.writeUInt16LE(0x2007, 2)
+    table.writeUInt32LE(small.length, 4)
+    table.writeUInt32LE(0, 8)
+    table.writeUInt32LE(small.length, 12)
+    r = await preview('x.crw', Buffer.concat([crwHeader, small, table]))
+    expect(r).toMatchObject({ width: 3, height: 2 })
+  }, 60000)
+
   // Ctrl+C / Ctrl+X / Ctrl+V: Set-PcClipboard puts a file drop list on the Windows clipboard, the
   // clipboard op reads it back (with Explorer's cut flag) and empties it. Uses the real clipboard.
   it('puts files on the Windows clipboard and reads them back', async () => {

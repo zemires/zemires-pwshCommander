@@ -159,8 +159,10 @@ public static class Engine
         {
             var path = Str(m, "path");
             var decode = Bool(m, "decode");
+            // Camera raws (#166): "preview", their embedded JPEG.
+            var raw = m.TryGetProperty("raw", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
             return Background(() => _lister!.StoreLocal(path) ?? path)
-                .ContinueWith(t => Boxed((_media ??= new Media()).Get((string)t.Result!, decode)), TaskScheduler.Default)
+                .ContinueWith(t => Boxed((_media ??= new Media()).Get((string)t.Result!, decode, raw)), TaskScheduler.Default)
                 .Unwrap();
         },
         // Thumbnails for the gallery view (#163): PNG files from the shell's thumbnail cache, on threads of their own.

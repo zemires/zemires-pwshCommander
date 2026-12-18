@@ -33,7 +33,7 @@ internal sealed class Media
     }
 
     /// <summary>A local file with the content of path (decoded to PNG when decode is set).</summary>
-    public Task<object> Get(string path, bool decode)
+    public Task<object> Get(string path, bool decode, string? raw = null)
     {
         var tcs = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
         _work.Add(() =>
@@ -41,6 +41,14 @@ internal sealed class Media
             try
             {
                 var file = Local(path);
+                if (raw == "preview")
+                {
+                    // A camera raw (#166): its embedded JPEG; a file without one this reader knows (X3F) goes to
+                    // Windows' raw codec when there is one.
+                    var p = Preview(file);
+                    tcs.SetResult(p is null ? new { path = Decode(file) } : new { path = p.Value.Path, width = p.Value.Width, height = p.Value.Height });
+                    return;
+                }
                 tcs.SetResult(new { path = decode ? Decode(file) : file });
             }
             catch (Exception ex) { tcs.SetException(ex); }
@@ -104,6 +112,47 @@ internal sealed class Media
         return png;
     }
 
+    /// <summary>
+    /// A raw file's largest embedded JPEG (RawPreview), copied to %TEMP%\pwshCommander\decoded (cached by path, size
+    /// and time); null when it has none. Chromium applies a JPEG's own EXIF orientation, so only a preview without
+    /// one, in a raw whose IFD0 says it is turned, is decoded and turned here (and written as JPEG again).
+    /// </summary>
+    private static (string Path, int Width, int Height)? Preview(string file)
+    {
+        var info = new FileInfo(file);
+        var jpg = Path.Combine(TempRoot, "decoded", Hash($"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}") + "-preview.jpg");
+        if (File.Exists(jpg))
+        {
+            using var h = File.OpenHandle(jpg);
+            var src = new RawPreview.Source(h);
+            if (Jpeg.Read(src, 0, src.Length) is { } j) return (jpg, j.Width, j.Height);
+        }
+        var found = RawPreview.Find(file);
+        if (found is null) return null;
+        Directory.CreateDirectory(Path.GetDirectoryName(jpg)!);
+        var part = jpg + ".part";
+        var turn = found.Orientation > 1 && found.Orientation <= 8 && !found.OwnOrientation;
+        using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            s.Position = found.Offset;
+            var bytes = new byte[found.Length];
+            s.ReadExactly(bytes);
+            if (turn)
+            {
+                using var ms = new MemoryStream(bytes);
+                var frame = BitmapDecoder.Create(ms, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+                var encoder = new JpegBitmapEncoder { QualityLevel = 92 };
+                encoder.Frames.Add(BitmapFrame.Create(Orient(frame, found.Orientation)));
+                using var o = File.Create(part);
+                encoder.Save(o);
+            }
+            else File.WriteAllBytes(part, bytes);
+        }
+        File.Move(part, jpg, overwrite: true);
+        var swap = turn && found.Orientation >= 5;
+        return (jpg, swap ? found.Height : found.Width, swap ? found.Width : found.Height);
+    }
+
     /// <summary>WIC has no decoder for the file's format (WINCODEC_ERR_COMPONENTNOTFOUND, or WPF's own refusal).</summary>
     private static bool NoCodec(Exception ex) =>
         ex is NotSupportedException
@@ -123,6 +172,8 @@ internal sealed class Media
             "heic" or "heif" or "hif" => "HEIF Image Extensions",
             "avif" => "AV1 Video Extension",
             "webp" => "Webp Image Extensions",
+            "raf" or "dng" or "nef" or "nrw" or "cr2" or "cr3" or "crw" or "arw" or "srf" or "sr2" or "orf" or "rw2" or "pef"
+                or "srw" or "3fr" or "iiq" or "erf" or "mos" or "mef" or "x3f" => "Raw Image Extension",
             _ => null,
         };
         return extension is null
@@ -145,6 +196,12 @@ internal sealed class Media
             }
         }
         catch (NotSupportedException) { }
+        return Orient(frame, orientation);
+    }
+
+    /// <summary>A bitmap turned and/or mirrored as an EXIF orientation (1–8) says.</summary>
+    private static BitmapSource Orient(BitmapSource frame, int orientation)
+    {
         Transform? t = orientation switch
         {
             2 => new ScaleTransform(-1, 1),

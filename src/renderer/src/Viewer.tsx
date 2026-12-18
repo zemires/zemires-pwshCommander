@@ -12,6 +12,7 @@ import { docKind, RENDER_MAX } from './lib/docView'
 import type { ReadBytes } from './lib/fontInfo'
 import { CsvTable, FontPreview, MarkdownDoc, useCsv } from './DocView'
 import { useCtrlWheel, ZoomControl } from './Zoom'
+import { mediaType } from '@shared/media'
 import { stepZoom, zoomKey } from './lib/zoom'
 
 type Highlighted = import('./lib/highlight').Highlighted
@@ -160,7 +161,8 @@ function MediaView({
             onLoad={(e) => {
               const { naturalWidth: w, naturalHeight: h } = e.currentTarget
               setNatural({ w, h })
-              setInfo(`${w} × ${h}`)
+              // A camera raw shows its embedded preview (#166), not the sensor's full size.
+              setInfo(`${mediaType(title)?.raw ? 'Preview ' : ''}${w} × ${h}`)
             }}
             onError={fail}
           />

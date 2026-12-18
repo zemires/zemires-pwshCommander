@@ -14,6 +14,11 @@ export interface ViewerLoad {
   media: { kind: MediaKind; url: string; size: number } | null
 }
 
+/** The `media` op's arguments for a media type: a raw's preview (#166), a decode, or the file as it is. */
+export function mediaArgs(path: string, type: { decode?: boolean; raw?: boolean }): BridgeOps['media']['args'] {
+  return type.raw ? { path, raw: 'preview' } : { path, decode: type.decode }
+}
+
 /**
  * The content of `path` (of `provider`) as it is now: the text's head, or media from a pcmedia: URL with a new
  * version, so Chromium loads it again (it keeps images by URL). Plain files load straight from disk; zip entries
@@ -25,7 +30,7 @@ export async function loadViewer(request: ViewerRequest, path: string, provider:
   const m = viewerMedia(path, provider, content)
   if (!m) return { head: await request('read', { path, max: VIEWER_READ_MAX }), media: null }
   const [file, now] = await Promise.all([
-    m.direct ? path : request('media', { path, decode: m.type.decode }).then((r) => r.path),
+    m.direct ? path : request('media', mediaArgs(path, m.type)).then((r) => r.path),
     request('read', { path, max: 0 }).then(
       (h) => h.size,
       () => null,

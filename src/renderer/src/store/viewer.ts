@@ -1,6 +1,6 @@
 import { viewerMedia } from '@shared/media'
 import type { GalleryContent, ViewerContent } from '@shared/ipc'
-import { loadViewer, type ViewerRequest, type ViewMode } from '@shared/viewer'
+import { loadViewer, mediaArgs, type ViewerRequest, type ViewMode } from '@shared/viewer'
 import { joinPath, sortEntries, UP } from '../lib/entries'
 import { hasBytes } from '../lib/hex'
 import type { ViewerDialog } from './types'
@@ -70,9 +70,47 @@ export function viewPath(this: Store, path: string, provider: string, size: numb
     )
     return
   }
-  const kind = viewerMedia(path, provider, content)?.type.kind
+  const type = viewerMedia(path, provider, content)?.type
+  const kind = type?.kind
   this.openDialog({ kind: 'viewer', title: path, head: null, error: null, find, provider, content, ...(kind ? { media: { kind, url: null, size } } : {}) })
   this.showViewerLoad(load, find)
+  // Flipping through a card of raws: the next one's preview is extracted meanwhile, so PgDn shows a cached file.
+  if (type?.raw) void load.then(() => this.prefetchRaw(), () => undefined)
+}
+
+/**
+ * The next file after the viewed one, in the last step's direction (the panel's or the list popup's order):
+ * when it is a camera raw, its preview is extracted in the background (#166). At most one at a time; none once
+ * the viewer has closed.
+ */
+export function prefetchRaw(this: Store): void {
+  if (this.rawPrefetch || this.state.dialog?.kind !== 'viewer') return
+  const next = this.nextViewable(this.viewDirection)
+  if (!next) return
+  const m = viewerMedia(next.path, next.provider, next.content)
+  if (!m?.type.raw) return
+  this.rawPrefetch = next.path
+  viewerRequest('media', mediaArgs(next.path, m.type))
+    .catch(() => undefined)
+    .finally(() => (this.rawPrefetch = null))
+}
+
+/** The file PgUp/PgDn would view next, without moving there. */
+export function nextViewable(this: Store, delta: 1 | -1): { path: string; provider: string; content: boolean } | null {
+  const l = this.state.list
+  if (l) {
+    for (let i = l.cursor + delta; i >= 0 && i < l.items.length; i += delta) {
+      const it = l.items[i]
+      if (!it.d && it.p) return { path: it.p, provider: l.provider, content: false }
+    }
+    return null
+  }
+  const p = this.panel()
+  for (let i = p.cursor + delta; i >= 0 && i < p.entries.length; i += delta) {
+    const e = p.entries[i]
+    if (e !== UP && !e.d) return { path: joinPath(p.path, e.n), provider: p.provider, content: p.content }
+  }
+  return null
 }
 
 /**
@@ -120,6 +158,7 @@ export function detachViewer(this: Store, find: string, mode: ViewMode = 'text')
 
 /** PgUp/PgDn in the viewer: the previous/next file of the panel (folders are skipped). */
 export function viewStep(this: Store, delta: 1 | -1): void {
+  this.viewDirection = delta
   // Viewing from the list popup: its previous/next file.
   const l = this.state.list
   if (l) {

@@ -332,7 +332,11 @@ export interface BridgeOps {
    * A plain file for the media viewer: the path itself, an entry of a zip extracted to %TEMP%, and with
    * decode an image Chromium cannot show (HEIC, TIFF…) converted to PNG by Windows' codecs.
    */
-  media: { args: { path: string; decode?: boolean }; reply: { path: string } }
+  /**
+   * A local file for the media viewer. `raw: 'preview'` (#166): a camera raw's embedded JPEG (its size in the
+   * reply), or Windows' decode when it has none.
+   */
+  media: { args: { path: string; decode?: boolean; raw?: 'preview' }; reply: { path: string; width?: number; height?: number } }
   /**
    * Gallery thumbnails (#163, Thumbs.cs): one PNG file per item (null = none), at most 64 items. kind file: the
    * item's shell thumbnail (images, video frames…), else its icon; ext: the icon of files named like path (nothing is
