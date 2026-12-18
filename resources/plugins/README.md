@@ -20,6 +20,10 @@ in the item menu, "Pull image…" and "Prune…" in the palette.
 `Proc:\All`) with CPU, memory, user and path, and kill (F8), kill tree (Shift+F8), priority, open file location and properties. Its data
 comes from the bridge's `Get-PcProcess` (plugin API 1.3).
 
+`DirSync` is script only and lives here as source: "Compare and synchronize folders…" (Shift+F2), a result list
+where each item's direction is chosen, and a sync in the foreground or as a job. It is built on the bridge's
+`Compare-PcFolder`, `Sync-PcFolder` and `Show-PcList -Id` (plugin API 1.5).
+
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
 checks this folder and the samples.

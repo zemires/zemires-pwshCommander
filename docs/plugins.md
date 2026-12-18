@@ -304,7 +304,7 @@ them:
 
 | Command | What it does |
 | --- | --- |
-| `Show-PcList [-InputObject] <items> [-Title <string>] [-Actions <hashtable[]>]` | Shows files, folders, zip entries or other items in the list popup, where the panel keys work on them. Also from the pipeline. `-Actions`: keys for that list only (see List actions below). |
+| `Show-PcList [-InputObject] <items> [-Title <string>] [-Actions <hashtable[]>] [-Id <string>]` | Shows files, folders, zip entries or other items in the list popup, where the panel keys work on them. Also from the pipeline. `-Actions`: keys for that list only; `-Id` (API 1.5): shows them in place of the open list of that id (see List actions below). |
 | `Select-PcItem [-InputObject] <items or names> [-Other] [-Add]` | Sets the active (or `-Other`) panel's selection: `gci \| ? Length -gt 100MB \| Select-PcItem`. |
 | `Find-PcItem [-Path] [-Name] [-Exclude] [-Regex] [-Depth] [-Text] [-CaseSensitive] [-WholeWord] [-TextRegex] [-NotContaining] [-SearchArchive] [-File] [-Directory]` | Searches like Alt+F7, results as FileInfo/DirectoryInfo. |
 | `Copy-PcItem`, `Move-PcItem` `[-LiteralPath] <string[]> [-Destination] <string> [-Force]` | Copy and move files with the app's overwrite questions. Without `-Force`, an existing target is asked about in the app. |
@@ -317,7 +317,10 @@ them:
 | `Unregister-PcDescriber [-Name] <string>`, `Get-PcDescriber [[-Name] <wildcard>]`, `Get-PcDescriber -Path <path>` | Drops a describer; lists them, or tells which one a file gets and why. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
-| `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]` | Runs an operation as a background job in the jobs dropdown. |
+| `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]`, `Start-PcJob Sync -InputObject <items> [-Delete] [-Force]` | Runs an operation as a background job in the jobs dropdown. `Sync` (API 1.5) runs `Sync-PcFolder` on `Compare-PcFolder`'s items. |
+| `Get-PcFileHash [-Path] <wildcards> \| -LiteralPath <string[]> [[-Algorithm] SHA256\|SHA1\|SHA384\|SHA512\|MD5]` | The hash of files on disk, streamed and stoppable, shaped like `Get-FileHash` (API 1.5). |
+| `Compare-PcFolder [-Left] <folder> [-Right] <folder> [-Name <masks>] [-Exclude <masks>] [-Depth <int>] [-Content] [-Tolerance <seconds>] [-IgnoreHourShift] [-Mode TwoWay\|ToRight\|ToLeft] [-Mirror] [-IncludeEqual]` | Compares two folders; an item per difference with the action a sync would take (API 1.5): see Folders below. |
+| `Sync-PcFolder [-InputObject] <items> [-Delete] [-Force]` | Carries out `Compare-PcFolder`'s items: copies, and with `-Delete` deletions to the Recycle Bin (API 1.5). |
 | `Remove-ItemToRecycleBin [-LiteralPath] <string[]>` | Deletes to the Recycle Bin. |
 | `Invoke-PcAdmin { … }`, `Stop-PcAdmin` | Runs a script block in the elevated helper (one UAC prompt per session), and ends it. |
 | `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
@@ -341,6 +344,44 @@ them:
   `-ChildOf <id>` the children of that process.
 - `Path` and `User` stay empty where Windows refuses to tell (other users' and protected processes, when not
   elevated).
+
+#### Folders: `Compare-PcFolder`, `Sync-PcFolder`, `Get-PcFileHash` (API 1.5)
+
+```powershell
+Compare-PcFolder C:\src D:\backup\src -Mode ToRight -Mirror | Sync-PcFolder -Delete    # make the backup equal
+Compare-PcFolder .\a .\b -Content -Name *.cs -Exclude bin, obj | Format-Table Path, Status, Action
+Get-PcFileHash *.iso -Algorithm SHA1
+```
+
+`Compare-PcFolder` enumerates both folders (junctions and folder links are not followed) and writes a
+`PwshCommander.Bridge.CompareItem` per difference (with `-IncludeEqual` also per equal file):
+
+| Property | Value |
+| --- | --- |
+| `Path` | The path below both folders (`sub\file.txt`). |
+| `Status` | `LeftOnly`, `RightOnly`, `LeftNewer`, `RightNewer`, `Differs` (same time, other size or content; or a file against a folder), `Equal`, `Error` (unreadable; see `Note`). |
+| `Action` | What `Sync-PcFolder` does: `ToRight`, `ToLeft`, `Skip`, `DeleteLeft`, `DeleteRight`, `None` (equal). Settable; `CanDo(<action>)` tells whether it fits the item. |
+| `SuggestedAction` | The action the compare chose by `-Mode`. |
+| `IsFolder` | A folder on one side only (copied or deleted whole), or a file on one side and a folder on the other. |
+| `LeftPath`, `RightPath`, `LeftExists`, `RightExists`, `LeftLength`, `RightLength`, `LeftTime`, `RightTime`, `Note` | Both sides as the compare found them. |
+
+- **Times** count as equal within `-Tolerance` seconds (default 2: FAT, exFAT and many shares); `-IgnoreHourShift`
+  also takes times exactly an hour apart as equal (daylight saving on FAT drives). `-Content` compares the bytes of
+  files of equal size (stopping at the first difference): equal bytes are `Equal` whatever the dates say.
+- **Masks:** `-Name` picks files (a mask without wildcards matches inside names, as in Find files), `-Exclude`
+  leaves out files and folders. With masks, a folder on one side only is listed file by file; without, it is one
+  item. `-Depth 0` compares the two folders' files only.
+- **Suggested actions:** `TwoWay` copies the side that is alone or newer and skips `Differs` (the user decides).
+  `ToRight` copies what is alone, newer or different on the left and skips the rest; with `-Mirror` it also
+  overwrites newer files on the right and marks files only on the right `DeleteRight`. `ToLeft` the other way.
+- **`Sync-PcFolder`** takes the items (pipeline or `-InputObject`, also as plain objects with those properties). It
+  first checks that each source (and each item to delete) is still as the compare found it, by size and time, and
+  skips changed ones with a warning. A target that existed at the compare and did not change is overwritten
+  without asking, since the action chose it; any other existing target is asked about in the app (`-Force`:
+  never). Deletions run only with `-Delete`, to the Recycle Bin. Progress follows the bytes, Ctrl+C stops it (a
+  partly copied file is removed), and it writes a summary (`Copied`, `ToCopy`, `Deleted`, `ToDelete`, `Changed`).
+- **`Get-PcFileHash`** gives `Algorithm`, `Hash` (upper-case hex), `Path` and `Length`, with progress on files over
+  64 MB; folders are an error.
 
 ### Drives: `Register-PcDrive`
 
@@ -480,6 +521,9 @@ Each action is a hashtable:
 - The footer shows them first. The list's menu (right click, Shift+F10) shows them, then "Windows menu…" for files;
   Shift+right click is still the Windows menu.
 - A bad action is an error and no list shows.
+- **Updating the list (API 1.5):** give it an `-Id`. Showing a list with the id of the one that is open replaces its
+  items in place: the cursor stays on the item of the same path (else at the same row) and selected items stay
+  selected. An action that changes items calls the same function again, as DirSync's keys do.
 
 ### Terminal tabs: `New-PcSession`
 
@@ -797,6 +841,31 @@ menu work there the same.
   `Show-ProcessFile`, `Show-ProcessKillDialog`, `Show-ProcessPriorityDialog`. A hotlist entry `Processes` opens the
   drive.
 
+#### Shipped: DirSync
+
+`resources/plugins/DirSync` is a script-only plugin (ApiVersion 1.5) on `Compare-PcFolder` and `Sync-PcFolder`:
+directory compare and synchronize, as in Total Commander.
+
+- **Compare:** "Compare and synchronize folders…" (palette; Shift+F2 in file-system panels) asks for the left
+  and right folder (the active and the other panel's), the mode (both ways, left to right, right to left), mirror,
+  subfolders, files (`*.cs;*.txt | bin;obj`, as in Find files), content and the time tolerance, and types
+  `Compare-DirSync <left> <right> …`. The dialog remembers the last options in the session.
+- **The result list** shows each difference with its action (`→`, `←`, `skip`, `× left`, `× right`), status, path,
+  and both sizes and dates. Keys: Ctrl+Right / Ctrl+Left copy to that side, Ctrl+K skip, Ctrl+Del marks an item that
+  exists on one side only for deletion, Ctrl+Z the suggested action, Ctrl+E shows or hides equal files, Ctrl+R
+  compares again, F9 synchronizes. They act on the selection or the item under the cursor, typed as
+  `Set-DirSyncAction ToRight $selPaths` and so on; the list updates in place (`Show-PcList -Id`). F3, Enter and
+  Ctrl+Enter work on the item's left file (its right one when it has no left).
+- **Synchronize (F9):** a dialog shows what will happen; "Also delete the N marked items" is off by default, so
+  nothing is deleted without checking it, and deletions go to the Recycle Bin. OK types `Sync-DirSync [-Delete]`
+  (`Sync-PcFolder`), which compares again afterwards and shows what is left; Shift+Enter types
+  `Sync-DirSync -AsJob` (`Start-PcJob Sync`), whose progress shows in the jobs dropdown.
+- Two-way sync has no stored baseline: a file changed on both sides is "newer" on one of them; the same time with
+  another size is `Differs` and skipped until an action is chosen.
+- The compare's result is `$DirSync` in the session (`Items`, `Options`). The functions work in the terminal:
+  `Show-DirCompareDialog`, `Compare-DirSync`, `Update-DirSync`, `Show-DirSyncList`, `Set-DirSyncAction`,
+  `Switch-DirSyncEqual`, `Show-DirSyncDialog`, `Sync-DirSync`.
+
 ### Checking a plugin: `Test-PcPlugin`
 
 ```powershell
@@ -995,7 +1064,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.
