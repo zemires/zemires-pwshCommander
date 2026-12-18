@@ -7,6 +7,7 @@ import { defaultBaseKeymap, type Keymap, keymapFor } from '../lib/keys'
 import { contextKey, type KeyContext, keyContextOf } from '../lib/scope'
 import type { FindOptions } from '../lib/ps'
 import * as ps from '../lib/ps'
+import type { ExplainRunState } from './explain'
 import { type Dialog, emptyPanel, newSessionInfo, other, type FormAsk, type OverwriteAsk, type Panel, type Side, type State } from './types'
 
 /**
@@ -358,6 +359,12 @@ export class StoreCore {
   rawPrefetch: string | null = null
   /** The explain dialog's current set of describe requests: replies of an older one are dropped. */
   explainToken = 0
+  /** The explanations of the open explain dialog (store/explain.ts). */
+  explainRun: ExplainRunState | null = null
+  /** Explain sends nothing to the model for the rest of the session (F, "Facts only"). */
+  explainFactsOnly = false
+  /** The explain dialog's consent bar is waiting for this answer. */
+  explainConsentAnswer: ((ok: boolean | null) => void) | null = null
 
   /** Options of the last search in this session; the dialog opens with them (and the panel's folder). */
   lastFind: FindOptions = {

@@ -10,10 +10,12 @@ import {
   type AgentEvent,
   type AgentProvider,
   type Capabilities,
+  type ExplainResult,
   type ToolCall,
   type ToolSpec,
 } from '@shared/agent'
 import { AgentChat } from './loop'
+import { explainSystemPrompt, runExplain } from './explain'
 import { buildSystemPrompt, withContext } from './systemPrompt'
 import { createProvider } from './providers'
 import type { Fetch } from './providers/types'
@@ -25,8 +27,8 @@ export interface AgentServiceOptions {
   /** A provider's key, or undefined when none is stored (secrets.json, kept by Rust). */
   secrets: { get(id: string): MaybePromise<string | undefined> }
   config(): MaybePromise<AgentConfig>
-  /** The shipped instructions and the user's agent.md, as text. */
-  instructions(): MaybePromise<{ instructions: string; overlay: string }>
+  /** The shipped instructions, the user's agent.md and the explain viewer's explain.md, as text. */
+  instructions(): MaybePromise<{ instructions: string; overlay: string; explain?: string }>
   emit(e: AgentEvent): void
   fetchImpl?: Fetch
   /** The tools the renderer runs. */
@@ -96,6 +98,24 @@ export class AgentService {
       maxSteps: cfg.maxSteps,
       runTool: (call, signal) => this.waitForTool(call, signal),
     })
+  }
+
+  /**
+   * One explanation for the explain viewer (#174): the provider and model in use, no tools, apart from the chat.
+   * `text` gets the deltas. Rejects when no provider is set up, for GitHub Copilot (its runtime keeps one session,
+   * the chat's), on errors and on abort.
+   */
+  async explain(prompt: string, text: (delta: string) => void, signal: AbortSignal): Promise<ExplainResult> {
+    const cfg = await this.o.config()
+    const p = cfg.providers.find((x) => x.id === cfg.provider)
+    if (!p || !cfg.model) throw new Error('No agent provider: set one up in Settings → Agent')
+    if (ownsLoop(p.kind)) throw new Error(`Explain does not work with ${p.name} yet: choose another provider in Settings → Agent`)
+    const key = await this.key(p)
+    if (!key && PROVIDER_DEFAULTS[p.kind].needsKey) throw new Error(`No API key stored for ${p.name}: add it in Settings → Agent`)
+    const provider = createProvider(p, key, this.o.fetchImpl)
+    const { explain = '', overlay } = await this.o.instructions()
+    const r = await runExplain(provider, { model: cfg.model, system: explainSystemPrompt(explain, overlay), prompt, temperature: cfg.temperature }, text, signal)
+    return { ...r, provider: p.name, kind: p.kind, model: cfg.model }
   }
 
   /** Resolves when the renderer sends the call's result (the loop has already emitted {t:'tool'}). */

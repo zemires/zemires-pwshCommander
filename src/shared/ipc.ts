@@ -3,7 +3,7 @@ import type { Config, SyntaxTheme } from './config'
 import type { MediaKind } from './media'
 import type { ViewMode } from './viewer'
 import type { UpdateState } from './update'
-import type { AgentEvent, Capabilities, CopilotCode, CopilotRuntime, CopilotStatus } from './agent'
+import type { AgentEvent, Capabilities, CopilotCode, CopilotRuntime, CopilotStatus, ExplainResult } from './agent'
 import type { DeviceJoin, LicenceInfo } from './licence'
 import type { NativeDrag } from './drop'
 
@@ -265,6 +265,15 @@ export interface PcApi {
   agentScriptSave(name: string, description: string, script: string): Promise<string>
   /** A library script: its full path, whether it exists and its text. */
   agentScriptInfo(name: string): Promise<{ path: string; exists: boolean; text: string | null }>
+  /**
+   * Explain viewer (#174): one explanation from the provider in use, apart from the chat; `text` gets the deltas.
+   * Rejects when no provider is usable, on errors and when `signal` aborts.
+   */
+  agentExplain(prompt: string, text: (delta: string) => void, signal: AbortSignal): Promise<ExplainResult>
+  /** The explain viewer's cache (src-tauri/src/agent/explain_cache.rs), by a SHA-256 key in hex. */
+  explainCacheGet(key: string): Promise<unknown>
+  explainCachePut(key: string, value: unknown): Promise<void>
+  explainCacheClear(): Promise<void>
   /** Opens the script folder (created when missing) / scripts.md. */
   openAgentScripts(): Promise<void>
   openAgentScriptIndex(): Promise<void>

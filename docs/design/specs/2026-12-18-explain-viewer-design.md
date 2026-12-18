@@ -389,6 +389,15 @@ content becomes `string | ContentPart[]` (`{type:'text'} | {type:'image', mime, 
    instructions files; parts and the combine call.
 6. **Several files and folders**, the combining summary; **vision** (`ContentPart`, provider mapping).
 
+PR 2 as built: Copilot is refused for now (its runtime keeps one session, which is the chat's; PR 3 revisits it);
+an excluded or sensitive file is not sent at all (no model call, the note says why); the secret patterns are checked
+in the page over the excerpt (it has the text before anything is sent), not by the bridge; the cache key covers the
+whole prompt instead of the instructions' text and `maxBytes`; the consent question is a bar inside the explain
+dialog (only one dialog shows at a time); detach shows the Markdown in a viewer window as a `.explain.md` document
+(no `ViewerContent.explain` yet); Save works only for targets on disk (no save dialog yet); the describers'
+requests are short built-in hints per describer until PR 4's instruction files. Config: `explainMaxBytes`,
+`explainExclude`, `explainConsent` (the others come with their PRs).
+
 PR 1 uses #167's EXIF (merged). In PR 1 the SHA-256 is computed for files up to 256 MB, always (not "on request"
 for larger ones), and the `folder` describer's well-known files are left to PR 6. CLAUDE.md gets an "Explain"
 section with PR 1 and is updated with each PR.

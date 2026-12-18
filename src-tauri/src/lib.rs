@@ -44,6 +44,7 @@ pub fn run() {
         .manage(agent::secrets::Secrets::new(files::Files::from_env().dir))
         .manage(agent::http::AgentHttp::default())
         .manage(agent::copilot::Copilot::from_env())
+        .manage(agent::explain_cache::ExplainCache::from_env())
         // Used from Rust commands only (shell.rs): the page has no permissions for them.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -143,6 +144,9 @@ pub fn run() {
             agent::agent_scripts_index,
             agent::agent_script_save,
             agent::agent_script_info,
+            agent::explain_cache::explain_cache_get,
+            agent::explain_cache::explain_cache_put,
+            agent::explain_cache::explain_cache_clear,
             agent::open_agent_scripts,
             agent::open_agent_script_index,
             agent::http::agent_http,

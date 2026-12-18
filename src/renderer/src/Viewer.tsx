@@ -19,7 +19,7 @@ import { stepZoom, zoomKey } from './lib/zoom'
 type Highlighted = import('./lib/highlight').Highlighted
 
 /** Opens the view in a window of its own: a box with an arrow out of it. */
-function DetachButton({ onClick }: { onClick: () => void }): React.JSX.Element {
+export function DetachButton({ onClick }: { onClick: () => void }): React.JSX.Element {
   return (
     <button type="button" className="viewer-find-btn viewer-detach" title="Open in its own window (Alt+F3)" aria-label="Open in its own window" onClick={onClick}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

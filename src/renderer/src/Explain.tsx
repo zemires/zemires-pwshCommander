@@ -1,14 +1,55 @@
-// The explain viewer (#174): what the selected files are. The facts the bridge's `describe` op gathered, per target;
-// the agent's explanation follows them (docs/design/specs/2026-12-18-explain-viewer-design.md).
-import { useEffect, useRef } from 'react'
+// The explain viewer (#174): what the selected files are. The facts the bridge's `describe` op gathered, per target,
+// then the agent's explanation, streamed (docs/design/specs/2026-12-18-explain-viewer-design.md).
+import { useEffect, useRef, useState } from 'react'
 import type { Dialog } from './store'
 import { Markdown } from './AgentMarkdown'
-import { ReloadButton } from './Viewer'
-import { explainRows, explainSummary, itemName, type ExplainItem } from './lib/explain'
+import { ProviderMark } from './AgentPane'
+import { DetachButton, ReloadButton } from './Viewer'
+import { answerStatus, explainRows, explainSummary, itemName, type ExplainAnswer, type ExplainItem } from './lib/explain'
 
 type ExplainDialog = Extract<Dialog, { kind: 'explain' }>
 
-/** One target: its summary line, the facts table by section, and the describer's Markdown. */
+/** What the dialog's keys and buttons do (store/explain.ts). */
+export interface ExplainActions {
+  close: () => void
+  /** F5: describe again and ask the model again (not the cache). */
+  reload: () => void
+  step: (delta: 1 | -1) => void
+  stop: () => void
+  busy: () => boolean
+  copy: () => void
+  save: () => void
+  detach: () => void
+  factsOnly: () => void
+  consent: (ok: boolean) => void
+}
+
+/** The agent's part of one target: the streamed explanation, why there is none, and the status line. */
+function Answer({ a }: { a: ExplainAnswer }): React.JSX.Element {
+  // A cached answer's age, as of when it was shown.
+  const [now] = useState(Date.now)
+  const status = answerStatus(a, now)
+  return (
+    <div className="explain-answer">
+      {a.state === 'running' && !a.text && <p className="explain-summary is-muted">Explaining…</p>}
+      {a.text && (
+        <div className="explain-md viewer-md agent-entry is-assistant">
+          <Markdown text={a.text} />
+        </div>
+      )}
+      {a.note && <p className={`explain-note${a.state === 'error' ? ' is-error' : ''}`}>{a.note}</p>}
+      {(status || a.state === 'running') && (
+        <p className="explain-status">
+          {a.state === 'running' && <span className="explain-dot" aria-label="Writing" />}
+          {a.kind && <ProviderMark kind={a.kind} />}
+          {status}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** One target: its summary line, the facts table by section, the describer's Markdown and the explanation. */
 function ExplainSection({ item, heading }: { item: ExplainItem; heading: boolean }): React.JSX.Element {
   const d = item.described
   const rows = d ? explainRows(d) : []
@@ -34,6 +75,7 @@ function ExplainSection({ item, heading }: { item: ExplainItem; heading: boolean
           )}
         </>
       )}
+      {item.answer && <Answer a={item.answer} />}
     </section>
   )
 }
@@ -68,50 +110,98 @@ function FactRow({ row, section }: { row: ReturnType<typeof explainRows>[number]
   )
 }
 
+/** A small text button of the bar. */
+function BarButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }): React.JSX.Element {
+  return (
+    <button type="button" tabIndex={-1} className="viewer-view" title={title} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
+      {label}
+    </button>
+  )
+}
+
+/** The text selected inside the dialog, if any (Ctrl+C copies that instead of the whole explanation). */
+const selectedText = (): string => window.getSelection()?.toString() ?? ''
+
 /**
- * The dialog's body. Keys: Esc closes, F5 describes again, PgUp/PgDn explain the previous/next item (one target
- * shown).
+ * The dialog's body. Keys: Esc stops a running explanation, else closes; F5 describes and asks again; PgUp/PgDn
+ * explain the previous/next item (one target shown); Ctrl+C (nothing selected) copies, Ctrl+S saves, Alt+F3 detaches;
+ * F toggles facts only; Alt+C / Alt+F answer the consent bar.
  */
-export function ExplainView({
-  d,
-  close,
-  reload,
-  step,
-}: {
-  d: ExplainDialog
-  close: () => void
-  reload: () => void
-  step: (delta: 1 | -1) => void
-}): React.JSX.Element {
+export function ExplainView({ d, actions: a }: { d: ExplainDialog; actions: ExplainActions }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => box.current?.focus(), [d.title])
   const done = d.items.filter((i) => i.described || i.error).length
+  const running = d.items.some((i) => i.answer?.state === 'running')
+  const answered = d.items.some((i) => i.answer?.text)
   const status =
     d.items.length === 1
-      ? (d.items[0].described ? `Facts · ${d.items[0].described.describer}` : '')
+      ? d.items[0].described
+        ? `Facts · ${d.items[0].described.describer}`
+        : ''
       : `${d.items.length} items${done < d.items.length ? ` · ${done} read` : ''}`
   return (
     <div
       className="viewer explain"
       onKeyDown={(e) => {
         const plain = !e.ctrlKey && !e.altKey && !e.metaKey
-        if (e.key === 'Escape') {
-          e.preventDefault()
-          close()
-        } else if (e.key === 'F5' && plain && !e.shiftKey) {
+        const key = e.key.toLowerCase()
+        const handled = (): void => {
           e.preventDefault()
           e.stopPropagation()
-          reload()
+        }
+        if (e.key === 'Escape') {
+          handled()
+          if (a.busy()) a.stop()
+          else a.close()
+        } else if (e.key === 'F5' && plain && !e.shiftKey) {
+          handled()
+          a.reload()
+        } else if (d.consent && e.altKey && !e.ctrlKey && (key === 'c' || key === 'f')) {
+          handled()
+          a.consent(key === 'c')
+        } else if (e.key === 'F3' && e.altKey && !e.ctrlKey) {
+          handled()
+          a.detach()
+        } else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 's') {
+          handled()
+          a.save()
+        } else if (e.ctrlKey && !e.altKey && !e.shiftKey && key === 'c' && !selectedText()) {
+          handled()
+          a.copy()
+        } else if (plain && !e.shiftKey && key === 'f') {
+          handled()
+          a.factsOnly()
         } else if (d.items.length === 1 && !e.altKey && !e.shiftKey && (e.key === 'PageDown' || e.key === 'PageUp')) {
-          e.preventDefault()
-          step(e.key === 'PageDown' ? 1 : -1)
+          handled()
+          a.step(e.key === 'PageDown' ? 1 : -1)
         }
       }}
     >
       <div className="viewer-bar">
         <p className="viewer-meta">{status}</p>
-        <ReloadButton onClick={reload} title="Describe again (F5)" />
+        {running && <BarButton label="Stop" title="Stop the explanation (Esc)" onClick={a.stop} />}
+        <BarButton label="Copy" title="Copy facts and explanation as Markdown (Ctrl+C)" onClick={a.copy} />
+        <BarButton
+          label={d.saveAsk ? `Replace ${itemName(d.saveAsk)}?` : 'Save'}
+          title={d.saveAsk ? `${d.saveAsk} exists: Save again replaces it (Ctrl+S)` : 'Save as <name>.explain.md next to the file (Ctrl+S)'}
+          onClick={a.save}
+        />
+        {answered && !running && <DetachButton onClick={a.detach} />}
+        <ReloadButton onClick={a.reload} title="Describe and explain again (F5)" />
       </div>
+      {d.consent && (
+        <div className="explain-consent" role="alertdialog" aria-label="Send to the agent?">
+          <p>
+            Explain sends the file's facts and up to {d.consent.kb} KB of its content to <strong>{d.consent.name}</strong>. Continue?
+          </p>
+          <button type="button" className="btn" onClick={() => a.consent(true)}>
+            <u>C</u>ontinue
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => a.consent(false)}>
+            <u>F</u>acts only
+          </button>
+        </div>
+      )}
       <div ref={box} tabIndex={0} className="viewer-doc explain-doc">
         {d.items.map((item) => (
           <ExplainSection key={item.path} item={item} heading={d.items.length > 1} />

@@ -20,7 +20,8 @@ import { EVALUATION_DAYS, joinText, LICENSING_URL, type DeviceJoin } from '@shar
 export function DialogHost(): React.JSX.Element | null {
   const d = useStore((s) => s.dialog)
   if (!d) return null
-  const close = (): void => store.openDialog(null)
+  // The explain dialog stops its running explanation on the way out.
+  const close = (): void => (d.kind === 'explain' ? store.explainClose() : store.openDialog(null))
   // Settings preview live; clicking outside must revert them like Cancel does, so only its own buttons close it.
   // An overwrite question must be answered: an operation waits for it. A plugin's form closes with its own Cancel
   // (the bridge forgets it then), and a stray click must not lose what was typed.
@@ -46,7 +47,23 @@ export function DialogHost(): React.JSX.Element | null {
             request={viewerRequest}
           />
         )}
-        {d.kind === 'explain' && <ExplainView d={d} close={close} reload={() => store.describeAll()} step={(delta) => store.explainStep(delta)} />}
+        {d.kind === 'explain' && (
+          <ExplainView
+            d={d}
+            actions={{
+              close,
+              reload: () => store.describeAll(true),
+              step: (delta) => store.explainStep(delta),
+              stop: () => store.explainStop(),
+              busy: () => store.explainBusy(),
+              copy: () => store.explainCopy(),
+              save: () => void store.explainSave(),
+              detach: () => store.explainDetach(),
+              factsOnly: () => store.toggleExplainFactsOnly(),
+              consent: (ok) => store.answerExplainConsent(ok),
+            }}
+          />
+        )}
         {d.kind === 'gallery' && (
           <GalleryViewer
             key={d.title}

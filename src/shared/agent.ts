@@ -79,11 +79,48 @@ export interface AgentConfig {
   scriptsPath: string
   /** Open the agent pane at start (at its last dock); off: it starts closed. */
   showOnStartup: boolean
+  /** Explain viewer (#174): how much of a file's content goes to the model. */
+  explainMaxBytes: number
+  /** Explain viewer: wildcards (name or full path) whose content is never sent. */
+  explainExclude: string[]
+  /** Explain viewer: providers the user allowed to receive file content (asked once each). */
+  explainConsent: string[]
 }
 
-export const DEFAULT_AGENT: AgentConfig = { providers: [], provider: '', model: '', maxSteps: 20, temperature: null, errorHint: true, scriptsPath: '', showOnStartup: false }
+/** Files whose content the explain viewer never sends (wildcards on the name or the full path). */
+export const EXPLAIN_EXCLUDE = [
+  '*.env',
+  '.env.*',
+  '*.pem',
+  '*.key',
+  '*.pfx',
+  '*.p12',
+  'id_rsa*',
+  'id_ed25519*',
+  '*.kdbx',
+  'secrets.json',
+  'credentials*',
+  '*.tfstate',
+  '*\\.ssh\\*',
+  '*\\.aws\\credentials',
+  '*\\.azure\\*',
+]
 
-export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7] } as const
+export const DEFAULT_AGENT: AgentConfig = {
+  providers: [],
+  provider: '',
+  model: '',
+  maxSteps: 20,
+  temperature: null,
+  errorHint: true,
+  scriptsPath: '',
+  showOnStartup: false,
+  explainMaxBytes: 65_536,
+  explainExclude: EXPLAIN_EXCLUDE,
+  explainConsent: [],
+}
+
+export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7], explainMaxBytes: [4096, 1_048_576] } as const
 
 export type AgentDock = 'right' | 'bottom' | 'hidden'
 
@@ -103,7 +140,7 @@ function parseProvider(v: unknown): AgentProvider | undefined {
 
 /** The `agent` object of config.json, with invalid parts replaced by defaults. */
 export function parseAgentConfig(v: unknown): AgentConfig {
-  if (!isObj(v)) return { ...DEFAULT_AGENT, providers: [] }
+  if (!isObj(v)) return { ...DEFAULT_AGENT, providers: [], explainExclude: [...EXPLAIN_EXCLUDE], explainConsent: [] }
   const providers: AgentProvider[] = []
   if (Array.isArray(v.providers)) {
     for (const x of v.providers) {
@@ -121,7 +158,16 @@ export function parseAgentConfig(v: unknown): AgentConfig {
     errorHint: typeof v.errorHint === 'boolean' ? v.errorHint : DEFAULT_AGENT.errorHint,
     showOnStartup: typeof v.showOnStartup === 'boolean' ? v.showOnStartup : DEFAULT_AGENT.showOnStartup,
     scriptsPath: typeof v.scriptsPath === 'string' ? v.scriptsPath.trim() : DEFAULT_AGENT.scriptsPath,
+    explainMaxBytes: num(v.explainMaxBytes) ? Math.round(clamp(v.explainMaxBytes, AGENT_LIMITS.explainMaxBytes)) : DEFAULT_AGENT.explainMaxBytes,
+    explainExclude: strings(v.explainExclude) ?? [...EXPLAIN_EXCLUDE],
+    explainConsent: strings(v.explainConsent) ?? [],
   }
+}
+
+/** An array of strings (trimmed, empty ones dropped), else undefined. */
+function strings(v: unknown): string[] | undefined {
+  if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) return undefined
+  return (v as string[]).map((s) => s.trim()).filter((s) => s !== '')
 }
 
 export const AGENT_DOCKS: readonly AgentDock[] = ['right', 'bottom', 'hidden']
@@ -184,7 +230,17 @@ export interface Usage {
   model?: string
 }
 
-export type StreamPart = { t: 'text'; text: string } | { t: 'toolCall'; call: ToolCall } | { t: 'done'; usage?: Usage }
+/** An explain viewer run's outcome (AgentService.explain): the text, the tokens, who answered. */
+export interface ExplainResult {
+  text: string
+  usage?: Usage
+  /** The provider's name and kind, and the model asked. */
+  provider: string
+  kind: ProviderKind
+  model: string
+}
+
+export type StreamPart ={ t: 'text'; text: string } | { t: 'toolCall'; call: ToolCall } | { t: 'done'; usage?: Usage }
 
 export type AgentState = 'idle' | 'thinking' | 'tool' | 'approval' | 'error'
 
