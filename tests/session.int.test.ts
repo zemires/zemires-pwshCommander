@@ -601,6 +601,17 @@ describe('PwshSession + bridge', () => {
     const fromZip = await s.request('media', { path: join(zip, 'pic.tif'), decode: true })
     expect(readFileSync(fromZip.path).subarray(1, 4).toString()).toBe('PNG')
     await expect(s.request('media', { path: join(media, 'nope.png') })).rejects.toThrow(/Not a file/)
+
+    // A format Windows cannot decode names the Store extension to install (#168). With the JPEG XL Image
+    // Extension installed, this file (no JPEG XL) fails as a broken image instead.
+    const jxl = join(media, 'photo.jxl')
+    writeFileSync(jxl, Buffer.from('\xff\x0a not really jpeg xl', 'latin1'))
+    const err = await s.request('media', { path: jxl, decode: true }).then(
+      () => null,
+      (e: Error) => e.message,
+    )
+    expect(err).not.toBeNull()
+    if (err?.includes('no decoder')) expect(err).toMatch(/\.jxl images: install the JPEG XL Image Extension from the Microsoft Store/)
   }, 30000)
 
   // Ctrl+C / Ctrl+X / Ctrl+V: Set-PcClipboard puts a file drop list on the Windows clipboard, the

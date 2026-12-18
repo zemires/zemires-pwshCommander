@@ -18,7 +18,7 @@ const HEIGHT: f64 = 760.0;
 pub const LABEL_PREFIX: &str = "viewer-";
 /// What the page's mediaUrl gives (platform/media.ts): nothing else may load in a viewer.
 const MEDIA_URL: &str = "http://pcmedia.localhost/";
-const MEDIA_KINDS: [&str; 4] = ["image", "video", "audio", "font"];
+const MEDIA_KINDS: [&str; 5] = ["image", "video", "audio", "font", "document"];
 const PS_COLOR_TOKENS: [&str; 10] =
     ["command", "comment", "keyword", "string", "operator", "variable", "parameter", "type", "number", "member"];
 const SYNTAX_THEMES: [&str; 3] = ["powershell", "vs-dark", "vs"];

@@ -292,6 +292,11 @@ describe('media viewer', () => {
     expect(mediaType('clip.MOV')).toMatchObject({ kind: 'video' })
     expect(mediaType('song.wav')).toMatchObject({ kind: 'audio', mime: 'audio/wav' })
     expect(mediaType('C:\\Fonts\\Inter.WOFF2')).toMatchObject({ kind: 'font', mime: 'font/woff2' })
+    expect(mediaType('scan.PDF')).toMatchObject({ kind: 'document', mime: 'application/pdf' })
+    expect(mediaType('scan.PDF')?.decode).toBeUndefined()
+    expect(mediaType('photo.jxl')).toMatchObject({ kind: 'image', decode: true })
+    expect(viewerMedia('C:\\p\\photo.jxl', 'FileSystem')).toMatchObject({ direct: false })
+    expect(viewerMedia('C:\\p\\scan.pdf', 'FileSystem')).toMatchObject({ direct: true })
     expect(mediaType('notes.txt')).toBeNull()
     expect(mediaType('.png')).toBeNull() // a dot file, not an extension
     expect(mimeFor('.JPG')).toBe('image/jpeg')
