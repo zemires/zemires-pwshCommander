@@ -123,7 +123,15 @@ export type Dialog =
       mode?: ViewMode
     }
   /** Ctrl+Shift+F3 (#174): what the targets are, their facts (store/explain.ts). */
-  | { kind: 'explain'; title: string; items: ExplainItem[] }
+  | {
+      kind: 'explain'
+      title: string
+      items: ExplainItem[]
+      /** The consent bar: this provider would get file content for the first time. */
+      consent?: { id: string; name: string; kb: number } | null
+      /** Save found this file: the next Save replaces it. */
+      saveAsk?: string | null
+    }
   /** F3 on a folder (#163): its files as thumbnails; Enter views one, Esc there comes back. title = the folder. */
   | { kind: 'gallery'; title: string; gallery: GalleryContent; content?: boolean }
   | { kind: 'settings'; title: string }

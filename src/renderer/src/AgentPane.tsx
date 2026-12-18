@@ -13,7 +13,7 @@ import type { ProviderKind } from '@shared/agent'
 const noFocus = (e: React.MouseEvent): void => e.preventDefault()
 
 /** The provider kind's mark, before its name in the status line. */
-function ProviderMark({ kind }: { kind: ProviderKind }): React.JSX.Element {
+export function ProviderMark({ kind }: { kind: ProviderKind }): React.JSX.Element {
   const icon = PROVIDER_ICONS[kind]
   return (
     <svg

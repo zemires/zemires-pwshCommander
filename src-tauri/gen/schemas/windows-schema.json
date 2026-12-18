@@ -555,6 +555,24 @@
           "markdownDescription": "Enables the drop_write command without any pre-configured scope."
         },
         {
+          "description": "Enables the explain_cache_clear command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-explain-cache-clear",
+          "markdownDescription": "Enables the explain_cache_clear command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the explain_cache_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-explain-cache-get",
+          "markdownDescription": "Enables the explain_cache_get command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the explain_cache_put command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-explain-cache-put",
+          "markdownDescription": "Enables the explain_cache_put command without any pre-configured scope."
+        },
+        {
           "description": "Enables the icons command without any pre-configured scope.",
           "type": "string",
           "const": "allow-icons",
@@ -961,6 +979,24 @@
           "type": "string",
           "const": "deny-drop-write",
           "markdownDescription": "Denies the drop_write command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the explain_cache_clear command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-explain-cache-clear",
+          "markdownDescription": "Denies the explain_cache_clear command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the explain_cache_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-explain-cache-get",
+          "markdownDescription": "Denies the explain_cache_get command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the explain_cache_put command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-explain-cache-put",
+          "markdownDescription": "Denies the explain_cache_put command without any pre-configured scope."
         },
         {
           "description": "Denies the icons command without any pre-configured scope.",

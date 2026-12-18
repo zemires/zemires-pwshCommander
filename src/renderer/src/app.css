@@ -955,6 +955,14 @@ kbd {
 .explain-section > th { padding-top: var(--sp-3); color: var(--text-strong); font-weight: 600; }
 .explain-facts tr:first-child.explain-section > th { padding-top: 0; }
 .explain-md { padding: var(--sp-3) 0 0; }
+.explain-answer { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px dashed var(--border-hairline); }
+.explain-answer .explain-md { padding-top: 0; user-select: text; }
+.explain-note { margin: var(--sp-2) 0 0; color: var(--text-muted); font-size: var(--fs-caption); }
+.explain-note.is-error { color: var(--status-crit); }
+.explain-status { display: flex; align-items: center; margin: var(--sp-2) 0 0; color: var(--text-faint); font-size: var(--fs-caption); }
+.explain-dot { width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+.explain-consent { display: flex; align-items: center; gap: var(--sp-3); margin: 0 0 var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--accent); border-radius: 4px; }
+.explain-consent > p { flex: 1; margin: 0; }
 .dialog-title {
   flex: none;
   margin: 0 0 var(--sp-3);
@@ -1266,6 +1274,9 @@ select.input[multiple] { appearance: auto; }
 .settings-check .checkbox { flex: none; }
 .settings-unit { color: var(--text-muted); font-size: var(--fs-caption); }
 .settings-hint { margin: 0; font-size: var(--fs-caption); color: var(--text-muted); }
+.settings-subhead { margin: var(--sp-3) 0 0; font-size: var(--fs-caption); font-weight: 600; color: var(--text-strong); }
+.settings-row-top { align-items: start; }
+.settings-row .explain-exclude { resize: vertical; font-family: var(--font-mono, monospace); font-size: var(--fs-caption); }
 .settings-hint.is-error { color: var(--status-crit); }
 .settings-licence { align-items: start; }
 .settings-licence > span, .settings-licence > label { padding-top: 4px; }

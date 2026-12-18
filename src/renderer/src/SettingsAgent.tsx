@@ -5,6 +5,71 @@ import { Mn } from './Accel'
 import { Combo } from './Combo'
 import { CopilotSettings } from './SettingsCopilot'
 
+/** Settings → Agent → Explain (#174): the excerpt size, the exclusion list, the consent list, the cache. */
+function ExplainSettings({ value, set }: { value: AgentConfig; set: (patch: Partial<AgentConfig>) => void }): React.JSX.Element {
+  const [lo, hi] = AGENT_LIMITS.explainMaxBytes
+  const [kb, setKb] = useState(String(Math.round(value.explainMaxBytes / 1024)))
+  const [exclude, setExclude] = useState(value.explainExclude.join('\n'))
+  const [cleared, setCleared] = useState('')
+  return (
+    <>
+      <h3 className="settings-subhead">Explain (Ctrl+Shift+F3)</h3>
+      <label className="settings-row" title="How much of a file's content goes to the agent with its facts.">
+        Content sent (KB)
+        <input
+          className="input input-num"
+          type="number"
+          min={lo / 1024}
+          max={hi / 1024}
+          value={kb}
+          onChange={(e) => {
+            setKb(e.target.value)
+            const v = Math.round(Number(e.target.value) * 1024)
+            if (Number.isFinite(v) && v >= lo && v <= hi) set({ explainMaxBytes: v })
+          }}
+        />
+      </label>
+      <label className="settings-row settings-row-top" title="Wildcards on the name or the full path, one per line: such files show their facts only.">
+        Never send
+        <textarea
+          className="input explain-exclude"
+          rows={4}
+          spellCheck={false}
+          value={exclude}
+          onChange={(e) => {
+            setExclude(e.target.value)
+            set({ explainExclude: e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) })
+          }}
+        />
+      </label>
+      <div className="agent-test">
+        <button
+          type="button"
+          className="btn btn-ghost"
+          disabled={value.explainConsent.length === 0}
+          title="Explain asks again before it sends a file to a provider"
+          onClick={() => set({ explainConsent: [] })}
+        >
+          Ask again before sending
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() =>
+            void window.pc.explainCacheClear().then(
+              () => setCleared('Cache cleared'),
+              (e: unknown) => setCleared(ipcError(e)),
+            )
+          }
+        >
+          Clear explain cache
+        </button>
+        {cleared && <span className="settings-hint">{cleared}</span>}
+      </div>
+    </>
+  )
+}
+
 const ADD_KINDS = Object.keys(PROVIDER_DEFAULTS) as ProviderKind[]
 
 function endpointError(p: AgentProvider): string | null {
@@ -298,6 +363,8 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
           <input type="checkbox" className="checkbox" checked={value.showOnStartup} onChange={(e) => set({ showOnStartup: e.target.checked })} />
           Show agent on startup
         </label>
+        <ExplainSettings value={value} set={set} />
+
         <div className="agent-test">
           <button type="button" className="btn" data-accel="i" onClick={() => void window.pc.openAgentInstructions()}>
             <Mn>Edit my &instructions (agent.md)</Mn>

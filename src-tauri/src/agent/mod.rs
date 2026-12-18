@@ -3,6 +3,7 @@
 //! needs the disk: keys (secrets.rs), HTTP with the key put in (http.rs), the script library (scripts.rs) and
 //! the instruction files. GitHub Copilot, whose runtime runs the tool loop itself, is in copilot/.
 pub mod copilot;
+pub mod explain_cache;
 pub mod http;
 pub mod scripts;
 pub mod secrets;
@@ -73,14 +74,19 @@ fn today() -> String {
 pub struct Instructions {
     instructions: String,
     overlay: String,
+    /// The explain viewer's system prompt (resources/agent/explain.md).
+    explain: String,
 }
 
-/// The shipped instructions and the user's agent.md, for the system prompt ("" for a missing file).
+/// The shipped instructions, the user's agent.md and the explain viewer's explain.md, for the system prompts
+/// ("" for a missing file).
 #[tauri::command]
 pub fn agent_instructions(app: AppHandle, files: State<'_, Files>) -> Instructions {
     let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+    let shipped = default_instructions(&app);
     Instructions {
-        instructions: read(default_instructions(&app)),
+        explain: read(shipped.with_file_name("explain.md")),
+        instructions: read(shipped),
         overlay: read(files.dir.join("agent.md")),
     }
 }

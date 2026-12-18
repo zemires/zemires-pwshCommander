@@ -179,6 +179,16 @@ export class Store extends StoreCore {
   openExplain = explain.openExplain
   describeAll = explain.describeAll
   explainStep = explain.explainStep
+  explainItem = explain.explainItem
+  explainBusy = explain.explainBusy
+  explainStop = explain.explainStop
+  explainClose = explain.explainClose
+  askExplainConsent = explain.askExplainConsent
+  answerExplainConsent = explain.answerExplainConsent
+  toggleExplainFactsOnly = explain.toggleExplainFactsOnly
+  explainCopy = explain.explainCopy
+  explainSave = explain.explainSave
+  explainDetach = explain.explainDetach
   initAgent = agent.initAgent
   onAgentEvent = agent.onAgentEvent
   agentContextText = agent.agentContextText

@@ -24,7 +24,26 @@
       "temperature": null,
       "errorHint": true,
       "scriptsPath": "",
-      "showOnStartup": false
+      "showOnStartup": false,
+      "explainMaxBytes": 65536,
+      "explainExclude": [
+        "*.env",
+        ".env.*",
+        "*.pem",
+        "*.key",
+        "*.pfx",
+        "*.p12",
+        "id_rsa*",
+        "id_ed25519*",
+        "*.kdbx",
+        "secrets.json",
+        "credentials*",
+        "*.tfstate",
+        "*\\.ssh\\*",
+        "*\\.aws\\credentials",
+        "*\\.azure\\*"
+      ],
+      "explainConsent": []
     },
     "agentDock": "right",
     "agentSize": 0.35,
@@ -43,5 +62,5 @@
     "usage": ["", "personal", "business"]
   },
   "providerKinds": ["anthropic", "openai", "azure", "ollama", "openaiCompatible", "copilot"],
-  "agentLimits": { "maxSteps": [1, 50], "temperature": [0, 2] }
+  "agentLimits": { "maxSteps": [1, 50], "temperature": [0, 2], "explainMaxBytes": [4096, 1048576] }
 }

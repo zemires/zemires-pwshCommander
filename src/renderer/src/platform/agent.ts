@@ -109,6 +109,10 @@ type AgentApi = Pick<
   | 'agentSetCaps'
   | 'agentScriptSave'
   | 'agentScriptInfo'
+  | 'agentExplain'
+  | 'explainCacheGet'
+  | 'explainCachePut'
+  | 'explainCacheClear'
   | 'openAgentScripts'
   | 'openAgentScriptIndex'
   | 'copilotStatus'
@@ -172,6 +176,10 @@ export function createTauriAgent(t: Transport, fetchImpl: typeof fetch = tauriFe
     },
     agentScriptSave: (name, description, script) => call('agent_script_save', { name, description, script }),
     agentScriptInfo: (name) => call('agent_script_info', { name }),
+    agentExplain: (prompt, text, signal) => service.explain(prompt, text, signal),
+    explainCacheGet: (key) => call('explain_cache_get', { key }),
+    explainCachePut: (key, value) => call('explain_cache_put', { key, value }),
+    explainCacheClear: () => call('explain_cache_clear'),
     openAgentScripts: () => call('open_agent_scripts'),
     openAgentScriptIndex: () => call('open_agent_script_index'),
     copilotStatus: () => call('agent_copilot_status'),
