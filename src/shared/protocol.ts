@@ -153,6 +153,16 @@ export interface Described {
   provider?: string
   /** The describer's instructions for the model (Markdown); none: the page's short request for its kind. */
   instructions?: string
+  /** Its `## Per part` and `## Combine` instructions, for material in parts (§4.3). */
+  perPart?: string
+  combine?: string
+  /** The material in parts (a workbook's sheets, a long document's sections): explained one by one, then combined. */
+  parts?: { title: string; text: string }[]
+  /** Tools the model may use: 'read' (read_file, list_dir, find_items inside `project`). */
+  tools?: string[]
+  /** Code: the project folder (the nearest with .git, a solution, package.json…), and imports that are its files. */
+  project?: string
+  imports?: string[]
   /** The excerpt for the model: the head of the text, a hex dump of a binary, an archive's or folder's tree. */
   text?: string
   /** Images: the photo's EXIF and decoder facts (as imageInfo), formatted by the page. */

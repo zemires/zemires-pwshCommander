@@ -9,6 +9,8 @@ import { CopilotSettings } from './SettingsCopilot'
 function ExplainSettings({ value, set }: { value: AgentConfig; set: (patch: Partial<AgentConfig>) => void }): React.JSX.Element {
   const [lo, hi] = AGENT_LIMITS.explainMaxBytes
   const [kb, setKb] = useState(String(Math.round(value.explainMaxBytes / 1024)))
+  const [callsLo, callsHi] = AGENT_LIMITS.explainMaxCalls
+  const [calls, setCalls] = useState(String(value.explainMaxCalls))
   const [exclude, setExclude] = useState(value.explainExclude.join('\n'))
   const [cleared, setCleared] = useState('')
   return (
@@ -26,6 +28,21 @@ function ExplainSettings({ value, set }: { value: AgentConfig; set: (patch: Part
             setKb(e.target.value)
             const v = Math.round(Number(e.target.value) * 1024)
             if (Number.isFinite(v) && v >= lo && v <= hi) set({ explainMaxBytes: v })
+          }}
+        />
+      </label>
+      <label className="settings-row" title="Model calls per file at most: a workbook's sheets, a long document's parts and the files the agent reads count too.">
+        Calls per file
+        <input
+          className="input input-num"
+          type="number"
+          min={callsLo}
+          max={callsHi}
+          value={calls}
+          onChange={(e) => {
+            setCalls(e.target.value)
+            const v = Math.round(Number(e.target.value))
+            if (Number.isFinite(v) && v >= callsLo && v <= callsHi) set({ explainMaxCalls: v })
           }}
         />
       </label>

@@ -15,7 +15,7 @@ namespace PwshCommander.Bridge;
 /// image, media, archive, executable, folder, item. Files in a zip or a content store are first made local (up to
 /// <see cref="LocalLimit"/>), so the same describers apply.
 /// </summary>
-internal static class Describe
+internal static partial class Describe
 {
     /// <summary>The largest excerpt the page may ask for.</summary>
     public const int MaxBytesLimit = 1 << 20;
@@ -26,7 +26,7 @@ internal static class Describe
     /// <summary>Text files up to this size have their lines counted.</summary>
     private const long CountLimit = 16L << 20;
     /// <summary>The version of the shipped describers' facts: part of the explain cache key.</summary>
-    public const string Version = "1";
+    public const string Version = "2";
 
     private static readonly HashSet<string> ImageExt = new(
         ["png", "apng", "jpg", "jpeg", "jfif", "gif", "webp", "avif", "bmp", "ico", "cur", "heic", "heif", "hif", "tif", "tiff", "jxr", "wdp", "dds", "jxl",
@@ -58,10 +58,24 @@ internal static class Describe
         public string? Text;
         public object? Image;
         public readonly List<string> Notes = [];
+        /// <summary>The material in parts, explained one by one, then combined (§4.3).</summary>
+        public readonly List<(string Title, string Text)> Parts = [];
+        /// <summary>Code: the project folder the read tools are bounded to, and the imports found in it.</summary>
+        public string? Project;
+        public readonly List<string> Imports = [];
+        /// <summary>The describer's tools (read), its per-part and combine instructions.</summary>
+        public string[] Tools = [];
+        public string PerPart = "";
+        public string Combine = "";
 
+        /// <summary>A row; one of the same label already there (a describer refining the generic facts) is replaced.</summary>
         public void Row(string label, string? value)
         {
-            if (!string.IsNullOrWhiteSpace(value)) Rows.Add(new() { ["label"] = label, ["value"] = OneLine(value) });
+            if (string.IsNullOrWhiteSpace(value)) return;
+            var row = new Dictionary<string, object> { ["label"] = label, ["value"] = OneLine(value) };
+            var at = Rows.FindIndex(r => label.Equals(r["label"] as string, StringComparison.Ordinal));
+            if (at >= 0) Rows[at] = row;
+            else Rows.Add(row);
         }
 
         public void Bytes(string label, long bytes) => Rows.Add(new() { ["label"] = label, ["value"] = "", ["bytes"] = bytes });
@@ -87,6 +101,12 @@ internal static class Describe
                 ["facts"] = facts,
             };
             if (Instructions.Length > 0) r["instructions"] = Instructions;
+            if (PerPart.Length > 0) r["perPart"] = PerPart;
+            if (Combine.Length > 0) r["combine"] = Combine;
+            if (Parts.Count > 0) r["parts"] = Parts.Select(p => new Dictionary<string, string> { ["title"] = p.Title, ["text"] = p.Text }).ToList();
+            if (Tools.Length > 0) r["tools"] = Tools;
+            if (Project is not null) r["project"] = Project;
+            if (Imports.Count > 0) r["imports"] = Imports;
             if (Text is not null) r["text"] = Text;
             if (Image is not null) r["image"] = Image;
             return r;
@@ -145,14 +165,20 @@ internal static class Describe
         {
             if (PcDescribers.Builtin(f.Describer) is { } b)
             {
-                f.Instructions = b.Text;
+                f.Instructions = b.Instructions;
                 f.Version = $"{Version}/{b.Version}";
+                f.Tools = b.Tools;
+                f.PerPart = b.PerPart;
+                f.Combine = b.Combine;
             }
             return;
         }
         f.Describer = d.Name;
         f.Version = d.Version;
         f.Instructions = d.Instructions;
+        f.Tools = d.Tools;
+        f.PerPart = d.PerPart;
+        f.Combine = d.Combine;
         if (d.MaxBytes > 0 && f.Text is { } t && t.Length > d.MaxBytes) f.Text = t[..d.MaxBytes];
         if (d.Facts is null) return;
         try
@@ -228,8 +254,14 @@ internal static class Describe
 
         if (ImageExt.Contains(ext)) ImageFacts(media, f, fi.FullName);
         else if (MediaExt.Contains(ext)) MediaFacts(f, fi.FullName);
+        else if (OfficeExt.Contains(ext)) OfficeFacts(f, fi.FullName, ext, maxBytes);
         else if (ext.Equals("zip", StringComparison.OrdinalIgnoreCase) || (magic?.StartsWith("ZIP") == true && ext.Length == 0)) ArchiveFacts(f, fi.FullName);
         else if (ExecutableExt.Contains(ext) || magic == "Windows executable (PE)") ExecutableFacts(lister, f, fi.FullName, magic == "Windows executable (PE)");
+        else if (DataExt.Contains(ext) && (text is not null || IsSqlite(head))) DataFacts(f, fi, ext, head, maxBytes);
+        else if (text is not null && IsLog(fi)) LogFacts(f, fi, maxBytes);
+        // Scripts are programs and code: their signature rows stay, the code describer explains them.
+        if (CodeExt.Contains(ext) && text is not null)
+            CodeFacts(f, fi.FullName, fi.Length <= MaxBytesLimit ? File.ReadAllText(fi.FullName) : f.Text, generic);
     }
 
     /// <summary>An entry of a zip archive: its own rows, then the describers on an extracted copy when small enough.</summary>
@@ -811,22 +843,27 @@ internal sealed record PeHeader(string Machine, bool Dll, string? Subsystem, boo
 
 /// <summary>
 /// Windows property system values (System.Media.Duration…) through Shell.Application's ExtendedProperty, on an STA
-/// thread of their own, with a timeout: a media file's properties come from the shell's property handlers.
+/// thread with a timeout: a media file's properties come from the shell's property handlers. One read at a time: the
+/// shell hands out shared objects, and describes run in parallel. COM objects are left to the GC (releasing them by
+/// force broke a parallel read's RCW), and every exception stays on the thread, whose failure would end pwsh.
 /// </summary>
 internal static class ShellProperties
 {
+    private static readonly object Gate = new();
+
     public static Dictionary<string, object?> Read(string file, IReadOnlyList<string> names)
     {
-        var result = new Dictionary<string, object?>();
+        Dictionary<string, object?>? done = null;
         var t = new Thread(() =>
         {
             try
             {
-                var type = Type.GetTypeFromProgID("Shell.Application");
-                if (type is null) return;
-                dynamic shell = Activator.CreateInstance(type)!;
-                try
+                lock (Gate)
                 {
+                    var result = new Dictionary<string, object?>();
+                    var type = Type.GetTypeFromProgID("Shell.Application");
+                    if (type is null) return;
+                    dynamic shell = Activator.CreateInstance(type)!;
                     dynamic? folder = shell.NameSpace(Path.GetDirectoryName(file));
                     dynamic? item = folder?.ParseName(Path.GetFileName(file));
                     if (item is null) return;
@@ -835,14 +872,18 @@ internal static class ShellProperties
                         try { result[n] = (object?)item.ExtendedProperty(n); }
                         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ArgumentException) { }
                     }
+                    Volatile.Write(ref done, result);
                 }
-                finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }
             }
-            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+            catch (Exception)
+            {
+                // Any failure (a COM error, a binder error, a released object) means no properties.
+            }
         }) { IsBackground = true, Name = "pwshCommander shell properties" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         if (!t.Join(TimeSpan.FromSeconds(10))) return [];
-        return result;
+        return Volatile.Read(ref done) ?? [];
     }
 }
+

@@ -10,6 +10,8 @@ import {
   type AgentEvent,
   type AgentProvider,
   type Capabilities,
+  type ExplainEvent,
+  type ExplainRequest,
   type ExplainResult,
   type ToolCall,
   type ToolSpec,
@@ -105,7 +107,7 @@ export class AgentService {
    * `text` gets the deltas. Rejects when no provider is set up, for GitHub Copilot (its runtime keeps one session,
    * the chat's), on errors and on abort.
    */
-  async explain(prompt: string, text: (delta: string) => void, signal: AbortSignal): Promise<ExplainResult> {
+  async explain(req: ExplainRequest, emit: (e: ExplainEvent) => void, signal: AbortSignal): Promise<ExplainResult> {
     const cfg = await this.o.config()
     const p = cfg.providers.find((x) => x.id === cfg.provider)
     if (!p || !cfg.model) throw new Error('No agent provider: set one up in Settings → Agent')
@@ -114,7 +116,7 @@ export class AgentService {
     if (!key && PROVIDER_DEFAULTS[p.kind].needsKey) throw new Error(`No API key stored for ${p.name}: add it in Settings → Agent`)
     const provider = createProvider(p, key, this.o.fetchImpl)
     const { explain = '', overlay } = await this.o.instructions()
-    const r = await runExplain(provider, { model: cfg.model, system: explainSystemPrompt(explain, overlay), prompt, temperature: cfg.temperature }, text, signal)
+    const r = await runExplain(provider, { ...req, model: cfg.model, system: explainSystemPrompt(explain, overlay), temperature: cfg.temperature }, emit, signal)
     return { ...r, provider: p.name, kind: p.kind, model: cfg.model }
   }
 

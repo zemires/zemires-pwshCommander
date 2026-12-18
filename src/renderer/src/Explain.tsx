@@ -33,13 +33,27 @@ function Answer({ a }: { a: ExplainAnswer }): React.JSX.Element {
   const status = answerStatus(a, now)
   return (
     <div className="explain-answer">
-      {a.state === 'running' && !a.text && <p className="explain-summary is-muted">Explaining…</p>}
+      {a.state === 'running' && !a.text && <p className="explain-summary is-muted">{a.step ? `${a.step}…` : 'Explaining…'}</p>}
       {a.text && (
         <div className="explain-md viewer-md agent-entry is-assistant">
           <Markdown text={a.text} />
         </div>
       )}
       {a.note && <p className={`explain-note${a.state === 'error' ? ' is-error' : ''}`}>{a.note}</p>}
+      {a.parts && a.parts.length > 0 && (
+        <details className="explain-parts">
+          <summary>Details per part ({a.parts.length})</summary>
+          {a.parts.map((p, i) => (
+            <div key={i} className="explain-part">
+              <h4>{p.title}</h4>
+              <div className="explain-md viewer-md agent-entry is-assistant">
+                <Markdown text={p.text} />
+              </div>
+            </div>
+          ))}
+        </details>
+      )}
+      {a.reads && a.reads.length > 0 && <p className="explain-reads" title={a.reads.join('\n')}>Read: {a.reads.join(', ')}</p>}
       {(status || a.state === 'running') && (
         <p className="explain-status">
           {a.state === 'running' && <span className="explain-dot" aria-label="Writing" />}
