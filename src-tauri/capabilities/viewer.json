@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "viewer",
-  "description": "F3 viewer windows (src/viewer.rs, Alt+F3): their content, reading their own file again, closing, the title and copying text. No session, no files.",
+  "description": "F3 viewer windows (src/viewer.rs, Alt+F3): their content, reading their own file again, closing, the title and copying text, opening a Markdown file's web links. No session, no files.",
   "windows": ["viewer-*"],
   "permissions": [
     "allow-set-title",
     "allow-clipboard-write-text",
     "allow-viewer-content",
     "allow-viewer-request",
-    "allow-viewer-close"
+    "allow-viewer-close",
+    "allow-open-url"
   ]
 }

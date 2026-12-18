@@ -250,7 +250,7 @@ mod tests {
         for c in &handlers {
             assert!(main.contains(*c) || viewer.contains(*c), "{c} is allowed to no window");
         }
-        let expected: BTreeSet<String> = ["set_title", "clipboard_write_text", "viewer_content", "viewer_request", "viewer_close"]
+        let expected: BTreeSet<String> = ["set_title", "clipboard_write_text", "viewer_content", "viewer_request", "viewer_close", "open_url"]
             .map(String::from)
             .into();
         assert_eq!(viewer, expected);

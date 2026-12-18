@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: http://pcmedia.localhost; media-src http://pcmedia.localhost"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data: http://pcmedia.localhost; img-src 'self' data: http://pcmedia.localhost; media-src http://pcmedia.localhost"
     }
   },
   "plugins": {

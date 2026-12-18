@@ -29,27 +29,30 @@ export const ROW_PX = 20
 export const MAX_SCROLL_PX = 8_000_000
 
 /** The scrolled area's height for `rows` rows. */
-export function scrollHeight(rows: number): number {
-  return Math.min(rows * ROW_PX, MAX_SCROLL_PX)
+export function scrollHeight(rows: number, rowPx = ROW_PX): number {
+  return Math.min(rows * rowPx, MAX_SCROLL_PX)
 }
 
-/** The first row shown at `scrollTop` in a view `viewPx` high, and how far it is scrolled up (px). */
-export function firstRowAt(scrollTop: number, rows: number, viewPx: number): { first: number; shift: number } {
-  if (rows * ROW_PX <= MAX_SCROLL_PX) {
+/**
+ * The first row shown at `scrollTop` in a view `viewPx` high, and how far it is scrolled up (px). `rowPx`: the
+ * row height (ROW_PX at 100%, more when zoomed in).
+ */
+export function firstRowAt(scrollTop: number, rows: number, viewPx: number, rowPx = ROW_PX): { first: number; shift: number } {
+  if (rows * rowPx <= MAX_SCROLL_PX) {
     const top = Math.max(0, scrollTop)
-    return { first: Math.min(Math.floor(top / ROW_PX), Math.max(0, rows - 1)), shift: top % ROW_PX }
+    return { first: Math.min(Math.floor(top / rowPx), Math.max(0, rows - 1)), shift: top % rowPx }
   }
   const maxScroll = MAX_SCROLL_PX - viewPx
-  const maxFirst = Math.max(0, rows - Math.floor(viewPx / ROW_PX))
+  const maxFirst = Math.max(0, rows - Math.floor(viewPx / rowPx))
   const share = maxScroll > 0 ? Math.min(1, Math.max(0, scrollTop / maxScroll)) : 0
   return { first: Math.round(share * maxFirst), shift: 0 }
 }
 
 /** The scrollTop that shows `first` as the top row (the inverse of firstRowAt). */
-export function scrollTopFor(first: number, rows: number, viewPx: number): number {
-  if (rows * ROW_PX <= MAX_SCROLL_PX) return first * ROW_PX
+export function scrollTopFor(first: number, rows: number, viewPx: number, rowPx = ROW_PX): number {
+  if (rows * rowPx <= MAX_SCROLL_PX) return first * rowPx
   const maxScroll = MAX_SCROLL_PX - viewPx
-  const maxFirst = Math.max(1, rows - Math.floor(viewPx / ROW_PX))
+  const maxFirst = Math.max(1, rows - Math.floor(viewPx / rowPx))
   return Math.round((Math.min(first, maxFirst) / maxFirst) * maxScroll)
 }
 

@@ -8,6 +8,11 @@ import { languageFor } from './lib/languages'
 import { FIND_LIMIT, findAll, matchFrom, stepMatch } from './lib/textFind'
 import { bytesText, fromBase64, hasBytes, RANGE_MAX } from './lib/hex'
 import { HexView, rangeFetch } from './HexView'
+import { docKind, RENDER_MAX } from './lib/docView'
+import type { ReadBytes } from './lib/fontInfo'
+import { CsvTable, FontPreview, MarkdownDoc, useCsv } from './DocView'
+import { useCtrlWheel, ZoomControl } from './Zoom'
+import { stepZoom, zoomKey } from './lib/zoom'
 
 type Highlighted = import('./lib/highlight').Highlighted
 
@@ -22,6 +27,37 @@ function DetachButton({ onClick }: { onClick: () => void }): React.JSX.Element {
   )
 }
 
+/** A way the viewer can show the file: its button in the bar's view group. */
+export interface ViewChoice {
+  id: 'doc' | 'text' | 'hex' | 'media'
+  label: string
+  title: string
+  pick: () => void
+}
+
+/** The view group (#169): one button per way to show the file, the current one lit. Shown with two or more. */
+function ViewButtons({ views, current }: { views: ViewChoice[]; current: ViewChoice['id'] }): React.JSX.Element | null {
+  if (views.length < 2) return null
+  return (
+    <div className="viewer-views" role="group" aria-label="View">
+      {views.map((v) => (
+        <button
+          key={v.id}
+          type="button"
+          tabIndex={-1}
+          className={`viewer-view${v.id === current ? ' is-on' : ''}`}
+          aria-pressed={v.id === current}
+          title={v.title}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={v.pick}
+        >
+          {v.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** Reads the file again: a circular arrow. */
 function ReloadButton({ onClick }: { onClick: () => void }): React.JSX.Element {
   return (
@@ -33,25 +69,34 @@ function ReloadButton({ onClick }: { onClick: () => void }): React.JSX.Element {
   )
 }
 
-/** Images fit the viewer (click for actual size); video and audio play with the native controls. */
+/**
+ * Images fit the viewer (click for actual size); video and audio play with the native controls; fonts show a
+ * sample sheet, with their names read through `read`.
+ */
 function MediaView({
   title,
   media,
   steps,
-  hex,
+  views,
+  read,
   detach,
   reload,
 }: {
   title: string
   media: NonNullable<ViewerDialog['media']>
   steps: boolean
-  /** The file's bytes can be shown (key 3). */
-  hex: boolean
+  /** The bar's view group. */
+  views: React.ReactNode
+  read?: ReadBytes
   detach?: () => void
   reload?: () => void
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
-  const [fit, setFit] = useState(true)
+  // Images and video: null fits them to the view; a number is a share of their own size. Fonts: 1 = 100%.
+  const canFit = media.kind === 'image' || media.kind === 'video'
+  const [zoom, setZoom] = useState<number | null>(canFit ? null : 1)
+  // The picture's own size (image, video frame), for zooming and the bar.
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
   const [info, setInfo] = useState('')
   // The URL that failed to load: a reload (new URL) may succeed.
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
@@ -62,6 +107,15 @@ function MediaView({
     el?.focus()
   }, [media.url])
   const fail = (): void => setFailedUrl(media.url)
+  /** The scale shown now: the zoom, or for a fitted picture the share of its own size the view gives it. */
+  const shownScale = (): number => {
+    if (zoom !== null) return zoom
+    const el = box.current?.querySelector<HTMLElement>('img, video')
+    return el && natural?.w ? el.clientWidth / natural.w : 1
+  }
+  const zoomable = media.kind !== 'audio'
+  useCtrlWheel(box, shownScale, (z) => zoomable && setZoom(z))
+  const sized = zoom !== null && natural ? { width: natural.w * zoom, height: natural.h * zoom } : undefined
   const hint = media.kind === 'image' ? ' · click: fit / actual size' : ''
   return (
     <>
@@ -70,12 +124,25 @@ function MediaView({
           {info && `${info} · `}
           {formatBytes(media.size)} B{hint}
           {steps ? ' · PgUp/PgDn previous/next file' : ''}
-          {hex ? ' · 3 hex' : ''} · Esc to close
+          {' · '}Esc to close
         </p>
+        {zoomable && media.url && !failed && <ZoomControl value={zoom} fit={canFit} onChange={setZoom} />}
+        {views}
         {reload && media.url && <ReloadButton onClick={reload} />}
         {detach && media.url && <DetachButton onClick={detach} />}
       </div>
-      <div ref={box} tabIndex={-1} className={`viewer-media is-${media.kind}${fit ? ' is-fit' : ''}`}>
+      <div
+        ref={box}
+        tabIndex={-1}
+        className={`viewer-media is-${media.kind}${zoom === null ? ' is-fit' : ''}`}
+        onKeyDown={(e) => {
+          const k = zoomable ? zoomKey(e) : null
+          if (k === null) return
+          e.preventDefault()
+          e.stopPropagation()
+          setZoom(k === 0 ? (canFit ? null : 1) : stepZoom(shownScale(), k))
+        }}
+      >
         {failed ? (
           <p className="dialog-message">
             This {media.kind} cannot be shown here (format or codec not supported). Enter opens it with its program.
@@ -87,16 +154,28 @@ function MediaView({
             src={media.url}
             alt={title}
             draggable={false}
-            onClick={() => setFit((f) => !f)}
-            onLoad={(e) => setInfo(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)}
+            style={sized}
+            onClick={() => setZoom((z) => (z === null ? 1 : null))}
+            onLoad={(e) => {
+              const { naturalWidth: w, naturalHeight: h } = e.currentTarget
+              setNatural({ w, h })
+              setInfo(`${w} × ${h}`)
+            }}
             onError={fail}
           />
+        ) : media.kind === 'font' ? (
+          <FontPreview url={media.url} read={read} zoom={zoom ?? 1} />
         ) : media.kind === 'video' ? (
           <video
             src={media.url}
             controls
             autoPlay
-            onLoadedMetadata={(e) => setInfo(`${e.currentTarget.videoWidth} × ${e.currentTarget.videoHeight} · ${duration(e.currentTarget.duration)}`)}
+            style={sized}
+            onLoadedMetadata={(e) => {
+              const { videoWidth: w, videoHeight: h } = e.currentTarget
+              setNatural({ w, h })
+              setInfo(`${w} × ${h} · ${duration(e.currentTarget.duration)}`)
+            }}
             onError={fail}
           />
         ) : (
@@ -260,6 +339,12 @@ export function Viewer({
   request?: ViewerRequest
 }): React.JSX.Element {
   const ref = useRef<HTMLPreElement>(null)
+  // Zoom of the text, rendered and hex views (#169); media zoom on their own. It stays while stepping files.
+  const root = useRef<HTMLDivElement>(null)
+  const [zoom, setZoom] = useState(1)
+  useCtrlWheel(root, () => zoom, setZoom)
+  const zoomControl = <ZoomControl value={zoom} onChange={(z) => setZoom(z ?? 1)} />
+  const textZoom = { fontSize: `calc(0.8125rem * ${zoom})` }
   // The mode the user chose (1, 3); none: hex for a binary file, else its text or media. It stays while stepping.
   const [chosen, setChosen] = useState<ViewMode | null>(d.mode ?? null)
   const canHex = request !== undefined && hasBytes(d.provider, d.content) && (d.head !== null || d.media !== undefined)
@@ -270,11 +355,37 @@ export function Viewer({
     () => request && rangeFetch((offset, length) => request('readRange', { path: d.title, offset, length })),
     [request, d.title],
   )
+  // Bytes at any offset and length, in reads the bridge allows (a font's names).
+  const readBytes = useMemo<ReadBytes | undefined>(
+    () =>
+      request &&
+      (async (offset, length) => {
+        const parts: Uint8Array[] = []
+        let got = 0
+        while (got < length) {
+          const r = await request('readRange', { path: d.title, offset: offset + got, length: Math.min(RANGE_MAX, length - got) })
+          const bytes = fromBase64(r.data)
+          if (bytes.length === 0) break
+          parts.push(bytes)
+          got += bytes.length
+        }
+        if (parts.length === 1) return parts[0]
+        const all = new Uint8Array(got)
+        parts.reduce((at, p) => (all.set(p, at), at + p.length), 0)
+        return all
+      }),
+    [request, d.title],
+  )
   const binary = d.head?.binary === true
   const binaryText = useBinaryText(request, d.title, mode === 'text' && binary, version)
-  useEffect(() => ref.current?.focus(), [d.head, mode])
+  // Markdown and CSV/TSV show rendered (#169) unless the source was asked for (R), or a find's text came with them.
+  const doc = d.head && !binary && !d.head.truncated && d.head.size <= RENDER_MAX ? docKind(d.title) : null
+  const [source, setSource] = useState(Boolean(d.find))
+  const rendered = doc !== null && !source && mode === 'text'
+  useEffect(() => ref.current?.focus(), [d.head, mode, rendered])
   // Highlighting loads with its module on first use; the plain text shows until it is ready.
   const text = !d.head ? null : binary ? (mode === 'text' ? binaryText : null) : d.head.text
+  const csv = useCsv(rendered && doc !== 'markdown' && text !== null ? text : '', doc === 'tsv')
   const [hl, setHl] = useState<{ text: string; result: Highlighted | null } | null>(null)
   // A plugin drive's item has no extension: its -Read may name the language instead.
   const lang = d.head?.language
@@ -288,6 +399,18 @@ export function Viewer({
     }
   }, [text, name, binary])
   const shown = hl && hl.text === text ? hl.result : null
+  // The view group: rendered (Markdown, CSV), text, hex, the media; the keys stay (R, 1, 3, Ctrl+Q).
+  const MEDIA_LABEL = { image: 'Image', video: 'Video', audio: 'Audio', font: 'Font' } as const
+  const views: ViewChoice[] = [
+    ...(d.media ? [{ id: 'media' as const, label: MEDIA_LABEL[d.media.kind], title: `${MEDIA_LABEL[d.media.kind]} (1)`, pick: () => setChosen('text') }] : []),
+    ...(doc
+      ? [{ id: 'doc' as const, label: doc === 'markdown' ? 'Rendered' : 'Table', title: `${doc === 'markdown' ? 'Rendered' : 'Table'} (R)`, pick: () => (setChosen('text'), setSource(false)) }]
+      : []),
+    ...(d.head ? [{ id: 'text' as const, label: 'Text', title: doc ? 'Text: the source (R, 1)' : 'Text (1)', pick: () => (setChosen('text'), setSource(true)) }] : []),
+    ...(canHex ? [{ id: 'hex' as const, label: 'Hex', title: 'Hex (3, Ctrl+Q)', pick: () => setChosen('hex') }] : []),
+  ]
+  const currentView: ViewChoice['id'] = mode === 'hex' ? 'hex' : d.media ? 'media' : rendered ? 'doc' : 'text'
+  const viewButtons = <ViewButtons views={views} current={currentView} />
   const find = useTextFind(ref, text, shown !== null, d.find)
   const findBox = useRef<HTMLInputElement>(null)
   const focusFind = (): void => {
@@ -296,10 +419,16 @@ export function Viewer({
   }
   return (
     <div
+      ref={root}
       className="viewer"
       onKeyDown={(e) => {
         const plain = !e.ctrlKey && !e.altKey && !e.metaKey
-        if (canHex && plain && (e.key === '1' || e.key === '3')) {
+        const zoomStep = zoomKey(e)
+        if (zoomStep !== null) {
+          // Ctrl+= / Ctrl+- / Ctrl+0 (a media view takes them first for its own zoom).
+          e.preventDefault()
+          setZoom(zoomStep === 0 ? 1 : stepZoom(zoom, zoomStep))
+        } else if (canHex && plain && (e.key === '1' || e.key === '3')) {
           // As TC's lister: 1 text (or the media), 3 hex.
           e.preventDefault()
           setChosen(e.key === '3' ? 'hex' : 'text')
@@ -314,9 +443,17 @@ export function Viewer({
           // Ctrl+PgUp/PgDn: the previous/next file in any mode (plain PgUp/PgDn scroll text and bytes).
           e.preventDefault()
           step(e.key === 'PageDown' ? 1 : -1)
+        } else if (doc && mode === 'text' && plain && e.key.toLowerCase() === 'r') {
+          // R: rendered ↔ source.
+          e.preventDefault()
+          setSource((s) => !s)
         } else if (text !== null && ((e.ctrlKey && e.key.toLowerCase() === 'f') || e.key === 'F7' || e.key === '/')) {
           e.preventDefault()
-          focusFind()
+          // Find works on the source: a rendered file shows it first.
+          if (rendered) {
+            setSource(true)
+            setTimeout(focusFind)
+          } else focusFind()
         } else if (e.key === 'F5' && !e.altKey && !e.ctrlKey && !e.shiftKey) {
           // F5 reloads the file (never the page, nor F5's copy in the panels behind).
           e.preventDefault()
@@ -349,7 +486,8 @@ export function Viewer({
           title={d.title}
           media={d.media}
           steps={step !== undefined}
-          hex={canHex}
+          views={viewButtons}
+          read={canHex ? readBytes : undefined}
           detach={detach && (() => detach('', 'text'))}
           reload={reload && (() => reload(''))}
         />
@@ -359,13 +497,15 @@ export function Viewer({
         <>
           <div className="viewer-bar">
             <p className="viewer-meta">
-              {formatBytes(d.head?.size ?? d.media?.size ?? 0)} B · Hex · 1 {d.media ? d.media.kind : 'text'} · Ctrl+G go to · Ctrl+C copy
+              {formatBytes(d.head?.size ?? d.media?.size ?? 0)} B · Ctrl+G go to · Ctrl+C copy
               {step ? ' · Ctrl+PgUp/PgDn previous/next file' : ''} · Esc {d.media ? 'back' : 'to close'}
             </p>
+            {zoomControl}
+            {viewButtons}
             {reload && <ReloadButton onClick={() => reload(find.query)} />}
             {detach && <DetachButton onClick={() => detach(find.query, 'hex')} />}
           </div>
-          {fetch && <HexView key={`${version}:${d.title}`} fetch={fetch} size={d.head?.size ?? d.media?.size ?? 0} />}
+          {fetch && <HexView key={`${version}:${d.title}`} fetch={fetch} size={d.head?.size ?? d.media?.size ?? 0} zoom={zoom} />}
         </>
       )}
       {d.head && mode === 'text' && (
@@ -374,11 +514,13 @@ export function Viewer({
             <p className="viewer-meta">
               {formatBytes(d.head.size)} B
               {d.head.binary ? (d.head.size > RANGE_MAX ? ' · the first 256 KB as text' : ' · as text') : d.head.truncated ? ' · showing the first 4 MB' : ''}
-              {shown ? ` · ${shown.language}` : ''}
-              {canHex ? ' · 3 hex' : ''}
+              {rendered ? (doc === 'markdown' ? ' · Markdown' : ` · ${Math.max(0, csv.rows.length - 1)} rows`) : shown ? ` · ${shown.language}` : ''}
+              {!doc && !binary && d.head.size > RENDER_MAX && docKind(d.title) ? ' · too large to render' : ''}
               {' · '}Esc to close
             </p>
-            {text !== null && (
+            {text !== null && zoomControl}
+            {viewButtons}
+            {text !== null && !rendered && (
               <div className="viewer-find" role="search">
                 <input
                   ref={findBox}
@@ -442,10 +584,14 @@ export function Viewer({
           </div>
           {text === null ? (
             <p className="dialog-message">{canHex ? 'Loading…' : 'Binary file. Use F4 or Enter to open it with another program.'}</p>
+          ) : rendered && doc === 'markdown' ? (
+            <MarkdownDoc key={d.title} text={text} zoom={zoom} />
+          ) : rendered ? (
+            <CsvTable key={d.title} rows={csv.rows} zoom={zoom} />
           ) : shown ? (
-            <pre ref={ref} tabIndex={0} className="viewer-text hljs" dangerouslySetInnerHTML={{ __html: shown.html }} />
+            <pre ref={ref} tabIndex={0} className="viewer-text hljs" style={textZoom} dangerouslySetInnerHTML={{ __html: shown.html }} />
           ) : (
-            <pre ref={ref} tabIndex={0} className="viewer-text">
+            <pre ref={ref} tabIndex={0} className="viewer-text" style={textZoom}>
               {text}
             </pre>
           )}

@@ -58,6 +58,10 @@ pub fn mime_for(path: &str) -> &'static str {
         Some("flac") => "audio/flac",
         Some("m4a") => "audio/mp4",
         Some("aac") => "audio/aac",
+        Some("ttf") => "font/ttf",
+        Some("otf") => "font/otf",
+        Some("woff") => "font/woff",
+        Some("woff2") => "font/woff2",
         Some("weba") => "audio/webm",
         _ => "application/octet-stream",
     }
@@ -132,7 +136,23 @@ pub fn respond(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     if code == StatusCode::PARTIAL_CONTENT {
         r = r.header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"));
     }
+    // Fonts load in CORS mode (images and media do not): the app's page, another origin, may read them.
+    if let Some(origin) = font_origin(req, &path) {
+        r = r.header(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin).header(header::VARY, "Origin");
+    }
     r.body(body).unwrap()
+}
+
+/// The origins of the app's own page: the built app's and the dev server's (`devUrl` in tauri.conf.json).
+const APP_ORIGINS: [&str; 3] = ["http://tauri.localhost", "tauri://localhost", "http://localhost:5174"];
+
+/// The Origin to allow for a font file (#169), when the request comes from the app's page; none otherwise.
+fn font_origin<'a>(req: &'a Request<Vec<u8>>, path: &str) -> Option<&'a str> {
+    if !mime_for(path).starts_with("font/") {
+        return None;
+    }
+    let origin = req.headers().get(header::ORIGIN)?.to_str().ok()?;
+    APP_ORIGINS.contains(&origin).then_some(origin)
 }
 
 #[cfg(test)]
@@ -172,6 +192,7 @@ mod tests {
         assert_eq!(mime_for("C:\\x\\A.JPG"), "image/jpeg");
         assert_eq!(mime_for("C:\\x.y\\noext"), "application/octet-stream");
         assert_eq!(mime_for("v.mp4"), "video/mp4");
+        assert_eq!(mime_for("C:\\Fonts\\Inter.WOFF2"), "font/woff2");
     }
 
     fn get(path: &str, range: Option<&str>) -> Response<Vec<u8>> {
@@ -203,6 +224,18 @@ mod tests {
         assert_eq!(r.headers()[header::CONTENT_RANGE], "bytes 2-4/10");
 
         assert_eq!(get(p, Some("bytes=10-")).status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert!(r.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+
+        // A font may be read by the app's page (CORS), by no other origin.
+        let font = dir.join("f.ttf");
+        std::fs::write(&font, b"font").unwrap();
+        let from = |origin: &str| {
+            let uri = format!("http://pcmedia.localhost/{}", font.to_str().unwrap().bytes().map(|b| format!("%{b:02X}")).collect::<String>());
+            respond(&Request::builder().uri(uri).header(header::ORIGIN, origin).body(Vec::new()).unwrap())
+        };
+        assert_eq!(from("http://tauri.localhost").headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "http://tauri.localhost");
+        assert!(from("https://evil.example").headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+
         assert_eq!(get(dir.to_str().unwrap(), None).status(), StatusCode::NOT_FOUND);
         assert_eq!(get(&format!("{p}.missing"), None).status(), StatusCode::NOT_FOUND);
         std::fs::remove_dir_all(&dir).unwrap();
