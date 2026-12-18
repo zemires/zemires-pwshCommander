@@ -6,13 +6,21 @@ import { Markdown } from './AgentMarkdown'
 import { columnWidths, parseCsv, sniffDelimiter } from './lib/docView'
 import { readFontInfo, SAMPLE_SIZES, type FontInfo, type ReadBytes } from './lib/fontInfo'
 
-/** A Markdown file as a document; `zoom` scales its text. */
+/**
+ * A Markdown file as a document, Mermaid fences drawn as diagrams (#189); `zoom` scales its text and its diagrams
+ * (fitted to the width up to 100 %, wider ones scroll past it).
+ */
 export function MarkdownDoc({ text, zoom = 1 }: { text: string; zoom?: number }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => box.current?.focus(), [])
   return (
-    <div ref={box} tabIndex={0} className="viewer-doc viewer-md" style={{ fontSize: `calc(0.9375rem * ${zoom})` }}>
-      <Markdown text={text} />
+    <div
+      ref={box}
+      tabIndex={0}
+      className={`viewer-doc viewer-md${zoom > 1 ? ' is-zoomed' : ''}`}
+      style={{ fontSize: `calc(0.9375rem * ${zoom})`, '--md-zoom': zoom } as React.CSSProperties}
+    >
+      <Markdown text={text} diagrams />
     </div>
   )
 }

@@ -20,6 +20,7 @@ export const BUNDLED = [
   '@xterm/addon-webgl',
   '@xterm/xterm',
   'highlight.js',
+  'mermaid',
   'react',
   'react-dom',
   'react-markdown',
