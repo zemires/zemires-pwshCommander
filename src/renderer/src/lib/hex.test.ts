@@ -21,8 +21,68 @@ import {
   parseOffset,
   rowCount,
   valuesAt,
+  encode1252,
+  encodeUtf16,
+  parseHexQuery,
+  toBase64,
   type FetchRange,
 } from './hex'
+
+describe('hex find queries (#165)', () => {
+  const bytes = (q: string): number[][] | string | null => {
+    const r = parseHexQuery(q)
+    return r === null ? null : 'error' in r ? r.error : r.patterns.map((p) => Array.from(p))
+  }
+  it('reads hex pairs as bytes', () => {
+    expect(bytes('4D 5A')).toEqual([[0x4d, 0x5a]])
+    expect(bytes('4d5a90')).toEqual([[0x4d, 0x5a, 0x90]])
+    expect(bytes(' 0x4D, 0x5A ')).toEqual([[0x4d, 0x5a]])
+    expect(parseHexQuery('ff d8')).toMatchObject({ kind: 'hex', ignoreCase: false })
+  })
+  it('reads anything else as text in Windows-1252 and UTF-16LE, ignoring case', () => {
+    expect(parseHexQuery('PNG')).toMatchObject({ kind: 'text', ignoreCase: true })
+    expect(bytes('Ag')).toEqual([
+      [0x41, 0x67],
+      [0x41, 0, 0x67, 0],
+    ])
+    // "Ab" is a hex pair; in quotes it is text.
+    expect(bytes('Ab')).toEqual([[0xab]])
+    expect(bytes('"Ab"')).toEqual([
+      [0x41, 0x62],
+      [0x41, 0, 0x62, 0],
+    ])
+    // Odd digits, or letters past f, are text.
+    expect(parseHexQuery('4d5')).toMatchObject({ kind: 'text' })
+    expect(parseHexQuery('4d 5')).toMatchObject({ kind: 'text' })
+    expect(parseHexQuery('zz')).toMatchObject({ kind: 'text' })
+    // Quotes force text.
+    expect(bytes('"cafe"')).toEqual([
+      [0x63, 0x61, 0x66, 0x65],
+      [0x63, 0, 0x61, 0, 0x66, 0, 0x65, 0],
+    ])
+    expect(parseHexQuery('cafe')).toMatchObject({ kind: 'hex' })
+  })
+  it('keeps UTF-16 only for characters Windows-1252 lacks', () => {
+    expect(bytes('€é')).toEqual([
+      [0x80, 0xe9],
+      [0xac, 0x20, 0xe9, 0],
+    ])
+    expect(bytes('日本')).toEqual([[0xe5, 0x65, 0x2c, 0x67]])
+  })
+  it('refuses nothing to find and too long patterns', () => {
+    expect(parseHexQuery('  ')).toBeNull()
+    expect(bytes('00'.repeat(257))).toBe('At most 256 bytes')
+    expect(bytes('日'.repeat(129))).toBe('At most 128 characters')
+    // Long text still finds its Windows-1252 form when only the UTF-16 one is too long.
+    expect(bytes('x'.repeat(200))).toEqual([Array(200).fill(0x78)])
+  })
+  it('encodes', () => {
+    expect(Array.from(encode1252('Œ\u00a0ÿ')!)).toEqual([0x8c, 0xa0, 0xff])
+    expect(encode1252('\u0081')).toBeNull()
+    expect(Array.from(encodeUtf16('A'))).toEqual([0x41, 0])
+    expect(toBase64(Uint8Array.of(0x4d, 0x5a))).toBe('TVo=')
+  })
+})
 
 describe('hex rows', () => {
   it('counts rows and sizes the offset column', () => {

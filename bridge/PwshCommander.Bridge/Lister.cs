@@ -564,6 +564,46 @@ internal sealed class Lister : IDisposable
     }
 
     /// <summary>
+    /// Finds byte patterns in a file for the viewer's hex mode (#165), where ReadRange reads: on disk, in a zip (its
+    /// entry inflated from the start: backward means reading up to the offset) or in a content store.
+    /// </summary>
+    public object FindBytes(string path, byte[][] patterns, bool ignoreCase, long from, bool back, TimeSpan budget)
+    {
+        ByteFind.Result r;
+        long size;
+        if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0)
+        {
+            using var za = Archive.OpenRead(zip);
+            var e = za.Entries.FirstOrDefault(x => string.Equals(x.FullName.Replace('\\', '/'), inner, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException("Not a file: " + path);
+            size = e.Length;
+            using var s = e.Open();
+            r = ByteFind.Search(s, size, patterns, ignoreCase, from, back, budget);
+        }
+        else
+        {
+            var (full, store, storePath) = Path.IsPathFullyQualified(path) ? (path, null, null) : ResolveTarget(path);
+            if (store is not null)
+            {
+                using var cts = new CancellationTokenSource(ByteFind.Budget + StoreTimeout);
+                var stat = store.Stat(storePath!, cts.Token);
+                if (stat is null || stat.IsFolder) throw new InvalidOperationException("Not a file: " + path);
+                size = stat.Length;
+                using var s = store.OpenRead(storePath!, cts.Token);
+                r = ByteFind.Search(s, size, patterns, ignoreCase, from, back, budget, cts.Token);
+            }
+            else
+            {
+                if (full is null || !File.Exists(full)) throw new InvalidOperationException("Not a file: " + path);
+                using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
+                size = fs.Length;
+                r = ByteFind.Search(fs, size, patterns, ignoreCase, from, back, budget);
+            }
+        }
+        return new { path, size, offset = r.Offset, index = r.Index, stopped = r.Stopped, reached = r.Reached };
+    }
+
+    /// <summary>
     /// The viewer's text of a plugin drive's item (Register-PcDrive -Read, API 1.3), or null when the path is on
     /// another provider. -Read runs in the pool runspace that resolved the path, on its pipeline thread.
     /// </summary>

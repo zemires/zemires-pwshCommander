@@ -137,6 +137,23 @@ public static class Engine
             var length = Required(m, "length").GetInt32();
             return Background(() => _lister!.ReadRange(path, offset, length));
         },
+        // The hex mode's find (#165): byte patterns (base64; text as Windows-1252 and UTF-16LE), the next match at or
+        // after `from`, or with `back` the last one before it; stopped after ByteFind.Budget.
+        ["findBytes"] = m =>
+        {
+            var path = Str(m, "path");
+            var pats = Required(m, "patterns");
+            if (pats.ValueKind != JsonValueKind.Array) throw new ArgumentException("patterns must be an array");
+            var patterns = pats.EnumerateArray().Select(p => Convert.FromBase64String(p.GetString() ?? "")).ToArray();
+            var from = Required(m, "from").GetInt64();
+            var back = m.TryGetProperty("back", out var b) && b.ValueKind == JsonValueKind.True;
+            var ignoreCase = m.TryGetProperty("ignoreCase", out var ic) && ic.ValueKind == JsonValueKind.True;
+            // budgetMs (tests): a shorter budget only.
+            var budget = m.TryGetProperty("budgetMs", out var bm) && bm.ValueKind == JsonValueKind.Number
+                ? TimeSpan.FromMilliseconds(Math.Clamp(bm.GetDouble(), 0, ByteFind.Budget.TotalMilliseconds))
+                : ByteFind.Budget;
+            return Background(() => _lister!.FindBytes(path, patterns, ignoreCase, from, back, budget));
+        },
         ["dirSize"] = m =>
         {
             var path = Str(m, "path");

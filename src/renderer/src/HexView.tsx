@@ -23,11 +23,14 @@ import {
   rowCount,
   scrollHeight,
   scrollTopFor,
+  toBase64,
   valuesAt,
   type FetchRange,
   type HexMove,
+  type HexQuery,
 } from './lib/hex'
 import { formatBytes } from './lib/entries'
+import type { BridgeOps } from '@shared/protocol'
 
 /** The most bytes Ctrl+C copies. */
 const COPY_MAX = 1024 * 1024
@@ -44,11 +47,23 @@ const KEY_MOVES: Record<string, [HexMove, HexMove?]> = {
   End: ['end', 'finish'],
 }
 
+/** A find step the viewer's find box asks for (#165): a new `seq` each time (Enter, F3, the arrows). */
+export interface HexFindStep {
+  query: HexQuery
+  dir: 1 | -1
+  seq: number
+}
+
+/** The bridge's findBytes for the viewed file. */
+export type FindBytes = (args: Omit<BridgeOps['findBytes']['args'], 'path'>) => Promise<BridgeOps['findBytes']['reply']>
+
 export function HexView({
   fetch,
   size: initialSize,
   zoom = 1,
   flash,
+  findBytes,
+  findStep,
 }: {
   /** The bridge's readRange for the viewed file. */
   fetch: FetchRange
@@ -58,6 +73,9 @@ export function HexView({
   zoom?: number
   /** A short message in the status line (copied, not found…). */
   flash?: (text: string) => void
+  findBytes?: FindBytes
+  /** The latest find step; each new one searches from the cursor (or the selected match). */
+  findStep?: HexFindStep | null
 }): React.JSX.Element {
   const rowPx = Math.max(6, Math.round(ROW_PX * zoom))
   const [, redraw] = useReducer((n: number) => n + 1, 0)
@@ -144,6 +162,52 @@ export function HexView({
     setMessage(text)
     flash?.(text)
   }
+
+  // Find (#165): forward from the byte after a selected match (else from the cursor), backward from before it; a
+  // search that reaches the end wraps once. The match is selected, the cursor on its last byte. A search the bridge
+  // stopped (10 s) leaves the cursor where it got to, so the next step goes on from there.
+  const searching = useRef(0)
+  const find = async ({ query, dir }: HexFindStep): Promise<void> => {
+    if (!findBytes || size === 0) return
+    const id = ++searching.current
+    const back = dir < 0
+    const from = back ? selFrom : anchor !== null ? selFrom + 1 : cursor
+    const base = { patterns: query.patterns.map(toBase64), ignoreCase: query.ignoreCase, back }
+    setMessage('Searching…')
+    try {
+      let r = await findBytes({ ...base, from })
+      let wrapped = false
+      if (r.offset === null && !r.stopped && id === searching.current) {
+        r = await findBytes({ ...base, from: back ? r.size : 0 })
+        wrapped = r.offset !== null
+      }
+      if (id !== searching.current) return
+      if (r.offset === null) {
+        if (!r.stopped) return say('Not found')
+        const searched = formatBytes(Math.abs(r.reached - from))
+        setAnchor(null)
+        setCursor(clampOffset(r.reached, size))
+        reveal(r.reached)
+        return say(`Not found in the ${back ? 'last' : 'first'} ${searched} B searched (10 s); ${back ? 'Shift+' : ''}Enter searches on`)
+      }
+      const end = r.offset + query.patterns[r.index].length - 1
+      setAnchor(r.offset)
+      setCursor(end)
+      reveal(r.offset)
+      setMessage(`${wrapped ? (back ? 'Wrapped to the end · ' : 'Wrapped to the start · ') : ''}Found at ${hexOffset(r.offset, digits)}`)
+    } catch (err) {
+      if (id === searching.current) say(`Cannot search: ${(err as Error).message}`)
+    }
+  }
+  // Only a step asked for while this view shows searches (not the last one, when another file or F5 remounts it);
+  // the cursor it starts from is read then.
+  const handled = useRef(findStep?.seq)
+  useEffect(() => {
+    if (!findStep || findStep.seq === handled.current) return
+    handled.current = findStep.seq
+    void find(findStep)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [findStep])
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
     const move = KEY_MOVES[e.key]

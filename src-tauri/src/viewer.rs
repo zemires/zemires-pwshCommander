@@ -337,6 +337,25 @@ fn request_args(op: &str, args: &Value, allowed: &dyn Fn(&str) -> bool) -> Resul
             let length = number(args.get("length"), "length")?.clamp(0.0, RANGE_MAX as f64) as u64;
             Ok(json!({ "path": path, "offset": offset as u64, "length": length }))
         }
+        // The hex mode's find (#165): up to 4 patterns of at most 256 bytes (base64), from a whole offset.
+        "findBytes" => {
+            let from = number(args.get("from"), "from")?;
+            if from < 0.0 || from > MAX_SAFE_INTEGER || from.fract() != 0.0 {
+                return Err("from must be a whole number of bytes".into());
+            }
+            let patterns = args.get("patterns").and_then(Value::as_array).ok_or("patterns must be an array")?;
+            if patterns.is_empty() || patterns.len() > 4 {
+                return Err("1 to 4 patterns".into());
+            }
+            let mut out = Vec::new();
+            for p in patterns {
+                // 256 bytes are 344 base64 characters.
+                let p = p.as_str().filter(|p| !p.is_empty() && p.len() <= 344).ok_or("A pattern must be base64 of 1 to 256 bytes")?;
+                out.push(json!(p));
+            }
+            let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
+            Ok(json!({ "path": path, "patterns": out, "from": from as u64, "back": flag("back"), "ignoreCase": flag("ignoreCase") }))
+        }
         _ => Err(format!("Bridge op not allowed in a viewer: {op}")),
     }
 }
@@ -457,6 +476,21 @@ mod tests {
             assert!(request_args("readRange", &json!({ "path": "C:\\a.bin", "offset": bad, "length": 1 }), &own).is_err(), "{bad}");
         }
         assert!(request_args("readRange", &json!({ "path": "C:\\b.bin", "offset": 0, "length": 1 }), &own).is_err());
+
+        // Finding bytes (#165): own path, bounded patterns, whole offsets; unknown fields dropped.
+        assert_eq!(
+            request_args("findBytes", &json!({ "path": "C:\\a.bin", "patterns": ["TVo="], "from": 10, "back": true, "x": 1 }), &own).unwrap(),
+            json!({ "path": "C:\\a.bin", "patterns": ["TVo="], "from": 10, "back": true, "ignoreCase": false })
+        );
+        let find = |patterns: Value, from: Value| request_args("findBytes", &json!({ "path": "C:\\a.bin", "patterns": patterns, "from": from }), &own);
+        assert!(find(json!([]), json!(0)).is_err());
+        assert!(find(json!(["a", "b", "c", "d", "e"]), json!(0)).is_err());
+        assert!(find(json!([""]), json!(0)).is_err());
+        assert!(find(json!(["A".repeat(345)]), json!(0)).is_err());
+        assert!(find(json!([1]), json!(0)).is_err());
+        assert!(find(json!(["TVo="]), json!(-1)).is_err());
+        assert!(find(json!(["TVo="]), json!(0.5)).is_err());
+        assert!(request_args("findBytes", &json!({ "path": "C:\\b.bin", "patterns": ["TVo="], "from": 0 }), &own).is_err());
     }
 
     #[test]

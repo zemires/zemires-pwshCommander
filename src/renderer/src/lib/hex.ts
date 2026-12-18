@@ -117,6 +117,74 @@ export function fromBase64(data: string): Uint8Array {
   return out
 }
 
+/** Bytes to base64 (the findBytes op's patterns). */
+export function toBase64(bytes: Uint8Array): string {
+  let s = ''
+  for (const b of bytes) s += String.fromCharCode(b)
+  return btoa(s)
+}
+
+/** The longest pattern the bridge takes (ByteFind.MaxPattern). */
+export const PATTERN_MAX = 256
+
+/** Text as Windows-1252, or null when a character has no byte there. */
+export function encode1252(text: string): Uint8Array | null {
+  const out = new Uint8Array(text.length)
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    if (c < 0x80 || (c >= 0xa0 && c <= 0xff)) out[i] = c
+    else {
+      const at = CP1252.indexOf(text[i])
+      if (at < 0) return null
+      out[i] = 0x80 + at
+    }
+  }
+  return out
+}
+
+/** Text as UTF-16LE. */
+export function encodeUtf16(text: string): Uint8Array {
+  const out = new Uint8Array(text.length * 2)
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    out[2 * i] = c & 0xff
+    out[2 * i + 1] = c >> 8
+  }
+  return out
+}
+
+/** What the hex view looks for: byte patterns (any of them matches), and whether case is ignored. */
+export interface HexQuery {
+  patterns: Uint8Array[]
+  ignoreCase: boolean
+  /** How it was read, for the find box's hint: 'hex' bytes or 'text'. */
+  kind: 'hex' | 'text'
+}
+
+/**
+ * The hex view's find box (#165): hex pairs (`4D 5A`, `4d5a`, `0x4D 0x5A`) are bytes; anything else is text, found
+ * case-insensitively as Windows-1252 and as UTF-16LE. Text in double quotes is always text (`"cafe"`). Null: nothing
+ * to find, or a pattern longer than the bridge takes (`error` says why).
+ */
+export function parseHexQuery(input: string): HexQuery | { error: string } | null {
+  if (input.trim() === '') return null
+  const quoted = /^"(.+)"$/s.exec(input.trim())
+  if (!quoted) {
+    const digits = input.replace(/0x/gi, '').replace(/[\s,]/g, '')
+    if (/^(?:[0-9a-f]{2})+$/i.test(digits) && /^[\s,]*(?:(?:0x)?[0-9a-f]{2}[\s,]*)+$/i.test(input)) {
+      const bytes = Uint8Array.from(digits.match(/../g)!, (h) => parseInt(h, 16))
+      if (bytes.length > PATTERN_MAX) return { error: `At most ${PATTERN_MAX} bytes` }
+      return { patterns: [bytes], ignoreCase: false, kind: 'hex' }
+    }
+  }
+  const text = quoted ? quoted[1] : input
+  const utf16 = encodeUtf16(text)
+  const ansi = encode1252(text)
+  const patterns = [ansi, utf16].filter((p): p is Uint8Array => p !== null && p.length <= PATTERN_MAX)
+  if (patterns.length === 0) return { error: `At most ${PATTERN_MAX / 2} characters` }
+  return { patterns, ignoreCase: true, kind: 'text' }
+}
+
 /**
  * "Go to" (Ctrl+G): `0x1F00` / `1F00h` (hex), `7936` (decimal), `+100` / `-0x10` (from the cursor), `50%` (of the
  * file). The result is clamped into the file; null when the text is none of these.

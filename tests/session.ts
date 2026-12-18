@@ -58,6 +58,8 @@ export const REQUEST_TIMEOUTS: Partial<Record<BridgeOp, number | null>> = {
   checkScript: 60_000,
   // A batch of thumbnails: video frames, files on a slow share.
   thumbs: 60_000,
+  // The hex view's find stops itself after 10 s.
+  findBytes: 15_000,
   // Extracting a big zip entry or decoding a large image.
   media: 300_000,
   // A whole drive.
