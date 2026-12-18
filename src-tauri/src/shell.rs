@@ -36,6 +36,15 @@ pub fn is_absolute_path(p: &str) -> bool {
 }
 
 /// Only web links: the page must not be able to launch programs through openUrl.
+/// The Microsoft Store's page of the Raw Image Extension (#167): the one non-web link the viewer may open, when a
+/// raw's full resolution needs it (RAW_EXTENSION_URL in src/shared/media.ts).
+pub const RAW_EXTENSION_STORE_URL: &str = "ms-windows-store://pdp/?ProductId=9NCTDW2W1BH8";
+
+/// What open_url opens: web links and that one Store page.
+fn may_open(url: &str) -> bool {
+    is_web_url(url) || url == RAW_EXTENSION_STORE_URL
+}
+
 pub fn is_web_url(url: &str) -> bool {
     let l = url.get(..8).unwrap_or(url).to_ascii_lowercase();
     l.starts_with("http://") || l.starts_with("https://")
@@ -141,7 +150,7 @@ pub async fn browse_path(window: WebviewWindow, folder: bool, start: String) -> 
 
 #[tauri::command]
 pub fn open_url(app: AppHandle, url: String) -> Result<(), String> {
-    if !is_web_url(&url) {
+    if !may_open(&url) {
         return Err("Only http(s) links can be opened".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(err)
@@ -231,5 +240,10 @@ mod tests {
         for bad in ["file:///C:/Windows/notepad.exe", "C:\\x.exe", "javascript:alert(1)", "ms-settings:", ""] {
             assert!(!is_web_url(bad), "{bad}");
         }
+        // The Raw Image Extension's Store page (#167) and nothing else of that scheme.
+        assert!(may_open("ms-windows-store://pdp/?ProductId=9NCTDW2W1BH8"));
+        assert!(!may_open("ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1"));
+        assert!(!may_open("ms-windows-store://pdp/?ProductId=9NCTDW2W1BH8&x=1"));
+        assert!(!may_open("file:///C:/x.exe"));
     }
 }

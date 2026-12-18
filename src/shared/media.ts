@@ -14,6 +14,9 @@ interface MediaType {
   raw?: boolean
 }
 
+/** The Microsoft Store page of the Raw Image Extension (#167; the app's open_url allows exactly this one). */
+export const RAW_EXTENSION_URL = 'ms-windows-store://pdp/?ProductId=9NCTDW2W1BH8'
+
 /** Camera raw extensions (#166): Fujifilm, the TIFF family, Canon CR3/CRW, Sigma X3F (no preview read). */
 export const RAW_EXTENSIONS = ['raf', 'dng', 'nef', 'nrw', 'cr2', 'cr3', 'crw', 'arw', 'srf', 'sr2', 'orf', 'rw2', 'pef', 'srw', '3fr', 'iiq', 'erf', 'mos', 'mef', 'x3f'] as const
 

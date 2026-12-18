@@ -20,7 +20,7 @@ export interface ViewerContent {
   content?: boolean
   head: FileHead | null
   /** Images, video and audio, from a pcmedia: URL. */
-  media: { kind: MediaKind; url: string; size: number } | null
+  media: { kind: MediaKind; url: string; size: number; fullAvailable?: boolean } | null
   /** The find box's text. */
   find: string
   /** A file that is not media shown as text or as its bytes (#164); none: hex for binary files, else text. */
@@ -288,5 +288,5 @@ export interface PcApi {
    * In a viewer window: read, media or readRange (the hex mode, #164) of its own file, or, in a gallery window
    * (#163), read, media or thumbs of its own folder's files, through the active session; the app refuses any other path.
    */
-  viewerRequest<K extends 'read' | 'readRange' | 'media' | 'thumbs'>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
+  viewerRequest<K extends 'read' | 'readRange' | 'media' | 'thumbs' | 'imageInfo'>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
 }

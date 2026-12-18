@@ -120,7 +120,12 @@ pub fn parse_content(v: &Value) -> Result<Value, String> {
             if !url.starts_with(MEDIA_URL) {
                 return Err("Media must come from the pcmedia scheme".into());
             }
-            json!({ "kind": kind, "url": url, "size": number_value(m.get("size"), "The media size")? })
+            let mut out = json!({ "kind": kind, "url": url, "size": number_value(m.get("size"), "The media size")? });
+            // A camera raw's preview: whether Windows can decode the raw itself (#167).
+            if let Some(full) = m.get("fullAvailable").and_then(Value::as_bool) {
+                out["fullAvailable"] = json!(full);
+            }
+            out
         }
     };
     let gallery = match o.get("gallery") {
@@ -314,13 +319,15 @@ fn request_args(op: &str, args: &Value, allowed: &dyn Fn(&str) -> bool) -> Resul
         }
         "media" => {
             let decode = args.get("decode").and_then(Value::as_bool).unwrap_or(false);
-            // A camera raw's preview (#166); nothing else.
+            // A camera raw's preview (#166) or its full resolution (#167); nothing else.
             match args.get("raw").and_then(Value::as_str) {
-                Some("preview") => Ok(json!({ "path": path, "decode": decode, "raw": "preview" })),
+                Some(raw @ ("preview" | "full")) => Ok(json!({ "path": path, "decode": decode, "raw": raw })),
                 Some(_) => Err("Unknown raw mode".into()),
                 None => Ok(json!({ "path": path, "decode": decode })),
             }
         }
+        // The info panel (#167): the photo's EXIF.
+        "imageInfo" => Ok(json!({ "path": path })),
         // The hex mode (#164): bytes at an offset, at most RANGE_MAX per request.
         "readRange" => {
             let offset = number(args.get("offset"), "offset")?;
@@ -397,6 +404,11 @@ mod tests {
         assert!(parse_content(&media("file:///C:/a.png", "image")).unwrap_err().contains("pcmedia"));
         assert!(parse_content(&media("http://pcmedia.localhost.evil/x", "image")).is_err());
         assert!(parse_content(&media("http://pcmedia.localhost/x", "pdf")).is_err());
+        // A raw's "Windows can decode it" (#167) stays; anything but a bool is dropped.
+        let raw = |v: Value| json!({ "title": "a.raf", "media": { "kind": "image", "url": "http://pcmedia.localhost/a.jpg", "size": 1, "fullAvailable": v } });
+        assert_eq!(parse_content(&raw(json!(true))).unwrap()["media"]["fullAvailable"], true);
+        assert_eq!(parse_content(&raw(json!(false))).unwrap()["media"]["fullAvailable"], false);
+        assert!(parse_content(&raw(json!("yes"))).unwrap()["media"].get("fullAvailable").is_none());
         assert!(parse_content(&json!({ "title": "a" })).unwrap_err().contains("nothing to show"));
         assert!(parse_content(&json!({ "title": "a", "provider": 1, "head": head() })).is_err());
         let mut h = head();
@@ -420,6 +432,15 @@ mod tests {
             json!({ "path": "C:\\a.raf", "decode": false, "raw": "preview" })
         );
         assert!(request_args("media", &json!({ "path": "C:\\a.raf", "raw": "full!" }), &|p| p == "C:\\a.raf").is_err());
+        assert_eq!(
+            request_args("media", &json!({ "path": "C:\\a.raf", "raw": "full" }), &|p| p == "C:\\a.raf").unwrap()["raw"],
+            "full"
+        );
+        assert_eq!(
+            request_args("imageInfo", &json!({ "path": "C:\\a.raf", "x": 1 }), &|p| p == "C:\\a.raf").unwrap(),
+            json!({ "path": "C:\\a.raf" })
+        );
+        assert!(request_args("imageInfo", &json!({ "path": "C:\\b.raf" }), &|p| p == "C:\\a.raf").is_err());
         assert!(request_args("read", &json!({ "path": "C:\\other.txt", "max": 0 }), &own).is_err());
         assert!(request_args("run", &json!({ "path": "C:\\a.txt" }), &own).is_err());
         assert!(request_args("thumbs", &json!({ "items": [{ "path": "C:\\b.txt", "kind": "file" }], "size": 128 }), &own).is_err());

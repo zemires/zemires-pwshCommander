@@ -12,7 +12,8 @@ import { docKind, RENDER_MAX } from './lib/docView'
 import type { ReadBytes } from './lib/fontInfo'
 import { CsvTable, FontPreview, MarkdownDoc, useCsv } from './DocView'
 import { useCtrlWheel, ZoomControl } from './Zoom'
-import { mediaType } from '@shared/media'
+import { mediaType, mediaUrl, mediaVersion, RAW_EXTENSION_URL } from '@shared/media'
+import { infoFields, type InfoField } from './lib/exif'
 import { stepZoom, zoomKey } from './lib/zoom'
 
 type Highlighted = import('./lib/highlight').Highlighted
@@ -80,6 +81,11 @@ function MediaView({
   steps,
   views,
   read,
+  request,
+  full,
+  onFull,
+  showInfo,
+  onInfo,
   detach,
   reload,
 }: {
@@ -89,10 +95,25 @@ function MediaView({
   /** The bar's view group. */
   views: React.ReactNode
   read?: ReadBytes
+  request?: ViewerRequest
+  /** A raw's full resolution is wanted (#167). */
+  full: boolean
+  onFull: () => void
+  /** The info panel is open (#167). */
+  showInfo: boolean
+  onInfo: () => void
   detach?: () => void
   reload?: () => void
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
+  const raw = media.kind === 'image' && Boolean(mediaType(title)?.raw)
+  // Unknown whether Windows has a decoder (undefined): try; the bridge's error says what is missing.
+  const wantsFull = raw && full && media.fullAvailable !== false
+  const fullImage = useRawFull(request, title, media.url, wantsFull)
+  // The URL the image shows: the full resolution once decoded, else the preview (or the image itself).
+  const src = fullImage && 'url' in fullImage ? fullImage.url : media.url
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
+  const decoding = wantsFull && (!fullImage || ('url' in fullImage && loadedSrc !== fullImage.url))
   // Images and video: null fits them to the view; a number is a share of their own size. Fonts: 1 = 100%.
   const canFit = media.kind === 'image' || media.kind === 'video'
   const [zoom, setZoom] = useState<number | null>(canFit ? null : 1)
@@ -129,14 +150,34 @@ function MediaView({
           {' · '}Esc to close
         </p>
         {zoomable && media.url && !failed && <ZoomControl value={zoom} fit={canFit} onChange={setZoom} />}
+        {raw && media.url && (
+          <button type="button" className={`viewer-toggle${full ? ' is-on' : ''}`} aria-pressed={full} title="Full resolution instead of the camera's preview (F)" onClick={onFull}>
+            Full
+          </button>
+        )}
+        {media.kind === 'image' && media.url && request && (
+          <button type="button" className={`viewer-toggle${showInfo ? ' is-on' : ''}`} aria-pressed={showInfo} title="Camera, lens and exposure (I)" onClick={onInfo}>
+            Info
+          </button>
+        )}
         {views}
         {reload && media.url && <ReloadButton onClick={reload} />}
         {detach && media.url && <DetachButton onClick={detach} />}
       </div>
+      {raw && full && media.url && media.fullAvailable === false && (
+        <p className="viewer-notice">
+          Full resolution needs the Raw Image Extension from the Microsoft Store.{' '}
+          <button type="button" className="link-button" onClick={() => void window.pc.openUrl(RAW_EXTENSION_URL)}>
+            Open the Store
+          </button>
+        </p>
+      )}
+      {fullImage && 'error' in fullImage && <p className="viewer-notice">Full resolution failed: {fullImage.error}</p>}
+      <div className="viewer-media-row">
       <div
         ref={box}
         tabIndex={-1}
-        className={`viewer-media is-${media.kind}${zoom === null ? ' is-fit' : ''}`}
+        className={`viewer-media is-${media.kind}${zoom === null ? ' is-fit' : ''}${decoding ? ' is-busy' : ''}`}
         onKeyDown={(e) => {
           const k = zoomable ? zoomKey(e) : null
           if (k === null) return
@@ -153,7 +194,7 @@ function MediaView({
           <p className="dialog-message">Loading…</p>
         ) : media.kind === 'image' ? (
           <img
-            src={media.url}
+            src={src ?? undefined}
             alt={title}
             draggable={false}
             style={sized}
@@ -161,8 +202,10 @@ function MediaView({
             onLoad={(e) => {
               const { naturalWidth: w, naturalHeight: h } = e.currentTarget
               setNatural({ w, h })
-              // A camera raw shows its embedded preview (#166), not the sensor's full size.
-              setInfo(`${mediaType(title)?.raw ? 'Preview ' : ''}${w} × ${h}`)
+              setLoadedSrc(src)
+              // A camera raw shows its embedded preview (#166) until its full resolution is decoded (#167), whose
+              // own size is the decoder's, the image at most 8192 px.
+              setInfo(rawSizeText(raw, src === media.url, w, h, fullImage && 'url' in fullImage ? fullImage : null))
             }}
             onError={fail}
           />
@@ -188,8 +231,92 @@ function MediaView({
         ) : (
           <audio src={media.url} controls autoPlay onLoadedMetadata={(e) => setInfo(duration(e.currentTarget.duration))} onError={fail} />
         )}
+        {decoding && <div className="viewer-spinner" role="status" aria-label="Decoding the full resolution" />}
+      </div>
+      {showInfo && media.kind === 'image' && request && media.url && <InfoPanel request={request} path={title} version={media.url} />}
       </div>
     </>
+  )
+}
+
+/** The bar's size: "1920 × 1280", "Preview 4416 × 2944", "Full 19501 × 4010 (shown at 8192 × 1685)". */
+function rawSizeText(raw: boolean, preview: boolean, w: number, h: number, full: { width?: number; height?: number } | null): string {
+  if (!raw) return `${w} × ${h}`
+  if (preview) return `Preview ${w} × ${h}`
+  const fw = full?.width ?? w
+  const fh = full?.height ?? h
+  return fw === w && fh === h ? `Full ${w} × ${h}` : `Full ${fw} × ${fh} (shown at ${w} × ${h})`
+}
+
+/** A raw's full decode: its URL and the photo's own size (the image is at most 8192 px on its longest side). */
+type FullImage = { for: string; url: string; width?: number; height?: number } | { for: string; error: string }
+
+/**
+ * A raw's full resolution (#167): the `media` op with `raw: 'full'` (Windows' decode, cached by the bridge) once it
+ * is wanted; null until it is there. Kept per preview URL, so a new file (or a refresh) decodes again.
+ */
+function useRawFull(request: ViewerRequest | undefined, path: string, previewUrl: string | null, wanted: boolean): FullImage | null {
+  const [result, setResult] = useState<FullImage | null>(null)
+  useEffect(() => {
+    if (!wanted || !request || !previewUrl) return
+    let live = true
+    request('media', { path, raw: 'full' }).then(
+      (r) => live && setResult({ for: previewUrl, url: mediaUrl(r.path, mediaVersion()), width: r.width, height: r.height }),
+      (err: Error) => live && setResult({ for: previewUrl, error: err.message }),
+    )
+    return () => {
+      live = false
+    }
+  }, [request, path, previewUrl, wanted])
+  return wanted && result?.for === previewUrl ? result : null
+}
+
+/** The info panel (#167): the photo's EXIF, read again for each file (`version`: its media URL). */
+function InfoPanel({ request, path, version }: { request: ViewerRequest; path: string; version: string }): React.JSX.Element {
+  const [got, setGot] = useState<{ for: string; fields: InfoField[] } | { for: string; error: string } | null>(null)
+  useEffect(() => {
+    let live = true
+    request('imageInfo', { path }).then(
+      (info) => live && setGot({ for: version, fields: infoFields(info, path, Boolean(mediaType(path)?.raw)) }),
+      (err: Error) => live && setGot({ for: version, error: err.message }),
+    )
+    return () => {
+      live = false
+    }
+  }, [request, path, version])
+  const now = got?.for === version ? got : null
+  return (
+    <aside className="viewer-info" aria-label="Photo information">
+      {!now ? (
+        <p className="viewer-info-empty">Reading…</p>
+      ) : 'error' in now ? (
+        <p className="viewer-info-empty">{now.error}</p>
+      ) : (
+        <dl>
+          {now.fields.map((f, i) => (
+            <div key={f.label} className="viewer-info-row">
+              {f.section !== now.fields[i - 1]?.section && <h3 className="viewer-info-section">{f.section}</h3>}
+              <dt>{f.label}</dt>
+              <dd>
+                {f.href ? (
+                  <a
+                    href={f.href}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      void window.pc.openUrl(f.href!)
+                    }}
+                  >
+                    {f.value}
+                  </a>
+                ) : (
+                  f.value
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </aside>
   )
 }
 
@@ -350,6 +477,9 @@ export function Viewer({
   const root = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState(1)
   useCtrlWheel(root, () => zoom, setZoom)
+  // Photos (#167): a raw's full resolution and the info panel, both kept while stepping files.
+  const [rawFull, setRawFull] = useState(false)
+  const [showInfo, setShowInfo] = useState(false)
   const zoomControl = <ZoomControl value={zoom} onChange={(z) => setZoom(z ?? 1)} />
   const textZoom = { fontSize: `calc(0.8125rem * ${zoom})` }
   // The mode the user chose (1, 3); none: hex for a binary file, else its text or media. It stays while stepping.
@@ -450,6 +580,14 @@ export function Viewer({
           // Ctrl+PgUp/PgDn: the previous/next file in any mode (plain PgUp/PgDn scroll text and bytes).
           e.preventDefault()
           step(e.key === 'PageDown' ? 1 : -1)
+        } else if (mode === 'text' && d.media?.kind === 'image' && plain && !e.shiftKey && e.key.toLowerCase() === 'i') {
+          // I: the photo's info panel (#167); it stays open while stepping.
+          e.preventDefault()
+          setShowInfo((s) => !s)
+        } else if (mode === 'text' && d.media && mediaType(d.title)?.raw && plain && !e.shiftKey && e.key.toLowerCase() === 'f') {
+          // F: a raw's full resolution instead of its preview (#167); the choice holds while stepping.
+          e.preventDefault()
+          setRawFull((f) => !f)
         } else if (doc && mode === 'text' && plain && e.key.toLowerCase() === 'r') {
           // R: rendered ↔ source.
           e.preventDefault()
@@ -495,6 +633,11 @@ export function Viewer({
           steps={step !== undefined}
           views={viewButtons}
           read={canHex ? readBytes : undefined}
+          request={request}
+          full={rawFull}
+          onFull={() => setRawFull((f) => !f)}
+          showInfo={showInfo}
+          onInfo={() => setShowInfo((s) => !s)}
           detach={detach && (() => detach('', 'text'))}
           reload={reload && (() => reload(''))}
         />
