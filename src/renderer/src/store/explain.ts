@@ -2,6 +2,7 @@ import { isLoopback, ownsLoop, type AgentProvider } from '@shared/agent'
 import { itemProvider, joinPath, UP } from '../lib/entries'
 import {
   DESCRIBE_PARALLEL,
+  askMore,
   EXPLAIN_MAX_FILES,
   excludedBy,
   explainCacheKey,
@@ -281,7 +282,29 @@ export function explainDetach(this: Store): void {
   if (d?.kind !== 'explain') return
   const text = explainMarkdown(d.items)
   const name = `${d.items.length === 1 ? itemName(d.items[0].path) : 'explain'}.explain.md`
-  this.openViewerWindow({ title: `${d.title} (explained)`, provider: '', head: { path: name, size: text.length, truncated: false, binary: false, text }, media: null, find: '' })
+  this.openViewerWindow({
+    title: `${d.title} (explained)`,
+    provider: '',
+    head: { path: name, size: text.length, truncated: false, binary: false, text },
+    media: null,
+    find: '',
+    askMore: askMore(d.items),
+  })
+}
+
+/**
+ * "Ask more in agent chat" (Ctrl+Enter, #174 §5): a running explanation stops (its text so far is kept), the dialog
+ * closes and the explanation joins the agent's current conversation.
+ */
+export function explainAskMore(this: Store): void {
+  const d = this.state.dialog
+  if (d?.kind !== 'explain') return
+  if (this.agentBusy()) return this.flash('The agent is busy: Stop it first (Ctrl+C in the agent pane)')
+  // The streamed text so far is already in the items; stopping only ends the request.
+  const a = askMore(d.items)
+  if (!a) return this.flash('Nothing explained yet')
+  this.explainClose()
+  this.agentAdoptExplain(a)
 }
 
 /**

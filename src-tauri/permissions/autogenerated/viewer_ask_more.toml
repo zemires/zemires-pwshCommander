@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-viewer-ask-more"
+description = "Enables the viewer_ask_more command without any pre-configured scope."
+commands.allow = ["viewer_ask_more"]
+
+[[permission]]
+identifier = "deny-viewer-ask-more"
+description = "Denies the viewer_ask_more command without any pre-configured scope."
+commands.deny = ["viewer_ask_more"]

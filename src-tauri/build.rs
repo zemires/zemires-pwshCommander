@@ -71,6 +71,8 @@ const COMMANDS: &[&str] = &[
     "viewer_content",
     "viewer_request",
     "viewer_close",
+    "viewer_ask_more",
+    "viewer_ask_more_subscribe",
 ];
 
 fn main() {

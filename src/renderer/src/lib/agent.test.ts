@@ -15,6 +15,8 @@ import {
   removedProviders,
   startDock,
   explainPrompt,
+  foldText,
+  FOLD_LINES,
   terminalTail,
   toolSummary,
   type ContextInfo,
@@ -266,5 +268,15 @@ describe('ipcError', () => {
   it("drops Electron's remote-method prefix", () => {
     expect(ipcError(new Error("Error invoking remote method 'agent:githubWait': Error: Sign-in cancelled"))).toBe('Sign-in cancelled')
     expect(ipcError(new Error('plain'))).toBe('plain')
+  })
+})
+
+describe('foldText (#174)', () => {
+  it('keeps short text whole and closes a fence the fold cuts', () => {
+    expect(foldText('a\nb')).toBeNull()
+    const lines = Array.from({ length: FOLD_LINES + 5 }, (_, i) => `line ${i}`)
+    expect(foldText(lines.join('\n'))).toBe(`${lines.slice(0, FOLD_LINES).join('\n')}\n\n…`)
+    lines[FOLD_LINES - 2] = '```powershell'
+    expect(foldText(lines.join('\n'))!.endsWith('```\n\n…')).toBe(true)
   })
 })

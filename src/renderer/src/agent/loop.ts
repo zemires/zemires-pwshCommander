@@ -177,7 +177,7 @@ export class AgentChat {
         conversation: this.conversation,
         model: o.model,
         system: o.system,
-        prompt: o.prompt ?? text,
+        prompt: this.takePending(o.prompt ?? text),
         tools: o.tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
         maxSteps: o.maxSteps,
       }
@@ -229,6 +229,27 @@ export class AgentChat {
     }
   }
 
+  /**
+   * Adds an exchange that happened elsewhere (the explain viewer, #174) to the conversation, without a model call.
+   * A runtime that keeps its own history (Copilot) cannot be written to: the text waits in `pendingContext` and goes
+   * in front of the next message, once (`takePending`).
+   */
+  adopt(user: string, assistant: string): void {
+    if (this.running) throw new Error('Agent is busy')
+    this.messages.push({ role: 'user', content: user }, { role: 'assistant', content: assistant })
+    const block = `${user}\n\nYour answer then:\n\n${assistant}`
+    this.pendingContext = this.pendingContext ? `${this.pendingContext}\n\n${block}` : block
+  }
+
+  /** What adopt() left for a runtime that keeps its own history, once. */
+  private takePending(prompt: string): string {
+    const p = this.pendingContext
+    this.pendingContext = ''
+    return p ? `Earlier in this conversation (shown here, not sent before):\n\n${p}\n\n---\n\n${prompt}` : prompt
+  }
+
+  private pendingContext = ''
+
   cancel(): void {
     this.controller?.abort()
   }
@@ -237,5 +258,6 @@ export class AgentChat {
     this.cancel()
     this.generation++
     this.messages.length = 0
+    this.pendingContext = ''
   }
 }

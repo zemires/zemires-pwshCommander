@@ -22,6 +22,8 @@ export interface ExplainActions {
   detach: () => void
   factsOnly: () => void
   consent: (ok: boolean) => void
+  /** Ctrl+Enter: hand the explanation over to the agent chat (#174 §5). */
+  askMore: () => void
 }
 
 /** The agent's part of one target: the streamed explanation, why there is none, and the status line. */
@@ -111,9 +113,9 @@ function FactRow({ row, section }: { row: ReturnType<typeof explainRows>[number]
 }
 
 /** A small text button of the bar. */
-function BarButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }): React.JSX.Element {
+function BarButton({ label, title, onClick, disabled }: { label: string; title: string; onClick: () => void; disabled?: boolean }): React.JSX.Element {
   return (
-    <button type="button" tabIndex={-1} className="viewer-view" title={title} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
+    <button type="button" tabIndex={-1} className="viewer-view" title={title} disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
       {label}
     </button>
   )
@@ -125,9 +127,9 @@ const selectedText = (): string => window.getSelection()?.toString() ?? ''
 /**
  * The dialog's body. Keys: Esc stops a running explanation, else closes; F5 describes and asks again; PgUp/PgDn
  * explain the previous/next item (one target shown); Ctrl+C (nothing selected) copies, Ctrl+S saves, Alt+F3 detaches;
- * F toggles facts only; Alt+C / Alt+F answer the consent bar.
+ * F toggles facts only; Alt+C / Alt+F answer the consent bar; Ctrl+Enter asks more in the agent chat.
  */
-export function ExplainView({ d, actions: a }: { d: ExplainDialog; actions: ExplainActions }): React.JSX.Element {
+export function ExplainView({ d, actions: a, agentBusy = false }: { d: ExplainDialog; actions: ExplainActions; agentBusy?: boolean }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => box.current?.focus(), [d.title])
   const done = d.items.filter((i) => i.described || i.error).length
@@ -159,6 +161,9 @@ export function ExplainView({ d, actions: a }: { d: ExplainDialog; actions: Expl
         } else if (d.consent && e.altKey && !e.ctrlKey && (key === 'c' || key === 'f')) {
           handled()
           a.consent(key === 'c')
+        } else if (e.key === 'Enter' && e.ctrlKey && !e.altKey && !e.shiftKey) {
+          handled()
+          a.askMore()
         } else if (e.key === 'F3' && e.altKey && !e.ctrlKey) {
           handled()
           a.detach()
@@ -188,6 +193,12 @@ export function ExplainView({ d, actions: a }: { d: ExplainDialog; actions: Expl
         />
         {answered && !running && <DetachButton onClick={a.detach} />}
         <ReloadButton onClick={a.reload} title="Describe and explain again (F5)" />
+        <BarButton
+          label="Ask more in agent chat"
+          title={agentBusy ? 'The agent is busy' : 'Continue in the agent chat: the explanation joins the conversation (Ctrl+Enter)'}
+          disabled={agentBusy || done === 0}
+          onClick={a.askMore}
+        />
       </div>
       {d.consent && (
         <div className="explain-consent" role="alertdialog" aria-label="Send to the agent?">
