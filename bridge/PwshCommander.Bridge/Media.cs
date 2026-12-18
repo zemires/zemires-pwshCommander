@@ -46,15 +46,20 @@ internal sealed class Media
                     // A camera raw (#166): its embedded JPEG; a file without one this reader knows (X3F) goes to
                     // Windows' raw codec when there is one, so the reply is the full resolution (#167).
                     var p = Preview(file);
-                    tcs.SetResult(p is null
-                        ? new { path = Decode(file, jpeg: true), full = true, fullAvailable = true }
-                        : new { path = p.Value.Path, width = p.Value.Width, height = p.Value.Height, full = false, fullAvailable = CanDecode(file) });
+                    if (p is null)
+                    {
+                        var f = Full(file);
+                        tcs.SetResult(new { path = f.Path, width = f.Width, height = f.Height, full = true, fullAvailable = true });
+                    }
+                    else tcs.SetResult(new { path = p.Value.Path, width = p.Value.Width, height = p.Value.Height, full = false, fullAvailable = RawDecoder.Available });
                     return;
                 }
                 if (raw == "full")
                 {
-                    // The raw decoded by Windows (the Raw Image Extension, #167).
-                    tcs.SetResult(new { path = Decode(file, jpeg: true), full = true, fullAvailable = true });
+                    // The raw decoded by Windows (the Raw Image Extension, #167); width and height are the photo's own,
+                    // before the scaling to MaxSide.
+                    var f = Full(file);
+                    tcs.SetResult(new { path = f.Path, width = f.Width, height = f.Height, full = true, fullAvailable = true });
                     return;
                 }
                 tcs.SetResult(new { path = decode ? Decode(file) : file });
@@ -91,57 +96,131 @@ internal sealed class Media
     }
 
     /// <summary>Decodes the first frame with WIC and writes it as PNG (cached).</summary>
+    /// <summary>Decodes the first frame with WIC (oriented, longest side ≤ MaxSide) and writes it as PNG (cached).</summary>
+    private static string Decode(string file)
+    {
+        var output = Path.Combine(TempRoot, "decoded", FileHash(file) + ".png");
+        if (File.Exists(output)) return output;
+        var frame = Scaled(WpfDecode(file));
+        Write(new PngBitmapEncoder(), frame, output);
+        return output;
+    }
+
     /// <summary>
-    /// Decodes the first frame with WIC and writes it as PNG (cached), or as JPEG (quality 95) for a camera raw's
-    /// full resolution (#167): a 40-megapixel PNG takes seconds to write and is large.
+    /// A camera raw's full resolution (#167) as JPEG (quality 95; a 100-megapixel PNG is slow and large), cached as
+    /// <c>&lt;hash&gt;-full-&lt;W&gt;x&lt;H&gt;.jpg</c> with the photo's own size (before scaling to MaxSide). The Raw Image
+    /// Extension's decoder by name when installed (WPF would pick Windows' built-in DNG decoder, which gives only the
+    /// preview of linear DNGs), turned by the EXIF orientation, which that decoder does not apply; else whatever WIC
+    /// has (NoCodecMessage when nothing).
     /// </summary>
-    private static string Decode(string file, bool jpeg = false)
+    private static (string Path, int Width, int Height) Full(string file)
+    {
+        var dir = Path.Combine(TempRoot, "decoded");
+        var hash = FileHash(file);
+        if (Directory.Exists(dir))
+        {
+            foreach (var cached in Directory.EnumerateFiles(dir, hash + "-full-*.jpg"))
+            {
+                var size = Path.GetFileNameWithoutExtension(cached)[(hash.Length + 6)..].Split('x');
+                if (size.Length == 2 && int.TryParse(size[0], out var cw) && int.TryParse(size[1], out var ch)) return (cached, cw, ch);
+            }
+        }
+        BitmapSource frame;
+        int w, h;
+        if (RawDecoder.Available)
+        {
+            (frame, w, h) = RawDecoder.Decode(file, MaxSide);
+            var orientation = Exif.Read(file).Orientation ?? 1;
+            frame = Orient(frame, orientation);
+            if (orientation >= 5) (w, h) = (h, w);
+        }
+        else
+        {
+            frame = WpfDecode(file);
+            (w, h) = (frame.PixelWidth, frame.PixelHeight);
+            frame = Scaled(frame);
+        }
+        var output = Path.Combine(dir, $"{hash}-full-{w}x{h}.jpg");
+        Write(new JpegBitmapEncoder { QualityLevel = 95 }, frame, output);
+        return (output, w, h);
+    }
+
+    private static string FileHash(string file)
     {
         var info = new FileInfo(file);
-        var output = Path.Combine(TempRoot, "decoded", Hash($"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}") + (jpeg ? "-full.jpg" : ".png"));
-        if (File.Exists(output)) return output;
-        BitmapSource frame;
-        using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-        {
-            BitmapDecoder decoder;
-            try { decoder = BitmapDecoder.Create(s, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad); }
-            catch (Exception ex) when (NoCodec(ex)) { throw new NotSupportedException(NoCodecMessage(file), ex); }
-            if (decoder.Frames.Count == 0) throw new InvalidOperationException("No image in " + file);
-            frame = Oriented(decoder.Frames[0]);
-        }
+        return Hash($"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}");
+    }
+
+    /// <summary>The first frame through WPF's codec choice, oriented.</summary>
+    private static BitmapSource WpfDecode(string file)
+    {
+        using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        BitmapDecoder decoder;
+        try { decoder = BitmapDecoder.Create(s, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad); }
+        catch (Exception ex) when (NoCodec(ex)) { throw new NotSupportedException(NoCodecMessage(file), ex); }
+        if (decoder.Frames.Count == 0) throw new InvalidOperationException("No image in " + file);
+        return Oriented(decoder.Frames[0]);
+    }
+
+    private static BitmapSource Scaled(BitmapSource frame)
+    {
         var longest = Math.Max(frame.PixelWidth, frame.PixelHeight);
-        if (longest > MaxSide)
-        {
-            var scale = (double)MaxSide / longest;
-            frame = new TransformedBitmap(frame, new ScaleTransform(scale, scale));
-        }
+        if (longest <= MaxSide) return frame;
+        var scale = (double)MaxSide / longest;
+        return new TransformedBitmap(frame, new ScaleTransform(scale, scale));
+    }
+
+    private static void Write(BitmapEncoder encoder, BitmapSource frame, string output)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        BitmapEncoder encoder = jpeg ? new JpegBitmapEncoder { QualityLevel = 95 } : new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(frame));
         var part = output + ".part";
         using (var o = File.Create(part)) encoder.Save(o);
         File.Move(part, output, overwrite: true);
-        return output;
     }
 
-    private static readonly ConcurrentDictionary<string, bool> Codecs = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Camera raw extensions (RAW_EXTENSIONS in src/shared/media.ts).</summary>
+    private static readonly HashSet<string> RawExtensions = new(
+        ["raf", "dng", "nef", "nrw", "cr2", "cr3", "crw", "arw", "srf", "sr2", "orf", "rw2", "pef", "srw", "3fr", "iiq", "erf", "mos", "mef", "x3f"],
+        StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Whether WIC can decode the file's format (the Raw Image Extension for raws, #167): tried once per extension
-    /// per process. A broken file says nothing about the codec, so it is not remembered.
+    /// The info panel's facts about the file beyond EXIF (#167): size and time, and from the decoder (headers only,
+    /// no pixels) the upright pixel size, pixel format, frame count and the ICC profile's name. A raw's size comes
+    /// from the Raw Image Extension's decoder (WPF's codec would give a DNG's preview); without it, none.
     /// </summary>
-    internal static bool CanDecode(string file)
+    private static void Describe(string file, ExifInfo info)
     {
-        var ext = Path.GetExtension(file);
-        if (Codecs.TryGetValue(ext, out var known)) return known;
+        var fi = new FileInfo(file);
+        info.FileSize = fi.Length;
+        info.Modified = fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        var turned = info.Orientation >= 5;
         try
         {
+            if (RawExtensions.Contains(Path.GetExtension(file).TrimStart('.')))
+            {
+                if (!RawDecoder.Available) return;
+                var (w, h) = RawDecoder.Size(file);
+                (info.PixelWidth, info.PixelHeight) = turned ? (h, w) : (w, h);
+                return;
+            }
             using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            _ = BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames.Count;
-            return Codecs[ext] = true;
+            var decoder = BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.None);
+            if (decoder.Frames.Count == 0) return;
+            if (decoder.Frames.Count > 1) info.Frames = decoder.Frames.Count;
+            var frame = decoder.Frames[0];
+            (info.PixelWidth, info.PixelHeight) = turned ? (frame.PixelHeight, frame.PixelWidth) : (frame.PixelWidth, frame.PixelHeight);
+            info.PixelFormat = frame.Format.ToString();
+            if (frame.ColorContexts is { Count: > 0 } contexts)
+            {
+                using var profile = contexts[0].OpenProfileStream();
+                var bytes = new byte[Math.Min(profile.Length, 4 << 20)];
+                profile.ReadExactly(bytes);
+                info.ColorProfile = Icc.Description(bytes);
+            }
         }
-        catch (Exception ex) when (NoCodec(ex)) { return Codecs[ext] = false; }
-        catch (Exception) { return true; }
+        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidOperationException or ArgumentException
+            or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or InvalidDataException) { }
     }
 
     /// <summary>The photo's EXIF for the viewer's info panel (#167), on the media thread (WIC is STA here).</summary>
@@ -150,7 +229,13 @@ internal sealed class Media
         var tcs = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
         _work.Add(() =>
         {
-            try { tcs.SetResult(Exif.ToReply(Exif.Read(Local(path)))); }
+            try
+            {
+                var file = Local(path);
+                var info = Exif.Read(file);
+                Describe(file, info);
+                tcs.SetResult(Exif.ToReply(info));
+            }
             catch (Exception ex) { tcs.SetException(ex); }
         });
         return tcs.Task;

@@ -2,10 +2,120 @@
 import type { ImageInfo } from '@shared/protocol'
 
 export interface InfoField {
+  /** The panel's heading it goes under. */
+  section: 'File' | 'Camera'
   label: string
   value: string
   /** A web link for the value (GPS: a map). */
   href?: string
+}
+
+/** Image formats by extension; camera raws name their maker. */
+const FORMATS: Record<string, string> = {
+  jpg: 'JPEG',
+  jpeg: 'JPEG',
+  jfif: 'JPEG',
+  png: 'PNG',
+  gif: 'GIF',
+  webp: 'WebP',
+  bmp: 'BMP',
+  tif: 'TIFF',
+  tiff: 'TIFF',
+  heic: 'HEIF (HEVC)',
+  heif: 'HEIF',
+  hif: 'HEIF',
+  avif: 'AVIF',
+  jxl: 'JPEG XL',
+  jxr: 'JPEG XR',
+  wdp: 'JPEG XR',
+  dds: 'DirectDraw Surface',
+  ico: 'Windows icon',
+  svg: 'SVG',
+  raf: 'Fujifilm RAF',
+  dng: 'Adobe DNG',
+  nef: 'Nikon NEF',
+  nrw: 'Nikon NRW',
+  cr2: 'Canon CR2',
+  cr3: 'Canon CR3',
+  crw: 'Canon CRW',
+  arw: 'Sony ARW',
+  srf: 'Sony SRF',
+  sr2: 'Sony SR2',
+  orf: 'Olympus ORF',
+  rw2: 'Panasonic RW2',
+  pef: 'Pentax PEF',
+  srw: 'Samsung SRW',
+  '3fr': 'Hasselblad 3FR',
+  iiq: 'Phase One IIQ',
+  erf: 'Epson ERF',
+  mos: 'Leaf MOS',
+  mef: 'Mamiya MEF',
+  x3f: 'Sigma X3F',
+}
+
+/** "Fujifilm RAF (camera raw)", "JPEG", "XYZ" for an unknown extension. */
+export function formatName(path: string, raw = false): string {
+  const ext = /\.([^.\\/]+)$/.exec(path)?.[1].toLowerCase() ?? ''
+  const name = FORMATS[ext] ?? ext.toUpperCase()
+  return raw && name ? `${name} (camera raw)` : name
+}
+
+/** WPF's pixel format as a photographer reads it: "8-bit RGB", "16-bit RGB with alpha", "Indexed, 256 colours". */
+export function pixelFormatText(format: string): string {
+  const indexed = /^Indexed(\d+)$/.exec(format)
+  if (indexed) return `Indexed, ${2 ** Number(indexed[1])} colours`
+  const known: Record<string, string> = {
+    BlackWhite: '1-bit black and white',
+    Gray2: '2-bit grayscale',
+    Gray4: '4-bit grayscale',
+    Gray8: '8-bit grayscale',
+    Gray16: '16-bit grayscale',
+    Gray32Float: '32-bit float grayscale',
+    Bgr555: '5-bit RGB',
+    Bgr565: '5/6-bit RGB',
+    Bgr24: '8-bit RGB',
+    Rgb24: '8-bit RGB',
+    Bgr32: '8-bit RGB',
+    Bgra32: '8-bit RGB with alpha',
+    Pbgra32: '8-bit RGB with alpha',
+    Bgr101010: '10-bit RGB',
+    Rgb48: '16-bit RGB',
+    Rgba64: '16-bit RGB with alpha',
+    Prgba64: '16-bit RGB with alpha',
+    Rgb128Float: '32-bit float RGB',
+    Rgba128Float: '32-bit float RGB with alpha',
+    Prgba128Float: '32-bit float RGB with alpha',
+    Cmyk32: '8-bit CMYK',
+  }
+  return known[format] ?? format
+}
+
+/** The ICC profile's name, else what EXIF says ("R03" is Adobe RGB, whatever ColorSpace says). */
+export function colorText(i: Pick<ImageInfo, 'colorProfile' | 'colorSpace' | 'interop'>): string | null {
+  if (i.colorProfile) return i.colorProfile
+  if (i.interop === 'R03' || i.colorSpace === 2) return 'Adobe RGB'
+  if (i.colorSpace === 1 || i.interop === 'R98') return 'sRGB'
+  if (i.colorSpace !== undefined) return 'Uncalibrated'
+  return null
+}
+
+/** "24.3 MB", "812 KB", "512 bytes" (1024-based, as Explorer). */
+export function fileSizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let v = bytes / 1024
+  let u = 0
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024
+    u++
+  }
+  return `${trim(v, v >= 100 ? 0 : 1)} ${units[u]}`
+}
+
+/** "6246 × 4170 (26.0 MP)". */
+export function dimensionsText(w: number, h: number): string {
+  const mp = (w * h) / 1e6
+  return mp >= 0.1 ? `${w} × ${h} (${mp.toFixed(1)} MP)` : `${w} × ${h}`
 }
 
 /**
@@ -84,6 +194,7 @@ export function dateText(date: string, offset?: string): string {
 export function gpsField(lat: number, lon: number): InfoField {
   const deg = (v: number, pos: string, neg: string): string => `${Math.abs(v).toFixed(5)}° ${v < 0 ? neg : pos}`
   return {
+    section: 'Camera',
     label: 'Location',
     value: `${deg(lat, 'N', 'S')}, ${deg(lon, 'E', 'W')}`,
     href: `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=15/${lat.toFixed(6)}/${lon.toFixed(6)}`,
@@ -97,12 +208,27 @@ export function cameraText(make?: string, model?: string): string {
   return `${make} ${model}`
 }
 
-/** The panel's lines, in a photographer's order; fields the file lacks are left out. */
-export function infoFields(i: ImageInfo): InfoField[] {
+/**
+ * The panel's lines: the file (format, size, pixels, colour), then the camera in a photographer's order. Fields
+ * the file lacks are left out. `path` names the format; `raw` marks a camera raw.
+ */
+export function infoFields(i: ImageInfo, path = '', raw = false): InfoField[] {
   const out: InfoField[] = []
+  let section: InfoField['section'] = 'File'
   const add = (label: string, value: string | null | undefined): void => {
-    if (value) out.push({ label, value })
+    if (value) out.push({ section, label, value })
   }
+  add('Format', formatName(path, raw))
+  if (i.fileSize !== undefined) add('File size', fileSizeText(i.fileSize))
+  // The decoder's size first; EXIF's (PixelXDimension) only without it.
+  const w = i.pixelWidth ?? i.width
+  const h = i.pixelHeight ?? i.height
+  if (w && h) add('Dimensions', dimensionsText(w, h))
+  if (i.pixelFormat) add('Pixels', pixelFormatText(i.pixelFormat))
+  add(i.colorProfile ? 'Colour profile' : 'Colour space', colorText(i))
+  if (i.frames && i.frames > 1) add('Frames', String(i.frames))
+  if (i.modified) add('Modified', i.modified)
+  section = 'Camera'
   add('Camera', cameraText(i.make, i.model))
   add('Lens', i.lens)
   add('Film simulation', filmSimulation(i.filmMode, i.saturation))
@@ -113,7 +239,6 @@ export function infoFields(i: ImageInfo): InfoField[] {
   if (i.bias !== undefined) add('Exposure comp.', biasText(i.bias))
   if (i.flash !== undefined && (i.flash & 0x20) === 0) add('Flash', i.flash & 1 ? 'Fired' : 'Did not fire')
   if (i.date) add('Taken', dateText(i.date, i.offset))
-  if (i.width && i.height) add('Dimensions', `${i.width} × ${i.height}`)
   if (i.lat !== undefined && i.lon !== undefined && (i.lat !== 0 || i.lon !== 0)) out.push(gpsField(i.lat, i.lon))
   add('Software', i.software)
   return out

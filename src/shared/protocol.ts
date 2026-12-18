@@ -162,6 +162,25 @@ export interface ImageInfo {
   filmMode?: number
   /** Fujifilm MakerNote Saturation (0x1003), also the monochrome simulations. */
   saturation?: number
+  /** EXIF Orientation, 1–8. */
+  orientation?: number
+  /** EXIF ColorSpace: 1 sRGB, 2 Adobe RGB, 65535 uncalibrated. */
+  colorSpace?: number
+  /** EXIF Interoperability index: "R98" sRGB, "R03" Adobe RGB. */
+  interop?: string
+  // The file itself, not EXIF:
+  fileSize?: number
+  /** Local "YYYY-MM-DD HH:MM:SS". */
+  modified?: string
+  /** The decoder's own size, upright (a raw's, through the Raw Image Extension). */
+  pixelWidth?: number
+  pixelHeight?: number
+  /** WPF's pixel format name: Bgr24, Rgba64, Gray8, Cmyk32, Indexed8… */
+  pixelFormat?: string
+  /** Frames or pages, when more than one. */
+  frames?: number
+  /** The embedded ICC profile's description. */
+  colorProfile?: string
 }
 
 export interface FileHead {

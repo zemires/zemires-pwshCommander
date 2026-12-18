@@ -150,7 +150,9 @@ export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | '
 export function detachViewer(this: Store, find: string, mode: ViewMode = 'text'): void {
   const d = this.state.dialog
   if (d?.kind !== 'viewer' || d.error) return
-  const media = d.media?.url ? { kind: d.media.kind, url: d.media.url, size: d.media.size } : null
+  const media = d.media?.url
+    ? { kind: d.media.kind, url: d.media.url, size: d.media.size, ...(d.media.fullAvailable === undefined ? {} : { fullAvailable: d.media.fullAvailable }) }
+    : null
   if (!media && !d.head) return
   this.openDialog(null)
   this.openViewerWindow({ title: d.title, provider: d.provider ?? '', content: d.content, head: media ? null : d.head, media, find, mode })

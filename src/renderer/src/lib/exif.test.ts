@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { apertureText, biasText, cameraText, dateText, filmSimulation, gpsField, infoFields, shutterText } from './exif'
+import {
+  apertureText,
+  biasText,
+  cameraText,
+  colorText,
+  dateText,
+  dimensionsText,
+  fileSizeText,
+  filmSimulation,
+  formatName,
+  gpsField,
+  infoFields,
+  pixelFormatText,
+  shutterText,
+} from './exif'
 
 describe('exif', () => {
   it('names Fujifilm film simulations, monochrome ones from Saturation', () => {
@@ -46,6 +60,52 @@ describe('exif', () => {
     const g = gpsField(46.7786, -9.6747)
     expect(g.value).toBe('46.77860° N, 9.67470° W')
     expect(g.href).toMatch(/^https:\/\/www\.openstreetmap\.org\/\?mlat=46\.778600&mlon=-9\.674700/)
+  })
+
+  it('describes the file: format, size, pixels, colour', () => {
+    expect(formatName('D:\\a\\b.RAF', true)).toBe('Fujifilm RAF (camera raw)')
+    expect(formatName('x.jpeg')).toBe('JPEG')
+    expect(formatName('x.heic')).toBe('HEIF (HEVC)')
+    expect(formatName('x.qoi')).toBe('QOI')
+    expect(formatName('noext')).toBe('')
+    expect(fileSizeText(512)).toBe('512 bytes')
+    expect(fileSizeText(21467376)).toBe('20.5 MB')
+    expect(fileSizeText(469292796)).toBe('448 MB')
+    expect(fileSizeText(1536)).toBe('1.5 KB')
+    expect(dimensionsText(6246, 4170)).toBe('6246 × 4170 (26.0 MP)')
+    expect(dimensionsText(16, 16)).toBe('16 × 16')
+    expect(pixelFormatText('Bgr24')).toBe('8-bit RGB')
+    expect(pixelFormatText('Rgba64')).toBe('16-bit RGB with alpha')
+    expect(pixelFormatText('Indexed8')).toBe('Indexed, 256 colours')
+    expect(pixelFormatText('Cmyk32')).toBe('8-bit CMYK')
+    expect(pixelFormatText('Odd99')).toBe('Odd99')
+    expect(colorText({ colorProfile: 'Display P3', colorSpace: 65535 })).toBe('Display P3')
+    expect(colorText({ colorSpace: 65535, interop: 'R03' })).toBe('Adobe RGB')
+    expect(colorText({ colorSpace: 1 })).toBe('sRGB')
+    expect(colorText({ colorSpace: 65535 })).toBe('Uncalibrated')
+    expect(colorText({})).toBeNull()
+  })
+
+  it('puts the file first, the decoder’s size over EXIF’s', () => {
+    const f = infoFields(
+      { fileSize: 2048, pixelWidth: 4170, pixelHeight: 6246, width: 1920, height: 1280, colorSpace: 65535, interop: 'R03', modified: '2023-08-21 04:01:36', make: 'FUJIFILM', model: 'X-Pro3' },
+      'C:\\p\\a.raf',
+      true,
+    )
+    expect(f.map((x) => `${x.section}/${x.label}: ${x.value}`)).toEqual([
+      'File/Format: Fujifilm RAF (camera raw)',
+      'File/File size: 2 KB',
+      'File/Dimensions: 4170 × 6246 (26.0 MP)',
+      'File/Colour space: Adobe RGB',
+      'File/Modified: 2023-08-21 04:01:36',
+      'Camera/Camera: FUJIFILM X-Pro3',
+    ])
+    expect(infoFields({ pixelFormat: 'Gray8', frames: 3, colorProfile: 'Gray Gamma 2.2' }, 'x.tif').map((x) => `${x.label}: ${x.value}`)).toEqual([
+      'Format: TIFF',
+      'Pixels: 8-bit grayscale',
+      'Colour profile: Gray Gamma 2.2',
+      'Frames: 3',
+    ])
   })
 
   it('lists the fields a file has, in order', () => {

@@ -404,6 +404,11 @@ mod tests {
         assert!(parse_content(&media("file:///C:/a.png", "image")).unwrap_err().contains("pcmedia"));
         assert!(parse_content(&media("http://pcmedia.localhost.evil/x", "image")).is_err());
         assert!(parse_content(&media("http://pcmedia.localhost/x", "pdf")).is_err());
+        // A raw's "Windows can decode it" (#167) stays; anything but a bool is dropped.
+        let raw = |v: Value| json!({ "title": "a.raf", "media": { "kind": "image", "url": "http://pcmedia.localhost/a.jpg", "size": 1, "fullAvailable": v } });
+        assert_eq!(parse_content(&raw(json!(true))).unwrap()["media"]["fullAvailable"], true);
+        assert_eq!(parse_content(&raw(json!(false))).unwrap()["media"]["fullAvailable"], false);
+        assert!(parse_content(&raw(json!("yes"))).unwrap()["media"].get("fullAvailable").is_none());
         assert!(parse_content(&json!({ "title": "a" })).unwrap_err().contains("nothing to show"));
         assert!(parse_content(&json!({ "title": "a", "provider": 1, "head": head() })).is_err());
         let mut h = head();

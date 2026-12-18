@@ -663,11 +663,14 @@ describe('PwshSession + bridge', () => {
     expect(info.lat).toBeCloseTo(47.5)
     expect(info.lon).toBeCloseTo(-8.25)
 
-    // A cut file keeps what was read; a file that is no photo has nothing, and neither fails.
+    // A cut file keeps what was read; neither it nor a file that is no photo fails.
     writeFileSync(join(photos, 'cut.dng'), file.subarray(0, 140))
     expect(await s.request('imageInfo', { path: join(photos, 'cut.dng') })).toMatchObject({ make: 'FUJIFILM', exposure: [1, 250] })
     writeFileSync(join(photos, 'junk.jpg'), Buffer.from('not a photo at all'))
-    expect(await s.request('imageInfo', { path: join(photos, 'junk.jpg') })).toEqual({})
+    // A file that is no photo has only the file's own facts.
+    const junk = await s.request('imageInfo', { path: join(photos, 'junk.jpg') })
+    expect(Object.keys(junk).sort()).toEqual(['fileSize', 'modified'])
+    expect(junk.fileSize).toBe(18)
   })
 
   it('finds the embedded JPEG preview of camera raw files', async () => {

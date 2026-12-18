@@ -11,6 +11,8 @@ namespace PwshCommander.Bridge;
 public sealed class ExifInfo
 {
     public string? Make { get; set; }
+    /// <summary>EXIF Orientation (274), 1–8: the full decode of a raw turns by it (#167).</summary>
+    public int? Orientation { get; set; }
     public string? Model { get; set; }
     public string? Lens { get; set; }
     public string? Software { get; set; }
@@ -37,6 +39,25 @@ public sealed class ExifInfo
     public int? FilmMode { get; set; }
     /// <summary>Fujifilm MakerNote Saturation (0x1003): also the monochrome simulations (Acros…).</summary>
     public int? Saturation { get; set; }
+    /// <summary>EXIF ColorSpace (40961): 1 sRGB, 2 Adobe RGB (some cameras), 65535 uncalibrated.</summary>
+    public int? ColorSpace { get; set; }
+    /// <summary>EXIF Interoperability index: "R98" sRGB, "R03" Adobe RGB.</summary>
+    public string? Interop { get; set; }
+
+    // Not EXIF: the file itself (Media.Describe).
+
+    public long? FileSize { get; set; }
+    /// <summary>Last write, local time: "YYYY-MM-DD HH:MM:SS".</summary>
+    public string? Modified { get; set; }
+    /// <summary>The image's own size as the decoder sees it, upright (a raw's sensor image with the extension).</summary>
+    public int? PixelWidth { get; set; }
+    public int? PixelHeight { get; set; }
+    /// <summary>WPF's name of the decoded pixel format: Bgr24, Rgba64, Gray8, Cmyk32, Indexed8…</summary>
+    public string? PixelFormat { get; set; }
+    /// <summary>Frames or pages, when more than one.</summary>
+    public int? Frames { get; set; }
+    /// <summary>The embedded ICC profile's description ("sRGB IEC61966-2.1", "Display P3").</summary>
+    public string? ColorProfile { get; set; }
 }
 
 /// <summary>
@@ -171,6 +192,7 @@ public static class Exif
     {
         var e = Entries(t, rel);
         info.Make ??= Ascii(t, e, 271);
+        if (Int(t, e, 274) is >= 1 and <= 8 and var orientation) info.Orientation ??= orientation;
         info.Model ??= Ascii(t, e, 272);
         info.Software ??= Ascii(t, e, 305);
         info.Date ??= Ascii(t, e, 306);
@@ -193,6 +215,12 @@ public static class Exif
         info.Height ??= Int(t, e, 40963);
         info.Focal35 ??= Int(t, e, 41989);
         info.Lens ??= Ascii(t, e, 42036);
+        info.ColorSpace ??= Int(t, e, 40961);
+        if (e.TryGetValue(40965, out var interop))
+        {
+            var ie = Entries(t, t.Scalar(interop));
+            info.Interop ??= Ascii(t, ie, 1);
+        }
         if (e.TryGetValue(37500, out var note)) MakerNote(t, note, info);
     }
 
@@ -294,5 +322,45 @@ public static class Exif
         }
         catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidOperationException or ArgumentException
             or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { }
+    }
+}
+
+/// <summary>An ICC profile's description (its 'desc' tag: ICC v2 textDescriptionType or v4 mluc). Untrusted bytes.</summary>
+public static class Icc
+{
+    public static string? Description(ReadOnlySpan<byte> p)
+    {
+        if (p.Length < 132) return null;
+        var count = BinaryPrimitives.ReadUInt32BigEndian(p[128..]);
+        if (count > 256 || 132 + count * 12L > p.Length) return null;
+        for (var i = 0; i < (int)count; i++)
+        {
+            var e = p.Slice(132 + i * 12, 12);
+            if (!e[..4].SequenceEqual("desc"u8)) continue;
+            long off = BinaryPrimitives.ReadUInt32BigEndian(e[4..]), size = BinaryPrimitives.ReadUInt32BigEndian(e[8..]);
+            if (size < 12 || size > p.Length || off > p.Length - size) return null;
+            var t = p.Slice((int)off, (int)size);
+            if (t[..4].SequenceEqual("desc"u8))
+            {
+                var n = BinaryPrimitives.ReadUInt32BigEndian(t[8..]);
+                if (n == 0 || n > t.Length - 12) return null;
+                return Clean(Encoding.ASCII.GetString(t.Slice(12, (int)n)));
+            }
+            if (t[..4].SequenceEqual("mluc"u8) && t.Length >= 28)
+            {
+                // The first record: language, country, length, offset (from the tag's start); UTF-16BE.
+                long len = BinaryPrimitives.ReadUInt32BigEndian(t[20..]), at = BinaryPrimitives.ReadUInt32BigEndian(t[24..]);
+                if (len == 0 || len > 512 || at > t.Length - len) return null;
+                return Clean(Encoding.BigEndianUnicode.GetString(t.Slice((int)at, (int)len)));
+            }
+            return null;
+        }
+        return null;
+    }
+
+    private static string? Clean(string s)
+    {
+        s = s.Split('\0')[0].Trim();
+        return s.Length == 0 ? null : s;
     }
 }

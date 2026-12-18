@@ -107,11 +107,13 @@ function MediaView({
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   const raw = media.kind === 'image' && Boolean(mediaType(title)?.raw)
-  const fullImage = useRawFull(request, title, media.url, raw && full && media.fullAvailable === true)
+  // Unknown whether Windows has a decoder (undefined): try; the bridge's error says what is missing.
+  const wantsFull = raw && full && media.fullAvailable !== false
+  const fullImage = useRawFull(request, title, media.url, wantsFull)
   // The URL the image shows: the full resolution once decoded, else the preview (or the image itself).
   const src = fullImage && 'url' in fullImage ? fullImage.url : media.url
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
-  const decoding = raw && full && media.fullAvailable === true && (!fullImage || ('url' in fullImage && loadedSrc !== fullImage.url))
+  const decoding = wantsFull && (!fullImage || ('url' in fullImage && loadedSrc !== fullImage.url))
   // Images and video: null fits them to the view; a number is a share of their own size. Fonts: 1 = 100%.
   const canFit = media.kind === 'image' || media.kind === 'video'
   const [zoom, setZoom] = useState<number | null>(canFit ? null : 1)
@@ -201,8 +203,9 @@ function MediaView({
               const { naturalWidth: w, naturalHeight: h } = e.currentTarget
               setNatural({ w, h })
               setLoadedSrc(src)
-              // A camera raw shows its embedded preview (#166) until its full resolution is decoded (#167).
-              setInfo(`${raw ? (src === media.url ? 'Preview ' : 'Full ') : ''}${w} × ${h}`)
+              // A camera raw shows its embedded preview (#166) until its full resolution is decoded (#167), whose
+              // own size is the decoder's, the image at most 8192 px.
+              setInfo(rawSizeText(raw, src === media.url, w, h, fullImage && 'url' in fullImage ? fullImage : null))
             }}
             onError={fail}
           />
@@ -236,7 +239,17 @@ function MediaView({
   )
 }
 
-type FullImage = { for: string; url: string } | { for: string; error: string }
+/** The bar's size: "1920 × 1280", "Preview 4416 × 2944", "Full 19501 × 4010 (shown at 8192 × 1685)". */
+function rawSizeText(raw: boolean, preview: boolean, w: number, h: number, full: { width?: number; height?: number } | null): string {
+  if (!raw) return `${w} × ${h}`
+  if (preview) return `Preview ${w} × ${h}`
+  const fw = full?.width ?? w
+  const fh = full?.height ?? h
+  return fw === w && fh === h ? `Full ${w} × ${h}` : `Full ${fw} × ${fh} (shown at ${w} × ${h})`
+}
+
+/** A raw's full decode: its URL and the photo's own size (the image is at most 8192 px on its longest side). */
+type FullImage = { for: string; url: string; width?: number; height?: number } | { for: string; error: string }
 
 /**
  * A raw's full resolution (#167): the `media` op with `raw: 'full'` (Windows' decode, cached by the bridge) once it
@@ -248,7 +261,7 @@ function useRawFull(request: ViewerRequest | undefined, path: string, previewUrl
     if (!wanted || !request || !previewUrl) return
     let live = true
     request('media', { path, raw: 'full' }).then(
-      (r) => live && setResult({ for: previewUrl, url: mediaUrl(r.path, mediaVersion()) }),
+      (r) => live && setResult({ for: previewUrl, url: mediaUrl(r.path, mediaVersion()), width: r.width, height: r.height }),
       (err: Error) => live && setResult({ for: previewUrl, error: err.message }),
     )
     return () => {
@@ -264,7 +277,7 @@ function InfoPanel({ request, path, version }: { request: ViewerRequest; path: s
   useEffect(() => {
     let live = true
     request('imageInfo', { path }).then(
-      (info) => live && setGot({ for: version, fields: infoFields(info) }),
+      (info) => live && setGot({ for: version, fields: infoFields(info, path, Boolean(mediaType(path)?.raw)) }),
       (err: Error) => live && setGot({ for: version, error: err.message }),
     )
     return () => {
@@ -278,12 +291,11 @@ function InfoPanel({ request, path, version }: { request: ViewerRequest; path: s
         <p className="viewer-info-empty">Reading…</p>
       ) : 'error' in now ? (
         <p className="viewer-info-empty">{now.error}</p>
-      ) : now.fields.length === 0 ? (
-        <p className="viewer-info-empty">No camera information in this file.</p>
       ) : (
         <dl>
-          {now.fields.map((f) => (
+          {now.fields.map((f, i) => (
             <div key={f.label} className="viewer-info-row">
+              {f.section !== now.fields[i - 1]?.section && <h3 className="viewer-info-section">{f.section}</h3>}
               <dt>{f.label}</dt>
               <dd>
                 {f.href ? (
