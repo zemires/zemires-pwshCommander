@@ -101,15 +101,12 @@ internal static partial class Describe
                 ["facts"] = facts,
             };
             if (Instructions.Length > 0) r["instructions"] = Instructions;
-<<<<<<< HEAD
             if (PerPart.Length > 0) r["perPart"] = PerPart;
             if (Combine.Length > 0) r["combine"] = Combine;
             if (Parts.Count > 0) r["parts"] = Parts.Select(p => new Dictionary<string, string> { ["title"] = p.Title, ["text"] = p.Text }).ToList();
             if (Tools.Length > 0) r["tools"] = Tools;
             if (Project is not null) r["project"] = Project;
             if (Imports.Count > 0) r["imports"] = Imports;
-=======
->>>>>>> c6ffa6e680217b5bd19740f00473b7b9c7da774f
             if (Text is not null) r["text"] = Text;
             if (Image is not null) r["image"] = Image;
             return r;
@@ -168,28 +165,20 @@ internal static partial class Describe
         {
             if (PcDescribers.Builtin(f.Describer) is { } b)
             {
-<<<<<<< HEAD
                 f.Instructions = b.Instructions;
                 f.Version = $"{Version}/{b.Version}";
                 f.Tools = b.Tools;
                 f.PerPart = b.PerPart;
                 f.Combine = b.Combine;
-=======
-                f.Instructions = b.Text;
-                f.Version = $"{Version}/{b.Version}";
->>>>>>> c6ffa6e680217b5bd19740f00473b7b9c7da774f
             }
             return;
         }
         f.Describer = d.Name;
         f.Version = d.Version;
         f.Instructions = d.Instructions;
-<<<<<<< HEAD
         f.Tools = d.Tools;
         f.PerPart = d.PerPart;
         f.Combine = d.Combine;
-=======
->>>>>>> c6ffa6e680217b5bd19740f00473b7b9c7da774f
         if (d.MaxBytes > 0 && f.Text is { } t && t.Length > d.MaxBytes) f.Text = t[..d.MaxBytes];
         if (d.Facts is null) return;
         try

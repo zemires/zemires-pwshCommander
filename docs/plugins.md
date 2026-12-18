@@ -313,11 +313,7 @@ them:
 | `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
 | `Show-PcDialog -Title -Fields [-Preview] -Command [-Items] [-Job] [-OkLabel]` | A form drawn by the app, with a live preview; on OK the command the plugin builds is typed: see Dialogs below. |
 | `Register-PcColumn [-Name] <string> -Provider <string[]> [-Path <string[]>] -Value <scriptblock> [-Width <1-60>] [-Align Left\|Right]` | Adds a column to the panels: see Columns below. |
-<<<<<<< HEAD
 | `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>] [-Tools Read]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
-=======
-| `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
->>>>>>> c6ffa6e680217b5bd19740f00473b7b9c7da774f
 | `Unregister-PcDescriber [-Name] <string>`, `Get-PcDescriber [[-Name] <wildcard>]`, `Get-PcDescriber -Path <path>` | Drops a describer; lists them, or tells which one a file gets and why. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
@@ -536,12 +532,8 @@ Added in API 1.4: a plugin that uses it sets `ApiVersion = '1.4'` and `MinAppVer
 
 The explain viewer (Ctrl+Shift+F3, "Explain…") shows a file's facts and has the agent's model explain it. Which
 facts and what the model is asked come from a **describer**: the app's own (generic, image, media, archive,
-<<<<<<< HEAD
 executable, folder, item, and for content office, data, log and code) or one a plugin or the user adds. There are
 two kinds.
-=======
-executable, folder, item) or one a plugin or the user adds. There are two kinds.
->>>>>>> c6ffa6e680217b5bd19740f00473b7b9c7da774f
 
 A **Markdown describer** is a file in a plugin's `describers` folder, or in
 `%APPDATA%\pwshCommander\describers` for the user's own: front matter that says which targets it is for, then
@@ -557,7 +549,6 @@ kind: File                            # File, Folder or Item
 priority: 10                          # -1000…1000, default 0
 maxBytes: 32768                       # the most of the file's text the model gets (1024…1048576)
 version: '2'                          # part of the explain cache key; default: a hash of the file
-<<<<<<< HEAD
 tools: [read]                         # optional: the model may read files of the file's project (code)
 ---
 This is an invoice. Give the vendor, the number and date, the total with VAT…
@@ -583,12 +574,6 @@ From the parts' summaries, give the vendor, the number and date, and the total.
   exclusion list or one that looks like it holds a secret. The app's code describer uses it to read the local
   imports it found.
 
-=======
----
-This is an invoice. Give the vendor, the number and date, the total with VAT…
-```
-
->>>>>>> c6ffa6e680217b5bd19740f00473b7b9c7da774f
 The front matter is a small YAML subset: `key: value`, `key: [a, b]`, quotes, numbers, `#` comments. An unknown key
 or a bad value is reported like a keys.ps1 problem (`describer invoice.md: … (line N)`) and the file is not used.
 

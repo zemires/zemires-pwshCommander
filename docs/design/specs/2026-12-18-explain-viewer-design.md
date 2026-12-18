@@ -417,7 +417,6 @@ describer's default version is `<plugin version>-<hash of its definition>`. The 
 Sample `docs/plugin-sample/Describers` (a Markdown and a facts describer) instead of extending Checksums, which
 stays API 1.0.
 
-<<<<<<< HEAD
 PR 5 as built: the content describers are computed in the bridge (`ContentDescribers.cs`), the code counts in the
 page (`lib/codeFacts.ts`, by patterns, approximate) and PowerShell findings through `checkScript`. Parts come from the
 bridge only (`Facts.Parts`, when the sections are longer than the excerpt together); the per-part answers are
@@ -426,8 +425,6 @@ parts, and `-Vision`/`Images` remain for PR 6. The read tools are the agent's `r
 `find_items`, checked in the page against the project folder the bridge found; they count against
 `explainMaxCalls` like the parts. The built-in describers' version is `2/<hash>`.
 
-=======
->>>>>>> c6ffa6e680217b5bd19740f00473b7b9c7da774f
 PR 1 uses #167's EXIF (merged). In PR 1 the SHA-256 is computed for files up to 256 MB, always (not "on request"
 for larger ones), and the `folder` describer's well-known files are left to PR 6. CLAUDE.md gets an "Explain"
 section with PR 1 and is updated with each PR.
