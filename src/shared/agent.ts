@@ -81,6 +81,8 @@ export interface AgentConfig {
   showOnStartup: boolean
   /** Explain viewer (#174): how much of a file's content goes to the model. */
   explainMaxBytes: number
+  /** Explain viewer: model calls per file at most (parts, reading files and the answer together). */
+  explainMaxCalls: number
   /** Explain viewer: wildcards (name or full path) whose content is never sent. */
   explainExclude: string[]
   /** Explain viewer: providers the user allowed to receive file content (asked once each). */
@@ -116,11 +118,12 @@ export const DEFAULT_AGENT: AgentConfig = {
   scriptsPath: '',
   showOnStartup: false,
   explainMaxBytes: 65_536,
+  explainMaxCalls: 8,
   explainExclude: EXPLAIN_EXCLUDE,
   explainConsent: [],
 }
 
-export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7], explainMaxBytes: [4096, 1_048_576] } as const
+export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7], explainMaxBytes: [4096, 1_048_576], explainMaxCalls: [1, 50] } as const
 
 export type AgentDock = 'right' | 'bottom' | 'hidden'
 
@@ -159,6 +162,7 @@ export function parseAgentConfig(v: unknown): AgentConfig {
     showOnStartup: typeof v.showOnStartup === 'boolean' ? v.showOnStartup : DEFAULT_AGENT.showOnStartup,
     scriptsPath: typeof v.scriptsPath === 'string' ? v.scriptsPath.trim() : DEFAULT_AGENT.scriptsPath,
     explainMaxBytes: num(v.explainMaxBytes) ? Math.round(clamp(v.explainMaxBytes, AGENT_LIMITS.explainMaxBytes)) : DEFAULT_AGENT.explainMaxBytes,
+    explainMaxCalls: num(v.explainMaxCalls) ? Math.round(clamp(v.explainMaxCalls, AGENT_LIMITS.explainMaxCalls)) : DEFAULT_AGENT.explainMaxCalls,
     explainExclude: strings(v.explainExclude) ?? [...EXPLAIN_EXCLUDE],
     explainConsent: strings(v.explainConsent) ?? [],
   }
@@ -241,9 +245,26 @@ export interface AskMore {
   assistant: string
 }
 
+/** What an explain run (AgentService.explain) sends; the page builds it from the describe reply. */
+export interface ExplainRequest {
+  /** The final call's message (with parts: the combining call's, completed by `combine`). */
+  prompt: string
+  parts?: { title: string; prompt: string }[]
+  combine?: (answers: { title: string; text: string }[]) => string
+  maxCalls: number
+  /** Read tools for the final call, run by the page (bounded to the project). */
+  tools?: ToolSpec[]
+  runTool?: (call: ToolCall, signal: AbortSignal) => Promise<string>
+}
+
+/** An explain run's progress: text of the answer, a step label, or "the text so far was not the answer". */
+export type ExplainEvent = { t: 'text'; delta: string } | { t: 'step'; label: string } | { t: 'reset' }
+
 export interface ExplainResult {
   text: string
   usage?: Usage
+  /** The parts' answers, when the material came in parts. */
+  parts?: { title: string; text: string }[]
   /** The provider's name and kind, and the model asked. */
   provider: string
   kind: ProviderKind

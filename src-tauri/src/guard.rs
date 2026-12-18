@@ -93,6 +93,9 @@ fn agent_config(o: &Map<String, Value>) -> Value {
     let explain_bytes = clamp("explainMaxBytes")
         .map(|v| json!(v.as_f64().unwrap_or(0.0).round() as i64))
         .unwrap_or_else(|| d["explainMaxBytes"].clone());
+    let explain_calls = clamp("explainMaxCalls")
+        .map(|v| json!(v.as_f64().unwrap_or(0.0).round() as i64))
+        .unwrap_or_else(|| d["explainMaxCalls"].clone());
     // A list of strings, trimmed, empty ones dropped; anything else: the default.
     let strings = |k: &str| -> Value {
         match o.get(k).and_then(Value::as_array) {
@@ -117,6 +120,7 @@ fn agent_config(o: &Map<String, Value>) -> Value {
         "showOnStartup": typed("showOnStartup", Value::is_boolean),
         "scriptsPath": scripts,
         "explainMaxBytes": explain_bytes,
+        "explainMaxCalls": explain_calls,
         "explainExclude": strings("explainExclude"),
         "explainConsent": strings("explainConsent"),
     })
@@ -302,7 +306,7 @@ mod tests {
                 { "id": "", "kind": "openai", "name": "C", "baseUrl": "https://z" },
             ],
             "provider": "a", "model": 3, "maxSteps": 99.4, "temperature": 1, "errorHint": "yes", "scriptsPath": "  D:\\s  ", "extra": 1,
-            "explainMaxBytes": 10, "explainExclude": [" *.x ", ""], "explainConsent": ["a", 1],
+            "explainMaxBytes": 10, "explainMaxCalls": 99, "explainExclude": [" *.x ", ""], "explainConsent": ["a", 1],
         } }))
         .unwrap();
         assert_eq!(
@@ -310,7 +314,7 @@ mod tests {
             json!({
                 "providers": [{ "id": "a", "kind": "openai", "name": "A", "baseUrl": "https://x", "apiVersion": "1" }],
                 "provider": "a", "model": "", "maxSteps": 50, "temperature": 1, "errorHint": true, "showOnStartup": false, "scriptsPath": "D:\\s",
-                "explainMaxBytes": 4096, "explainExclude": ["*.x"], "explainConsent": [],
+                "explainMaxBytes": 4096, "explainMaxCalls": 50, "explainExclude": ["*.x"], "explainConsent": [],
             })
         );
         let low = patch(json!({ "agent": { "maxSteps": 2.5, "temperature": -1 } })).unwrap();

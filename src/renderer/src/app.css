@@ -959,6 +959,10 @@ kbd {
 .explain-md { padding: var(--sp-3) 0 0; }
 .explain-answer { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px dashed var(--border-hairline); }
 .explain-answer .explain-md { padding-top: 0; user-select: text; }
+.explain-parts { margin-top: var(--sp-2); }
+.explain-parts > summary { cursor: pointer; color: var(--text-muted); font-size: var(--fs-caption); }
+.explain-part h4 { margin: var(--sp-2) 0 0; font-size: var(--fs-caption); color: var(--text-muted); }
+.explain-reads { margin: var(--sp-2) 0 0; color: var(--text-faint); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .explain-note { margin: var(--sp-2) 0 0; color: var(--text-muted); font-size: var(--fs-caption); }
 .explain-note.is-error { color: var(--status-crit); }
 .explain-status { display: flex; align-items: center; margin: var(--sp-2) 0 0; color: var(--text-faint); font-size: var(--fs-caption); }

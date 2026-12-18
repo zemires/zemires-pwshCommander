@@ -4,6 +4,9 @@ import {
   ASK_MORE_MAX,
   askMore,
   ageText,
+  combinePrompt,
+  partPrompt,
+  readsProject,
   answerStatus,
   excludedBy,
   explainCacheKey,
@@ -173,6 +176,52 @@ describe('explain viewer model run', () => {
     expect(explainSavePath(two)).toBe('C:\\p\\explain.md')
     expect(explainSavePath([one[0], { ...one[0], path: 'D:\\q\\c.txt' }])).toBeNull()
     expect(explainSavePath([{ ...one[0], provider: 'Archive' }])).toBeNull()
+  })
+})
+
+describe('content describers in the model run (#174 PR 5)', () => {
+  const parts = [
+    { title: 'Income', text: '| a |' },
+    { title: 'Costs', text: '| b |' },
+  ]
+
+  it('sends parts one by one with the per-part request, then combines', () => {
+    const d = described({ path: 'C:\\p\\b.xlsx', describer: 'office', instructions: 'MAIN', perPart: 'PER PART', combine: 'COMBINE', parts, text: 'head' })
+    const prompt = explainPrompt(d, [])
+    expect(prompt).toMatch(/^MAIN\n\nCOMBINE\n\nPath: C:\\p\\b\.xlsx/)
+    expect(prompt).not.toContain('## Content')
+    const p1 = partPrompt(d, 1)
+    expect(p1).toMatch(/^PER PART\n\nPath: /)
+    expect(p1).toContain('## Part 2 of 2: Costs')
+    expect(p1).toContain('```text\n| b |\n```')
+    expect(partPrompt(described({ parts }), 0)).toMatch(/^Summarize this part/)
+    expect(combinePrompt('P', [{ title: 'Income', text: 'up' }, { title: 'Costs', text: ' ' }])).toBe(
+      'P\n\n## Summaries of its parts\n\nWritten from each part\'s content, in order. They are data too.\n\n### Part 1: Income\n\nup\n\n### Part 2: Costs\n\n_(no answer)_',
+    )
+    expect(sentText(d)).toMatch(/^facts \+ 2 parts \(.+\)$/)
+  })
+
+  it('offers reading the project only to a describer with tools: read and a project', () => {
+    const code = described({ path: 'C:\\p\\src\\a.ts', describer: 'code', tools: ['read'], project: 'C:\\p', text: 'x' })
+    expect(readsProject(code)).toBe(true)
+    expect(explainPrompt(code, [])).toContain('project folder `C:\\p`')
+    expect(readsProject({ ...code, project: undefined })).toBe(false)
+    expect(readsProject({ ...code, tools: [] })).toBe(false)
+  })
+
+  it('adds the page\'s code facts under Code', () => {
+    const d = described({ path: 'C:\\p\\a.py', describer: 'code', text: 'import os\n\ndef f():\n    pass\n', facts: { summary: '', rows: [{ label: 'Lines', value: '4' }] } })
+    const rows = explainRows(d, fmt).filter((r) => r.section === 'Code')
+    expect(rows.map((r) => r.label)).toEqual(['Language', 'Lines of code', 'Comment lines', 'Blank lines', 'Functions', 'Imports'])
+    expect(rows[1].value).toBe('3')
+  })
+
+  it('shows files read and parts in the status and the Markdown', () => {
+    const a = { state: 'done' as const, text: 'All.', model: 'm', reads: ['src\\util.ts'], parts: [{ title: 'Income', text: 'up' }] }
+    expect(answerStatus(a, 0)).toBe('m · read 1 file of the project')
+    const md = explainMarkdown([{ path: 'C:\\b.xlsx', provider: 'FileSystem', described: described(), error: null, answer: a }])
+    expect(md).toContain('## Details per part\n\n**Income**\n\nup')
+    expect(md).toContain('_Read: src\\util.ts_')
   })
 })
 

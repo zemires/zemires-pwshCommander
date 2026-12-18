@@ -313,7 +313,7 @@ them:
 | `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
 | `Show-PcDialog -Title -Fields [-Preview] -Command [-Items] [-Job] [-OkLabel]` | A form drawn by the app, with a live preview; on OK the command the plugin builds is typed: see Dialogs below. |
 | `Register-PcColumn [-Name] <string> -Provider <string[]> [-Path <string[]>] -Value <scriptblock> [-Width <1-60>] [-Align Left\|Right]` | Adds a column to the panels: see Columns below. |
-| `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
+| `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>] [-Tools Read]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
 | `Unregister-PcDescriber [-Name] <string>`, `Get-PcDescriber [[-Name] <wildcard>]`, `Get-PcDescriber -Path <path>` | Drops a describer; lists them, or tells which one a file gets and why. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
@@ -532,7 +532,8 @@ Added in API 1.4: a plugin that uses it sets `ApiVersion = '1.4'` and `MinAppVer
 
 The explain viewer (Ctrl+Shift+F3, "Explain…") shows a file's facts and has the agent's model explain it. Which
 facts and what the model is asked come from a **describer**: the app's own (generic, image, media, archive,
-executable, folder, item) or one a plugin or the user adds. There are two kinds.
+executable, folder, item, and for content office, data, log and code) or one a plugin or the user adds. There are
+two kinds.
 
 A **Markdown describer** is a file in a plugin's `describers` folder, or in
 `%APPDATA%\pwshCommander\describers` for the user's own: front matter that says which targets it is for, then
@@ -548,9 +549,30 @@ kind: File                            # File, Folder or Item
 priority: 10                          # -1000…1000, default 0
 maxBytes: 32768                       # the most of the file's text the model gets (1024…1048576)
 version: '2'                          # part of the explain cache key; default: a hash of the file
+tools: [read]                         # optional: the model may read files of the file's project (code)
 ---
 This is an invoice. Give the vendor, the number and date, the total with VAT…
+
+## Per part
+
+Summarize this part of the invoice: its positions and amounts.
+
+## Combine
+
+From the parts' summaries, give the vendor, the number and date, and the total.
 ```
+
+- **Parts.** A long workbook, document or presentation reaches the model in parts (a sheet, a section under a
+  top-level heading, a slide group) when it is longer than the excerpt: each part is explained on its own, then one
+  more call combines their answers. The optional `## Per part` and `## Combine` sections of the instructions are
+  what those calls are asked (without them the app asks for a short summary per part and an explanation of the
+  whole); the text before them is the main request, also sent with the combining call. Settings → Agent → Explain
+  "Calls per file" (default 8) bounds the calls; parts beyond it are left out and the answer says so.
+- **`tools: [read]`** (`-Tools Read`): for a file inside a project (a folder with `.git`, a solution or project
+  file, `package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`…), the model may call `read_file`, `list_dir` and
+  `find_items` there before it answers: only inside that folder, at most 10 files and 200 KB, never a file on the
+  exclusion list or one that looks like it holds a secret. The app's code describer uses it to read the local
+  imports it found.
 
 The front matter is a small YAML subset: `key: value`, `key: [a, b]`, quotes, numbers, `#` comments. An unknown key
 or a bad value is reported like a keys.ps1 problem (`describer invoice.md: … (line N)`) and the file is not used.

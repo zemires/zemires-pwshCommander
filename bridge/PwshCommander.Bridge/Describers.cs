@@ -27,6 +27,22 @@ public sealed record PcDescriber(
     /// <summary>Registration order in the set: a later one wins a tie.</summary>
     public int Order { get; init; }
 
+    /// <summary>Tools the model may use while explaining: "read" (read_file, list_dir, find_items in the project).</summary>
+    public string[] Tools { get; init; } = [];
+
+    /// <summary>The instructions' `## Per part` section: asked for each part (§4.3).</summary>
+    public string PerPart { get; init; } = "";
+
+    /// <summary>The instructions' `## Combine` section: asked when the parts' answers are combined.</summary>
+    public string Combine { get; init; } = "";
+
+    /// <summary>The same describer with its instructions split into main, per part and combine.</summary>
+    internal PcDescriber WithSections()
+    {
+        var (main, perPart, combine) = PcDescribers.Sections(Instructions);
+        return this with { Instructions = main, PerPart = perPart, Combine = combine };
+    }
+
     /// <summary>How many conditions it sets: the more specific one wins a tie of priority.</summary>
     public int Conditions => (Extension.Length > 0 ? 1 : 0) + (Provider.Length > 0 ? 1 : 0) + (Path.Length > 0 ? 1 : 0) + (Kind.Length > 0 ? 1 : 0);
 }
@@ -54,7 +70,27 @@ public static class PcDescribers
     private static IReadOnlyList<PcDescriber> _current = [];
     private static List<PcDescriber>? _pending;
     private static int _order;
-    private static IReadOnlyDictionary<string, (string Text, string Version)> _builtin = new Dictionary<string, (string, string)>();
+    private static IReadOnlyDictionary<string, PcDescriber> _builtin = new Dictionary<string, PcDescriber>();
+    public static readonly string[] ToolNames = ["read"];
+
+    private static readonly Regex SectionHeading = new(@"^##\s+(Per part|Combine)\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Splits instructions at their `## Per part` and `## Combine` headings: (main, per part, combine).</summary>
+    public static (string Main, string PerPart, string Combine) Sections(string text)
+    {
+        var ms = SectionHeading.Matches(text);
+        if (ms.Count == 0) return (text.Trim(), "", "");
+        var main = text[..ms[0].Index].Trim();
+        string perPart = "", combine = "";
+        for (var i = 0; i < ms.Count; i++)
+        {
+            var end = i + 1 < ms.Count ? ms[i + 1].Index : text.Length;
+            var body = text[(ms[i].Index + ms[i].Length)..end].Trim();
+            if (ms[i].Groups[1].Value.Equals("Combine", StringComparison.OrdinalIgnoreCase)) combine = body;
+            else perPart = body;
+        }
+        return (main, perPart, combine);
+    }
 
     public static IReadOnlyList<PcDescriber> Current => _current;
 
@@ -171,22 +207,21 @@ public static class PcDescribers
 
     // ---------------------------------------------------------------- the built-in describers' instructions
 
-    /// <summary>The shipped instructions of a built-in describer (generic, image…), with their version.</summary>
-    public static (string Text, string Version)? Builtin(string name) =>
-        _builtin.TryGetValue(name, out var b) ? b : null;
+    /// <summary>The shipped describer file of a built-in describer (generic, image…): instructions, tools, version.</summary>
+    public static PcDescriber? Builtin(string name) => _builtin.GetValueOrDefault(name);
 
     /// <summary>Reads the shipped `agent\describers\*.md` (front matter: name only); errors as messages.</summary>
     public static string[] LoadBuiltin(string dir)
     {
         var errors = new List<string>();
-        var map = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, PcDescriber>(StringComparer.OrdinalIgnoreCase);
         if (Directory.Exists(dir))
         {
             foreach (var file in Directory.EnumerateFiles(dir, "*.md").Order(StringComparer.OrdinalIgnoreCase))
             {
                 var r = ParseFile(file, "describer (shipped)", null);
                 errors.AddRange(r.Errors);
-                if (r.Describer is { } d) map[d.Name] = (d.Instructions, d.Version);
+                if (r.Describer is { } d) map[d.Name] = d;
             }
         }
         _builtin = map;
@@ -275,6 +310,7 @@ public static class PcDescribers
         string name = defaultName;
         string[] ext = [], prov = [], paths = [];
         string kind = "", ver = "";
+        string[] tools = [];
         int maxBytes = 0, priority = 0;
         foreach (var (key, (value, line)) in fields)
         {
@@ -298,8 +334,12 @@ public static class PcDescribers
                     else bad = "must be a number from -1000 to 1000";
                     break;
                 case "version": ver = value is string vs ? vs : value.ToString() ?? ""; break;
+                case "tools":
+                    tools = List(value).Select(t => t.ToLowerInvariant()).Distinct().ToArray();
+                    if (tools.FirstOrDefault(t => !ToolNames.Contains(t)) is { } unknown) bad = $"'{unknown}' is not a tool set: read";
+                    break;
                 default:
-                    errors.Add($"{leaf}: unknown key '{key}' (name, extension, provider, path, kind, maxBytes, priority, version) (line {line})");
+                    errors.Add($"{leaf}: unknown key '{key}' (name, extension, provider, path, kind, maxBytes, priority, version, tools) (line {line})");
                     continue;
             }
             if (bad is not null) errors.Add($"{leaf}: {key} {bad} (line {line})");
@@ -309,7 +349,7 @@ public static class PcDescribers
         if (instructions.Length > MaxInstructions) errors.Add($"{leaf}: the instructions are longer than {MaxInstructions} characters");
         if (errors.Count > 0) return new(null, errors.ToArray());
         if (ver.Length == 0) ver = AutoVersion(version, text);
-        return new(new PcDescriber(name, ext, prov, paths, kind, null, instructions, maxBytes, priority, ver, source), []);
+        return new(new PcDescriber(name, ext, prov, paths, kind, null, instructions, maxBytes, priority, ver, source) { Tools = tools }.WithSections(), []);
     }
 
     private static IEnumerable<string> List(object v) => v is List<string> l ? l : [(string)v.ToString()!];
@@ -478,6 +518,11 @@ public sealed class RegisterDescriberCmdlet : PSCmdlet
     [ValidateRange(-1000, 1000)]
     public int Priority { get; set; }
 
+    /// <summary>Read: the model may read files of the target's project (read_file, list_dir, find_items).</summary>
+    [Parameter]
+    [ValidateSet("Read")]
+    public string[] Tools { get; set; } = [];
+
     /// <summary>Part of the explain cache key; by default the plugin's version and a hash of the definition.</summary>
     [Parameter]
     public string Version { get; set; } = "";
@@ -514,7 +559,7 @@ public sealed class RegisterDescriberCmdlet : PSCmdlet
             Extension.Select(e => e.Trim().TrimStart('.')).Where(e => e.Length > 0).ToArray(),
             Provider.Select(p => p.Trim()).Where(p => p.Length > 0).ToArray(),
             Path.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray(),
-            Kind, facts, text, MaxBytes, Priority, version, source));
+            Kind, facts, text, MaxBytes, Priority, version, source) { Tools = Tools.Select(t => t.ToLowerInvariant()).Distinct().ToArray() }.WithSections());
     }
 
     private void Fail(string message, string id) =>

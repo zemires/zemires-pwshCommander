@@ -3,7 +3,7 @@ import type { Config, SyntaxTheme } from './config'
 import type { MediaKind } from './media'
 import type { ViewMode } from './viewer'
 import type { UpdateState } from './update'
-import type { AgentEvent, AskMore, Capabilities, CopilotCode, CopilotRuntime, CopilotStatus, ExplainResult } from './agent'
+import type { AgentEvent, AskMore, Capabilities, CopilotCode, CopilotRuntime, CopilotStatus, ExplainEvent, ExplainRequest, ExplainResult } from './agent'
 import type { DeviceJoin, LicenceInfo } from './licence'
 import type { NativeDrag } from './drop'
 
@@ -268,10 +268,11 @@ export interface PcApi {
   /** A library script: its full path, whether it exists and its text. */
   agentScriptInfo(name: string): Promise<{ path: string; exists: boolean; text: string | null }>
   /**
-   * Explain viewer (#174): one explanation from the provider in use, apart from the chat; `text` gets the deltas.
-   * Rejects when no provider is usable, on errors and when `signal` aborts.
+   * Explain viewer (#174): one explanation from the provider in use, apart from the chat (parts and a combining call,
+   * read tools run by the page); `emit` gets the deltas and steps. Rejects when no provider is usable, on errors and
+   * when `signal` aborts.
    */
-  agentExplain(prompt: string, text: (delta: string) => void, signal: AbortSignal): Promise<ExplainResult>
+  agentExplain(req: ExplainRequest, emit: (e: ExplainEvent) => void, signal: AbortSignal): Promise<ExplainResult>
   /** The explain viewer's cache (src-tauri/src/agent/explain_cache.rs), by a SHA-256 key in hex. */
   /** Adds an explanation to the agent's conversation without a model call ("Ask more in agent chat", #174). */
   agentAdopt(user: string, assistant: string): Promise<void>

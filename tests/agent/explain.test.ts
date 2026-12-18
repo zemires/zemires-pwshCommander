@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { DEFAULT_AGENT, type AgentConfig, type StreamPart } from '../../src/shared/agent'
+import { DEFAULT_AGENT, type AgentConfig, type ChatMessage, type ExplainEvent, type StreamPart } from '../../src/shared/agent'
 import { AgentService } from '../../src/renderer/src/agent/service'
 import { FALLBACK_EXPLAIN, explainSystemPrompt, runExplain } from '../../src/renderer/src/agent/explain'
 import type { ChatProvider } from '../../src/renderer/src/agent/providers/types'
@@ -43,7 +43,7 @@ describe('explain run (#174)', () => {
     mock = await startMock((_r, res) => sendSse(res, [{ choices: [{ delta: { content: '## What it is' } }] }, { choices: [{ delta: { content: '\nA note.' } }] }]))
     const service = setup({ providers: [provider()], provider: 'p', model: 'm', temperature: 0.2 }, 'k')
     const deltas: string[] = []
-    const r = await service.explain('Explain this file.', (d) => deltas.push(d), new AbortController().signal)
+    const r = await service.explain({ prompt: 'Explain this file.', maxCalls: 8 }, (e) => e.t === 'text' && deltas.push(e.delta), new AbortController().signal)
     expect(r).toMatchObject({ text: '## What it is\nA note.', provider: 'Local', kind: 'openaiCompatible', model: 'm' })
     expect(deltas.join('')).toBe(r.text)
     const body = mock.requests[0].body
@@ -56,29 +56,107 @@ describe('explain run (#174)', () => {
 
   it('refuses without a provider, without a key, and for GitHub Copilot', async () => {
     const signal = new AbortController().signal
-    await expect(setup({}).explain('x', () => undefined, signal)).rejects.toThrow('No agent provider')
+    await expect(setup({}).explain({ prompt: 'x', maxCalls: 8 }, () => undefined, signal)).rejects.toThrow('No agent provider')
     mock = await startMock((_r, res) => sendSse(res, []))
-    await expect(setup({ providers: [provider({ kind: 'openai' })], provider: 'p', model: 'm' }).explain('x', () => undefined, signal)).rejects.toThrow('No API key stored for Local')
-    await expect(setup({ providers: [provider({ kind: 'copilot', name: 'GitHub Copilot' })], provider: 'p', model: 'auto' }).explain('x', () => undefined, signal)).rejects.toThrow(
+    await expect(setup({ providers: [provider({ kind: 'openai' })], provider: 'p', model: 'm' }).explain({ prompt: 'x', maxCalls: 8 }, () => undefined, signal)).rejects.toThrow('No API key stored for Local')
+    await expect(setup({ providers: [provider({ kind: 'copilot', name: 'GitHub Copilot' })], provider: 'p', model: 'auto' }).explain({ prompt: 'x', maxCalls: 8 }, () => undefined, signal)).rejects.toThrow(
       'Explain does not work with GitHub Copilot yet',
     )
     expect(mock.requests).toHaveLength(0)
   })
 
   it('streams deltas and stops when aborted', async () => {
-    const call = { model: 'm', system: 's', prompt: 'p', temperature: null }
+    const call = { model: 'm', system: 's', prompt: 'p', temperature: null, maxCalls: 8 }
     const done = await runExplain(fakeProvider([{ t: 'text', text: 'a' }, { t: 'text', text: 'b' }, { t: 'done', usage: { input: 3, output: 2 } }]), call, () => undefined, new AbortController().signal)
     expect(done).toEqual({ text: 'ab', usage: { input: 3, output: 2 } })
     let open!: () => void
     const gate = new Promise<void>((r) => (open = r))
     const ctl = new AbortController()
     const seen: string[] = []
-    const run = runExplain(fakeProvider([{ t: 'text', text: 'a' }, { t: 'text', text: 'b' }], gate), call, (d) => seen.push(d), ctl.signal)
+    const run = runExplain(fakeProvider([{ t: 'text', text: 'a' }, { t: 'text', text: 'b' }], gate), call, (e) => e.t === 'text' && seen.push(e.delta), ctl.signal)
     await new Promise((r) => setTimeout(r, 5))
     ctl.abort()
     open()
     await expect(run).rejects.toThrow('aborted')
     expect(seen).toEqual(['a'])
+  })
+
+  it('explains parts one by one, then combines their answers', async () => {
+    const asked: { messages: ChatMessage[]; tools: number }[] = []
+    let n = 0
+    const provider: ChatProvider = {
+      async *stream(req) {
+        asked.push({ messages: req.messages, tools: req.tools.length })
+        n++
+        yield { t: 'text', text: n <= 2 ? `answer ${n}` : 'whole' }
+        yield { t: 'done', usage: { input: 10, output: 1 } }
+      },
+      models: () => Promise.resolve([]),
+    }
+    const events: ExplainEvent[] = []
+    const r = await runExplain(
+      provider,
+      {
+        model: 'm',
+        system: 's',
+        prompt: 'main',
+        temperature: null,
+        maxCalls: 8,
+        parts: [
+          { title: 'Sheet1', prompt: 'p1' },
+          { title: 'Sheet2', prompt: 'p2' },
+        ],
+        combine: (a) => `main + ${a.map((x) => `${x.title}=${x.text}`).join(', ')}`,
+      },
+      (e) => events.push(e),
+      new AbortController().signal,
+    )
+    expect(asked.map((a) => a.messages[0].content)).toEqual(['p1', 'p2', 'main + Sheet1=answer 1, Sheet2=answer 2'])
+    expect(r).toEqual({ text: 'whole', usage: { input: 30, output: 3 }, parts: [{ title: 'Sheet1', text: 'answer 1' }, { title: 'Sheet2', text: 'answer 2' }] })
+    expect(events.filter((e) => e.t === 'step').map((e) => (e as { label: string }).label)).toEqual(['Part 1 of 2: Sheet1', 'Part 2 of 2: Sheet2', 'Combining the parts'])
+    expect(events.filter((e) => e.t === 'text')).toEqual([{ t: 'text', delta: 'whole' }])
+  })
+
+  it('leaves parts beyond the call limit out and says so', async () => {
+    const prompts: string[] = []
+    const provider: ChatProvider = {
+      async *stream(req) {
+        prompts.push(String(req.messages[0].content))
+        yield { t: 'text', text: 'x' }
+      },
+      models: () => Promise.resolve([]),
+    }
+    const parts = ['a', 'b', 'c', 'd'].map((t) => ({ title: t, prompt: t }))
+    const r = await runExplain(provider, { model: 'm', system: 's', prompt: 'main', temperature: null, maxCalls: 3, parts, combine: (a) => a.map((x) => x.title).join('|') }, () => undefined, new AbortController().signal)
+    expect(prompts).toEqual(['a', 'b', 'a|b|2 more parts'])
+    expect(r.parts?.at(-1)?.text).toContain('limit of 3 calls')
+  })
+
+  it('runs read tools until the model answers; the last call allowed has no tools', async () => {
+    const seen: { tools: number; messages: ChatMessage[] }[] = []
+    const provider: ChatProvider = {
+      async *stream(req) {
+        seen.push({ tools: req.tools.length, messages: [...req.messages] })
+        if (req.tools.length) {
+          yield { t: 'text', text: 'let me look' }
+          yield { t: 'toolCall', call: { id: `c${seen.length}`, name: 'read_file', args: '{"path":"util.ts"}' } }
+        } else yield { t: 'text', text: 'done' }
+      },
+      models: () => Promise.resolve([]),
+    }
+    const runs: string[] = []
+    const events: ExplainEvent[] = []
+    const r = await runExplain(
+      provider,
+      { model: 'm', system: 's', prompt: 'main', temperature: null, maxCalls: 3, tools: [{ name: 'read_file', description: '', parameters: {}, changes: false }], runTool: async (c) => (runs.push(c.id), 'content') },
+      (e) => events.push(e),
+      new AbortController().signal,
+    )
+    expect(seen.map((s) => s.tools)).toEqual([1, 1, 0])
+    expect(runs).toEqual(['c1', 'c2'])
+    expect(seen[2].messages.at(-1)).toEqual({ role: 'tool', callId: 'c2', name: 'read_file', content: 'content' })
+    expect(r.text).toBe('done')
+    expect(events.filter((e) => e.t === 'reset')).toHaveLength(2)
   })
 
   it('builds the system prompt from explain.md and agent.md, with a fallback', () => {
