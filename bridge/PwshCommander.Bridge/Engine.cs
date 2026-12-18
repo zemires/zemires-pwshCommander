@@ -34,6 +34,7 @@ public static class Engine
         get { lock (ShellLock) return _shellMenu ??= new ShellMenu(); }
     }
     private static Media? _media;
+    private static readonly Lazy<Thumbs> _thumbs = new(() => new Thumbs());
     private static readonly ConcurrentQueue<MainRequest> Queue = new();
     private static readonly object QueueLock = new();
     private static volatile bool _inReadLine;
@@ -153,6 +154,14 @@ public static class Engine
             return Background(() => _lister!.StoreLocal(path) ?? path)
                 .ContinueWith(t => Boxed((_media ??= new Media()).Get((string)t.Result!, decode)), TaskScheduler.Default)
                 .Unwrap();
+        },
+        // Thumbnails for the gallery view (#163): PNG files from the shell's thumbnail cache, on threads of their own.
+        ["thumbs"] = m =>
+        {
+            var items = Required(m, "items").Clone();
+            var size = Required(m, "size").GetInt32();
+            if (items.GetArrayLength() > 64) throw new ArgumentException("At most 64 thumbnails per request");
+            return Boxed(_thumbs.Value.Get(items, size));
         },
         // The Windows (Explorer) context menu; its own STA thread, so it works while a command runs.
         ["shellMenu"] = m =>

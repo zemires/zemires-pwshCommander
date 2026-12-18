@@ -268,7 +268,7 @@ Add-PcCommand reg-export { reg export … } -Provider Registry                 #
 #### UI action ids
 
 ```
-cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
+cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith parent root switchPanel
 toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow edit copy copyHere move rename
 mkdir delete deletePermanent pack unpack drivesLeft drivesRight find openInOther swapPanels back forward
@@ -277,6 +277,7 @@ toggleTerminal focusNext focusPrev commandPalette settings about registerLicence
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings
 editAgentInstructions viewAgentInstructions clipboardCopy clipboardCut copyPaths toggleView
+normalView formatView galleryView thumbBigger thumbSmaller
 toolbarStyle openConfig clearJobs adminRun stopAdmin checkUpdate installUpdate newSession closeSession
 nextSession prevSession
 ```

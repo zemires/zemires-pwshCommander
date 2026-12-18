@@ -54,6 +54,8 @@ export const REQUEST_TIMEOUTS: Partial<Record<BridgeOp, number | null>> = {
   agentCaps: 60_000,
   // The first analyzer run imports PSScriptAnalyzer.
   checkScript: 60_000,
+  // A batch of thumbnails: video frames, files on a slow share.
+  thumbs: 60_000,
   // Extracting a big zip entry or decoding a large image.
   media: 300_000,
   // A whole drive.

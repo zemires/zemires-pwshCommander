@@ -1,7 +1,7 @@
 import { viewerMedia } from '@shared/media'
-import type { ViewerContent } from '@shared/ipc'
+import type { GalleryContent, ViewerContent } from '@shared/ipc'
 import { loadViewer, type ViewerRequest } from '@shared/viewer'
-import { joinPath, UP } from '../lib/entries'
+import { joinPath, sortEntries, UP } from '../lib/entries'
 import type { ViewerDialog } from './types'
 import type { Store } from './index'
 
@@ -13,10 +13,40 @@ const viewerRequest: ViewerRequest = (op, args) => window.pc.request(op, args)
 export function viewItem(this: Store, inWindow = false): void {
   const p = this.panel()
   const e = this.cursorEntry()
+  if (!e || e === UP) return
   // A plugin drive's folder has properties to show too (a process with children in Proc:). Its -Read gives the
   // text when the plugin has one, else the bridge shows the item's properties.
-  if (!e || e === UP || (e.d && !p.pcDrive)) return
+  if (e.d && !p.pcDrive) return void this.viewFolder(joinPath(p.path, e.n), inWindow)
   this.viewPath(joinPath(p.path, e.n), p.provider, e.s, undefined, inWindow, p.content)
+}
+
+/**
+ * F3 / Alt+F3 on a folder (#163): its files as a gallery, in the viewer dialog or a window of its own; subfolders
+ * are left out and it never navigates. Sorted and filtered for hidden items like the active panel; the thumbnail
+ * size is that panel's.
+ */
+export async function viewFolder(this: Store, path: string, inWindow = false): Promise<void> {
+  const p = this.panel()
+  let l
+  try {
+    l = await window.pc.request('list', { path, format: false })
+  } catch (err) {
+    return this.flash(`Cannot view ${path}: ${(err as Error).message}`)
+  }
+  const files = sortEntries(l.items, p.sort, this.state.showHidden).filter((e) => !e.d)
+  if (files.length === 0) return this.flash(`No files in ${l.path}`)
+  const gallery: GalleryContent = { path: l.path, provider: l.provider, items: files.map(({ n, s, m }) => ({ n, s, m })), size: p.thumbSize }
+  const content = l.content === true
+  if (inWindow) return this.openViewerWindow({ title: l.path, provider: l.provider, content, head: null, media: null, find: '', gallery })
+  this.openDialog({ kind: 'gallery', title: l.path, gallery, content })
+}
+
+/** The gallery dialog's detach button (Alt+F3 there): the same folder in a window of its own, at its size. */
+export function detachGallery(this: Store, size: number): void {
+  const d = this.state.dialog
+  if (d?.kind !== 'gallery') return
+  this.openDialog(null)
+  this.openViewerWindow({ title: d.title, provider: d.gallery.provider, content: d.content, head: null, media: null, find: '', gallery: { ...d.gallery, size } })
 }
 
 /**
@@ -67,7 +97,7 @@ export function showViewerLoad(this: Store, load: Promise<Awaited<ReturnType<typ
 }
 
 /** Opens viewer content in a window of its own (src-tauri/src/viewer.rs), with the app's syntax colours. */
-export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find'>): void {
+export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find' | 'gallery'>): void {
   const content: ViewerContent = { ...c, syntax: this.state.config.syntaxTheme, psColors: this.state.psColors }
   window.pc.openViewerWindow(content).catch((err: Error) => this.flash(`Cannot open the viewer window: ${err.message}`))
 }

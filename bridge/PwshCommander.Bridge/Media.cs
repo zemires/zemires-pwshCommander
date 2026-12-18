@@ -49,7 +49,7 @@ internal sealed class Media
     }
 
     /// <summary>The path itself for a file on disk; an extracted copy for an entry of a zip archive.</summary>
-    private static string Local(string path)
+    internal static string Local(string path)
     {
         if (!ArchivePath.TrySplit(path, out var zip, out var inner) || inner.Length == 0)
         {

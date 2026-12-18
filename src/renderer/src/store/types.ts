@@ -3,7 +3,7 @@ import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { UpdateState } from '@shared/update'
 import type { DeviceJoin, LicenceInfo } from '@shared/licence'
-import type { PanelHistory } from '@shared/ipc'
+import { type GalleryContent, type PanelHistory, THUMB_DEFAULT } from '@shared/ipc'
 import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
 import type { AgentView, Focus } from '../lib/agent'
@@ -44,15 +44,17 @@ export interface Panel {
   filter: string
   /** The open quick filter / quick search box, if any. */
   quick: { mode: QuickMode; text: string } | null
-  /** 'format': the items as PowerShell formats them (the type's table view from Get-FormatData). */
+  /** 'format': the items as PowerShell formats them (the type's table view from Get-FormatData); 'gallery': tiles. */
   view: PanelView
+  /** The gallery's thumbnail size in px (saved in session.json, per panel). */
+  thumbSize: number
   /** The format view's columns from the last listing; null in the normal view, inside archives or on failure. */
   format: ListFormat | null
   /** Folders visited (Alt+Left / Alt+Right, the history menu), saved in session.json. */
   history: PanelHistory
 }
 
-export type PanelView = 'normal' | 'format'
+export type PanelView = 'normal' | 'format' | 'gallery'
 
 export interface MenuItem {
   label: string
@@ -116,6 +118,8 @@ export type Dialog =
       /** The path is in a content store (Azure:…): media are downloaded by the bridge first. */
       content?: boolean
     }
+  /** F3 on a folder (#163): its files as thumbnails; Enter views one, Esc there comes back. title = the folder. */
+  | { kind: 'gallery'; title: string; gallery: GalleryContent; content?: boolean }
   | { kind: 'settings'; title: string }
   | { kind: 'about'; title: string }
   /** A new version: Download and install / Skip this version / Later, then the download's progress. */
@@ -315,6 +319,7 @@ export const emptyPanel = (): Panel => ({
   filter: '',
   quick: null,
   view: 'normal',
+  thumbSize: THUMB_DEFAULT,
   format: null,
   history: { paths: [], index: -1 },
 })

@@ -15,19 +15,40 @@ export interface CursorModel<K> {
 }
 
 /** Cursor keys: where cursorUp…end take the cursor (before clamping); page = rows per page. */
-export type CursorMove = 'cursorUp' | 'cursorDown' | 'pageUp' | 'pageDown' | 'home' | 'end'
+export type CursorMove = 'cursorUp' | 'cursorDown' | 'cursorLeft' | 'cursorRight' | 'pageUp' | 'pageDown' | 'home' | 'end'
 
-/** The index a cursor key moves to, not clamped (`clampCursor` does that). */
-export function moveTarget(move: CursorMove, cursor: number, count: number, page: number): number {
+/**
+ * The index a cursor key moves to, not clamped (`clampCursor` does that). page = rows per page; cols = items per
+ * row: 1 in a list (Left/Right do nothing there), more in the gallery's grid, where Up/Down and PgUp/PgDn keep the
+ * column, stop at the first row, and going down past the last full row lands on the last item.
+ */
+export function moveTarget(move: CursorMove, cursor: number, count: number, page: number, cols = 1): number {
+  const down = (rows: number): number => {
+    const to = cursor + rows * cols
+    if (to < count) return to
+    // Past the end: the last row's item in this column, else the last item when it is on a later row.
+    const lastRow = Math.floor((count - 1) / cols)
+    const sameColumn = lastRow * cols + (cursor % cols)
+    if (sameColumn < count && sameColumn > cursor) return sameColumn
+    return Math.floor(cursor / cols) < lastRow ? count - 1 : cursor
+  }
+  const up = (rows: number): number => {
+    const to = cursor - rows * cols
+    return to >= 0 ? to : cursor % cols
+  }
   switch (move) {
     case 'cursorUp':
-      return cursor - 1
+      return cols === 1 ? cursor - 1 : up(1)
     case 'cursorDown':
-      return cursor + 1
+      return cols === 1 ? cursor + 1 : down(1)
+    case 'cursorLeft':
+      return cols === 1 ? cursor : cursor - 1
+    case 'cursorRight':
+      return cols === 1 ? cursor : Math.min(count - 1, cursor + 1)
     case 'pageUp':
-      return cursor - page
+      return cols === 1 ? cursor - page : up(Math.max(1, page))
     case 'pageDown':
-      return cursor + page
+      return cols === 1 ? cursor + page : down(Math.max(1, page))
     case 'home':
       return 0
     case 'end':

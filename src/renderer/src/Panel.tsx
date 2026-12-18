@@ -1,4 +1,5 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { THUMB_MAX, THUMB_MIN } from '@shared/ipc'
 import type { Entry, FormatColumn, PluginColumn } from '@shared/protocol'
 import { store, type Side } from './store'
 import { useStore } from './useStore'
@@ -20,6 +21,9 @@ import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { formatColumns, listMetrics } from './lib/layout'
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
 import { altSearchChar, keyHints } from './lib/keys'
+import { GalleryPanel } from './GalleryPanel'
+import { RenameInput } from './RenameInput'
+import type { PanelView } from './store/types'
 
 const OVERSCAN = 6
 
@@ -52,6 +56,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   // Shift held while dragging over the panel, or a source that allows nothing but a move: the drop moves.
   const dropMove = hover?.target === 'panel' && hover.side === side && hover.move
   const canDrag = p.provider === 'FileSystem'
+  const gallery = p.view === 'gallery'
 
   useLayoutEffect(() => {
     const el = list.current
@@ -62,7 +67,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     })
     ro.observe(el)
     return () => ro.disconnect()
-  }, [side, ROW])
+  }, [side, ROW, gallery])
 
   // Keep the cursor row in view.
   useLayoutEffect(() => {
@@ -71,10 +76,10 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     const top = p.cursor * ROW
     if (top < el.scrollTop) el.scrollTop = top
     else if (top + ROW > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW - el.clientHeight
-  }, [p.cursor, p.entries, ROW])
+  }, [p.cursor, p.entries, ROW, gallery])
 
-  const first = Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN)
-  const last = Math.min(p.entries.length, Math.ceil((scrollTop + height) / ROW) + OVERSCAN)
+  const first = gallery ? 0 : Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN)
+  const last = gallery ? 0 : Math.min(p.entries.length, Math.ceil((scrollTop + height) / ROW) + OVERSCAN)
   const rows: React.JSX.Element[] = []
   for (let i = first; i < last; i++) {
     const e = p.entries[i]
@@ -169,14 +174,47 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   ]
     .filter(Boolean)
     .join(' · ')
-  const formatOn = p.view === 'format'
-  const viewTitle = formatOn
-    ? fmt
-      ? `PowerShell format view${fmt.view ? ` "${fmt.view}"` : ''} of ${fmt.type}: click for the normal view`
-      : p.format?.error
-        ? `PowerShell format view failed: ${p.format.error}`
-        : 'PowerShell format view (not available here): click for the normal view'
-    : 'Switch to the PowerShell format view (Get-FormatData of the items’ type)'
+  const withKey = (title: string, action: string): string => (hints.get(action) ? `${title} (${hints.get(action)})` : title)
+  const formatTitle =
+    p.view === 'format'
+      ? fmt
+        ? `PowerShell format view${fmt.view ? ` "${fmt.view}"` : ''} of ${fmt.type}`
+        : p.format?.error
+          ? `PowerShell format view failed: ${p.format.error}`
+          : 'PowerShell format view (not available here)'
+      : withKey('PowerShell format view (Get-FormatData of the items’ type)', 'formatView')
+  const views: { view: PanelView; label: string; title: string; icon: React.JSX.Element }[] = [
+    {
+      view: 'normal',
+      label: 'List view',
+      title: withKey('List: name, extension, size, date', 'normalView'),
+      icon: <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />,
+    },
+    {
+      view: 'format',
+      label: 'PowerShell format view',
+      title: formatTitle,
+      icon: (
+        <>
+          <rect x="2" y="3" width="12" height="10" rx="1.5" />
+          <path d="M2 6.5h12M6.5 6.5V13" />
+        </>
+      ),
+    },
+    {
+      view: 'gallery',
+      label: 'Gallery view',
+      title: withKey('Gallery: thumbnails (Ctrl+wheel: size)', 'galleryView'),
+      icon: (
+        <>
+          <rect x="2" y="2.5" width="5" height="5" rx="1" />
+          <rect x="9" y="2.5" width="5" height="5" rx="1" />
+          <rect x="2" y="9" width="5" height="5" rx="1" />
+          <rect x="9" y="9" width="5" height="5" rx="1" />
+        </>
+      ),
+    },
+  ]
 
   return (
     <section
@@ -276,27 +314,49 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
               <path d="M12 2.5v2.5H9.5" />
             </svg>
           </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            className={`panel-tool${formatOn ? ' is-on' : ''}`}
-            aria-pressed={formatOn}
-            aria-label="PowerShell format view"
-            title={viewTitle}
-            onMouseDown={(ev) => ev.preventDefault()}
-            onClick={() => {
-              store.activate(side)
-              store.toggleView(side)
-            }}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="2" y="3" width="12" height="10" rx="1.5" />
-              <path d="M2 6.5h12M6.5 6.5V13" />
-            </svg>
-          </button>
+          {gallery && (
+            <input
+              type="range"
+              tabIndex={-1}
+              className="panel-thumb-size"
+              min={THUMB_MIN}
+              max={THUMB_MAX}
+              step={8}
+              value={p.thumbSize}
+              aria-label="Thumbnail size"
+              title={`Thumbnail size: ${p.thumbSize} px (Ctrl+wheel)`}
+              onMouseDown={(ev) => ev.stopPropagation()}
+              onChange={(ev) => store.setThumbSize(Number(ev.target.value), side)}
+              onMouseUp={() => store.setFocus('panel')}
+            />
+          )}
+          <div className="panel-views" role="group" aria-label="View">
+            {views.map((v) => (
+              <button
+                key={v.view}
+                type="button"
+                tabIndex={-1}
+                className={`panel-tool${p.view === v.view ? ' is-on' : ''}`}
+                aria-pressed={p.view === v.view}
+                aria-label={v.label}
+                title={v.title}
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={() => {
+                  store.activate(side)
+                  store.setView(v.view, side)
+                }}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  {v.icon}
+                </svg>
+              </button>
+            ))}
+          </div>
         </div>
       </header>
-      {fmt ? (
+      {gallery ? (
+        <GalleryPanel side={side} p={p} dropRow={dropRow} />
+      ) : fmt ? (
         <div className="panel-cols">
           {showIcons && <span />}
           {fmt.columns.map((c, i) => (
@@ -324,9 +384,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           <span className="c-attr">Attr</span>
         </div>
       )}
-      <div ref={list} className="panel-list" onScroll={(ev) => setScrollTop(ev.currentTarget.scrollTop)}>
-        <div style={{ height: p.entries.length * ROW, position: 'relative' }}>{rows}</div>
-      </div>
+      {!gallery && (
+        <div ref={list} className="panel-list" onScroll={(ev) => setScrollTop(ev.currentTarget.scrollTop)}>
+          <div style={{ height: p.entries.length * ROW, position: 'relative' }}>{rows}</div>
+        </div>
+      )}
       {dropRow !== null && (
         <div className={`drop-badge${dropMove ? ' is-move' : ''}`} aria-live="polite">
           {dropMove ? 'Move' : 'Copy'} to {dropRow >= 0 ? p.entries[dropRow]?.n : 'this folder'}
@@ -568,28 +630,3 @@ const Row = memo(function Row({
   )
 })
 
-function RenameInput({ name }: { name: string }): React.JSX.Element {
-  const ref = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.focus()
-    const dot = name.lastIndexOf('.')
-    el.setSelectionRange(0, dot > 0 ? dot : name.length)
-  }, [name])
-  return (
-    <input
-      ref={ref}
-      className="rename-input"
-      defaultValue={name}
-      spellCheck={false}
-      onMouseDown={(ev) => ev.stopPropagation()}
-      onKeyDown={(ev) => {
-        ev.stopPropagation()
-        if (ev.key === 'Enter') store.commitRename(ev.currentTarget.value.trim())
-        else if (ev.key === 'Escape') store.cancelRename()
-      }}
-      onBlur={() => store.cancelRename()}
-    />
-  )
-}

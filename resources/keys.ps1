@@ -45,11 +45,11 @@
 # $other / $otherPaths (other panel), $target (other panel's folder), $source (this panel's folder).
 # Functions you define in this file can be called from them.
 #
-# UI actions: cursorUp cursorDown pageUp pageDown home end open openWith parent root switchPanel
+# UI actions: cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith parent root switchPanel
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
 #   deselectAll reread view viewWindow edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd
-#   toggleHidden toggleTerminal focusNext focusPrev commandPalette settings about jobs quickFilter quickSearch clearFilter
+#   toggleHidden toggleView normalView formatView galleryView thumbBigger thumbSmaller toggleTerminal focusNext focusPrev commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 #   toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings editAgentInstructions viewAgentInstructions
 
@@ -60,6 +60,8 @@ Set-PcKey PageUp pageUp
 Set-PcKey PageDown pageDown
 Set-PcKey Home home
 Set-PcKey End end
+Set-PcKey Left cursorLeft                    # gallery view: the previous / next tile
+Set-PcKey Right cursorRight
 Set-PcKey Enter open
 Set-PcKey Shift+Enter openWith
 Set-PcKey Backspace parent
@@ -137,6 +139,9 @@ Set-PcKey Ctrl+F4 sortExt -InTerminal
 Set-PcKey Ctrl+F5 sortTime -InTerminal
 Set-PcKey Ctrl+F6 sortSize -InTerminal
 Set-PcKey Ctrl+H toggleHidden
+Set-PcKey Ctrl+Shift+F1 galleryView          # thumbnails (gallery) / back to the list
+Set-PcKey Ctrl+Shift+Num+ thumbBigger        # gallery thumbnails larger / smaller (also Ctrl+mouse wheel)
+Set-PcKey Ctrl+Shift+Num- thumbSmaller
 Set-PcKey Ctrl+S quickFilter
 Set-PcKey Esc clearFilter
 

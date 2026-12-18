@@ -68,6 +68,10 @@ export class Store extends StoreCore {
   selectNames = panels.selectNames
   load = panels.load
   toggleView = panels.toggleView
+  setView = panels.setView
+  toggleGallery = panels.toggleGallery
+  setThumbSize = panels.setThumbSize
+  stepThumbSize = panels.stepThumbSize
   goHistory = panels.goHistory
   historyStep = panels.historyStep
   historyMenu = panels.historyMenu
@@ -161,6 +165,8 @@ export class Store extends StoreCore {
   openDrive = operations.openDrive
   viewItem = viewer.viewItem
   viewPath = viewer.viewPath
+  viewFolder = viewer.viewFolder
+  detachGallery = viewer.detachGallery
   viewStep = viewer.viewStep
   detachViewer = viewer.detachViewer
   reloadViewer = viewer.reloadViewer

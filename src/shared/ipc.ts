@@ -25,6 +25,23 @@ export interface ViewerContent {
   syntax: SyntaxTheme
   /** The session's PSReadLine colours, for the 'powershell' syntax theme. */
   psColors: PsColors | null
+  /** F3/Alt+F3 on a folder (#163): its files as a gallery; `title` is the folder then. */
+  gallery?: GalleryContent | null
+}
+
+/** A folder's gallery in the viewer: its files (no subfolders) and the thumbnail size. */
+export interface GalleryContent {
+  path: string
+  provider: string
+  items: GalleryItem[]
+  size: number
+}
+
+/** A file of a gallery: name, size and time (ms), as the listing's entry. */
+export interface GalleryItem {
+  n: string
+  s: number
+  m: number
 }
 
 /** Versions shown in the About dialog. */
@@ -49,9 +66,12 @@ export interface LastPaths {
   right: string
   leftSort?: PanelSort
   rightSort?: PanelSort
-  /** 'format': the panel showed the PowerShell format view. */
+  /** 'format': the panel showed the PowerShell format view; 'gallery': thumbnails. */
   leftView?: SavedView
   rightView?: SavedView
+  /** Each panel's gallery thumbnail size in px. */
+  leftThumbSize?: number
+  rightThumbSize?: number
   /** The panels' folder history (Alt+Left / Alt+Right, the history menu). */
   leftHistory?: PanelHistory
   rightHistory?: PanelHistory
@@ -79,11 +99,21 @@ export function parseHistory(v: unknown): PanelHistory | undefined {
   return { paths: kept, index: Math.min(kept.length - 1, Math.max(0, i)) }
 }
 
-export type SavedView = 'normal' | 'format'
+export type SavedView = 'normal' | 'format' | 'gallery'
 
 /** A view read from session.json, or undefined when it is missing or unknown. */
 export function parseView(v: unknown): SavedView | undefined {
-  return v === 'normal' || v === 'format' ? v : undefined
+  return v === 'normal' || v === 'format' || v === 'gallery' ? v : undefined
+}
+
+/** Gallery thumbnail sizes in px (the slider's range); session.json values are clamped to it. */
+export const THUMB_MIN = 48
+export const THUMB_MAX = 512
+export const THUMB_DEFAULT = 96
+
+/** A thumbnail size read from session.json, clamped; undefined when it is missing or not a number. */
+export function parseThumbSize(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(THUMB_MAX, Math.max(THUMB_MIN, v))) : undefined
 }
 
 const SORT_KEYS: readonly string[] = ['name', 'ext', 'size', 'time']
@@ -106,6 +136,8 @@ export function parseLastPaths(v: unknown): LastPaths {
     rightSort: parseSort(s.rightSort),
     leftView: parseView(s.leftView),
     rightView: parseView(s.rightView),
+    leftThumbSize: parseThumbSize(s.leftThumbSize),
+    rightThumbSize: parseThumbSize(s.rightThumbSize),
     leftHistory: parseHistory(s.leftHistory),
     rightHistory: parseHistory(s.rightHistory),
   }
@@ -249,4 +281,9 @@ export interface PcApi {
   viewerContent(): Promise<ViewerContent>
   /** In a viewer window: its file read again (through the active session), as it is now. */
   viewerReload(): Promise<ViewerContent>
+  /**
+   * In a gallery viewer window (#163): read, media or thumbs of its own folder's files, through the active session;
+   * the app refuses any other path.
+   */
+  viewerRequest<K extends 'read' | 'media' | 'thumbs'>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
 }

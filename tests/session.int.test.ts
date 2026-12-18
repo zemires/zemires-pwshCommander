@@ -2,7 +2,7 @@
 // (needs `pnpm bridge` first). Exercises the risky part of the design: running UI requests
 // on the main runspace while PSReadLine waits at the prompt.
 import { execFileSync, spawn } from 'node:child_process'
-import { appendFileSync, chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs'
+import { appendFileSync, chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -1306,6 +1306,49 @@ describe('PwshSession + bridge', () => {
     const ids = [...new Set([...table.slice(0, table.search(/\r?\n}/)).matchAll(/^ {4}(\w+):/gm)].map((m) => m[1]))]
     expect(ids).toContain('cursorUp')
     expect(block.split(/\s+/).filter(Boolean).sort()).toEqual(ids.sort())
+  })
+
+  it('makes gallery thumbnails and type icons, cached as PNGs (#163)', async () => {
+    const pics = join(dir, 'thumbs')
+    mkdirSync(pics, { recursive: true })
+    cpSync(resolve(__dirname, '../resources/icon.png'), join(pics, 'mark.png'))
+    writeFileSync(join(pics, 'note.txt'), 'text')
+    const items = [
+      { path: join(pics, 'mark.png'), kind: 'file' as const },
+      { path: join(pics, 'note.txt'), kind: 'file' as const },
+      { path: 'clip.mp4', kind: 'ext' as const },
+      { path: 'folder', kind: 'dir' as const },
+      { path: join(pics, 'gone.png'), kind: 'file' as const },
+    ]
+    const r = await s.request('thumbs', { items, size: 100 })
+    expect(r.size).toBe(128)
+    const [png, txt, ext, folder, gone] = r.thumbs
+    for (const t of [png, txt, ext, folder]) {
+      expect(t).toMatch(/\\pwshCommander\\thumbs\\[^\\]+\.png$/i)
+      expect(readFileSync(t!).subarray(1, 4).toString()).toBe('PNG')
+    }
+    expect(png).not.toBe(txt) // the image's own thumbnail, not the type's icon
+    expect(txt).toMatch(/\\icon-[^\\]+\.png$/)
+    expect(gone).toBeNull()
+    // The same file again comes from the cache; a changed one gets a new thumbnail.
+    expect((await s.request('thumbs', { items: items.slice(0, 1), size: 100 })).thumbs[0]).toBe(png)
+    const later = new Date(Date.now() + 60_000) // same bytes, a new time
+    utimesSync(join(pics, 'mark.png'), later, later)
+    expect((await s.request('thumbs', { items: items.slice(0, 1), size: 100 })).thumbs[0]).not.toBe(png)
+    await expect(s.request('thumbs', { items: Array.from({ length: 65 }, () => items[3]), size: 64 })).rejects.toThrow(/64/)
+  })
+
+  it('keeps thumbnails the right way up (#163)', async () => {
+    // A picture red above, blue below; its thumbnail must keep red on top (the shell's bitmaps are top-down).
+    mkdirSync(join(dir, 'thumbs'), { recursive: true })
+    const pic = join(dir, 'thumbs', 'updown.png')
+    const pixel = (file: string, where: string): string =>
+      execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Drawing; $b = [System.Drawing.Bitmap]::new(${q(file)}); $c = $b.GetPixel([int]($b.Width / 2), [int](${where})); $b.Dispose(); "$($c.R),$($c.G),$($c.B)"`], { encoding: 'utf8' }).trim()
+    execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Drawing; $b = [System.Drawing.Bitmap]::new(200, 200); $g = [System.Drawing.Graphics]::FromImage($b); $g.FillRectangle([System.Drawing.Brushes]::Red, 0, 0, 200, 100); $g.FillRectangle([System.Drawing.Brushes]::Blue, 0, 100, 200, 100); $g.Dispose(); $b.Save(${q(pic)}); $b.Dispose()`])
+    const [thumb] = (await s.request('thumbs', { items: [{ path: pic, kind: 'file' }], size: 128 })).thumbs
+    expect(thumb).toBeTruthy()
+    expect(pixel(thumb!, '$b.Height / 4')).toBe('255,0,0')
+    expect(pixel(thumb!, '$b.Height * 3 / 4')).toBe('0,0,255')
   })
 
   it('reads a file head for the viewer', async () => {

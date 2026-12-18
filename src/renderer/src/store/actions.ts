@@ -52,6 +52,11 @@ export const ACTION_TITLES: Record<string, string> = {
   folderHistory: 'Folder history',
   toggleHidden: 'Show / hide hidden files',
   toggleView: 'Switch view: normal / PowerShell format',
+  normalView: 'View: normal list',
+  formatView: 'View: PowerShell format',
+  galleryView: 'View: gallery (thumbnails) / normal',
+  thumbBigger: 'Gallery: larger thumbnails',
+  thumbSmaller: 'Gallery: smaller thumbnails',
   toolbarStyle: 'Toolbar: icons, icons and text, text or hidden',
   toggleTerminal: 'Focus terminal / panels',
   focusNext: 'Focus next: terminal, left panel, right panel, agent',
@@ -98,6 +103,8 @@ export function createActions(s: Store): Record<string, () => void> {
   return {
     cursorUp: () => s.moveBy('cursorUp'),
     cursorDown: () => s.moveBy('cursorDown'),
+    cursorLeft: () => s.moveBy('cursorLeft'),
+    cursorRight: () => s.moveBy('cursorRight'),
     pageUp: () => s.moveBy('pageUp'),
     pageDown: () => s.moveBy('pageDown'),
     home: () => s.moveBy('home'),
@@ -116,13 +123,14 @@ export function createActions(s: Store): Record<string, () => void> {
       s.calcDirSize(side, cursor)
       s.moveCursor(cursor + 1)
     },
+    // In the gallery, a row down / up.
     selectDown: () => {
       s.toggle(s.state.active, s.panel().cursor)
-      s.moveCursor(s.panel().cursor + 1)
+      s.moveCursor(s.moveTarget('cursorDown'))
     },
     selectUp: () => {
       s.toggle(s.state.active, s.panel().cursor)
-      s.moveCursor(s.panel().cursor - 1)
+      s.moveCursor(s.moveTarget('cursorUp'))
     },
     selectPageUp: () => s.selectTo(s.moveTarget('pageUp')),
     selectPageDown: () => s.selectTo(s.moveTarget('pageDown')),
@@ -262,6 +270,11 @@ export function createActions(s: Store): Record<string, () => void> {
     // The choice is saved, like the Settings checkbox.
     toggleHidden: () => void s.saveConfig({ showHidden: !s.state.showHidden }),
     toggleView: () => s.toggleView(),
+    normalView: () => s.setView('normal'),
+    formatView: () => s.setView('format'),
+    galleryView: () => s.toggleGallery(),
+    thumbBigger: () => s.stepThumbSize(1),
+    thumbSmaller: () => s.stepThumbSize(-1),
     toolbarStyle: () => s.openDialog({ kind: 'menu', title: 'Toolbar', items: toolbarStyleItems(s), filter: false }),
 
     hotlist: () => s.openHotlist(),
@@ -280,12 +293,12 @@ export function createActions(s: Store): Record<string, () => void> {
     clearJobs: () => s.clearJobs(),
     contextMenu: () => {
       const side = s.state.active
-      const row = document.querySelector(`.panel[data-side="${side}"] .row.is-cursor`)?.getBoundingClientRect()
+      const row = document.querySelector(`.panel[data-side="${side}"] .is-cursor[data-index]`)?.getBoundingClientRect()
       s.openContextMenu(side, undefined, row ? row.left + 24 : 100, row ? row.bottom : 100)
     },
     shellMenu: () => {
       const side = s.state.active
-      const row = document.querySelector(`.panel[data-side="${side}"] .row.is-cursor`)?.getBoundingClientRect()
+      const row = document.querySelector(`.panel[data-side="${side}"] .is-cursor[data-index]`)?.getBoundingClientRect()
       void s.openShellMenu(side, undefined, row ? row.left + 24 : 100, row ? row.bottom : 100)
     },
     properties: () => void s.openShellMenu(s.state.active, undefined, 0, 0, false, 'properties'),

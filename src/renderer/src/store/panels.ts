@@ -11,6 +11,7 @@ import { type ShortcutStep, shortcutStep } from '../lib/shortcut'
 import type { CursorModel, CursorMove } from '../lib/cursor'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
+import { clampThumb, stepThumb } from '../lib/thumbs'
 import type { MenuItem, PanelView, Side } from './types'
 import type { Store } from './index'
 
@@ -160,10 +161,38 @@ export function historyMenu(this: Store, side: Side = this.state.active): void {
  * their format data). The panel re-lists, keeping cursor and selection.
  */
 export function toggleView(this: Store, side: Side = this.state.active): void {
+  this.setView(this.state[side].view === 'format' ? 'normal' : 'format', side)
+}
+
+/**
+ * A panel's view: the normal columns, the PowerShell format view or the gallery (#163, thumbnails). Only the format
+ * view lists differently, so only going to or from it re-lists (keeping cursor and selection).
+ */
+export function setView(this: Store, view: PanelView, side: Side = this.state.active): void {
   const p = this.state[side]
-  const view: PanelView = p.view === 'format' ? 'normal' : 'format'
-  this.setPanel(side, { view, format: view === 'normal' ? null : p.format })
-  void this.reload(side)
+  if (p.view === view) return
+  const relist = p.view === 'format' || view === 'format'
+  if (view !== 'gallery') this.gridCols[side] = 1
+  this.setPanel(side, { view, format: view === 'format' ? p.format : null })
+  if (relist) void this.reload(side)
+}
+
+/** Ctrl+Shift+F1: the gallery, or back to the normal view. */
+export function toggleGallery(this: Store, side: Side = this.state.active): void {
+  this.setView(this.state[side].view === 'gallery' ? 'normal' : 'gallery', side)
+}
+
+/** A panel's gallery thumbnail size (clamped; saved in session.json). */
+export function setThumbSize(this: Store, size: number, side: Side = this.state.active): void {
+  const thumbSize = clampThumb(size)
+  if (thumbSize !== this.state[side].thumbSize) this.setPanel(side, { thumbSize })
+}
+
+/** thumbBigger / thumbSmaller, Ctrl+wheel: the next size step; outside the gallery it says where it applies. */
+export function stepThumbSize(this: Store, dir: 1 | -1, side: Side = this.state.active): void {
+  const p = this.state[side]
+  if (p.view !== 'gallery') return this.flash('Thumbnail size: switch the panel to the gallery view first (Ctrl+Shift+F1)')
+  this.setThumbSize(stepThumb(p.thumbSize, dir), side)
 }
 
 /**
@@ -333,7 +362,9 @@ export function moveCursor(this: Store, to: number, side: Side = this.state.acti
 /** Where a cursor key takes the active panel's cursor (not clamped). */
 export function moveTarget(this: Store, move: CursorMove): number {
   const p = this.panel()
-  return cursorModel.moveTarget(move, p.cursor, p.entries.length, this.pageSize[this.state.active])
+  const side = this.state.active
+  const cols = p.view === 'gallery' ? this.gridCols[side] : 1
+  return cursorModel.moveTarget(move, p.cursor, p.entries.length, this.pageSize[side], cols)
 }
 
 /** cursorUp…end in the active panel. */

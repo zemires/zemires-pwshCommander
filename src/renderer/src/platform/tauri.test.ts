@@ -125,6 +125,13 @@ describe('tauri window.pc', () => {
     await expect(createTauriApi(bin.t).viewerReload()).rejects.toThrow(/binary/)
   })
 
+  it("asks for a gallery window's thumbnails and files through its own requests", async () => {
+    const f = fakeTransport(() => ({ thumbs: ['C:\\t.png'], size: 128 }))
+    const items = [{ path: 'C:\\pics\\a.jpg', kind: 'file' as const }]
+    expect(await createTauriApi(f.t).viewerRequest('thumbs', { items, size: 100 })).toEqual({ thumbs: ['C:\\t.png'], size: 128 })
+    expect(f.calls).toEqual([{ cmd: 'viewer_request', args: { op: 'thumbs', args: { items, size: 100 } } }])
+  })
+
   it('rejects members that are not ported, warning once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const pc = createTauriApi(fakeTransport().t) as unknown as Record<string, () => Promise<unknown>>
