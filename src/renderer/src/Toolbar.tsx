@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { ACTION_TITLES, store } from './store'
 import { useStore } from './useStore'
 import { keyHints } from './lib/keys'
-import { tidyToolbar, toolbarIcon, toolbarTip } from './lib/toolbar'
+import { isAiIcon, tidyToolbar, toolbarIcon, toolbarTip } from './lib/toolbar'
 
 /** The title bar's toolbar: keys.ps1's Add-PcToolbarItem entries, as icons, icons and text, or text. */
 export function Toolbar(): React.JSX.Element | null {
@@ -29,7 +29,7 @@ export function Toolbar(): React.JSX.Element | null {
         return (
           <button
             key={`${it.title}:${i}`}
-            className="toolbar-item"
+            className={`toolbar-item${style !== 'text' && isAiIcon(icon) ? ' is-ai' : ''}`}
             title={tip}
             aria-label={style === 'icon' ? (it.title ?? undefined) : undefined}
             tabIndex={-1}

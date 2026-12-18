@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { mergeConfig } from '@shared/config'
-import { ACTION_ICONS, TOOLBAR_ICONS, tidyToolbar, toolbarIcon, toolbarIconError, toolbarTip } from './toolbar'
+import { ACTION_ICONS, TOOLBAR_ICONS, isAiIcon, tidyToolbar, toolbarIcon, toolbarIconError, toolbarTip } from './toolbar'
 
 describe('toolbar', () => {
   it('maps every action icon to a known icon', () => {
     for (const [action, name] of Object.entries(ACTION_ICONS)) expect(TOOLBAR_ICONS[name], action).toBeTruthy()
+  })
+
+  it('marks the agent and explain buttons (and prompts) as AI', () => {
+    expect(isAiIcon(toolbarIcon({ title: 'Agent', action: 'toggleAgent' }))).toBe(true)
+    expect(isAiIcon(toolbarIcon({ title: 'Explain…', action: 'explain' }))).toBe(true)
+    expect(isAiIcon(toolbarIcon({ title: 'Ask', prompt: 'hi' }))).toBe(true)
+    expect(isAiIcon(toolbarIcon({ title: 'Back', action: 'back' }))).toBe(false)
+    expect(isAiIcon({ glyph: '✨' })).toBe(false)
   })
 
   it('picks the -Icon, else the action icon, else a generic one', () => {
