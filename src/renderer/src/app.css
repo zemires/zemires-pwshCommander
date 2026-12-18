@@ -1,7 +1,15 @@
 /* pwshCommander: zemires design system applied to a dense, keyboard-first file manager.
-   Cyan is the single accent and stays the brightest thing on screen (cursor, active panel, selection). */
+   Cyan is the single accent and stays the brightest thing on screen (cursor, active panel, selection); pink marks
+   the agent's features only. */
 
 * { box-sizing: border-box; }
+
+/* The agent's features (agent, explain) in the design system's pink, apart from the cyan accent; --tag-pink darkens
+   on the light theme. */
+:root {
+  --ai: var(--tag-pink);
+  --ai-soft: var(--tag-pink-soft);
+}
 
 html, body, #root {
   height: 100%;
@@ -67,6 +75,9 @@ html, body, #root {
 .toolbar-icon .toolbar-item { justify-content: center; padding: 0; width: 24px; }
 .toolbar-item:hover { background: var(--surface-raised); color: var(--text-strong); }
 .toolbar-item:active { color: var(--accent); }
+/* The agent's buttons (agent, explain) in the AI colour, so they are easy to find. */
+.toolbar-item.is-ai { color: var(--ai); }
+.toolbar-item.is-ai:hover { background: var(--ai-soft); color: var(--ai); }
 .toolbar-item svg { width: 14px; height: 14px; flex: none; }
 .toolbar-glyph { display: inline-grid; place-items: center; width: 14px; height: 14px; font-size: 12px; line-height: 1; }
 .toolbar-sep { flex: none; width: 1px; height: 14px; margin: 0 4px; background: var(--border-hairline); }
@@ -552,8 +563,10 @@ html, body, #root {
 }
 .term-error-chip.beside-new { right: 44px; }
 .term-error-chip.beside-agent { right: 70px; }
-/* The agent button, left of the "+" (only while the pane is closed). */
-.terminal-host > .term-agent { right: 42px; }
+/* The agent button, left of the "+" (only while the pane is closed): in the AI colour and not dimmed. */
+.terminal-host > .term-agent { right: 42px; opacity: 1; }
+.term-new.term-agent { color: var(--ai); }
+.term-new.term-agent:hover { background: var(--ai-soft); color: var(--ai); }
 .term-error-chip:hover { background: var(--status-crit); color: var(--surface-page); }
 
 .term-tabs {
@@ -651,6 +664,8 @@ html, body, #root {
   white-space: nowrap;
 }
 .agent-spacer { flex: 1; }
+/* The agent's mark in pink (the AI colour); the pane is always dark, so the bright pink in either theme. */
+.agent-mark { width: 14px; height: 14px; flex: none; color: var(--draw-pink); }
 .agent-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-faint); }
 .agent-dot.is-thinking, .agent-dot.is-tool { background: var(--accent); animation: agent-pulse 1s ease-in-out infinite alternate; }
 .agent-dot.is-approval { background: var(--status-warn); }

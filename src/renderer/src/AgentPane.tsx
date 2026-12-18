@@ -8,6 +8,7 @@ import type { Card, CardStatus } from './lib/agentChanges'
 import { CodeBlock, InlineCode, Markdown, loadHighlighter } from './AgentMarkdown'
 import { DEFAULT_TERMINAL_FONT, FALLBACK, THEME } from './Terminal'
 import { PROVIDER_ICONS } from './lib/providerIcons'
+import { TOOLBAR_ICONS } from './lib/toolbar'
 import type { ProviderKind } from '@shared/agent'
 
 const noFocus = (e: React.MouseEvent): void => e.preventDefault()
@@ -472,6 +473,9 @@ export function AgentPane(): React.JSX.Element {
       }}
     >
       <header className="agent-status">
+        <svg className="agent-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d={TOOLBAR_ICONS.agent} />
+        </svg>
         <span className={`agent-dot is-${agent.state}`} />
         <span className="agent-provider" title={provider ? `${provider.name} · ${provider.baseUrl}` : undefined}>
           {provider && <ProviderMark kind={provider.kind} />}
