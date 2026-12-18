@@ -10,7 +10,12 @@ interface MediaType {
   mime: string
   /** Chromium cannot show it: Windows (WIC) decodes it to PNG first. */
   decode?: boolean
+  /** A camera raw (#166): the bridge hands over its embedded JPEG preview. */
+  raw?: boolean
 }
+
+/** Camera raw extensions (#166): Fujifilm, the TIFF family, Canon CR3/CRW, Sigma X3F (no preview read). */
+export const RAW_EXTENSIONS = ['raf', 'dng', 'nef', 'nrw', 'cr2', 'cr3', 'crw', 'arw', 'srf', 'sr2', 'orf', 'rw2', 'pef', 'srw', '3fr', 'iiq', 'erf', 'mos', 'mef', 'x3f'] as const
 
 const TYPES: Record<string, MediaType> = {
   png: { kind: 'image', mime: 'image/png' },
@@ -54,6 +59,7 @@ const TYPES: Record<string, MediaType> = {
   otf: { kind: 'font', mime: 'font/otf' },
   woff: { kind: 'font', mime: 'font/woff' },
   woff2: { kind: 'font', mime: 'font/woff2' },
+  ...Object.fromEntries(RAW_EXTENSIONS.map((e) => [e, { kind: 'image', mime: `image/x-${e}`, raw: true }])),
 }
 
 const ext = (name: string): string => {
@@ -100,5 +106,5 @@ export const VIEWER_READ_MAX = 4 * 1024 * 1024
 export function viewerMedia(path: string, provider: string, content = false): { type: MediaType; direct: boolean } | null {
   const type = provider === 'FileSystem' || provider === 'Archive' || content ? mediaType(path) : null
   if (!type) return null
-  return { type, direct: provider === 'FileSystem' && !type.decode }
+  return { type, direct: provider === 'FileSystem' && !type.decode && !type.raw }
 }

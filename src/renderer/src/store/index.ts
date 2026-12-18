@@ -168,6 +168,8 @@ export class Store extends StoreCore {
   viewFolder = viewer.viewFolder
   detachGallery = viewer.detachGallery
   viewStep = viewer.viewStep
+  prefetchRaw = viewer.prefetchRaw
+  nextViewable = viewer.nextViewable
   detachViewer = viewer.detachViewer
   reloadViewer = viewer.reloadViewer
   showViewerLoad = viewer.showViewerLoad

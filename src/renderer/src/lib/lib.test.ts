@@ -177,7 +177,7 @@ describe('windowTitle', () => {
   })
 })
 import { mediaType, mediaUrl, mediaVersion, mimeFor, viewerMedia, VIEWER_READ_MAX } from '@shared/media'
-import { loadViewer, type ViewerRequest } from '@shared/viewer'
+import { loadViewer, mediaArgs, type ViewerRequest } from '@shared/viewer'
 import { MAX_HIGHLIGHT, highlight } from './highlight'
 import { findAll, matchFrom, stepMatch } from './textFind'
 import { driveCandidates, driveKey } from './drives'
@@ -297,6 +297,11 @@ describe('media viewer', () => {
     expect(mediaType('photo.jxl')).toMatchObject({ kind: 'image', decode: true })
     expect(viewerMedia('C:\\p\\photo.jxl', 'FileSystem')).toMatchObject({ direct: false })
     expect(viewerMedia('C:\\p\\scan.pdf', 'FileSystem')).toMatchObject({ direct: true })
+    // Camera raws (#166): always through the bridge, which hands over the embedded preview.
+    expect(mediaType('DSCF0001.RAF')).toMatchObject({ kind: 'image', raw: true })
+    expect(viewerMedia('C:\\card\\DSCF0001.RAF', 'FileSystem')).toMatchObject({ direct: false })
+    expect(mediaArgs('C:\\card\\a.cr3', mediaType('a.cr3')!)).toEqual({ path: 'C:\\card\\a.cr3', raw: 'preview' })
+    expect(mediaArgs('C:\\a.heic', mediaType('a.heic')!)).toEqual({ path: 'C:\\a.heic', decode: true })
     expect(mediaType('notes.txt')).toBeNull()
     expect(mediaType('.png')).toBeNull() // a dot file, not an extension
     expect(mimeFor('.JPG')).toBe('image/jpeg')
