@@ -201,6 +201,7 @@ export function createTauriApi(
       if (head?.binary) throw new Error('The file is binary now')
       return { ...c, head, media }
     },
+    viewerRequest: (op, args) => t.invoke('viewer_request', { op, args }),
     openNotices: (which) => t.invoke('open_notices', { which }),
     // Rust checks the signature and keeps the key (licence.rs); the page only shows the result.
     licenceStatus: () => t.invoke('licence_status'),

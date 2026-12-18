@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ViewerContent } from '@shared/ipc'
 import { Viewer } from './Viewer'
+import { GalleryViewer } from './GalleryViewer'
+import { ThumbLoader } from './lib/thumbs'
 import { ansiVars, psSyntaxCss } from './lib/ansi'
 import { baseName } from './lib/drop'
 import { THEME } from './lib/theme'
@@ -42,6 +44,8 @@ export function ViewerWindow(): React.JSX.Element {
     )
   }
   const close = (): void => window.close()
+  // A folder's gallery (#163): its thumbnails and files through the window's own requests (the app allows only those).
+  const thumbs = useMemo(() => new ThumbLoader((items, size) => window.pc.viewerRequest('thumbs', { items, size })), [])
   return (
     <div className="viewer-window">
       {content ? (
@@ -49,11 +53,21 @@ export function ViewerWindow(): React.JSX.Element {
           <h1 className="viewer-window-title" title={content.title}>
             {content.title}
           </h1>
+          {content.gallery ? (
+            <GalleryViewer
+              gallery={content.gallery}
+              content={content.content}
+              loader={thumbs}
+              request={(op, args) => window.pc.viewerRequest(op, args)}
+              close={close}
+            />
+          ) : (
           <Viewer
             d={{ kind: 'viewer', title: content.title, head: content.head, error: reloadError, media: content.media ?? undefined, find: content.find }}
             close={close}
             reload={content.provider ? reload : undefined}
           />
+          )}
         </>
       ) : (
         <p className="dialog-message">{error ?? 'Loading…'}</p>

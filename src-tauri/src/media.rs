@@ -81,6 +81,13 @@ pub fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// A gallery thumbnail of the bridge (Thumbs.cs, `%TEMP%\pwshCommander\thumbs\<hash>.png`): its name changes with
+/// the source's size and time, so it may be cached, and scrolling back does not read it again.
+fn is_thumbnail(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    p.contains("\\pwshcommander\\thumbs\\") && p.ends_with(".png")
+}
+
 fn status(code: StatusCode, len: Option<u64>) -> Response<Vec<u8>> {
     let mut r = Response::builder().status(code).header(header::CACHE_CONTROL, "no-store");
     if let Some(len) = len {
@@ -121,7 +128,7 @@ pub fn respond(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         .header(header::CONTENT_TYPE, mime_for(&path))
         .header(header::CONTENT_LENGTH, count.to_string())
         .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::CACHE_CONTROL, "no-store");
+        .header(header::CACHE_CONTROL, if is_thumbnail(&path) { "max-age=86400, immutable" } else { "no-store" });
     if code == StatusCode::PARTIAL_CONTENT {
         r = r.header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"));
     }
@@ -151,6 +158,13 @@ mod tests {
         assert_eq!(percent_decode("C%3A%5Ca%20b%5C%231%20%C3%BC.jpg").as_deref(), Some("C:\\a b\\#1 ü.jpg"));
         assert_eq!(percent_decode("bad%2"), None);
         assert_eq!(percent_decode("%FF"), None);
+    }
+
+    #[test]
+    fn only_thumbnails_are_cached() {
+        assert!(is_thumbnail("C:\\Users\\u\\AppData\\Local\\Temp\\pwshCommander\\thumbs\\ABC.png"));
+        assert!(!is_thumbnail("C:\\Users\\u\\AppData\\Local\\Temp\\pwshCommander\\decoded\\ABC.png"));
+        assert!(!is_thumbnail("C:\\pics\\pwshCommander\\thumbs\\a.jpg"));
     }
 
     #[test]

@@ -25,6 +25,8 @@ export async function init(this: Store): Promise<void> {
   if (last.rightSort) this.setPanel('right', { sort: last.rightSort })
   if (last.leftView) this.setPanel('left', { view: last.leftView })
   if (last.rightView) this.setPanel('right', { view: last.rightView })
+  if (last.leftThumbSize) this.setPanel('left', { thumbSize: last.leftThumbSize })
+  if (last.rightThumbSize) this.setPanel('right', { thumbSize: last.rightThumbSize })
   if (last.leftHistory) this.setPanel('left', { history: last.leftHistory })
   if (last.rightHistory) this.setPanel('right', { history: last.rightHistory })
   this.initAgent()

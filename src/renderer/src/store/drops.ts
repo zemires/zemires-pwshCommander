@@ -15,7 +15,8 @@ export function dropHitAt(this: Store, x: number, y: number): DropHit {
   if (section) {
     const side = section.dataset.side as Side
     const p = this.state[side]
-    const row = el.closest<HTMLElement>('.row')
+    // A list row, or a gallery tile.
+    const row = el.closest<HTMLElement>('.row, .tile')
     const i = row ? Number(row.dataset.index) : -1
     const e = p.entries[i]
     return { target: 'panel', side, canDrop: p.provider === 'FileSystem' || p.provider === 'Archive', row: e && e !== UP && e.d ? i : -1 }

@@ -43,7 +43,7 @@ pub fn request_timeout(op: &str) -> Option<Duration> {
     let secs = match op {
         "run" | "dialogOk" | "cd" | "shellMenu" => return None,
         "list" | "find" => 120,
-        "read" | "agentCaps" | "checkScript" => 60,
+        "read" | "agentCaps" | "checkScript" | "thumbs" => 60,
         "media" => 300,
         "dirSize" => 30 * 60,
         _ => 30,

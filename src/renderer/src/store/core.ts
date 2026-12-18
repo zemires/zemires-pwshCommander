@@ -1,6 +1,6 @@
 import type { HotlistFolder, PanelSnapshot, PcBinding } from '@shared/protocol'
 import { DEFAULT_CONFIG } from '@shared/config'
-import type { LastPaths } from '@shared/ipc'
+import { type LastPaths, THUMB_DEFAULT } from '@shared/ipc'
 import { joinPath, samePath, UP } from '../lib/entries'
 import { emptyAgentView, type Focus } from '../lib/agent'
 import { defaultBaseKeymap, type Keymap, keymapFor } from '../lib/keys'
@@ -92,6 +92,8 @@ export class StoreCore {
   }
   /** Rows visible per panel; set by the panel component, used for PageUp/PageDown. */
   pageSize: Record<Side, number> = { left: 20, right: 20 }
+  /** Items per row: 1 in the list views, the tiles per row in the gallery (set by the panel as it lays out). */
+  gridCols: Record<Side, number> = { left: 1, right: 1 }
   listeners = new Set<() => void>()
   loadToken: Record<Side, number> = { left: 0, right: 0 }
   /** When each panel last started a listing (Date.now()): a focus reload right after another one is skipped. */
@@ -164,7 +166,8 @@ export class StoreCore {
   setPanel(side: Side, patch: Partial<Panel>): void {
     this.set({ [side]: { ...this.state[side], ...patch } } as Partial<State>)
     this.scheduleSelection()
-    if (patch.path !== undefined || patch.sort !== undefined || patch.view !== undefined || patch.history !== undefined) this.rememberPaths()
+    if (patch.path !== undefined || patch.sort !== undefined || patch.view !== undefined || patch.thumbSize !== undefined || patch.history !== undefined)
+      this.rememberPaths()
   }
 
   /** The panels' folders from the last run; null once the start folders are open. */
@@ -182,6 +185,9 @@ export class StoreCore {
       rightSort: right.sort,
       leftView: left.view,
       rightView: right.view,
+      // Only a size someone chose: panels left at the default follow it when it changes.
+      leftThumbSize: left.thumbSize === THUMB_DEFAULT ? undefined : left.thumbSize,
+      rightThumbSize: right.thumbSize === THUMB_DEFAULT ? undefined : right.thumbSize,
       leftHistory: left.history,
       rightHistory: right.history,
     }

@@ -149,6 +149,12 @@ export interface PanelSnapshot {
 
 export type RunKind = 'typed' | 'silent'
 
+/** A gallery thumbnail to make (the thumbs op). */
+export interface ThumbRequest {
+  path: string
+  kind: 'file' | 'ext' | 'dir'
+}
+
 export interface IconRequest {
   /** Cache key: ".ext", "dir", or a lower-cased full path for items with their own icon. */
   key: string
@@ -325,6 +331,14 @@ export interface BridgeOps {
    * decode an image Chromium cannot show (HEIC, TIFF…) converted to PNG by Windows' codecs.
    */
   media: { args: { path: string; decode?: boolean }; reply: { path: string } }
+  /**
+   * Gallery thumbnails (#163, Thumbs.cs): one PNG file per item (null = none), at most 64 items. kind file: the
+   * item's shell thumbnail (images, video frames…), else its icon; ext: the icon of files named like path (nothing is
+   * read); dir: the folder icon. size is rounded up to a bucket (THUMB_BUCKETS), which the reply gives. pending: the
+   * indexes whose thumbnail Windows is still making (OneDrive files not on this device): their icon now, the picture
+   * when asked again shortly.
+   */
+  thumbs: { args: { items: ThumbRequest[]; size: number }; reply: { thumbs: (string | null)[]; size: number; pending?: number[] } }
   /**
    * Files and folders on the Windows clipboard (none when it holds something else); cut = Explorer's Cut
    * (move when pasted). With clear the clipboard is emptied instead (after a cut was pasted).
