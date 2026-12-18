@@ -160,6 +160,7 @@ impl Sessions {
             plugins_path: Some(files.plugins_dir().display().to_string()),
             shipped_plugins_path: Some(resources.join("plugins").display().to_string()),
             disabled_plugins: files.disabled_plugins(),
+            describers_path: Some(files.describers_dir().display().to_string()),
             // node-pty's conpty.dll when bundled (tauri.conf.json), else Windows' own ConPTY.
             conpty_dll: conpty.exists().then_some(conpty),
             start_command: command,

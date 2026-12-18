@@ -238,6 +238,10 @@ function global:Start-PcJob {
 . (Join-Path $PSScriptRoot 'plugins.ps1')
 
 $global:__pcDefaultKeysPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\keys.ps1'))
+# The explain viewer's describers (#174): the shipped instructions of the built-in ones, and the user's Markdown ones.
+$global:__pcShippedDescribersPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\agent\describers'))
+# The user's folder (%APPDATA%\pwshCommander\describers, from the app; empty = none).
+$global:__pcDescribersPath = $env:PWSHCMD_DESCRIBERS
 $global:__pcKeysPath = $env:PWSHCMD_KEYS
 # Plugin folders: the shipped one next to the bridge folder (resources\plugins), the user's
 # (%APPDATA%\pwshCommander\plugins, from the app), and the names config.json's disabledPlugins turns off.
@@ -283,7 +287,10 @@ $global:__pcLoadKeys = {
     __pcResetKeys
     # Plugin columns registered from here on replace the current set at Commit (below, also when loading fails).
     [PwshCommander.Bridge.PcColumns]::Begin()
+    # Describers too (Register-PcDescriber, plugins' and the user's describers\*.md).
+    [PwshCommander.Bridge.PcDescribers]::Begin()
     try {
+        foreach ($__pcE in [PwshCommander.Bridge.PcDescribers]::LoadBuiltin($__pcShippedDescribersPath)) { $__pcKeys.errors.Add($__pcE) }
         foreach ($__pcFile in @(
                 @{ path = $__pcDefaultKeysPath; leaf = 'keys.ps1 (default)'; required = $true }
                 @{ path = $__pcKeysPath; leaf = 'keys.ps1'; required = $false })) {
@@ -303,10 +310,15 @@ $global:__pcLoadKeys = {
         __pcImportPlugins $__pcPlugins
         # Plugins may register other drives with the same files (a CLI found now): the pool then loads them again.
         [PwshCommander.Bridge.Plugins]::Imported(@(Get-PSDrive | Where-Object { $_.Provider.Name -eq 'PcScript' } | ForEach-Object { "$($_.Name)|$($_.Description)|$($_.Icon)" }))
+        # The user's Markdown describers last, so they win a tie over the plugins'.
+        foreach ($__pcE in [PwshCommander.Bridge.PcDescribers]::LoadFolder($__pcDescribersPath, 'user', $null, $true).Errors) { $__pcKeys.errors.Add($__pcE) }
     }
-    finally { [PwshCommander.Bridge.PcColumns]::Commit() }
+    finally {
+        [PwshCommander.Bridge.PcColumns]::Commit()
+        [PwshCommander.Bridge.PcDescribers]::Commit()
+    }
     Get-Variable -Scope 0 -Name '__pc*' |
-        Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys', '__pcRunStatements', '__pcShippedPluginsPath', '__pcPluginsPath', '__pcDisabledPlugins', '__pcModuleProviders' |
+        Where-Object Name -notin '__pcKeys', '__pcKeysPath', '__pcDefaultKeysPath', '__pcLoadKeys', '__pcRunStatements', '__pcShippedPluginsPath', '__pcPluginsPath', '__pcDisabledPlugins', '__pcModuleProviders', '__pcShippedDescribersPath', '__pcDescribersPath' |
         Remove-Variable -Scope 0 -ErrorAction SilentlyContinue
     __pcPublishKeys
     __pcPublishColors

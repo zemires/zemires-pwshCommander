@@ -195,7 +195,8 @@ public static class Engine
         {
             var path = Str(m, "path");
             var max = m.TryGetProperty("maxBytes", out var mx) && mx.ValueKind == JsonValueKind.Number ? mx.GetInt32() : 65536;
-            return Background(() => Describe.Run(_lister!, () => _media ??= new Media(), path, max));
+            var provider = m.TryGetProperty("provider", out var pv) && pv.ValueKind == JsonValueKind.String ? pv.GetString() ?? "" : "";
+            return Background(() => Describe.Run(_lister!, () => _media ??= new Media(), path, max, provider));
         },
         // Thumbnails for the gallery view (#163): PNG files from the shell's thumbnail cache, on threads of their own.
         ["thumbs"] = m =>

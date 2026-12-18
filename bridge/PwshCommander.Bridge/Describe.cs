@@ -46,7 +46,11 @@ internal static class Describe
     {
         public string Path = path;
         public string Kind = "file";
+        /// <summary>The target's provider, for matching registered describers (FileSystem, Archive…).</summary>
+        public string Provider = "";
         public string Describer = "generic";
+        public string Version = Describe.Version;
+        public string Instructions = "";
         public string Stamp = "";
         public string Summary = "";
         public readonly List<Dictionary<string, object>> Rows = [];
@@ -78,9 +82,11 @@ internal static class Describe
                 ["kind"] = Kind,
                 ["describer"] = Describer,
                 ["version"] = Version,
+                ["provider"] = Provider,
                 ["stamp"] = Stamp,
                 ["facts"] = facts,
             };
+            if (Instructions.Length > 0) r["instructions"] = Instructions;
             if (Text is not null) r["text"] = Text;
             if (Image is not null) r["image"] = Image;
             return r;
@@ -94,17 +100,27 @@ internal static class Describe
         return s.Length > 200 ? s[..199] + "…" : s;
     }
 
-    public static object Run(Lister lister, Func<Media> media, string path, int maxBytes)
+    /// <param name="provider">The target's provider as the panel knows it ('' when unknown), for matching describers.</param>
+    public static object Run(Lister lister, Func<Media> media, string path, int maxBytes, string provider = "")
     {
         maxBytes = Math.Clamp(maxBytes, 0, MaxBytesLimit);
         path = Paths.Plain(path);
-        var f = new Facts(path);
+        var f = new Facts(path) { Provider = provider };
         if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0)
+        {
+            f.Provider = "Archive";
             ZipItem(lister, media, f, zip, ArchivePath.Inner(inner), maxBytes);
+        }
         else if (Path.IsPathFullyQualified(path) && File.Exists(path))
+        {
+            f.Provider = "FileSystem";
             DiskFile(lister, media, f, new FileInfo(path), maxBytes, true);
+        }
         else if (Path.IsPathFullyQualified(path) && Directory.Exists(path))
+        {
+            f.Provider = "FileSystem";
             DiskFolder(f, new DirectoryInfo(path));
+        }
         else
         {
             var (full, store, storePath) = lister.ResolveTarget(path);
@@ -113,7 +129,56 @@ internal static class Describe
             else if (full is not null && Directory.Exists(full)) DiskFolder(f, new DirectoryInfo(full));
             else Item(lister, f, maxBytes);
         }
+        Registered(lister, f, maxBytes);
         return f.ToReply();
+    }
+
+    /// <summary>
+    /// The describer the target gets (design §3.3): a registered one that matches, with its facts script (rows after
+    /// the built-in ones, the same label replaced) and instructions; else the built-in one of its kind with the
+    /// shipped instructions.
+    /// </summary>
+    private static void Registered(Lister lister, Facts f, int maxBytes)
+    {
+        var d = PcDescribers.Match(f.Path, f.Provider, f.Kind);
+        if (d is null)
+        {
+            if (PcDescribers.Builtin(f.Describer) is { } b)
+            {
+                f.Instructions = b.Text;
+                f.Version = $"{Version}/{b.Version}";
+            }
+            return;
+        }
+        f.Describer = d.Name;
+        f.Version = d.Version;
+        f.Instructions = d.Instructions;
+        if (d.MaxBytes > 0 && f.Text is { } t && t.Length > d.MaxBytes) f.Text = t[..d.MaxBytes];
+        if (d.Facts is null) return;
+        try
+        {
+            var output = lister.Invoke(ps => ps.AddScript(PcDescribers.FactsScript).AddArgument(d.Facts).AddArgument(f.Path),
+                PcDescribers.FactsBudget, $"The facts of {d.Name} took over {PcDescribers.FactsBudget.TotalSeconds:0} s.");
+            var s = PcDescribers.ReadFacts(output);
+            foreach (var (label, value) in s.Rows)
+            {
+                var i = f.Rows.FindIndex(r => string.Equals(r["label"] as string, label, StringComparison.OrdinalIgnoreCase));
+                var row = new Dictionary<string, object> { ["label"] = label, ["value"] = value };
+                if (i >= 0) f.Rows[i] = row;
+                else f.Rows.Add(row);
+            }
+            if (!string.IsNullOrWhiteSpace(s.Summary)) f.Summary = s.Summary;
+            if (!string.IsNullOrWhiteSpace(s.Markdown)) f.Markdown.Append(s.Markdown.Trim()).Append('\n');
+            if (s.Text is { Length: > 0 } text)
+            {
+                var max = d.MaxBytes > 0 ? Math.Min(d.MaxBytes, maxBytes) : maxBytes;
+                f.Text = text.Length > max ? text[..max] : text;
+            }
+        }
+        catch (Exception ex) when (ex is RuntimeException or TimeoutException or InvalidOperationException)
+        {
+            f.Notes.Add($"The facts of {d.Name} failed: {OneLine(ex.Message)}");
+        }
     }
 
     // ---------------------------------------------------------------- files
@@ -484,6 +549,7 @@ internal static class Describe
             """).AddArgument(f.Path), TimeSpan.FromSeconds(10), "Reading the item took over 10 s.");
         if (r.Count == 0) throw new InvalidOperationException("Not found: " + f.Path);
         var provider = r[0].Properties["Provider"]?.Value as string ?? "";
+        f.Provider = provider;
         var type = r[0].Properties["Type"]?.Value as string ?? "";
         var container = r[0].Properties["Container"]?.Value is true;
         f.Row("Provider", provider);

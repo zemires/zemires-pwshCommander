@@ -406,6 +406,17 @@ the window's command sends its stored text through a channel the app window subs
 (`viewer_ask_more_subscribe`), not an event; Copilot is still refused for the explanation itself (PR 2), but an
 explanation from another provider can be continued with Copilot through the pending context.
 
+PR 4 as built: `PcDescribers` and the three cmdlets in `Describers.cs`; `-Vision`, `Parts`, `Images` and the
+`## Per part`/`## Combine` sections are left to later PRs (front matter `vision` is an unknown key for now). A
+registered describer replaces the built-in one's instructions and adds its rows after the built-in rows (the same
+label replaces the row); the built-in facts of the file's kind stay. The shipped describers' instructions are
+`resources/agent/describers/<name>.md`, read by the bridge (not the app), and their version is `1/<hash>`; a
+describer's default version is `<plugin version>-<hash of its definition>`. The user's folder comes from the app
+(`PWSHCMD_DESCRIBERS`, empty = none), so tests never see the user's own. The page sends the panel's provider with
+`describe`, and the reply carries `provider` and `instructions` (the page's short hints remain the fallback).
+Sample `docs/plugin-sample/Describers` (a Markdown and a facts describer) instead of extending Checksums, which
+stays API 1.0.
+
 PR 1 uses #167's EXIF (merged). In PR 1 the SHA-256 is computed for files up to 256 MB, always (not "on request"
 for larger ones), and the `folder` describer's well-known files are left to PR 6. CLAUDE.md gets an "Explain"
 section with PR 1 and is updated with each PR.

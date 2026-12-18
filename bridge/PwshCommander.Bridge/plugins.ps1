@@ -164,5 +164,12 @@ function global:__pcImportPluginList([PwshCommander.Bridge.PluginInfo[]]$Plugins
             } $__pcP.EntryScript "plugin $($__pcP.Name) ($(Split-Path -Leaf $__pcP.EntryScript))"
         }
         finally { Remove-Variable -Scope Global -Name PcPlugin -ErrorAction SilentlyContinue }
+        # Its Markdown describers (#174, API 1.4): only the main session keeps describers; Test-PcPlugin notes them.
+        if (-not $global:__pcPool) {
+            $__pcTesting = $null -ne $global:__pcTestDescribers
+            $__pcR = [PwshCommander.Bridge.PcDescribers]::LoadFolder((Join-Path $__pcP.Dir 'describers'), "plugin $($__pcP.Name)", $__pcP.Version, -not $__pcTesting)
+            foreach ($__pcE in $__pcR.Errors) { $__pcKeys.errors.Add("plugin $($__pcP.Name): $__pcE") }
+            if ($__pcTesting) { foreach ($__pcN in $__pcR.Names) { $global:__pcTestDescribers.Add($__pcN) } }
+        }
     }
 }

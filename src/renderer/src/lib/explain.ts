@@ -183,6 +183,7 @@ export function factsTable(rows: ExplainRow[]): string {
 }
 
 /** What the describer asks the model to look at, by describer (the instructions files of PR 4 replace these). */
+/** The request when the describer gave no instructions (an older bridge, or shipped files missing). */
 const DESCRIBER_HINTS: Record<string, string> = {
   generic: 'Explain what this file is and what it is for.',
   image: 'Explain this picture from its metadata: what kind of photo or graphic it is, how and when it was taken, anything notable in the camera settings.',
@@ -196,7 +197,7 @@ const DESCRIBER_HINTS: Record<string, string> = {
 /** The user message of an explain run: the request, the facts, then the content as data in a fenced block. */
 export function explainPrompt(d: Described, rows: ExplainRow[]): string {
   const parts = [
-    DESCRIBER_HINTS[d.describer] ?? DESCRIBER_HINTS.generic,
+    d.instructions?.trim() || (DESCRIBER_HINTS[d.describer] ?? DESCRIBER_HINTS.generic),
     `Path: ${d.path}`,
     `## Facts\n\n${explainSummary(d)}\n\n${factsTable(rows)}`,
   ]
