@@ -69,6 +69,7 @@
     "allow-agent-copilot-tool-result",
     "allow-agent-copilot-abort",
     "allow-agent-copilot-reset",
-    "allow-viewer-open"
+    "allow-viewer-open",
+    "allow-viewer-ask-more-subscribe"
   ]
 }

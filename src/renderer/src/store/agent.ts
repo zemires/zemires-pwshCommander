@@ -33,6 +33,7 @@ import {
 import { samePath, UP } from '../lib/entries'
 import { ACTION_TITLES } from './actions'
 import type { CardDecision } from './core'
+import type { AskMore } from '@shared/agent'
 import { other, type SessionInfo } from './types'
 import type { Store } from './index'
 
@@ -40,6 +41,8 @@ import type { Store } from './index'
 
 export function initAgent(this: Store): void {
   window.pc.onAgent((e) => this.onAgentEvent(e))
+  // A detached explanation's "Ask more in agent chat" (#174 §6).
+  window.pc.onViewerAskMore((a) => void this.agentAdoptExplain(a))
 }
 
 export function onAgentEvent(this: Store, e: AgentEvent): void {
@@ -531,6 +534,31 @@ export function agentPrompt(this: Store, text: string, edit = false): void {
   else this.setFocus('agent')
   if (edit) return this.set({ agentDraft: { text, n: (this.state.agentDraft?.n ?? 0) + 1 } })
   this.agentSend(text)
+}
+
+/** Whether the agent is working on a message (the explain viewer's "Ask more" waits for it). */
+export function agentBusy(this: Store): boolean {
+  const s = this.state.agent.state
+  return this.agentWaiting || s === 'thinking' || s === 'tool' || s === 'approval'
+}
+
+/**
+ * "Ask more in agent chat" (#174 §5): opens the pane, adds the explanation to the current conversation (the
+ * transcript and the history, no model call) and leaves the input empty and focused. False when the agent is busy.
+ */
+export function agentAdoptExplain(this: Store, a: AskMore): boolean {
+  if (this.agentBusy()) {
+    this.flash('The agent is busy: Stop it first (Ctrl+C in the agent pane)')
+    return false
+  }
+  if (this.state.config.agentDock === 'hidden') this.setAgentDock(this.lastDock)
+  else this.setFocus('agent')
+  const v = addEntry(this.state.agent, 'user', a.shown)
+  this.set({ agent: { ...v, entries: [...v.entries, { ...addEntry(v, 'assistant', a.assistant).entries.at(-1)!, fold: true }] } })
+  window.pc.agentAdopt(a.user, a.assistant).catch((e: Error) => {
+    this.set({ agent: { ...addEntry(this.state.agent, 'error', e.message), state: 'error' } })
+  })
+  return true
 }
 
 /** Ctrl+Shift+A: open (at the last dock) and focus, focus, or close when it already has the focus. */

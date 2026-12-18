@@ -19,6 +19,7 @@ import { EVALUATION_DAYS, joinText, LICENSING_URL, type DeviceJoin } from '@shar
 
 export function DialogHost(): React.JSX.Element | null {
   const d = useStore((s) => s.dialog)
+  const agentBusy = useStore((s) => s.agent.state === 'thinking' || s.agent.state === 'tool' || s.agent.state === 'approval')
   if (!d) return null
   // The explain dialog stops its running explanation on the way out.
   const close = (): void => (d.kind === 'explain' ? store.explainClose() : store.openDialog(null))
@@ -50,6 +51,7 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'explain' && (
           <ExplainView
             d={d}
+            agentBusy={agentBusy}
             actions={{
               close,
               reload: () => store.describeAll(true),
@@ -60,6 +62,7 @@ export function DialogHost(): React.JSX.Element | null {
               save: () => void store.explainSave(),
               detach: () => store.explainDetach(),
               factsOnly: () => store.toggleExplainFactsOnly(),
+              askMore: () => store.explainAskMore(),
               consent: (ok) => store.answerExplainConsent(ok),
             }}
           />

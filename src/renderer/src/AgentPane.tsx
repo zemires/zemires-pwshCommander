@@ -3,7 +3,7 @@ import { store } from './store'
 import { useStore } from './useStore'
 import { chord } from './lib/keys'
 import { fontStack } from './lib/layout'
-import { agentKeyAction, recallHistory, type AgentEntry, type HistoryPos } from './lib/agent'
+import { agentKeyAction, foldText, recallHistory, type AgentEntry, type HistoryPos } from './lib/agent'
 import type { Card, CardStatus } from './lib/agentChanges'
 import { CodeBlock, InlineCode, Markdown, loadHighlighter } from './AgentMarkdown'
 import { DEFAULT_TERMINAL_FONT, FALLBACK, THEME } from './Terminal'
@@ -199,7 +199,9 @@ function Entry({ e }: { e: AgentEntry }): React.JSX.Element {
         </div>
       )
     case 'assistant':
-      return (
+      return e.fold ? (
+        <Folded text={e.text} />
+      ) : (
         <div className="agent-entry is-assistant">
           <Markdown text={e.text} />
         </div>
@@ -207,6 +209,22 @@ function Entry({ e }: { e: AgentEntry }): React.JSX.Element {
     default:
       return <div className={`agent-entry is-${e.kind}`}>{e.kind === 'tool' ? `· ${e.text}` : e.text}</div>
   }
+}
+
+/** An adopted explanation (#174 §5): its first lines, then "Show all". */
+function Folded({ text }: { text: string }): React.JSX.Element {
+  const [all, setAll] = useState(false)
+  const head = foldText(text)
+  return (
+    <div className="agent-entry is-assistant">
+      <Markdown text={all || head === null ? text : head} />
+      {head !== null && (
+        <button className="agent-fold" onClick={() => setAll(!all)}>
+          {all ? 'Show less' : 'Show all'}
+        </button>
+      )}
+    </div>
+  )
 }
 
 function Icon({ d }: { d: string }): React.JSX.Element {

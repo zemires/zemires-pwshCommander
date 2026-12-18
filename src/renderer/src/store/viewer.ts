@@ -137,7 +137,7 @@ export function showViewerLoad(this: Store, load: Promise<Awaited<ReturnType<typ
 }
 
 /** Opens viewer content in a window of its own (src-tauri/src/viewer.rs), with the app's syntax colours. */
-export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find' | 'gallery' | 'mode'>): void {
+export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find' | 'gallery' | 'mode' | 'askMore'>): void {
   const content: ViewerContent = { ...c, syntax: this.state.config.syntaxTheme, psColors: this.state.psColors }
   window.pc.openViewerWindow(content).catch((err: Error) => this.flash(`Cannot open the viewer window: ${err.message}`))
 }

@@ -723,6 +723,8 @@ html, body, #root {
 .agent-entry.is-user { display: flex; gap: 0.6ch; color: var(--text-strong); }
 .agent-entry.is-tool, .agent-entry.is-note, .agent-entry.is-pending { color: var(--agent-dim); }
 .agent-entry.is-error { color: var(--agent-red); }
+.agent-fold { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
+.agent-fold:hover { text-decoration: underline; }
 :is(.agent-entry.is-assistant, .viewer-md) { white-space: normal; }
 :is(.agent-entry.is-assistant, .viewer-md) > :last-child { margin-bottom: 0; }
 :is(.agent-entry.is-assistant, .viewer-md) p { margin: 0 0 0.5em; white-space: pre-wrap; }
@@ -1836,6 +1838,9 @@ select.input[multiple] { appearance: auto; }
   white-space: nowrap;
 }
 .viewer-window .viewer-bar { margin: 0; padding: var(--sp-2) var(--sp-3); }
+.viewer-window-head { display: flex; align-items: center; gap: var(--sp-2); padding-right: var(--sp-3); }
+.viewer-window-head .viewer-window-title { flex: 1; min-width: 0; }
+.viewer-window-head .viewer-view { margin-top: var(--sp-2); }
 .viewer-window .viewer-text,
 .viewer-window .viewer-media { border: 0; border-top: 1px solid var(--border-hairline); border-radius: 0; }
 .viewer-window .viewer-text:focus { border-color: var(--border-hairline); }

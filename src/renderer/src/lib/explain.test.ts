@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Described } from '@shared/protocol'
 import {
+  ASK_MORE_MAX,
+  askMore,
   ageText,
   answerStatus,
   excludedBy,
@@ -165,5 +167,43 @@ describe('explain viewer model run', () => {
     expect(explainSavePath(two)).toBe('C:\\p\\explain.md')
     expect(explainSavePath([one[0], { ...one[0], path: 'D:\\q\\c.txt' }])).toBeNull()
     expect(explainSavePath([{ ...one[0], provider: 'Archive' }])).toBeNull()
+  })
+})
+
+describe('ask more in agent chat (#174 §5)', () => {
+  const item = (path: string, patch: Partial<Described> = {}, text = '## What it is\nA note.') => ({
+    path,
+    provider: 'FileSystem',
+    described: described({ path, ...patch }),
+    error: null,
+    answer: { state: 'done' as const, text },
+  })
+
+  it('hands over the paths, the facts and the explanation, not the excerpt', () => {
+    const a = askMore([item('C:\\p\\a.txt', { text: 'SECRET-ISH CONTENT' })])!
+    expect(a.shown).toBe('Explain a.txt')
+    expect(a.user).toContain('Explain this item.')
+    expect(a.user).toContain('Path: C:\\p\\a.txt')
+    expect(a.user).toContain('| | |')
+    expect(a.user).toContain('(Its content was read: 18 bytes of text.)')
+    expect(a.user).not.toContain('SECRET-ISH CONTENT')
+    expect(a.assistant).toBe('Text Document · 18 bytes\n\n## What it is\nA note.')
+  })
+
+  it('names several items, demotes their headings, says why one has no explanation', () => {
+    const off = { ...item('C:\\p\\b.env'), answer: { state: 'off' as const, text: '', note: 'Never sent: *.env' } }
+    const a = askMore([item('C:\\p\\a.txt'), off, { path: 'C:\\p\\c', provider: 'FileSystem', described: null, error: 'gone', answer: null }])!
+    expect(a.shown).toBe('Explain 2 items')
+    expect(a.user.startsWith('Explain these 2 items.')).toBe(true)
+    expect(a.assistant).toContain('**a.txt**: Text Document')
+    expect(a.assistant).toContain('### What it is')
+    expect(a.assistant).toContain('_Never sent: *.env_')
+    expect(askMore([{ path: 'C:\\x', provider: 'FileSystem', described: null, error: 'gone', answer: null }])).toBeNull()
+  })
+
+  it('cuts what is too long', () => {
+    const a = askMore([item('C:\\p\\a.txt', {}, 'x'.repeat(ASK_MORE_MAX))])!
+    expect(a.assistant.length).toBeLessThan(ASK_MORE_MAX / 2 + 20)
+    expect(a.assistant.endsWith('… [cut]')).toBe(true)
   })
 })

@@ -398,6 +398,14 @@ dialog (only one dialog shows at a time); detach shows the Markdown in a viewer 
 requests are short built-in hints per describer until PR 4's instruction files. Config: `explainMaxBytes`,
 `explainExclude`, `explainConsent` (the others come with their PRs).
 
+PR 3 as built: `agentAdopt(user, assistant)` (one exchange) instead of a list of messages; the transcript's
+user line says "Explain 3 items"; the hand-over is built in the page (`askMore`) and bounded by `viewer.rs` for a
+window (the main window's `agentAdopt` is a page call, so `guard.rs` has nothing to bound); a viewer window's
+explanation stays a `.explain.md` document with `ViewerContent.askMore` beside it (no `ViewerContent.explain`);
+the window's command sends its stored text through a channel the app window subscribes to
+(`viewer_ask_more_subscribe`), not an event; Copilot is still refused for the explanation itself (PR 2), but an
+explanation from another provider can be continued with Copilot through the pending context.
+
 PR 1 uses #167's EXIF (merged). In PR 1 the SHA-256 is computed for files up to 256 MB, always (not "on request"
 for larger ones), and the `folder` describer's well-known files are left to PR 6. CLAUDE.md gets an "Explain"
 section with PR 1 and is updated with each PR.

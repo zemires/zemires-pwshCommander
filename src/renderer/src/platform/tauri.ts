@@ -5,6 +5,7 @@ import { createTauriAgent } from './agent'
 import { createNativeDrops, type WebviewMessaging } from './nativeDrops'
 import { mergeConfig } from '@shared/config'
 import { parseLastPaths, type LastPaths, type PcApi, type ViewerContent } from '@shared/ipc'
+import type { AskMore } from '@shared/agent'
 import { configPatch } from '@shared/configPatch'
 import type { BridgeEvent, PanelSnapshot } from '@shared/protocol'
 import type { UpdateState } from '@shared/update'
@@ -202,6 +203,12 @@ export function createTauriApi(
       return { ...c, head, media }
     },
     viewerRequest: (op, args) => t.invoke('viewer_request', { op, args }),
+    // "Ask more in agent chat" from a detached explanation (#174 §6): the window sends, Rust relays its stored text.
+    viewerAskMore: () => t.invoke<void>('viewer_ask_more'),
+    onViewerAskMore: (cb) => {
+      void t.invoke('viewer_ask_more_subscribe', { events: t.channel<AskMore>(cb) }).catch((err: unknown) => console.warn('tauri: ask more events:', err))
+      return () => {}
+    },
     openNotices: (which) => t.invoke('open_notices', { which }),
     // Rust checks the signature and keeps the key (licence.rs); the page only shows the result.
     licenceStatus: () => t.invoke('licence_status'),

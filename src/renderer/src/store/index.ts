@@ -189,6 +189,7 @@ export class Store extends StoreCore {
   explainCopy = explain.explainCopy
   explainSave = explain.explainSave
   explainDetach = explain.explainDetach
+  explainAskMore = explain.explainAskMore
   initAgent = agent.initAgent
   onAgentEvent = agent.onAgentEvent
   agentContextText = agent.agentContextText
@@ -201,6 +202,8 @@ export class Store extends StoreCore {
   setAgentProvider = agent.setAgentProvider
   agentModels = agent.agentModels
   toggleAgent = agent.toggleAgent
+  agentBusy = agent.agentBusy
+  agentAdoptExplain = agent.agentAdoptExplain
   runAgentTool = agent.runAgentTool
   runChange = agent.runChange
   cardRun = agent.cardRun

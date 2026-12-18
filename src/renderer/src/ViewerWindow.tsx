@@ -48,15 +48,41 @@ export function ViewerWindow(): React.JSX.Element {
     )
   }
   const close = (): void => window.close()
+  // A detached explanation (#174 §6): Ctrl+Enter or the button hands it to the app window's agent chat.
+  const [askError, setAskError] = useState<string | null>(null)
+  const askMore = (): void => {
+    window.pc.viewerAskMore().then(
+      () => setAskError(null),
+      (err: Error) => setAskError(err.message),
+    )
+  }
+  useEffect(() => {
+    if (!content?.askMore) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Enter' && e.ctrlKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault()
+        askMore()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [content])
   // A folder's gallery (#163): its thumbnails and files through the window's own requests (the app allows only those).
   const thumbs = useMemo(() => new ThumbLoader((items, size) => window.pc.viewerRequest('thumbs', { items, size })), [])
   return (
     <div className="viewer-window">
       {content ? (
         <>
-          <h1 className="viewer-window-title" title={content.title}>
-            {content.title}
-          </h1>
+          <div className="viewer-window-head">
+            <h1 className="viewer-window-title" title={content.title}>
+              {content.title}
+            </h1>
+            {content.askMore && (
+              <button type="button" className="viewer-view" title={askError ?? 'Continue in the agent chat of the app window (Ctrl+Enter)'} onClick={askMore}>
+                Ask more in agent chat
+              </button>
+            )}
+          </div>
           {content.gallery ? (
             <GalleryViewer
               gallery={content.gallery}

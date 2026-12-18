@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use serde_json::{json, Map, Value};
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::sessions::Sessions;
@@ -30,6 +31,8 @@ const READ_MAX: u64 = 4 * 1024 * 1024;
 const RANGE_MAX: u64 = 256 * 1024;
 /// Offsets beyond this are not exact in the page's numbers.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+/// The most one part of an explanation handed to the agent chat holds (ASK_MORE_MAX in src/renderer/src/lib/explain.ts).
+const ASK_MORE_MAX: usize = 200_000;
 /// How a viewer window shows a file that is not media (#164): its text or its bytes.
 const VIEW_MODES: [&str; 2] = ["text", "hex"];
 
@@ -37,6 +40,8 @@ const VIEW_MODES: [&str; 2] = ["text", "hex"];
 #[derive(Default)]
 pub struct Viewers {
     inner: Mutex<(u64, HashMap<String, Value>)>,
+    /// The main window's "Ask more in agent chat" listeners (`viewer_ask_more_subscribe`, #174).
+    ask_more: Mutex<Vec<Channel<Value>>>,
 }
 
 impl Viewers {
@@ -166,7 +171,21 @@ pub fn parse_content(v: &Value) -> Result<Value, String> {
     if !gallery.is_null() {
         out["gallery"] = gallery;
     }
+    // A detached explanation (#174): what "Ask more in agent chat" hands to the conversation.
+    if let Some(a) = o.get("askMore").filter(|a| !a.is_null()) {
+        out["askMore"] = parse_ask_more(a)?;
+    }
     Ok(out)
+}
+
+/// An explanation for the agent chat: the transcript's line and the two messages, each bounded.
+fn parse_ask_more(v: &Value) -> Result<Value, String> {
+    let a = v.as_object().ok_or("askMore must be an object")?;
+    Ok(json!({
+        "shown": bounded(a.get("shown"), 1024, "askMore.shown")?,
+        "user": bounded(a.get("user"), ASK_MORE_MAX * 4, "askMore.user")?,
+        "assistant": bounded(a.get("assistant"), ASK_MORE_MAX * 4, "askMore.assistant")?,
+    }))
 }
 
 /// The most files a gallery window lists.
@@ -360,6 +379,30 @@ fn request_args(op: &str, args: &Value, allowed: &dyn Fn(&str) -> bool) -> Resul
     }
 }
 
+/// The main window listens for explanations a viewer window hands to the agent chat (#174 §6).
+#[tauri::command]
+pub fn viewer_ask_more_subscribe(viewers: State<'_, Viewers>, events: Channel<Value>) {
+    viewers.ask_more.lock().unwrap().push(events);
+}
+
+/// "Ask more in agent chat" in a viewer window: its own explanation (from its stored content, not from the window)
+/// goes to the main window, which gets the focus.
+#[tauri::command]
+pub fn viewer_ask_more(app: AppHandle, window: WebviewWindow, viewers: State<'_, Viewers>) -> Result<(), String> {
+    let content = viewers.get(window.label()).ok_or("Not a viewer window")?;
+    let a = content.get("askMore").filter(|a| !a.is_null()).ok_or("This window has no explanation")?;
+    let mut listeners = viewers.ask_more.lock().unwrap();
+    listeners.retain(|c| c.send(a.clone()).is_ok());
+    if listeners.is_empty() {
+        return Err("The app window is not listening".into());
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    Ok(())
+}
+
 /// Closes the calling viewer window (the page's window.close() does nothing in WebView2 here).
 #[tauri::command]
 pub fn viewer_close(window: WebviewWindow) -> Result<(), String> {
@@ -389,6 +432,16 @@ mod tests {
 
     fn head() -> Value {
         json!({ "path": "C:\\a.ps1", "size": 3, "truncated": false, "binary": false, "text": "abc" })
+    }
+
+    #[test]
+    fn keeps_a_detached_explanations_hand_over_bounded() {
+        let c = parse_content(&json!({ "title": "a", "head": head(), "askMore": { "shown": "Explain a", "user": "u", "assistant": "x", "evil": 1 } })).unwrap();
+        assert_eq!(c["askMore"], json!({ "shown": "Explain a", "user": "u", "assistant": "x" }));
+        assert!(parse_content(&json!({ "title": "a", "head": head() })).unwrap().get("askMore").is_none());
+        assert!(parse_content(&json!({ "title": "a", "head": head(), "askMore": { "shown": "s", "user": 1, "assistant": "" } })).is_err());
+        let long = "x".repeat(ASK_MORE_MAX * 4 + 1);
+        assert!(parse_content(&json!({ "title": "a", "head": head(), "askMore": { "shown": "s", "user": "u", "assistant": long } })).is_err());
     }
 
     #[test]

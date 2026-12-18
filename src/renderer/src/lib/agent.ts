@@ -17,6 +17,20 @@ export interface AgentEntry {
   callId?: string
   /** A changing tool's confirmation card. */
   card?: Card
+  /** Shown folded (an adopted explanation, #174): the first FOLD_LINES lines, then "Show all". */
+  fold?: boolean
+}
+
+export const FOLD_LINES = 20
+
+/** The first FOLD_LINES lines, not cutting inside a code fence; null when the text is no longer than that. */
+export function foldText(text: string): string | null {
+  const lines = text.split('\n')
+  if (lines.length <= FOLD_LINES) return null
+  const head = lines.slice(0, FOLD_LINES)
+  const fences = head.filter((l) => /^\s*(```|~~~)/.test(l)).length
+  if (fences % 2) head.push('```')
+  return `${head.join('\n')}\n\n…`
 }
 
 export interface AgentView {

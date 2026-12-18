@@ -85,4 +85,18 @@ describe('explain run (#174)', () => {
     expect(explainSystemPrompt(' E ', '')).toBe('E')
     expect(explainSystemPrompt('', ' mine ')).toBe(`${FALLBACK_EXPLAIN}\n\n## User instructions\n\nmine`)
   })
+
+  it('adopts an explanation into the conversation without a model call; the next turn carries it', async () => {
+    mock = await startMock((_r, res) => sendSse(res, [{ choices: [{ delta: { content: 'ok' } }] }]))
+    const service = setup({ providers: [provider()], provider: 'p', model: 'm' }, 'k')
+    service.adopt('Explain this item.\n\nPath: C:\\a.txt', '## What it is')
+    expect(mock.requests).toHaveLength(0)
+    await service.send('why?', '')
+    const msgs = mock.requests[0].body.messages
+    expect(msgs.slice(1)).toEqual([
+      { role: 'user', content: 'Explain this item.\n\nPath: C:\\a.txt' },
+      { role: 'assistant', content: '## What it is' },
+      { role: 'user', content: 'why?' },
+    ])
+  })
 })

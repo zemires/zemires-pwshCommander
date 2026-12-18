@@ -231,6 +231,16 @@ export interface Usage {
 }
 
 /** An explain viewer run's outcome (AgentService.explain): the text, the tokens, who answered. */
+/** What "Ask more in agent chat" adds to the conversation (explain viewer, #174 §5). */
+export interface AskMore {
+  /** The transcript's user line: "Explain a.txt", "Explain 3 files". */
+  shown: string
+  /** The history's user message: the paths, the facts, that the content was read. */
+  user: string
+  /** The history's assistant message, and the transcript's: the summaries and the explanations. */
+  assistant: string
+}
+
 export interface ExplainResult {
   text: string
   usage?: Usage

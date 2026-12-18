@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "viewer",
-  "description": "F3 viewer windows (src/viewer.rs, Alt+F3): their content, reading their own file again, closing, the title and copying text, opening a Markdown file's web links. No session, no files.",
+  "description": "F3 viewer windows (src/viewer.rs, Alt+F3): their content, reading their own file again, closing, handing a detached explanation to the agent chat, the title and copying text, opening a Markdown file's web links. No session, no files.",
   "windows": ["viewer-*"],
   "permissions": [
     "allow-set-title",
@@ -9,6 +9,7 @@
     "allow-viewer-content",
     "allow-viewer-request",
     "allow-viewer-close",
+    "allow-viewer-ask-more",
     "allow-open-url"
   ]
 }

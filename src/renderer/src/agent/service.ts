@@ -141,6 +141,11 @@ export class AgentService {
     this.pending.get(callId)?.(result)
   }
 
+  /** An explanation handed over from the explain viewer (#174): added to the conversation, no model call. */
+  adopt(user: string, assistant: string): void {
+    this.chat.adopt(user, assistant)
+  }
+
   get running(): boolean {
     return this.chat.running
   }

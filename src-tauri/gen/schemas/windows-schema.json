@@ -747,6 +747,18 @@
           "markdownDescription": "Enables the update_subscribe command without any pre-configured scope."
         },
         {
+          "description": "Enables the viewer_ask_more command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-viewer-ask-more",
+          "markdownDescription": "Enables the viewer_ask_more command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the viewer_ask_more_subscribe command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-viewer-ask-more-subscribe",
+          "markdownDescription": "Enables the viewer_ask_more_subscribe command without any pre-configured scope."
+        },
+        {
           "description": "Enables the viewer_close command without any pre-configured scope.",
           "type": "string",
           "const": "allow-viewer-close",
@@ -1171,6 +1183,18 @@
           "type": "string",
           "const": "deny-update-subscribe",
           "markdownDescription": "Denies the update_subscribe command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the viewer_ask_more command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-viewer-ask-more",
+          "markdownDescription": "Denies the viewer_ask_more command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the viewer_ask_more_subscribe command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-viewer-ask-more-subscribe",
+          "markdownDescription": "Denies the viewer_ask_more_subscribe command without any pre-configured scope."
         },
         {
           "description": "Denies the viewer_close command without any pre-configured scope.",

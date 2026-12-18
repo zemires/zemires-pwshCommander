@@ -3,7 +3,7 @@ import type { Config, SyntaxTheme } from './config'
 import type { MediaKind } from './media'
 import type { ViewMode } from './viewer'
 import type { UpdateState } from './update'
-import type { AgentEvent, Capabilities, CopilotCode, CopilotRuntime, CopilotStatus, ExplainResult } from './agent'
+import type { AgentEvent, AskMore, Capabilities, CopilotCode, CopilotRuntime, CopilotStatus, ExplainResult } from './agent'
 import type { DeviceJoin, LicenceInfo } from './licence'
 import type { NativeDrag } from './drop'
 
@@ -30,6 +30,8 @@ export interface ViewerContent {
   psColors: PsColors | null
   /** F3/Alt+F3 on a folder (#163): its files as a gallery; `title` is the folder then. */
   gallery?: GalleryContent | null
+  /** A detached explanation (#174): what "Ask more in agent chat" hands to the conversation. */
+  askMore?: AskMore | null
 }
 
 /** A folder's gallery in the viewer: its files (no subfolders) and the thumbnail size. */
@@ -271,6 +273,8 @@ export interface PcApi {
    */
   agentExplain(prompt: string, text: (delta: string) => void, signal: AbortSignal): Promise<ExplainResult>
   /** The explain viewer's cache (src-tauri/src/agent/explain_cache.rs), by a SHA-256 key in hex. */
+  /** Adds an explanation to the agent's conversation without a model call ("Ask more in agent chat", #174). */
+  agentAdopt(user: string, assistant: string): Promise<void>
   explainCacheGet(key: string): Promise<unknown>
   explainCachePut(key: string, value: unknown): Promise<void>
   explainCacheClear(): Promise<void>
@@ -293,6 +297,10 @@ export interface PcApi {
   viewerContent(): Promise<ViewerContent>
   /** In a viewer window: its file read again (through the active session), as it is now. */
   viewerReload(): Promise<ViewerContent>
+  /** In a detached explanation's window: hands its explanation to the app window's agent chat (#174 §6). */
+  viewerAskMore(): Promise<void>
+  /** In the app window: explanations a viewer window hands to the agent chat. */
+  onViewerAskMore(cb: (a: AskMore) => void): () => void
   /**
    * In a viewer window: read, media or readRange (the hex mode, #164) of its own file, or, in a gallery window
    * (#163), read, media or thumbs of its own folder's files, through the active session; the app refuses any other path.

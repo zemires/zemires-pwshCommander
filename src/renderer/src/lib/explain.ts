@@ -1,7 +1,7 @@
 // The explain viewer (#174, docs/design/specs/2026-12-18-explain-viewer-design.md): the facts of a `describe`
 // reply as the dialog shows them. Pure, unit-tested.
 import type { Described, FactRow } from '@shared/protocol'
-import type { ProviderKind, Usage } from '@shared/agent'
+import type { AskMore, ProviderKind, Usage } from '@shared/agent'
 import { cameraText, dimensionsText, infoFields } from './exif'
 import { RAW_EXTENSIONS } from '@shared/media'
 import { formatBytes, formatTime, splitPath } from './entries'
@@ -276,6 +276,40 @@ export function explainMarkdown(items: ExplainItem[]): string {
     else if (it.answer?.note) out.push(`_${it.answer.note}_`)
   }
   return `${out.join('\n\n')}\n`
+}
+
+export type { AskMore }
+
+/** The most an adopted exchange holds (guard.rs bounds it too). */
+export const ASK_MORE_MAX = 200_000
+
+const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}\n\n… [cut]` : s)
+
+/**
+ * The exchange "Ask more in agent chat" adds: the user message names the paths and gives the facts (the excerpt
+ * itself is left out: the agent can read_file it), the assistant message holds what the dialog showed. Null when
+ * nothing was described.
+ */
+export function askMore(items: ExplainItem[]): AskMore | null {
+  const done = items.filter((i) => i.described)
+  if (done.length === 0) return null
+  const several = done.length > 1
+  const user: string[] = [several ? `Explain these ${done.length} items.` : `Explain this ${done[0].described!.kind === 'folder' ? 'folder' : 'item'}.`]
+  const assistant: string[] = []
+  for (const it of done) {
+    const d = it.described!
+    user.push(`${several ? '## ' : ''}Path: ${it.path}`, `Facts:\n\n${factsTable(explainRows(d))}`)
+    if (d.text) user.push(`(Its content was read: ${sentText(d).replace(/^facts \+ /, '')}.)`)
+    const head = several ? `**${itemName(it.path)}**: ${explainSummary(d)}` : explainSummary(d)
+    const text = it.answer?.text.trim()
+    assistant.push(head, text ? (several ? text.replace(/^(#{2,5}) /gm, '#$1 ') : text) : `_${it.answer?.note || 'No explanation.'}_`)
+  }
+  const half = ASK_MORE_MAX / 2
+  return {
+    shown: several ? `Explain ${done.length} items` : `Explain ${itemName(done[0].path)}`,
+    user: cut(user.join('\n\n'), half),
+    assistant: cut(assistant.join('\n\n'), half),
+  }
 }
 
 /**
