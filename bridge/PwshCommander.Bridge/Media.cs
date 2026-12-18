@@ -83,7 +83,9 @@ internal sealed class Media
         BitmapSource frame;
         using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         {
-            var decoder = BitmapDecoder.Create(s, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            BitmapDecoder decoder;
+            try { decoder = BitmapDecoder.Create(s, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad); }
+            catch (Exception ex) when (NoCodec(ex)) { throw new NotSupportedException(NoCodecMessage(file), ex); }
             if (decoder.Frames.Count == 0) throw new InvalidOperationException("No image in " + file);
             frame = Oriented(decoder.Frames[0]);
         }
@@ -100,6 +102,32 @@ internal sealed class Media
         using (var o = File.Create(part)) encoder.Save(o);
         File.Move(part, png, overwrite: true);
         return png;
+    }
+
+    /// <summary>WIC has no decoder for the file's format (WINCODEC_ERR_COMPONENTNOTFOUND, or WPF's own refusal).</summary>
+    private static bool NoCodec(Exception ex) =>
+        ex is NotSupportedException
+        || (ex is System.Runtime.InteropServices.COMException com && (uint)com.HResult == 0x88982F50)
+        || (ex is FileFormatException && ex.InnerException is System.Runtime.InteropServices.COMException { HResult: unchecked((int)0x88982F50) });
+
+    /// <summary>
+    /// What to install when Windows cannot decode a format: the Microsoft Store extension for it (#168), else a
+    /// plain sentence. Public for the tests.
+    /// </summary>
+    public static string NoCodecMessage(string file)
+    {
+        var ext = Path.GetExtension(file).TrimStart('.').ToLowerInvariant();
+        var extension = ext switch
+        {
+            "jxl" => "JPEG XL Image Extension",
+            "heic" or "heif" or "hif" => "HEIF Image Extensions",
+            "avif" => "AV1 Video Extension",
+            "webp" => "Webp Image Extensions",
+            _ => null,
+        };
+        return extension is null
+            ? $"Windows has no decoder for .{ext} images."
+            : $"Windows has no decoder for .{ext} images: install the {extension} from the Microsoft Store, then press F5.";
     }
 
     /// <summary>Applies the EXIF orientation (photos from phones), which WIC leaves to the caller.</summary>

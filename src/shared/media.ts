@@ -2,8 +2,8 @@
 
 export const MEDIA_SCHEME = 'pcmedia'
 
-/** `font`: a font file, previewed with its sample text (#169). */
-export type MediaKind = 'image' | 'video' | 'audio' | 'font'
+/** `font`: a font file, previewed with its sample text (#169). `document`: a PDF, in WebView2's PDF viewer (#168). */
+export type MediaKind = 'image' | 'video' | 'audio' | 'font' | 'document'
 
 interface MediaType {
   kind: MediaKind
@@ -32,6 +32,9 @@ const TYPES: Record<string, MediaType> = {
   tiff: { kind: 'image', mime: 'image/tiff', decode: true },
   jxr: { kind: 'image', mime: 'image/jxr', decode: true },
   dds: { kind: 'image', mime: 'image/vnd-ms.dds', decode: true },
+  // Windows 11's JPEG XL Image Extension decodes it (#168).
+  jxl: { kind: 'image', mime: 'image/jxl', decode: true },
+  pdf: { kind: 'document', mime: 'application/pdf' },
   mp4: { kind: 'video', mime: 'video/mp4' },
   m4v: { kind: 'video', mime: 'video/mp4' },
   mov: { kind: 'video', mime: 'video/quicktime' },

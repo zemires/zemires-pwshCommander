@@ -58,6 +58,8 @@ pub fn mime_for(path: &str) -> &'static str {
         Some("flac") => "audio/flac",
         Some("m4a") => "audio/mp4",
         Some("aac") => "audio/aac",
+        Some("pdf") => "application/pdf",
+        Some("jxl") => "image/jxl",
         Some("ttf") => "font/ttf",
         Some("otf") => "font/otf",
         Some("woff") => "font/woff",
@@ -193,6 +195,7 @@ mod tests {
         assert_eq!(mime_for("C:\\x.y\\noext"), "application/octet-stream");
         assert_eq!(mime_for("v.mp4"), "video/mp4");
         assert_eq!(mime_for("C:\\Fonts\\Inter.WOFF2"), "font/woff2");
+        assert_eq!(mime_for("C:\\docs\\Manual.PDF"), "application/pdf");
     }
 
     fn get(path: &str, range: Option<&str>) -> Response<Vec<u8>> {

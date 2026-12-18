@@ -113,10 +113,11 @@ function MediaView({
     const el = box.current?.querySelector<HTMLElement>('img, video')
     return el && natural?.w ? el.clientWidth / natural.w : 1
   }
-  const zoomable = media.kind !== 'audio'
+  // Audio has nothing to zoom; a PDF has the PDF viewer's own zoom.
+  const zoomable = media.kind !== 'audio' && media.kind !== 'document'
   useCtrlWheel(box, shownScale, (z) => zoomable && setZoom(z))
   const sized = zoom !== null && natural ? { width: natural.w * zoom, height: natural.h * zoom } : undefined
-  const hint = media.kind === 'image' ? ' · click: fit / actual size' : ''
+  const hint = media.kind === 'image' ? ' · click: fit / actual size' : media.kind === 'document' ? ' · click the page for its keys and find' : ''
   return (
     <>
       <div className="viewer-bar">
@@ -163,6 +164,10 @@ function MediaView({
             }}
             onError={fail}
           />
+        ) : media.kind === 'document' ? (
+          // WebView2's PDF viewer: its own toolbar, zoom, find and printing. Not sandboxed: the viewer is a plugin,
+          // which a sandboxed frame may not run; the frame's origin is pcmedia:, not the app's.
+          <iframe src={media.url} title={title} className="viewer-pdf" />
         ) : media.kind === 'font' ? (
           <FontPreview url={media.url} read={read} zoom={zoom ?? 1} />
         ) : media.kind === 'video' ? (
@@ -400,7 +405,7 @@ export function Viewer({
   }, [text, name, binary])
   const shown = hl && hl.text === text ? hl.result : null
   // The view group: rendered (Markdown, CSV), text, hex, the media; the keys stay (R, 1, 3, Ctrl+Q).
-  const MEDIA_LABEL = { image: 'Image', video: 'Video', audio: 'Audio', font: 'Font' } as const
+  const MEDIA_LABEL = { image: 'Image', video: 'Video', audio: 'Audio', font: 'Font', document: 'PDF' } as const
   const views: ViewChoice[] = [
     ...(d.media ? [{ id: 'media' as const, label: MEDIA_LABEL[d.media.kind], title: `${MEDIA_LABEL[d.media.kind]} (1)`, pick: () => setChosen('text') }] : []),
     ...(doc
