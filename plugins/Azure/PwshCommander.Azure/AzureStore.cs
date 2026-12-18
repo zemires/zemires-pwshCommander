@@ -354,12 +354,24 @@ public sealed class AzureStore : IPcContentStore
         bool retried;
 
         public override bool CanRead => true;
-        public override bool CanSeek => false;
+        // Seeking only moves where the next range starts: the viewer's hex mode (#164) reads at any offset.
+        public override bool CanSeek => true;
         public override bool CanWrite => false;
         public override long Length => length;
-        public override long Position { get => position; set => throw new NotSupportedException(); }
+        public override long Position { get => position; set => Seek(value, SeekOrigin.Begin); }
         public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            var to = origin switch { SeekOrigin.Current => position + offset, SeekOrigin.End => length + offset, _ => offset };
+            if (to < 0) throw new IOException("Cannot seek before the start of the blob.");
+            if (to != position)
+            {
+                Close(ref current);
+                position = to;
+                rangeEnd = to;
+            }
+            return position;
+        }
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 

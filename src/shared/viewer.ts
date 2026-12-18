@@ -3,8 +3,11 @@
 import { mediaUrl, mediaVersion, viewerMedia, VIEWER_READ_MAX, type MediaKind } from './media'
 import type { BridgeOps, FileHead } from './protocol'
 
-/** The bridge ops the viewer needs, as the caller reaches them. */
-export type ViewerRequest = <K extends 'read' | 'media'>(op: K, args: BridgeOps[K]['args']) => Promise<BridgeOps[K]['reply']>
+/** The bridge ops the viewer needs, as the caller reaches them (readRange: the hex view's bytes, #164). */
+export type ViewerRequest = <K extends 'read' | 'readRange' | 'media'>(op: K, args: BridgeOps[K]['args']) => Promise<BridgeOps[K]['reply']>
+
+/** How a file is shown (#164): its text (or media), or its bytes in the hex view. */
+export type ViewMode = 'text' | 'hex'
 
 export interface ViewerLoad {
   head: FileHead | null

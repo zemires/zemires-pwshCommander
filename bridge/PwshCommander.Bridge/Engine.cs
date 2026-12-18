@@ -129,6 +129,14 @@ public static class Engine
             var max = m.TryGetProperty("max", out var mx) ? mx.GetInt32() : 1 << 20;
             return Background(() => _lister!.Read(path, max));
         },
+        // The viewer's hex mode (#164): bytes at an offset, base64.
+        ["readRange"] = m =>
+        {
+            var path = Str(m, "path");
+            var offset = Required(m, "offset").GetInt64();
+            var length = Required(m, "length").GetInt32();
+            return Background(() => _lister!.ReadRange(path, offset, length));
+        },
         ["dirSize"] = m =>
         {
             var path = Str(m, "path");

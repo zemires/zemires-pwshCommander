@@ -1584,6 +1584,58 @@ select.input[multiple] { appearance: auto; }
 .viewer-text:focus { border-color: var(--accent); }
 .viewer-bar > .viewer-detach, .viewer-bar > .viewer-reload { flex: none; }
 
+/* Hex view (#164, HexView.tsx): fixed 20px rows (ROW_PX in lib/hex.ts), only the visible ones in the DOM. */
+.viewer-hex-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.viewer-hex {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--surface-page);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-weight: 300;
+  font-size: 0.8125rem;
+  line-height: 20px;
+  color: var(--text-body);
+  cursor: default;
+  user-select: none;
+}
+.viewer-hex:focus { outline: none; border-color: var(--accent); }
+/* As wide as a row, so a narrow viewer scrolls sideways instead of cutting the characters off. */
+.hex-spacer { position: relative; width: max-content; min-width: 100%; }
+.hex-lines { position: sticky; top: 0; padding: 0 var(--sp-3); }
+.hex-row { height: 20px; display: flex; gap: 2ch; white-space: pre; }
+.hex-offset { color: var(--text-muted); }
+.hex-bytes { display: flex; }
+.hex-bytes > span { width: 3ch; text-align: left; }
+.hex-bytes > .hex-gap { width: 1ch; }
+.hex-chars { display: flex; }
+.hex-chars > span { width: 1ch; }
+.hex-row .is-selected { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.hex-bytes > .is-cursor, .hex-chars > .is-cursor { background: var(--accent); color: #000; }
+.viewer-hex:not(:focus) .is-cursor { background: color-mix(in srgb, var(--accent) 50%, transparent); color: inherit; }
+.hex-empty { color: var(--text-muted); }
+.viewer-hex-status {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: 28px;
+  padding-top: var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.hex-pos { color: var(--text-body); flex: none; }
+.hex-values { overflow: hidden; text-overflow: ellipsis; }
+.hex-goto { display: flex; align-items: center; gap: var(--sp-2); flex: none; }
+.hex-goto .input { width: 22ch; font-family: var(--font-mono); }
+.viewer-window .viewer-hex { border: 0; border-top: 1px solid var(--border-hairline); border-radius: 0; }
+.viewer-window .viewer-hex:focus { border-color: var(--border-hairline); }
+.viewer-window .viewer-hex-status { padding: var(--sp-1) var(--sp-3); }
+
 /* A viewer in a window of its own (ViewerWindow.tsx): header and bar padded, the content edge to edge. */
 .viewer-window { display: flex; flex-direction: column; height: 100%; background: var(--surface-card); }
 .viewer-window-title {

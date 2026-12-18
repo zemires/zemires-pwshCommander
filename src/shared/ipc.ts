@@ -1,6 +1,7 @@
 import type { BridgeEvent, BridgeOp, BridgeOps, FileHead, IconRequest, OverwriteAnswer, PanelSnapshot, PsColors } from './protocol'
 import type { Config, SyntaxTheme } from './config'
 import type { MediaKind } from './media'
+import type { ViewMode } from './viewer'
 import type { UpdateState } from './update'
 import type { AgentEvent, Capabilities, CopilotCode, CopilotRuntime, CopilotStatus } from './agent'
 import type { DeviceJoin, LicenceInfo } from './licence'
@@ -22,6 +23,8 @@ export interface ViewerContent {
   media: { kind: MediaKind; url: string; size: number } | null
   /** The find box's text. */
   find: string
+  /** A file that is not media shown as text or as its bytes (#164); none: hex for binary files, else text. */
+  mode?: ViewMode
   syntax: SyntaxTheme
   /** The session's PSReadLine colours, for the 'powershell' syntax theme. */
   psColors: PsColors | null
@@ -282,8 +285,8 @@ export interface PcApi {
   /** In a viewer window: its file read again (through the active session), as it is now. */
   viewerReload(): Promise<ViewerContent>
   /**
-   * In a gallery viewer window (#163): read, media or thumbs of its own folder's files, through the active session;
-   * the app refuses any other path.
+   * In a viewer window: read, media or readRange (the hex mode, #164) of its own file, or, in a gallery window
+   * (#163), read, media or thumbs of its own folder's files, through the active session; the app refuses any other path.
    */
-  viewerRequest<K extends 'read' | 'media' | 'thumbs'>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
+  viewerRequest<K extends 'read' | 'readRange' | 'media' | 'thumbs'>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
 }

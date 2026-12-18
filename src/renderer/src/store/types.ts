@@ -1,6 +1,7 @@
 import type { DateFormat, DialogEvent, DiskSpace, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
+import type { ViewMode } from '@shared/viewer'
 import type { UpdateState } from '@shared/update'
 import type { DeviceJoin, LicenceInfo } from '@shared/licence'
 import { type GalleryContent, type PanelHistory, THUMB_DEFAULT } from '@shared/ipc'
@@ -117,6 +118,8 @@ export type Dialog =
       provider?: string
       /** The path is in a content store (Azure:…): media are downloaded by the bridge first. */
       content?: boolean
+      /** How it opens (#164): text (or media) or hex; none: hex for a binary file. */
+      mode?: ViewMode
     }
   /** F3 on a folder (#163): its files as thumbnails; Enter views one, Esc there comes back. title = the folder. */
   | { kind: 'gallery'; title: string; gallery: GalleryContent; content?: boolean }

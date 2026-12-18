@@ -15,8 +15,8 @@ use crate::guard;
 use crate::session::{PwshSession, SessionOptions};
 
 /// The ops the renderer may send (the Electron build's RENDERER_OPS).
-pub const RENDERER_OPS: [&str; 18] = [
-    "list", "drives", "read", "dirSize", "run", "cd", "media", "jobStop", "clipboard", "find", "help", "agentCaps", "checkScript",
+pub const RENDERER_OPS: [&str; 19] = [
+    "list", "drives", "read", "readRange", "dirSize", "run", "cd", "media", "jobStop", "clipboard", "find", "help", "agentCaps", "checkScript",
     "hotlistFolders", "hotlistItems", "fonts", "shortcut", "thumbs",
 ];
 

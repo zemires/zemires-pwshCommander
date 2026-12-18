@@ -93,6 +93,7 @@ export function GalleryViewer({
         if (i >= 0 && i < items.length) openAt(i)
       }}
       reload={() => openAt(open.index)}
+      request={request}
     />
   )
 

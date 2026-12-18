@@ -1,14 +1,15 @@
 import { viewerMedia } from '@shared/media'
 import type { GalleryContent, ViewerContent } from '@shared/ipc'
-import { loadViewer, type ViewerRequest } from '@shared/viewer'
+import { loadViewer, type ViewerRequest, type ViewMode } from '@shared/viewer'
 import { joinPath, sortEntries, UP } from '../lib/entries'
+import { hasBytes } from '../lib/hex'
 import type { ViewerDialog } from './types'
 import type { Store } from './index'
 
 /** The F3 viewer: text, images, video and audio, in a dialog or in a window of its own. */
 
-/** The bridge's read and media ops, through the active session. */
-const viewerRequest: ViewerRequest = (op, args) => window.pc.request(op, args)
+/** The bridge's read, readRange and media ops, through the active session. */
+export const viewerRequest: ViewerRequest = (op, args) => window.pc.request(op, args)
 /** F3: the cursor file as text, or as an image, video or audio player. Alt+F3 (`inWindow`): in its own window. */
 export function viewItem(this: Store, inWindow = false): void {
   const p = this.panel()
@@ -61,7 +62,8 @@ export function viewPath(this: Store, path: string, provider: string, size: numb
   if (inWindow) {
     load.then(
       ({ head, media }) => {
-        if (head?.binary) this.flash('Binary file: use F4 or Enter to open it with another program')
+        // A binary file opens in the hex view (#164) where its bytes can be read; elsewhere there is nothing to show.
+        if (head?.binary && !hasBytes(provider, content)) this.flash('Binary file: use F4 or Enter to open it with another program')
         else this.openViewerWindow({ title: path, provider, content, head, media, find: find ?? '' })
       },
       (err: Error) => this.flash(`Cannot view ${path}: ${err.message}`),
@@ -97,22 +99,23 @@ export function showViewerLoad(this: Store, load: Promise<Awaited<ReturnType<typ
 }
 
 /** Opens viewer content in a window of its own (src-tauri/src/viewer.rs), with the app's syntax colours. */
-export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find' | 'gallery'>): void {
+export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find' | 'gallery' | 'mode'>): void {
   const content: ViewerContent = { ...c, syntax: this.state.config.syntaxTheme, psColors: this.state.psColors }
   window.pc.openViewerWindow(content).catch((err: Error) => this.flash(`Cannot open the viewer window: ${err.message}`))
 }
 
 /**
- * The viewer's detach button (Alt+F3 in the viewer): its content, with the find box's text, opens in a window
- * of its own and the dialog closes. Only once the content is there (text read, media URL known), not for binary files.
+ * The viewer's detach button (Alt+F3 in the viewer): its content, with the find box's text and the mode it is shown
+ * in (text or hex, #164), opens in a window of its own and the dialog closes. Only once the content is there (text
+ * read, media URL known).
  */
-export function detachViewer(this: Store, find: string): void {
+export function detachViewer(this: Store, find: string, mode: ViewMode = 'text'): void {
   const d = this.state.dialog
   if (d?.kind !== 'viewer' || d.error) return
   const media = d.media?.url ? { kind: d.media.kind, url: d.media.url, size: d.media.size } : null
-  if (!media && (!d.head || d.head.binary)) return
+  if (!media && !d.head) return
   this.openDialog(null)
-  this.openViewerWindow({ title: d.title, provider: d.provider ?? '', content: d.content, head: media ? null : d.head, media, find })
+  this.openViewerWindow({ title: d.title, provider: d.provider ?? '', content: d.content, head: media ? null : d.head, media, find, mode })
 }
 
 /** PgUp/PgDn in the viewer: the previous/next file of the panel (folders are skipped). */
