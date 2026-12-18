@@ -165,6 +165,14 @@ public static class Engine
                 .ContinueWith(t => Boxed((_media ??= new Media()).Get((string)t.Result!, decode, raw)), TaskScheduler.Default)
                 .Unwrap();
         },
+        // A photo's EXIF for the viewer's info panel (#167): a store's file downloaded first, a zip entry extracted.
+        ["imageInfo"] = m =>
+        {
+            var path = Str(m, "path");
+            return Background(() => _lister!.StoreLocal(path) ?? path)
+                .ContinueWith(t => Boxed((_media ??= new Media()).Info((string)t.Result!)), TaskScheduler.Default)
+                .Unwrap();
+        },
         // Thumbnails for the gallery view (#163): PNG files from the shell's thumbnail cache, on threads of their own.
         ["thumbs"] = m =>
         {

@@ -273,6 +273,8 @@ internal sealed class TiffReader(RawPreview.Source s, long start, long end, bool
 {
     public long Start { get; } = start;
     public long End { get; } = end;
+    public RawPreview.Source Src => s;
+    public bool BigEndian => bigEndian;
 
     /// <summary>II or MM with 42, or the TIFF-like raws: Panasonic RW2 (0x55), Olympus ORF ("RO"/"RS").</summary>
     public static bool IsHeader(byte[] b) =>

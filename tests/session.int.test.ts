@@ -616,6 +616,60 @@ describe('PwshSession + bridge', () => {
 
   // Camera raws (#166): the bridge hands over the largest embedded JPEG. Synthetic containers wrap tiny JPEGs
   // (System.Drawing's carry no EXIF orientation); real camera files are checked with scripts/raw-preview.ps1.
+  it('reads a photo’s EXIF with the Fujifilm film simulation (imageInfo)', async () => {
+    const photos = join(dir, 'exif')
+    mkdirSync(photos)
+    // Little-endian TIFF: IFD entries [tag, type, count, value or offset]; SHORT values in the entry's first bytes.
+    type Entry = [number, number, number, number]
+    const ifd = (entries: Entry[]): Buffer => {
+      const b = Buffer.alloc(2 + entries.length * 12 + 4)
+      b.writeUInt16LE(entries.length, 0)
+      entries.forEach(([tag, type, count, value], i) => {
+        const e = 2 + i * 12
+        b.writeUInt16LE(tag, e)
+        b.writeUInt16LE(type, e + 2)
+        b.writeUInt32LE(count, e + 4)
+        if (type === 3) b.writeUInt16LE(value, e + 8)
+        else b.writeUInt32LE(value, e + 8)
+      })
+      return b
+    }
+    const rationals = (...v: number[]): Buffer => {
+      const b = Buffer.alloc(v.length * 4)
+      v.forEach((x, i) => b.writeUInt32LE(x, i * 4))
+      return b
+    }
+    // Layout: header 8, IFD0 (4 entries) 8–62, Make 62, Model 71, Exif IFD 78–132, its rationals 132–148,
+    // MakerNote 148–190, GPS IFD 190–244, its rationals 244–292.
+    const make = Buffer.from('FUJIFILM\0')
+    const model = Buffer.from('X-Pro3\0')
+    const note = Buffer.concat([Buffer.from('FUJIFILM'), rationals(12), ifd([[0x1003, 3, 1, 0x500], [0x1401, 3, 1, 0x600]])])
+    const file = Buffer.concat([
+      Buffer.from([0x49, 0x49, 42, 0, 8, 0, 0, 0]),
+      ifd([[271, 2, 9, 62], [272, 2, 7, 71], [34665, 4, 1, 78], [34853, 4, 1, 190]]),
+      make,
+      model,
+      ifd([[33434, 5, 1, 132], [33437, 5, 1, 140], [34855, 3, 1, 320], [37500, 7, note.length, 148]]),
+      rationals(1, 250, 28, 10),
+      note,
+      ifd([[1, 2, 2, 0x4e], [2, 5, 3, 244], [3, 2, 2, 0x57], [4, 5, 3, 268]]),
+      rationals(47, 1, 30, 1, 0, 1, 8, 1, 15, 1, 0, 1),
+    ])
+    expect(file.length).toBe(292)
+    const path = join(photos, 'fuji.dng')
+    writeFileSync(path, file)
+    const info = await s.request('imageInfo', { path })
+    expect(info).toMatchObject({ make: 'FUJIFILM', model: 'X-Pro3', exposure: [1, 250], fNumber: 2.8, iso: 320, filmMode: 0x600, saturation: 0x500 })
+    expect(info.lat).toBeCloseTo(47.5)
+    expect(info.lon).toBeCloseTo(-8.25)
+
+    // A cut file keeps what was read; a file that is no photo has nothing, and neither fails.
+    writeFileSync(join(photos, 'cut.dng'), file.subarray(0, 140))
+    expect(await s.request('imageInfo', { path: join(photos, 'cut.dng') })).toMatchObject({ make: 'FUJIFILM', exposure: [1, 250] })
+    writeFileSync(join(photos, 'junk.jpg'), Buffer.from('not a photo at all'))
+    expect(await s.request('imageInfo', { path: join(photos, 'junk.jpg') })).toEqual({})
+  })
+
   it('finds the embedded JPEG preview of camera raw files', async () => {
     const raws = join(dir, 'raws')
     mkdirSync(raws)

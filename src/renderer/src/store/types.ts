@@ -111,7 +111,7 @@ export type Dialog =
       head: FileHead | null
       error: string | null
       /** Images, video and audio: shown from a pcmedia: URL instead of as text. */
-      media?: { kind: MediaKind; url: string | null; size: number }
+      media?: { kind: MediaKind; url: string | null; size: number; fullAvailable?: boolean }
       /** What the find box starts with (the search of the list it was opened from). */
       find?: string
       /** The path's provider, so the refresh button reads it the same way again. */

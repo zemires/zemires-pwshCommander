@@ -130,6 +130,40 @@ export interface DriveInfo {
   icon?: string | null
 }
 
+/**
+ * A photo's EXIF as the bridge reads it (Exif.cs, #167): raw values, formatted by the renderer (lib/exif.ts).
+ * Every field is optional.
+ */
+export interface ImageInfo {
+  make?: string
+  model?: string
+  lens?: string
+  software?: string
+  /** mm. */
+  focal?: number
+  focal35?: number
+  fNumber?: number
+  /** Seconds as [numerator, denominator]. */
+  exposure?: [number, number]
+  iso?: number
+  /** EV. */
+  bias?: number
+  /** EXIF Flash: bit 0 fired, 0x20 no flash function. */
+  flash?: number
+  /** "YYYY:MM:DD HH:MM:SS". */
+  date?: string
+  /** "+01:00". */
+  offset?: string
+  width?: number
+  height?: number
+  lat?: number
+  lon?: number
+  /** Fujifilm MakerNote FilmMode (0x1401). */
+  filmMode?: number
+  /** Fujifilm MakerNote Saturation (0x1003), also the monochrome simulations. */
+  saturation?: number
+}
+
 export interface FileHead {
   path: string
   size: number
@@ -336,7 +370,13 @@ export interface BridgeOps {
    * A local file for the media viewer. `raw: 'preview'` (#166): a camera raw's embedded JPEG (its size in the
    * reply), or Windows' decode when it has none.
    */
-  media: { args: { path: string; decode?: boolean; raw?: 'preview' }; reply: { path: string; width?: number; height?: number } }
+  media: {
+    args: { path: string; decode?: boolean; raw?: 'preview' | 'full' }
+    /** `full`: the reply is the raw decoded (#167); `fullAvailable`: Windows has a decoder for this raw. */
+    reply: { path: string; width?: number; height?: number; full?: boolean; fullAvailable?: boolean }
+  }
+  /** A photo's EXIF for the viewer's info panel (#167). */
+  imageInfo: { args: { path: string }; reply: ImageInfo }
   /**
    * Gallery thumbnails (#163, Thumbs.cs): one PNG file per item (null = none), at most 64 items. kind file: the
    * item's shell thumbnail (images, video frames…), else its icon; ext: the icon of files named like path (nothing is

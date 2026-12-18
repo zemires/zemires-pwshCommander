@@ -44,9 +44,17 @@ internal sealed class Media
                 if (raw == "preview")
                 {
                     // A camera raw (#166): its embedded JPEG; a file without one this reader knows (X3F) goes to
-                    // Windows' raw codec when there is one.
+                    // Windows' raw codec when there is one, so the reply is the full resolution (#167).
                     var p = Preview(file);
-                    tcs.SetResult(p is null ? new { path = Decode(file) } : new { path = p.Value.Path, width = p.Value.Width, height = p.Value.Height });
+                    tcs.SetResult(p is null
+                        ? new { path = Decode(file, jpeg: true), full = true, fullAvailable = true }
+                        : new { path = p.Value.Path, width = p.Value.Width, height = p.Value.Height, full = false, fullAvailable = CanDecode(file) });
+                    return;
+                }
+                if (raw == "full")
+                {
+                    // The raw decoded by Windows (the Raw Image Extension, #167).
+                    tcs.SetResult(new { path = Decode(file, jpeg: true), full = true, fullAvailable = true });
                     return;
                 }
                 tcs.SetResult(new { path = decode ? Decode(file) : file });
@@ -83,11 +91,15 @@ internal sealed class Media
     }
 
     /// <summary>Decodes the first frame with WIC and writes it as PNG (cached).</summary>
-    private static string Decode(string file)
+    /// <summary>
+    /// Decodes the first frame with WIC and writes it as PNG (cached), or as JPEG (quality 95) for a camera raw's
+    /// full resolution (#167): a 40-megapixel PNG takes seconds to write and is large.
+    /// </summary>
+    private static string Decode(string file, bool jpeg = false)
     {
         var info = new FileInfo(file);
-        var png = Path.Combine(TempRoot, "decoded", Hash($"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}") + ".png");
-        if (File.Exists(png)) return png;
+        var output = Path.Combine(TempRoot, "decoded", Hash($"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}") + (jpeg ? "-full.jpg" : ".png"));
+        if (File.Exists(output)) return output;
         BitmapSource frame;
         using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         {
@@ -103,13 +115,45 @@ internal sealed class Media
             var scale = (double)MaxSide / longest;
             frame = new TransformedBitmap(frame, new ScaleTransform(scale, scale));
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(png)!);
-        var encoder = new PngBitmapEncoder();
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        BitmapEncoder encoder = jpeg ? new JpegBitmapEncoder { QualityLevel = 95 } : new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(frame));
-        var part = png + ".part";
+        var part = output + ".part";
         using (var o = File.Create(part)) encoder.Save(o);
-        File.Move(part, png, overwrite: true);
-        return png;
+        File.Move(part, output, overwrite: true);
+        return output;
+    }
+
+    private static readonly ConcurrentDictionary<string, bool> Codecs = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether WIC can decode the file's format (the Raw Image Extension for raws, #167): tried once per extension
+    /// per process. A broken file says nothing about the codec, so it is not remembered.
+    /// </summary>
+    internal static bool CanDecode(string file)
+    {
+        var ext = Path.GetExtension(file);
+        if (Codecs.TryGetValue(ext, out var known)) return known;
+        try
+        {
+            using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            _ = BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames.Count;
+            return Codecs[ext] = true;
+        }
+        catch (Exception ex) when (NoCodec(ex)) { return Codecs[ext] = false; }
+        catch (Exception) { return true; }
+    }
+
+    /// <summary>The photo's EXIF for the viewer's info panel (#167), on the media thread (WIC is STA here).</summary>
+    public Task<object> Info(string path)
+    {
+        var tcs = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _work.Add(() =>
+        {
+            try { tcs.SetResult(Exif.ToReply(Exif.Read(Local(path)))); }
+            catch (Exception ex) { tcs.SetException(ex); }
+        });
+        return tcs.Task;
     }
 
     /// <summary>
