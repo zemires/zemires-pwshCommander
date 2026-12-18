@@ -5,6 +5,8 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { fenceLanguage, isWebUrl, looksLikeStatement } from './lib/markdown'
+import { isMermaidFence } from './lib/mermaid'
+import { MermaidBlock } from './Mermaid'
 
 type HighlightModule = typeof import('./lib/highlight')
 
@@ -85,10 +87,8 @@ const COMPONENTS: Components = {
   // A fence: the <pre> holds one <code class="language-x">; it becomes a CodeBlock (the code override below
   // only sees inline code then).
   pre({ node }) {
-    const code = (node as HastNode | undefined)?.children?.find((c) => c.type === 'element' && c.tagName === 'code')
-    const cls = code?.properties?.className
-    const lang = fenceLanguage(Array.isArray(cls) ? cls.join(' ') : typeof cls === 'string' ? cls : undefined) ?? ''
-    return <CodeBlock lang={lang} text={code ? textOf(code).replace(/\n$/, '') : ''} />
+    const { lang, text } = fenceOf(node as HastNode | undefined)
+    return <CodeBlock lang={lang} text={text} />
   },
   code({ children }) {
     return <InlineCode text={String(children ?? '')} />
@@ -123,11 +123,35 @@ const COMPONENTS: Components = {
   },
 }
 
+/** A fence's language and text. */
+function fenceOf(node: HastNode | undefined): { lang: string; text: string } {
+  const code = node?.children?.find((c) => c.type === 'element' && c.tagName === 'code')
+  const cls = code?.properties?.className
+  const lang = fenceLanguage(Array.isArray(cls) ? cls.join(' ') : typeof cls === 'string' ? cls : undefined) ?? ''
+  return { lang, text: code ? textOf(code).replace(/\n$/, '') : '' }
+}
+
+/** Documents (the F3 viewer) also draw ```mermaid fences as diagrams (#189); the agent's replies keep them as code. */
+const DOC_COMPONENTS: Components = {
+  ...COMPONENTS,
+  pre({ node }) {
+    const { lang, text } = fenceOf(node as HastNode | undefined)
+    return isMermaidFence(lang) ? (
+      <MermaidBlock text={text}>
+        <CodeBlock lang="text" text={text} />
+      </MermaidBlock>
+    ) : (
+      <CodeBlock lang={lang} text={text} />
+    )
+  },
+}
+
 const PLUGINS = [remarkGfm]
 
-export const Markdown = memo(function Markdown({ text }: { text: string }): React.JSX.Element {
+/** Markdown as React elements; `diagrams` draws Mermaid fences as diagrams. */
+export const Markdown = memo(function Markdown({ text, diagrams = false }: { text: string; diagrams?: boolean }): React.JSX.Element {
   return (
-    <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS} skipHtml>
+    <ReactMarkdown remarkPlugins={PLUGINS} components={diagrams ? DOC_COMPONENTS : COMPONENTS} skipHtml>
       {text}
     </ReactMarkdown>
   )

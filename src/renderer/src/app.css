@@ -1770,6 +1770,44 @@ select.input[multiple] { appearance: auto; }
 .viewer-md code { font: var(--text-code-inline); }
 .viewer-md .agent-code { font: var(--text-code-block); }
 .viewer-md .agent-table :is(th, td) { border-color: var(--border-strong); }
+/* Mermaid diagrams (#189): Mermaid writes its colours as var(--mermaid-<name>, default) and derives the rest from
+   these with color-mix, so the tokens theme them, light and dark alike. Natural size times the zoom, fitted to the
+   width while not zoomed in. */
+.viewer-md > .mermaid-diagram, .viewer-md > .mermaid-source { max-width: none; }
+.mermaid-diagram {
+  --mermaid-background: var(--surface-page);
+  --mermaid-primaryColor: var(--surface-raised);
+  --mermaid-primaryBorderColor: var(--accent);
+  --mermaid-primaryTextColor: var(--text-strong);
+  --mermaid-secondaryColor: var(--border-hairline);
+  --mermaid-tertiaryColor: var(--surface-card);
+  --mermaid-lineColor: var(--text-muted);
+  --mermaid-textColor: var(--text-body);
+  position: relative;
+  margin: 0 0 0.8em;
+}
+.mermaid-svg { overflow-x: auto; }
+.mermaid-svg > svg {
+  display: block;
+  width: calc(var(--mermaid-w) * var(--md-zoom, 1));
+  max-width: 100%;
+  height: auto;
+}
+.viewer-md.is-zoomed .mermaid-svg > svg { max-width: none; }
+.mermaid-svg a { cursor: pointer; }
+.mermaid-diagram:hover .agent-code-copy { opacity: 1; }
+.mermaid-diagram .agent-code-copy { z-index: 1; }
+.mermaid-source { margin: 0 0 0.6em; }
+.mermaid-source > .agent-code { margin-bottom: 0; }
+.mermaid-error {
+  margin: 0;
+  padding: 4px 8px;
+  border-left: 2px solid var(--status-crit, #e5484d);
+  color: var(--status-crit, #e5484d);
+  font: var(--text-code-block);
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
 /* CSV/TSV: a grid of fixed 22px rows, only those in view drawn; the header and row numbers stay put. */
 .viewer-table { font: var(--text-code-block); line-height: var(--csv-row, 22px); }
 .csv-grid { position: relative; }
