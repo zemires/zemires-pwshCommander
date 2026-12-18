@@ -81,6 +81,7 @@ export function describeAll(this: Store, fresh = false): void {
   const token = ++this.explainToken
   this.explainRun = { token, controller: null, halted: false }
   const paths = d.items.map((i) => i.path)
+  const providers = d.items.map((i) => i.provider)
   const maxBytes = this.state.config.agent.explainMaxBytes
   const described = paths.map(() => {
     let done!: () => void
@@ -89,7 +90,7 @@ export function describeAll(this: Store, fresh = false): void {
   })
   void inBatches(paths.length, DESCRIBE_PARALLEL, async (i) => {
     try {
-      const reply = await window.pc.request('describe', { path: paths[i], maxBytes })
+      const reply = await window.pc.request('describe', { path: paths[i], maxBytes, provider: providers[i] })
       patchItem(this, token, i, { described: reply, error: null })
     } catch (err) {
       patchItem(this, token, i, { error: (err as Error).message })

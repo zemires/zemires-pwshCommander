@@ -142,13 +142,17 @@ export interface FactRow {
 export interface Described {
   path: string
   kind: 'file' | 'folder' | 'item'
-  /** The describer that matched: generic, image, media, archive, executable, folder, item. */
+  /** The describer that matched: generic, image, media, archive, executable, folder, item, or a registered one (#174 PR 4). */
   describer: string
   /** Its version: part of the explain cache key. */
   version: string
   /** Size and time stamp; '' when the provider has none (never cached). */
   stamp: string
   facts: { summary: string; rows: FactRow[]; markdown?: string }
+  /** The target's provider as the bridge matched it (FileSystem, Archive, Azure…). */
+  provider?: string
+  /** The describer's instructions for the model (Markdown); none: the page's short request for its kind. */
+  instructions?: string
   /** The excerpt for the model: the head of the text, a hex dump of a binary, an archive's or folder's tree. */
   text?: string
   /** Images: the photo's EXIF and decoder facts (as imageInfo), formatted by the page. */
@@ -435,7 +439,8 @@ export interface BridgeOps {
    * The explain viewer's facts (#174, Describe.cs): what a file, folder or item is, and the material for a model
    * (`text`, at most maxBytes, ≤ 1 MiB).
    */
-  describe: { args: { path: string; maxBytes: number }; reply: Described }
+  /** provider: the panel's, for matching registered describers (the bridge finds it itself when it can). */
+  describe: { args: { path: string; maxBytes: number; provider?: string }; reply: Described }
   /**
    * Gallery thumbnails (#163, Thumbs.cs): one PNG file per item (null = none), at most 64 items. kind file: the
    * item's shell thumbnail (images, video frames…), else its icon; ext: the icon of files named like path (nothing is

@@ -123,6 +123,12 @@ describe('explain viewer model run', () => {
     expect(explainPrompt(described(), [])).not.toContain('## Content')
   })
 
+  it('puts the describer’s instructions first when it has them', () => {
+    const p = explainPrompt(described({ describer: 'invoice', instructions: '  Give the vendor, date and total.\n' }), [])
+    expect(p.startsWith('Give the vendor, date and total.\n\nPath: ')).toBe(true)
+    expect(explainPrompt(described({ describer: 'image', instructions: ' ' }), [])).toContain('Explain this picture')
+  })
+
   it('says what was sent', () => {
     expect(sentText(described())).toBe('facts only')
     expect(sentText(described({ text: 'x'.repeat(24 * 1024) }))).toBe('facts + 24 KB of text')

@@ -143,6 +143,11 @@ impl Files {
         self.dir.join("plugins")
     }
 
+    /// The user's Markdown describers for the explain viewer (#174).
+    pub fn describers_dir(&self) -> PathBuf {
+        self.dir.join("describers")
+    }
+
     pub fn config_raw(&self) -> Map<String, Value> {
         read_object(&self.config_path())
     }

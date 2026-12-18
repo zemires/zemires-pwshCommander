@@ -683,7 +683,10 @@ describe('PwshSession + bridge', () => {
     const text = join(root, 'notes.txt')
     writeFileSync(text, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('one\r\ntwo\r\nthree')]))
     const t = await s.request('describe', { path: text, maxBytes: 65536 })
-    expect(t).toMatchObject({ path: text, kind: 'file', describer: 'generic', version: '1' })
+    expect(t).toMatchObject({ path: text, kind: 'file', describer: 'generic', provider: 'FileSystem' })
+    // The built-in describer's version with its shipped instructions' (resources/agent/describers).
+    expect(t.version).toMatch(/^1\/[0-9a-f]{12}$/)
+    expect(t.instructions).toMatch(/^Explain what this file is/)
     expect(t.stamp).toMatch(/^18\|\d+$/)
     expect(row(t, 'Size')?.bytes).toBe(18)
     expect(row(t, 'Encoding')?.value).toBe('UTF-8 with BOM')
@@ -2555,6 +2558,7 @@ describe('plugins', () => {
         Columns: ['TpCol'],
         HotlistItems: ['Tp folder'],
         Providers: [],
+        Describers: [],
       })
     }, 30000)
 
@@ -3024,6 +3028,81 @@ describe('plugins', () => {
       } finally {
         rmSync(copy, { recursive: true, force: true })
         rmSync(dir, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+
+    it('Describers: Markdown and facts describers, matched, explained by Get-PcDescriber, used by describe (#174)', async () => {
+      const copy = join(userDir, 'Describers')
+      cpSync(resolve(__dirname, '../docs/plugin-sample/Describers'), copy, { recursive: true })
+      const dir = join(root, 'describers-case')
+      mkdirSync(join(dir, 'Invoices'), { recursive: true })
+      const invoice = join(dir, 'Invoices', 'acme.pdf')
+      writeFileSync(invoice, '%PDF-1.4\n')
+      writeFileSync(join(dir, 'a.txt'), 'x')
+      const sums = join(dir, 'files.sha256')
+      writeFileSync(sums, `${'ab'.repeat(32)}  a.txt\n${'cd'.repeat(32)}  gone.txt\n`)
+      const other = join(root, 'plain-note.txt')
+      writeFileSync(other, 'hello')
+      // The user's own folder: one describer, one with a mistake.
+      const mine = join(root, 'my-describers')
+      mkdirSync(mine, { recursive: true })
+      writeFileSync(join(mine, 'notes.md'), "---\nextension: [txt]\npath: ['*\\describers-case\\*']  # mine\n---\nSay what the note is about.\n")
+      writeFileSync(join(mine, 'broken.md'), '---\ncolour: red\npriority: high\n---\nx\n')
+      await s.request('run', { kind: 'silent', script: `$global:__pcDescribersPath = ${q(mine)}` })
+      try {
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'Describers')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('Describers'))).toEqual([])
+        expect(def.errors).toEqual(
+          expect.arrayContaining([
+            "describer broken.md: unknown key 'colour' (name, extension, provider, path, kind, maxBytes, priority, version) (line 2)",
+            'describer broken.md: priority must be a number from -1000 to 1000 (line 3)',
+          ]),
+        )
+
+        // The Markdown describer of the plugin (path and extension, priority 10).
+        const inv = await s.request('describe', { path: invoice, maxBytes: 4096, provider: 'FileSystem' })
+        expect(inv).toMatchObject({ describer: 'invoice', provider: 'FileSystem' })
+        expect(inv.instructions).toMatch(/^This is an invoice\./)
+        expect(inv.version).toMatch(/^1\.0\.0-[0-9a-f]{12}$/)
+
+        // The facts script: its rows after the app's, its summary and Markdown.
+        const c = await s.request('describe', { path: sums, maxBytes: 4096 })
+        expect(c.describer).toBe('checksum-file')
+        expect(c.facts.summary).toBe('Checksum file, 2 files')
+        const value = (label: string): string | undefined => c.facts.rows.find((r) => r.label === label)?.value
+        expect([value('Files listed'), value('Algorithm'), value('Missing files')]).toEqual(['2', 'SHA256', '1'])
+        expect(c.facts.rows.findIndex((r) => r.label === 'Files listed')).toBeGreaterThan(c.facts.rows.findIndex((r) => r.label === 'SHA-256'))
+        expect(c.facts.markdown).toContain('Missing: `gone.txt`')
+        expect(c.instructions).toContain('This is a checksum file')
+
+        // The user's describer; elsewhere the built-in one with its shipped instructions.
+        expect(await s.request('describe', { path: join(dir, 'a.txt'), maxBytes: 4096 })).toMatchObject({ describer: 'notes', instructions: 'Say what the note is about.' })
+        const plain = await s.request('describe', { path: other, maxBytes: 4096 })
+        expect(plain.describer).toBe('generic')
+        expect(plain.instructions).toMatch(/^Explain what this file is and what it is for\./)
+        expect(plain.version).toMatch(/^1\/[0-9a-f]{12}$/)
+
+        const why = JSON.parse(await evaluate(`Get-PcDescriber -Path ${q(invoice)} | ConvertTo-Json -Compress`)) as Record<string, unknown>
+        expect(why).toMatchObject({ Describer: 'invoice', Provider: 'FileSystem', Kind: 'file', Source: 'plugin Describers (invoice.md)' })
+        expect(why.Reason).toBe('extension pdf, xml; path *\\Invoices\\*, *\\Rechnungen\\*; priority 10')
+        expect(JSON.parse(await evaluate(`Get-PcDescriber -Path ${q(other)} | ConvertTo-Json -Compress`))).toMatchObject({ Describer: '(built-in)' })
+        expect(await evaluate(`(Get-PcDescriber | ForEach-Object Name) -join ','`)).toBe('checksum-file,invoice,notes')
+        expect(await evaluate(`(Test-PcPlugin ${q(copy)} 3>$null).Describers -join ','`)).toBe('checksum-file,invoice')
+
+        // A describer facts that fail: the app's facts stay, with a note.
+        await s.request('run', { kind: 'silent', script: `Register-PcDescriber failing -Extension sha256 -Priority 50 -Facts { throw 'no luck' }` })
+        const f = await s.request('describe', { path: sums, maxBytes: 4096 })
+        expect(f.describer).toBe('failing')
+        expect(f.facts.markdown).toContain('The facts of failing failed: no luck')
+        await s.request('run', { kind: 'silent', script: 'Unregister-PcDescriber failing; Unregister-PcDescriber checksum-file' })
+        expect((await s.request('describe', { path: sums, maxBytes: 4096 })).describer).toBe('generic')
+      } finally {
+        await s.request('run', { kind: 'silent', script: `$global:__pcDescribersPath = ''` })
+        rmSync(copy, { recursive: true, force: true })
+        rmSync(dir, { recursive: true, force: true })
+        rmSync(mine, { recursive: true, force: true })
         await reload()
       }
     }, 60000)

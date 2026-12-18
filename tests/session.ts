@@ -18,6 +18,8 @@ export interface SessionOptions {
   keysMigrated?: string
   /** App version, shown in the terminal's first line. */
   appVersion?: string
+  /** The user's Markdown describers folder ('' = none). */
+  describersPath?: string
   /** The user's plugins folder (%APPDATA%\pwshCommander\plugins). Default: none. */
   pluginsPath?: string
   /** The shipped plugins folder. Default: `plugins` next to the bridge folder. */
@@ -108,6 +110,7 @@ export class PwshSession extends EventEmitter {
           PWSHCMD_VERSION: this.opts.appVersion ?? '',
           PWSHCMD_PLUGINS: this.opts.pluginsPath ?? '',
           PWSHCMD_SHIPPED_PLUGINS: this.opts.shippedPluginsPath ?? '',
+          PWSHCMD_DESCRIBERS: this.opts.describersPath ?? '',
           // Plugin names are letters, digits, '.', '_' and '-' (Plugins.cs), so '|' never occurs in one.
           PWSHCMD_DISABLED_PLUGINS: (this.opts.disabledPlugins ?? []).join('|'),
           TERM_PROGRAM: 'pwshCommander',

@@ -313,6 +313,8 @@ them:
 | `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
 | `Show-PcDialog -Title -Fields [-Preview] -Command [-Items] [-Job] [-OkLabel]` | A form drawn by the app, with a live preview; on OK the command the plugin builds is typed: see Dialogs below. |
 | `Register-PcColumn [-Name] <string> -Provider <string[]> [-Path <string[]>] -Value <scriptblock> [-Width <1-60>] [-Align Left\|Right]` | Adds a column to the panels: see Columns below. |
+| `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
+| `Unregister-PcDescriber [-Name] <string>`, `Get-PcDescriber [[-Name] <wildcard>]`, `Get-PcDescriber -Path <path>` | Drops a describer; lists them, or tells which one a file gets and why. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
 | `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]` | Runs an operation as a background job in the jobs dropdown. |
@@ -524,6 +526,63 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
 - A value that throws leaves its cell empty; the header is struck through and its tooltip shows the first error.
 - A reload of the plugins replaces all columns; one of the same `-Name` replaces the earlier one.
 
+### Describers: `Register-PcDescriber` and `describers\*.md` (API 1.4)
+
+Added in API 1.4: a plugin that uses it sets `ApiVersion = '1.4'` and `MinAppVersion` to the first app that has it.
+
+The explain viewer (Ctrl+Shift+F3, "Explain…") shows a file's facts and has the agent's model explain it. Which
+facts and what the model is asked come from a **describer**: the app's own (generic, image, media, archive,
+executable, folder, item) or one a plugin or the user adds. There are two kinds.
+
+A **Markdown describer** is a file in a plugin's `describers` folder, or in
+`%APPDATA%\pwshCommander\describers` for the user's own: front matter that says which targets it is for, then
+the instructions for the model. No code runs.
+
+```markdown
+---
+name: invoice                         # default: the file's name
+extension: [pdf, xml]                 # without the dot
+path: ['*\Invoices\*']              # wildcards against the full path
+provider: [FileSystem]                # FileSystem, Archive (zip entries), Azure, S3, PcScript, Registry…
+kind: File                            # File, Folder or Item
+priority: 10                          # -1000…1000, default 0
+maxBytes: 32768                       # the most of the file's text the model gets (1024…1048576)
+version: '2'                          # part of the explain cache key; default: a hash of the file
+---
+This is an invoice. Give the vendor, the number and date, the total with VAT…
+```
+
+The front matter is a small YAML subset: `key: value`, `key: [a, b]`, quotes, numbers, `#` comments. An unknown key
+or a bad value is reported like a keys.ps1 problem (`describer invoice.md: … (line N)`) and the file is not used.
+
+A **registered describer** can also gather facts with PowerShell:
+
+```powershell
+Register-PcDescriber checksum-file -Extension sha256, md5 -Kind File -Facts {
+    param($Path, $Item)
+    @{ Summary = 'Checksum file'; Rows = [ordered]@{ 'Files listed' = (Get-Content -LiteralPath $Path).Count } }
+} -Instructions 'This is a checksum file. Say which files it covers…'
+```
+
+- `-Facts` gets the target's path and its item (`Get-Item`; `$null` when that fails) and returns a hashtable with
+  any of `Summary` (one line), `Rows` (a hashtable or object: label → value, shown after the app's own rows; a label
+  the app already has replaces that row), `Markdown` (tables or notes under the facts) and `Text` (replaces the
+  excerpt the model gets). A plain hashtable or object is taken as rows, a string as the summary.
+- **It runs in the listing runspaces**, like a drive's or a column's scriptblocks: it sees the plugin's functions,
+  never the user's session. It stops after 10 seconds; an error shows as a note and the app's facts stay.
+- `-Instructions` (or `-InstructionsFile`, Markdown) replace the app's request to the model for that target. A
+  describer needs instructions, facts, or both.
+- Which one applies: of the describers whose conditions all hold (kind, provider, extension, path), the highest
+  `-Priority`, then the one with the most conditions, then the latest registered (the user's `describers` folder
+  loads last, after the plugins). With none, the app's own describer of its kind applies. `Get-PcDescriber -Path
+  <file>` says which one a file gets and why.
+- A reload of the plugins replaces all describers; one of the same name replaces the earlier one.
+  `Unregister-PcDescriber` drops one (a shipped plugin's, so the app's own applies again).
+- The explain cache keys on the describer's name and version (`-Version`; by default the plugin's version and a
+  hash of the definition), so a changed describer explains again.
+
+The sample `docs/plugin-sample/Describers` has both kinds.
+
 ### Hotlist entries: `Add-PcHotlistItem`
 
 ```powershell
@@ -727,6 +786,7 @@ Drives       : {}
 Columns      : {}
 HotlistItems : {}
 Providers    : {}
+Describers   : {}
 ```
 
 - It checks the folder as the app would load it, from anywhere: in the app's terminal or in a pwsh outside it that
@@ -739,8 +799,8 @@ Providers    : {}
   app's default key mappings, so `-Before`/`-After` can name a default entry (your own keys.ps1 is not loaded).
   Every problem the app would report is in `Problems`, with its file and line, and each is also written as a
   warning.
-- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives`, `Columns`, `HotlistItems` and `Providers` (the providers its `Modules` bring, API 1.2) list what it adds or replaces (removals are
-  not listed). Its drives exist only in that runspace, its columns are only listed, and an event its top level sends
+- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives`, `Columns`, `HotlistItems`, `Providers` (the providers its `Modules` bring, API 1.2) and `Describers` (registered and `describers\*.md`, API 1.4) list what it adds or replaces (removals are
+  not listed). Its drives exist only in that runspace, its columns and describers are only listed, and an event its top level sends
   to the app (a `New-PcSession`, `Show-PcList` or `Show-PcDialog`; an overwrite question, which is then answered
   Skip) is a problem instead. Anything else the top level does happens for real: files it writes, an
   `Invoke-PcAdmin`, threads or timers it starts. Keep the top level to definitions and registrations.

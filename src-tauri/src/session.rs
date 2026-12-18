@@ -32,6 +32,8 @@ pub struct SessionOptions {
     pub plugins_path: Option<String>,
     pub shipped_plugins_path: Option<String>,
     pub disabled_plugins: Vec<String>,
+    /// The user's Markdown describers (explain viewer); None = none.
+    pub describers_path: Option<String>,
     /// Typed once the bridge said hello (New-PcSession).
     pub start_command: Option<String>,
     /// A conpty.dll with OpenConsole.exe next to it (node-pty's useConptyDll); None = kernel32's ConPTY.
@@ -120,6 +122,7 @@ impl PwshSession {
             ("PWSHCMD_VERSION".into(), opts.app_version.unwrap_or_default()),
             ("PWSHCMD_PLUGINS".into(), opts.plugins_path.unwrap_or_default()),
             ("PWSHCMD_SHIPPED_PLUGINS".into(), opts.shipped_plugins_path.unwrap_or_default()),
+            ("PWSHCMD_DESCRIBERS".into(), opts.describers_path.unwrap_or_default()),
             // Plugin names are letters, digits, '.', '_' and '-', so '|' never occurs in one.
             ("PWSHCMD_DISABLED_PLUGINS".into(), opts.disabled_plugins.join("|")),
             ("TERM_PROGRAM".into(), "pwshCommander".into()),

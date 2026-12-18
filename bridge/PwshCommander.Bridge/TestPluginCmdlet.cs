@@ -18,7 +18,8 @@ public sealed record PluginTestResult(
     string[] Drives,
     string[] Columns,
     string[] HotlistItems,
-    string[] Providers);
+    string[] Providers,
+    string[] Describers);
 
 /// <summary>
 /// Test-PcPlugin [-Path] &lt;folder&gt;: checks a plugin as the app would load it, in a runspace of its own (like a
@@ -38,6 +39,7 @@ public sealed class TestPluginCmdlet : PSCmdlet
     private const string LoadScript = """
         param($info, $bridge)
         $global:__pcTestColumns = [System.Collections.Generic.List[string]]::new()
+        $global:__pcTestDescribers = [System.Collections.Generic.List[string]]::new()
         . (Join-Path $bridge 'dsl.ps1')
         . (Join-Path $bridge 'plugins.ps1')
         __pcResetKeys
@@ -67,6 +69,7 @@ public sealed class TestPluginCmdlet : PSCmdlet
             Hotlist  = @(__pcAdded hotlist title)
             Drives   = @(Get-PSDrive -PSProvider PcScript -ErrorAction Ignore | ForEach-Object Name)
             Columns  = @($__pcTestColumns)
+            Describers = @($__pcTestDescribers)
             Providers = @(Get-PSProvider | Where-Object { $m = $_.ImplementingType.Assembly.Location; $info.Modules | Where-Object { $_ -eq $m } } | ForEach-Object Name)
         }
         """;
@@ -116,6 +119,7 @@ public sealed class TestPluginCmdlet : PSCmdlet
                     Columns = Strings(r, "Columns"),
                     HotlistItems = Strings(r, "Hotlist"),
                     Providers = Strings(r, "Providers"),
+                    Describers = Strings(r, "Describers"),
                 };
             }
             finally
@@ -133,7 +137,7 @@ public sealed class TestPluginCmdlet : PSCmdlet
     }
 
     private static PluginTestResult Result(PluginInfo info, string[] problems) =>
-        new(info.Name, info.Version, info.Dir, info.Status == "ok" ? "ok" : "skipped", problems, [], [], [], [], [], [], [], []);
+        new(info.Name, info.Version, info.Dir, info.Status == "ok" ? "ok" : "skipped", problems, [], [], [], [], [], [], [], [], []);
 
     private static string[] Strings(PSObject? o, string name) =>
         o?.Properties[name]?.Value is { } v
