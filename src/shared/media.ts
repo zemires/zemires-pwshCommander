@@ -2,7 +2,8 @@
 
 export const MEDIA_SCHEME = 'pcmedia'
 
-export type MediaKind = 'image' | 'video' | 'audio'
+/** `font`: a font file, previewed with its sample text (#169). */
+export type MediaKind = 'image' | 'video' | 'audio' | 'font'
 
 interface MediaType {
   kind: MediaKind
@@ -46,6 +47,10 @@ const TYPES: Record<string, MediaType> = {
   m4a: { kind: 'audio', mime: 'audio/mp4' },
   aac: { kind: 'audio', mime: 'audio/aac' },
   weba: { kind: 'audio', mime: 'audio/webm' },
+  ttf: { kind: 'font', mime: 'font/ttf' },
+  otf: { kind: 'font', mime: 'font/otf' },
+  woff: { kind: 'font', mime: 'font/woff' },
+  woff2: { kind: 'font', mime: 'font/woff2' },
 }
 
 const ext = (name: string): string => {

@@ -291,6 +291,7 @@ describe('media viewer', () => {
     expect(mediaType('a.webp')?.decode).toBeUndefined()
     expect(mediaType('clip.MOV')).toMatchObject({ kind: 'video' })
     expect(mediaType('song.wav')).toMatchObject({ kind: 'audio', mime: 'audio/wav' })
+    expect(mediaType('C:\\Fonts\\Inter.WOFF2')).toMatchObject({ kind: 'font', mime: 'font/woff2' })
     expect(mediaType('notes.txt')).toBeNull()
     expect(mediaType('.png')).toBeNull() // a dot file, not an extension
     expect(mimeFor('.JPG')).toBe('image/jpeg')

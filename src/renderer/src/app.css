@@ -723,29 +723,29 @@ html, body, #root {
 .agent-entry.is-user { display: flex; gap: 0.6ch; color: var(--text-strong); }
 .agent-entry.is-tool, .agent-entry.is-note, .agent-entry.is-pending { color: var(--agent-dim); }
 .agent-entry.is-error { color: var(--agent-red); }
-.agent-entry.is-assistant { white-space: normal; }
-.agent-entry.is-assistant > :last-child { margin-bottom: 0; }
-.agent-entry.is-assistant p { margin: 0 0 0.5em; white-space: pre-wrap; }
-.agent-entry.is-assistant :is(h1, h2, h3, h4, h5, h6) { margin: 0.6em 0 0.3em; font-size: 1em; color: var(--text-strong); font-weight: 600; }
-.agent-entry.is-assistant h1 { font-size: 1.25em; }
-.agent-entry.is-assistant h2 { font-size: 1.12em; }
-.agent-entry.is-assistant h1:first-child, .agent-entry.is-assistant h2:first-child, .agent-entry.is-assistant h3:first-child { margin-top: 0; }
-.agent-entry.is-assistant h5, .agent-entry.is-assistant h6 { color: var(--agent-dim); }
-.agent-entry.is-assistant ul, .agent-entry.is-assistant ol { margin: 0 0 0.5em; padding-left: 2.5ch; }
-.agent-entry.is-assistant li > :is(ul, ol) { margin-bottom: 0; }
-.agent-entry.is-assistant li > p { margin: 0 0 0.25em; }
-.agent-entry.is-assistant li.task-list-item { list-style: none; }
-.agent-entry.is-assistant li.task-list-item > input { margin: 0 0.6ch 0 -2.2ch; vertical-align: -1px; accent-color: var(--accent); }
-.agent-entry.is-assistant code { color: var(--agent-yellow); }
-.agent-pane code.hljs-inline { color: var(--syn-fg, var(--agent-fg)); background: var(--syn-bg, transparent); }
-.agent-entry.is-assistant strong { color: var(--text-strong); font-weight: 600; }
-.agent-entry.is-assistant em { font-style: italic; }
-.agent-entry.is-assistant del { color: var(--agent-dim); }
-.agent-entry.is-assistant blockquote { margin: 0 0 0.5em; padding: 0 0 0 1ch; border-left: 2px solid var(--border-strong); color: var(--agent-dim); }
-.agent-entry.is-assistant hr { margin: 0.6em 0; border: 0; border-top: 1px solid var(--border-strong); }
-.agent-entry.is-assistant .agent-img { color: var(--agent-dim); }
-.agent-entry.is-assistant section.footnotes { margin-top: 0.6em; color: var(--agent-dim); }
-.agent-entry.is-assistant sup a { text-decoration: none; }
+:is(.agent-entry.is-assistant, .viewer-md) { white-space: normal; }
+:is(.agent-entry.is-assistant, .viewer-md) > :last-child { margin-bottom: 0; }
+:is(.agent-entry.is-assistant, .viewer-md) p { margin: 0 0 0.5em; white-space: pre-wrap; }
+:is(.agent-entry.is-assistant, .viewer-md) :is(h1, h2, h3, h4, h5, h6) { margin: 0.6em 0 0.3em; font-size: 1em; color: var(--text-strong); font-weight: 600; }
+:is(.agent-entry.is-assistant, .viewer-md) h1 { font-size: 1.25em; }
+:is(.agent-entry.is-assistant, .viewer-md) h2 { font-size: 1.12em; }
+:is(.agent-entry.is-assistant, .viewer-md) h1:first-child, :is(.agent-entry.is-assistant, .viewer-md) h2:first-child, :is(.agent-entry.is-assistant, .viewer-md) h3:first-child { margin-top: 0; }
+:is(.agent-entry.is-assistant, .viewer-md) h5, :is(.agent-entry.is-assistant, .viewer-md) h6 { color: var(--agent-dim); }
+:is(.agent-entry.is-assistant, .viewer-md) ul, :is(.agent-entry.is-assistant, .viewer-md) ol { margin: 0 0 0.5em; padding-left: 2.5ch; }
+:is(.agent-entry.is-assistant, .viewer-md) li > :is(ul, ol) { margin-bottom: 0; }
+:is(.agent-entry.is-assistant, .viewer-md) li > p { margin: 0 0 0.25em; }
+:is(.agent-entry.is-assistant, .viewer-md) li.task-list-item { list-style: none; }
+:is(.agent-entry.is-assistant, .viewer-md) li.task-list-item > input { margin: 0 0.6ch 0 -2.2ch; vertical-align: -1px; accent-color: var(--accent); }
+:is(.agent-entry.is-assistant, .viewer-md) code { color: var(--agent-yellow); }
+:is(.agent-pane, .viewer-md) code.hljs-inline { color: var(--syn-fg, var(--agent-fg)); background: var(--syn-bg, transparent); }
+:is(.agent-entry.is-assistant, .viewer-md) strong { color: var(--text-strong); font-weight: 600; }
+:is(.agent-entry.is-assistant, .viewer-md) em { font-style: italic; }
+:is(.agent-entry.is-assistant, .viewer-md) del { color: var(--agent-dim); }
+:is(.agent-entry.is-assistant, .viewer-md) blockquote { margin: 0 0 0.5em; padding: 0 0 0 1ch; border-left: 2px solid var(--border-strong); color: var(--agent-dim); }
+:is(.agent-entry.is-assistant, .viewer-md) hr { margin: 0.6em 0; border: 0; border-top: 1px solid var(--border-strong); }
+:is(.agent-entry.is-assistant, .viewer-md) .agent-img { color: var(--agent-dim); }
+:is(.agent-entry.is-assistant, .viewer-md) section.footnotes { margin-top: 0.6em; color: var(--agent-dim); }
+:is(.agent-entry.is-assistant, .viewer-md) sup a { text-decoration: none; }
 /* overflow-x alone would make overflow-y auto too: a wide table scrolls sideways, never up and down. */
 .agent-table-wrap { margin: 0.4em 0 0.7em; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding-bottom: 1px; }
 .agent-table { border-collapse: collapse; }
@@ -1526,7 +1526,11 @@ select.input[multiple] { appearance: auto; }
 .viewer-media > img, .viewer-media > video { margin: auto; }
 .viewer-media.is-image > img { cursor: zoom-in; image-rendering: auto; }
 .viewer-media.is-image.is-fit > img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-out; }
-.viewer-media.is-video > video { max-width: 100%; max-height: 100%; background: #000; }
+.viewer-media.is-video > video { background: #000; flex: none; }
+.viewer-media.is-video.is-fit > video { max-width: 100%; max-height: 100%; flex: initial; }
+/* Zoomed past the view, a picture starts at the top left (margin: auto would cut its left and top off). */
+.viewer-media:not(.is-fit) > :is(img, video) { margin: 0; }
+.viewer-media.is-image:not(.is-fit) > img { cursor: zoom-out; }
 .viewer-media.is-audio { align-items: center; justify-content: center; }
 .viewer-media.is-audio > audio { width: min(560px, 90%); }
 /* Transparent images on a checkerboard, like most viewers. */
@@ -1583,6 +1587,92 @@ select.input[multiple] { appearance: auto; }
 }
 .viewer-text:focus { border-color: var(--accent); }
 .viewer-bar > .viewer-detach, .viewer-bar > .viewer-reload { flex: none; }
+/* Zoom (#169): a slider and its value (a click: 100%, or fit for pictures). */
+.viewer-zoom { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
+.viewer-zoom-slider { width: 96px; height: 14px; accent-color: var(--accent); }
+.viewer-zoom-value {
+  min-width: 5ch;
+  height: 24px;
+  padding: 0 var(--sp-1);
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  color: var(--text-muted);
+  font: var(--text-fs-caption);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.viewer-zoom-value:hover { color: var(--text-strong); border-color: var(--border-hairline); }
+/* View group (#169): rendered / text / hex / the media; the current one lit, as the panels' view switch. */
+.viewer-views { display: flex; flex: none; padding: 1px; border: 1px solid var(--border-hairline); border-radius: 5px; }
+.viewer-view {
+  height: 24px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--text-muted);
+  font: var(--text-fs-caption);
+  cursor: pointer;
+}
+.viewer-view:hover { color: var(--text-strong); background: var(--surface-raised); }
+.viewer-view.is-on { color: var(--accent); background: rgba(0, 182, 241, 0.14); }
+
+/* Rendered text files (#169): Markdown, CSV/TSV. Framed like the text view; R shows the source. */
+.viewer-doc {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--surface-page);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  color: var(--text-body);
+  outline: none;
+  user-select: text;
+}
+.viewer-doc:focus { border-color: var(--accent); }
+/* Markdown: the agent pane's rules (selectors shared above) as a readable page. */
+.viewer-md {
+  --agent-fg: var(--text-body);
+  --agent-dim: var(--text-muted);
+  --agent-yellow: var(--ansi-11, var(--text-strong));
+  padding: var(--sp-4) var(--sp-5);
+  font: var(--text-fs-body);
+  line-height: 1.6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.viewer-md > * { max-width: 80ch; }
+.viewer-md > .agent-table-wrap, .viewer-md > .agent-code { max-width: none; }
+.viewer-md h1 { font-size: 1.6em !important; }
+.viewer-md h2 { font-size: 1.3em !important; padding-bottom: 0.2em; border-bottom: 1px solid var(--border-hairline); }
+.viewer-md h3 { font-size: 1.12em; }
+.viewer-md :is(h1, h2, h3, h4) { margin-top: 1.1em !important; }
+.viewer-md p, .viewer-md li { white-space: normal !important; }
+.viewer-md code { font: var(--text-code-inline); }
+.viewer-md .agent-code { font: var(--text-code-block); }
+.viewer-md .agent-table :is(th, td) { border-color: var(--border-strong); }
+/* CSV/TSV: a grid of fixed 22px rows, only those in view drawn; the header and row numbers stay put. */
+.viewer-table { font: var(--text-code-block); line-height: var(--csv-row, 22px); }
+.csv-grid { position: relative; }
+.csv-row { display: grid; grid-template-columns: var(--csv-cols); height: var(--csv-row, 22px); }
+.csv-row > span { padding: 0 1ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-right: 1px solid var(--border-hairline); }
+.csv-row.is-head { position: sticky; top: 0; z-index: 1; background: var(--surface-card); color: var(--text-strong); font-weight: 600; border-bottom: 1px solid var(--border-strong); }
+.csv-body { position: relative; }
+.csv-body > .csv-row { position: absolute; left: 0; right: 0; }
+.csv-body > .csv-row:nth-child(even) { background: rgba(255, 255, 255, 0.025); }
+.csv-num { position: sticky; left: 0; background: var(--surface-card); color: var(--text-faint); text-align: right; }
+/* Fonts: names, the character set and the sample at several sizes. */
+.viewer-media.is-font { display: block; padding: var(--sp-4) var(--sp-5); color: var(--text-strong); }
+.viewer-font-name { margin: 0 0 var(--sp-3); font: var(--text-fs-h3); }
+.viewer-font-name > span { color: var(--text-muted); font: var(--text-fs-small); }
+.viewer-font-sample { width: min(640px, 100%); margin: 0 0 var(--sp-4); }
+.viewer-font-chars { margin: 0 0 var(--sp-4); font-size: 22px; line-height: 1.4; }
+.viewer-font-chars > p, .viewer-font-size > p { margin: 0; overflow-wrap: anywhere; }
+.viewer-font-size { display: grid; grid-template-columns: 4ch 1fr; align-items: baseline; gap: var(--sp-3); padding: var(--sp-1) 0; border-top: 1px solid var(--border-hairline); }
+.viewer-font-size > span { color: var(--text-faint); font: var(--text-fs-caption); text-align: right; }
+.viewer-window .viewer-doc { border: 0; border-top: 1px solid var(--border-hairline); border-radius: 0; }
+.viewer-window .viewer-doc:focus { border-color: var(--border-hairline); }
 
 /* Hex view (#164, HexView.tsx): fixed 20px rows (ROW_PX in lib/hex.ts), only the visible ones in the DOM. */
 .viewer-hex-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -1596,7 +1686,7 @@ select.input[multiple] { appearance: auto; }
   font-family: var(--font-mono);
   font-weight: 300;
   font-size: 0.8125rem;
-  line-height: 20px;
+  line-height: var(--hex-row, 20px);
   color: var(--text-body);
   cursor: default;
   user-select: none;
@@ -1605,7 +1695,7 @@ select.input[multiple] { appearance: auto; }
 /* As wide as a row, so a narrow viewer scrolls sideways instead of cutting the characters off. */
 .hex-spacer { position: relative; width: max-content; min-width: 100%; }
 .hex-lines { position: sticky; top: 0; padding: 0 var(--sp-3); }
-.hex-row { height: 20px; display: flex; gap: 2ch; white-space: pre; }
+.hex-row { height: var(--hex-row, 20px); display: flex; gap: 2ch; white-space: pre; }
 .hex-offset { color: var(--text-muted); }
 .hex-bytes { display: flex; }
 .hex-bytes > span { width: 3ch; text-align: left; }
@@ -1695,7 +1785,7 @@ select.input[multiple] { appearance: auto; }
 }
 /* vs-dark and vs: Visual Studio Code's dark and light colours, with their own background (--syn-bg/--syn-fg)
    whatever the app theme. */
-:root[data-syntax='vs-dark'] :is(.viewer-text.hljs, .agent-pane) {
+:root[data-syntax='vs-dark'] :is(.viewer-text.hljs, .agent-pane, .viewer-md) {
   --syn-keyword: #569cd6;
   --syn-string: #ce9178;
   --syn-number: #b5cea8;
@@ -1711,7 +1801,7 @@ select.input[multiple] { appearance: auto; }
   --syn-bg: #1e1e1e;
   --syn-fg: #d4d4d4;
 }
-:root[data-syntax='vs'] :is(.viewer-text.hljs, .agent-pane) {
+:root[data-syntax='vs'] :is(.viewer-text.hljs, .agent-pane, .viewer-md) {
   --syn-keyword: #0000ff;
   --syn-string: #a31515;
   --syn-number: #098658;
@@ -1727,7 +1817,7 @@ select.input[multiple] { appearance: auto; }
   --syn-bg: #ffffff;
   --syn-fg: #000000;
 }
-:root:is([data-syntax='vs-dark'], [data-syntax='vs']) .agent-pane code.hljs-inline { padding: 0 0.4ch; border-radius: 3px; }
+:root:is([data-syntax='vs-dark'], [data-syntax='vs']) :is(.agent-pane, .viewer-md) code.hljs-inline { padding: 0 0.4ch; border-radius: 3px; }
 .viewer-text.hljs { background: var(--syn-bg, var(--surface-page)); color: var(--syn-fg, var(--text-body)); }
 .hljs-keyword, .hljs-built_in.hljs-keyword, .hljs-doctag { color: var(--syn-keyword); }
 .hljs-literal { color: var(--syn-parameter); }

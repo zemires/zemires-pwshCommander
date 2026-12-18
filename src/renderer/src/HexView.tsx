@@ -47,15 +47,19 @@ const KEY_MOVES: Record<string, [HexMove, HexMove?]> = {
 export function HexView({
   fetch,
   size: initialSize,
+  zoom = 1,
   flash,
 }: {
   /** The bridge's readRange for the viewed file. */
   fetch: FetchRange
   /** The file's size as known when it opened; the first read gives the current one. */
   size: number
+  /** The viewer's zoom: rows and text grow with it. */
+  zoom?: number
   /** A short message in the status line (copied, not found…). */
   flash?: (text: string) => void
 }): React.JSX.Element {
+  const rowPx = Math.max(6, Math.round(ROW_PX * zoom))
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const cache = useMemo(() => new BlockCache(fetch, redraw, initialSize), [fetch, initialSize])
   useEffect(() => () => cache.dispose(), [cache])
@@ -82,8 +86,8 @@ export function HexView({
     return () => ro.disconnect()
   }, [])
 
-  const viewRows = Math.max(1, Math.floor(viewPx / ROW_PX))
-  const { first, shift } = firstRowAt(scrollTop, rows, viewPx)
+  const viewRows = Math.max(1, Math.floor(viewPx / rowPx))
+  const { first, shift } = firstRowAt(scrollTop, rows, viewPx, rowPx)
   const shown = Math.min(rows - first, viewRows + 2)
 
   // The blocks in view (and the cursor's) are read; a block more ahead and behind, so scrolling finds them there.
@@ -98,8 +102,8 @@ export function HexView({
     const row = Math.floor(at / ROW)
     const el = box.current
     if (!el) return
-    if (row < first) el.scrollTop = scrollTopFor(row, rows, viewPx)
-    else if (row >= first + viewRows) el.scrollTop = scrollTopFor(row - viewRows + 1, rows, viewPx)
+    if (row < first) el.scrollTop = scrollTopFor(row, rows, viewPx, rowPx)
+    else if (row >= first + viewRows) el.scrollTop = scrollTopFor(row - viewRows + 1, rows, viewPx, rowPx)
   }
 
   const moveTo = (at: number, extend: boolean): void => {
@@ -218,13 +222,14 @@ export function HexView({
         ref={box}
         tabIndex={0}
         className="viewer-hex"
+        style={{ '--hex-row': `${rowPx}px`, fontSize: `calc(0.8125rem * ${zoom})` } as React.CSSProperties}
         role="grid"
         aria-label="File bytes"
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={onKeyDown}
         onMouseDown={clickAt}
       >
-        <div className="hex-spacer" style={{ height: scrollHeight(rows) }}>
+        <div className="hex-spacer" style={{ height: scrollHeight(rows, rowPx) }}>
           <div className="hex-lines" style={{ height: viewPx, transform: `translateY(${-shift}px)` }}>
             {size === 0 ? <div className="hex-row hex-empty">The file is empty.</div> : lines}
           </div>
