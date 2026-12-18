@@ -6,6 +6,10 @@ import { ThumbLoader } from './lib/thumbs'
 import { ansiVars, psSyntaxCss } from './lib/ansi'
 import { baseName } from './lib/drop'
 import { THEME } from './lib/theme'
+import type { ViewerRequest } from '@shared/viewer'
+
+/** A viewer window's reads of its own file (the app refuses other paths): the hex view's bytes (#164). */
+const windowRequest: ViewerRequest = (op, args) => window.pc.viewerRequest(op, args)
 
 /**
  * An F3 viewer moved into a window of its own (index.html#viewer, opened by main): the path as its header,
@@ -58,14 +62,25 @@ export function ViewerWindow(): React.JSX.Element {
               gallery={content.gallery}
               content={content.content}
               loader={thumbs}
-              request={(op, args) => window.pc.viewerRequest(op, args)}
+              request={windowRequest}
               close={close}
             />
           ) : (
           <Viewer
-            d={{ kind: 'viewer', title: content.title, head: content.head, error: reloadError, media: content.media ?? undefined, find: content.find }}
+            d={{
+              kind: 'viewer',
+              title: content.title,
+              head: content.head,
+              error: reloadError,
+              media: content.media ?? undefined,
+              find: content.find,
+              provider: content.provider,
+              content: content.content,
+              mode: content.mode,
+            }}
             close={close}
             reload={content.provider ? reload : undefined}
+            request={windowRequest}
           />
           )}
         </>

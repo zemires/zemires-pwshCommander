@@ -26,6 +26,12 @@ const SYNTAX_THEMES: [&str; 3] = ["powershell", "vs-dark", "vs"];
 const TEXT_MAX: usize = 16 * 1024 * 1024;
 /// What a viewer reads of a file at most (VIEWER_READ_MAX in src/shared/media.ts).
 const READ_MAX: u64 = 4 * 1024 * 1024;
+/// What one hex-mode read returns at most (RangeRead.MaxLength in the bridge, RANGE_MAX in src/renderer/src/lib/hex.ts).
+const RANGE_MAX: u64 = 256 * 1024;
+/// Offsets beyond this are not exact in the page's numbers.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+/// How a viewer window shows a file that is not media (#164): its text or its bytes.
+const VIEW_MODES: [&str; 2] = ["text", "hex"];
 
 /// What each viewer window shows, by its label.
 #[derive(Default)]
@@ -146,6 +152,9 @@ pub fn parse_content(v: &Value) -> Result<Value, String> {
         "syntax": syntax,
         "psColors": ps_colors,
     });
+    if let Some(mode) = o.get("mode").and_then(Value::as_str).filter(|m| VIEW_MODES.contains(m)) {
+        out["mode"] = Value::String(mode.to_string());
+    }
     if o.get("content") == Some(&Value::Bool(true)) {
         out["content"] = Value::Bool(true);
     }
@@ -304,6 +313,15 @@ fn request_args(op: &str, args: &Value, allowed: &dyn Fn(&str) -> bool) -> Resul
             Ok(json!({ "path": path, "max": number(args.get("max"), "max")?.clamp(0.0, READ_MAX as f64) as u64 }))
         }
         "media" => Ok(json!({ "path": path, "decode": args.get("decode").and_then(Value::as_bool).unwrap_or(false) })),
+        // The hex mode (#164): bytes at an offset, at most RANGE_MAX per request.
+        "readRange" => {
+            let offset = number(args.get("offset"), "offset")?;
+            if offset < 0.0 || offset > MAX_SAFE_INTEGER || offset.fract() != 0.0 {
+                return Err("offset must be a whole number of bytes".into());
+            }
+            let length = number(args.get("length"), "length")?.clamp(0.0, RANGE_MAX as f64) as u64;
+            Ok(json!({ "path": path, "offset": offset as u64, "length": length }))
+        }
         _ => Err(format!("Bridge op not allowed in a viewer: {op}")),
     }
 }
@@ -392,6 +410,27 @@ mod tests {
         assert!(request_args("read", &json!({ "path": "C:\\other.txt", "max": 0 }), &own).is_err());
         assert!(request_args("run", &json!({ "path": "C:\\a.txt" }), &own).is_err());
         assert!(request_args("thumbs", &json!({ "items": [{ "path": "C:\\b.txt", "kind": "file" }], "size": 128 }), &own).is_err());
+    }
+
+    #[test]
+    fn a_hex_view_reads_ranges_of_its_own_file() {
+        let own = |p: &str| p == "C:\\a.bin";
+        assert_eq!(
+            request_args("readRange", &json!({ "path": "C:\\a.bin", "offset": 65536, "length": 1e9, "x": 1 }), &own).unwrap(),
+            json!({ "path": "C:\\a.bin", "offset": 65536, "length": 262144 })
+        );
+        for bad in [json!(-1), json!(1.5), json!("0"), json!(1e300)] {
+            assert!(request_args("readRange", &json!({ "path": "C:\\a.bin", "offset": bad, "length": 1 }), &own).is_err(), "{bad}");
+        }
+        assert!(request_args("readRange", &json!({ "path": "C:\\b.bin", "offset": 0, "length": 1 }), &own).is_err());
+    }
+
+    #[test]
+    fn keeps_a_known_view_mode_only() {
+        let c = |mode: Value| parse_content(&json!({ "title": "a.bin", "head": head(), "mode": mode })).unwrap();
+        assert_eq!(c(json!("hex"))["mode"], "hex");
+        assert!(c(json!("raw")).get("mode").is_none());
+        assert!(c(json!(1)).get("mode").is_none());
     }
 
     fn gallery() -> Value {

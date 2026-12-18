@@ -1357,6 +1357,31 @@ describe('PwshSession + bridge', () => {
     expect(h.binary).toBe(false)
   })
 
+  it('reads bytes at an offset for the hex view, on disk and in a zip (#164)', async () => {
+    const bytes = Buffer.from(Array.from({ length: 200_000 }, (_, i) => (i * 7) & 0xff))
+    const bin = join(dir, 'hex.bin')
+    writeFileSync(bin, bytes)
+    const at = (r: { data: string }): Buffer => Buffer.from(r.data, 'base64')
+    const r = await s.request('readRange', { path: bin, offset: 70_000, length: 16 })
+    expect(r).toMatchObject({ path: bin, size: 200_000, offset: 70_000 })
+    expect(at(r)).toEqual(bytes.subarray(70_000, 70_016))
+    // At the end: what is there; past it: nothing.
+    expect(at(await s.request('readRange', { path: bin, offset: 199_990, length: 100 }))).toEqual(bytes.subarray(199_990))
+    expect((await s.request('readRange', { path: bin, offset: 300_000, length: 10 })).data).toBe('')
+    await expect(s.request('readRange', { path: bin, offset: 0, length: 262_145 })).rejects.toThrow(/length/)
+    await expect(s.request('readRange', { path: bin, offset: -1, length: 1 })).rejects.toThrow(/offset/)
+    await expect(s.request('readRange', { path: join(dir, 'nope.bin'), offset: 0, length: 1 })).rejects.toThrow(/Not a file/)
+    // A deflated zip entry: forward (the open entry continues), then back (opened again), then to its end.
+    const zip = join(dir, 'hex.zip')
+    expect((await s.request('run', { kind: 'typed', script: `Compress-Archive -LiteralPath ${q(bin)} -DestinationPath ${q(zip)}` }))?.success).toBe(true)
+    const entry = join(zip, 'hex.bin')
+    for (const offset of [0, 150_000, 65_536, 199_999]) {
+      const e = await s.request('readRange', { path: entry, offset, length: 64 })
+      expect(e).toMatchObject({ path: entry, size: 200_000, offset })
+      expect(at(e)).toEqual(bytes.subarray(offset, offset + 64))
+    }
+  }, 30000)
+
   // Terminal tabs: each tab is its own PwshSession with its own pipe; neither sees the other's commands.
   it('runs a second session side by side, independently', async () => {
     const sub = join(dir, 'sub')
@@ -4118,6 +4143,16 @@ describe('azure', () => {
     const r = (await s.request('read', { path: `${acct}\\rd\\f.txt`, max: 1000 })) as { text: string; truncated: boolean; size: number }
     expect(r).toMatchObject({ text: 'hello azure\nline 2', truncated: false, size: 18 })
     expect(await evaluate(`(Get-Content -LiteralPath ${q(`${acct}\\rd\\f.txt`)}) -join '|'`)).toBe('hello azure|line 2')
+  }, 30000)
+
+  it('reads bytes of a blob at an offset for the hex view (#164)', async () => {
+    const text = Array.from({ length: 20_000 }, (_, i) => String(i % 10).repeat(10)).join('')
+    fake.state.put('acct', 'rd', 'big.txt', text)
+    for (const offset of [150_000, 10]) {
+      const r = await s.request('readRange', { path: `${acct}\\rd\\big.txt`, offset, length: 20 })
+      expect(r).toMatchObject({ size: 200_000, offset })
+      expect(Buffer.from(r.data, 'base64').toString()).toBe(text.slice(offset, offset + 20))
+    }
   }, 30000)
 
   it('folder size', async () => {

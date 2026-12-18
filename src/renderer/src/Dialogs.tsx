@@ -5,6 +5,7 @@ import { useStore } from './useStore'
 import { formatBytes } from './lib/entries'
 import { filterRows } from './lib/hotlist'
 import { Viewer } from './Viewer'
+import { viewerRequest } from './store/viewer'
 import { GalleryViewer } from './GalleryViewer'
 import { panelThumbs } from './GalleryPanel'
 import { Settings } from './Settings'
@@ -39,8 +40,9 @@ export function DialogHost(): React.JSX.Element | null {
             d={d}
             close={close}
             step={(delta) => store.viewStep(delta)}
-            detach={(find) => store.detachViewer(find)}
+            detach={(find, mode) => store.detachViewer(find, mode)}
             reload={d.provider ? (find) => store.reloadViewer(find) : undefined}
+            request={viewerRequest}
           />
         )}
         {d.kind === 'gallery' && (
@@ -49,7 +51,7 @@ export function DialogHost(): React.JSX.Element | null {
             gallery={d.gallery}
             content={d.content}
             loader={panelThumbs}
-            request={(op, args) => window.pc.request(op, args)}
+            request={viewerRequest}
             close={close}
             detach={(size) => store.detachGallery(size)}
           />

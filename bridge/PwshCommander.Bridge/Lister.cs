@@ -538,6 +538,32 @@ internal sealed class Lister : IDisposable
     }
 
     /// <summary>
+    /// Bytes at an offset of a file, for the viewer's hex mode (#164): on disk, in a zip, or in a content store
+    /// (seeking when its stream can, else reading forward). Items of other providers have no bytes.
+    /// </summary>
+    public object ReadRange(string path, long offset, int length)
+    {
+        RangeRead.Check(offset, length);
+        if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0) return RangeRead.FromZip(zip, inner, offset, length);
+        var (full, store, storePath) = Path.IsPathFullyQualified(path) ? (path, null, null) : ResolveTarget(path);
+        if (store is not null)
+        {
+            using var cts = new CancellationTokenSource(StoreTimeout);
+            var stat = store.Stat(storePath!, cts.Token);
+            if (stat is null || stat.IsFolder) throw new InvalidOperationException("Not a file: " + path);
+            var sbuf = new byte[(int)Math.Clamp(stat.Length - offset, 0, length)];
+            if (sbuf.Length == 0) return RangeRead.Reply(path, stat.Length, offset, sbuf, 0);
+            using var stream = store.OpenRead(storePath!, cts.Token);
+            return RangeRead.Reply(path, stat.Length, offset, sbuf, RangeRead.FromStream(stream, offset, sbuf, cts.Token));
+        }
+        if (full is null || !File.Exists(full)) throw new InvalidOperationException("Not a file: " + path);
+        using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
+        var len = fs.Length;
+        var buf = new byte[(int)Math.Clamp(len - offset, 0, length)];
+        return RangeRead.Reply(full, len, offset, buf, buf.Length == 0 ? 0 : RangeRead.FromStream(fs, offset, buf));
+    }
+
+    /// <summary>
     /// The viewer's text of a plugin drive's item (Register-PcDrive -Read, API 1.3), or null when the path is on
     /// another provider. -Read runs in the pool runspace that resolved the path, on its pipeline thread.
     /// </summary>

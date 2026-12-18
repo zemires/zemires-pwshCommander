@@ -1,10 +1,13 @@
 // The F3 viewer: text (highlighted, with find) and media. Shown in a dialog (Dialogs.tsx) or, moved out with
 // its detach button, in a window of its own (ViewerWindow.tsx). It imports no store, so that window can use it.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ViewerRequest, ViewMode } from '@shared/viewer'
 import type { ViewerDialog } from './store/types'
 import { formatBytes } from './lib/entries'
 import { languageFor } from './lib/languages'
 import { FIND_LIMIT, findAll, matchFrom, stepMatch } from './lib/textFind'
+import { bytesText, fromBase64, hasBytes, RANGE_MAX } from './lib/hex'
+import { HexView, rangeFetch } from './HexView'
 
 type Highlighted = import('./lib/highlight').Highlighted
 
@@ -35,12 +38,15 @@ function MediaView({
   title,
   media,
   steps,
+  hex,
   detach,
   reload,
 }: {
   title: string
   media: NonNullable<ViewerDialog['media']>
   steps: boolean
+  /** The file's bytes can be shown (key 3). */
+  hex: boolean
   detach?: () => void
   reload?: () => void
 }): React.JSX.Element {
@@ -63,7 +69,8 @@ function MediaView({
         <p className="viewer-meta">
           {info && `${info} · `}
           {formatBytes(media.size)} B{hint}
-          {steps ? ' · PgUp/PgDn previous/next file' : ''} · Esc to close
+          {steps ? ' · PgUp/PgDn previous/next file' : ''}
+          {hex ? ' · 3 hex' : ''} · Esc to close
         </p>
         {reload && media.url && <ReloadButton onClick={reload} />}
         {detach && media.url && <DetachButton onClick={detach} />}
@@ -204,10 +211,38 @@ function scrollToRange(box: HTMLElement, range: Range): void {
   if (r.left < b.left + margin || r.right > b.right - margin) box.scrollLeft += r.left - b.left - b.width / 3
 }
 
+// A number per read of a file (its FileHead or media object), so a reload starts the hex view afresh.
+const loadIds = new WeakMap<object, number>()
+let nextLoadId = 1
+function loadId(load: object | null | undefined): number {
+  if (!load) return 0
+  let id = loadIds.get(load)
+  if (id === undefined) loadIds.set(load, (id = nextLoadId++))
+  return id
+}
+
+/** The first bytes of a binary file as text (key 1 on a binary file): read through the bridge, as Windows-1252. */
+function useBinaryText(request: ViewerRequest | undefined, path: string, wanted: boolean, version: number): string | null {
+  const [got, setGot] = useState<{ version: number; text: string } | null>(null)
+  useEffect(() => {
+    if (!wanted || !request) return
+    let live = true
+    request('readRange', { path, offset: 0, length: RANGE_MAX }).then(
+      (r) => live && setGot({ version, text: bytesText(fromBase64(r.data)) }),
+      (err: Error) => live && setGot({ version, text: `Cannot read the file: ${err.message}` }),
+    )
+    return () => {
+      live = false
+    }
+  }, [request, path, wanted, version])
+  return got && got.version === version ? got.text : null
+}
+
 /**
- * The viewer's content. `step` moves to the previous/next file (PgUp/PgDn; none in a window of its own),
- * `detach` shows the button that opens the view in a window of its own, `reload` the one (F5) that reads the
- * file again (it gets the find box's text, which stays).
+ * The viewer's content. `step` moves to the previous/next file (PgUp/PgDn, Ctrl+PgUp/PgDn in the hex view; none in
+ * a window of its own), `detach` shows the button that opens the view in a window of its own, `reload` the one (F5)
+ * that reads the file again (it gets the find box's text, which stays). `request` reads the file's bytes for the
+ * hex view (#164, keys 3 and 1); without it, or for a path with no bytes (a plugin drive's item), there is none.
  */
 export function Viewer({
   d,
@@ -215,29 +250,43 @@ export function Viewer({
   step,
   detach,
   reload,
+  request,
 }: {
   d: ViewerDialog
   close: () => void
   step?: (delta: 1 | -1) => void
-  detach?: (find: string) => void
+  detach?: (find: string, mode: ViewMode) => void
   reload?: (find: string) => void
+  request?: ViewerRequest
 }): React.JSX.Element {
   const ref = useRef<HTMLPreElement>(null)
-  useEffect(() => ref.current?.focus(), [d.head])
+  // The mode the user chose (1, 3); none: hex for a binary file, else its text or media. It stays while stepping.
+  const [chosen, setChosen] = useState<ViewMode | null>(d.mode ?? null)
+  const canHex = request !== undefined && hasBytes(d.provider, d.content) && (d.head !== null || d.media !== undefined)
+  const mode: ViewMode = canHex ? (chosen ?? (d.head?.binary ? 'hex' : 'text')) : 'text'
+  // Each read of the file (another file, or F5) starts the hex view again, with an empty cache.
+  const version = loadId(d.head ?? d.media)
+  const fetch = useMemo(
+    () => request && rangeFetch((offset, length) => request('readRange', { path: d.title, offset, length })),
+    [request, d.title],
+  )
+  const binary = d.head?.binary === true
+  const binaryText = useBinaryText(request, d.title, mode === 'text' && binary, version)
+  useEffect(() => ref.current?.focus(), [d.head, mode])
   // Highlighting loads with its module on first use; the plain text shows until it is ready.
-  const text = d.head && !d.head.binary ? d.head.text : null
+  const text = !d.head ? null : binary ? (mode === 'text' ? binaryText : null) : d.head.text
   const [hl, setHl] = useState<{ text: string; result: Highlighted | null } | null>(null)
   // A plugin drive's item has no extension: its -Read may name the language instead.
   const lang = d.head?.language
   const name = lang && languageFor(`x.${lang}`) ? `x.${lang}` : d.title
   useEffect(() => {
-    if (text === null || !languageFor(name)) return
+    if (text === null || binary || !languageFor(name)) return
     let live = true
     void import('./lib/highlight').then((m) => live && setHl({ text, result: m.highlight(text, name) }))
     return () => {
       live = false
     }
-  }, [text, name])
+  }, [text, name, binary])
   const shown = hl && hl.text === text ? hl.result : null
   const find = useTextFind(ref, text, shown !== null, d.find)
   const findBox = useRef<HTMLInputElement>(null)
@@ -249,7 +298,23 @@ export function Viewer({
     <div
       className="viewer"
       onKeyDown={(e) => {
-        if (text !== null && ((e.ctrlKey && e.key.toLowerCase() === 'f') || e.key === 'F7' || e.key === '/')) {
+        const plain = !e.ctrlKey && !e.altKey && !e.metaKey
+        if (canHex && plain && (e.key === '1' || e.key === '3')) {
+          // As TC's lister: 1 text (or the media), 3 hex.
+          e.preventDefault()
+          setChosen(e.key === '3' ? 'hex' : 'text')
+        } else if (canHex && e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'q') {
+          e.preventDefault()
+          setChosen(mode === 'hex' ? 'text' : 'hex')
+        } else if (mode === 'hex' && d.media && e.key === 'Escape') {
+          // Esc in the bytes of an image or video goes back to it.
+          e.preventDefault()
+          setChosen('text')
+        } else if (step && e.ctrlKey && !e.altKey && (e.key === 'PageDown' || e.key === 'PageUp')) {
+          // Ctrl+PgUp/PgDn: the previous/next file in any mode (plain PgUp/PgDn scroll text and bytes).
+          e.preventDefault()
+          step(e.key === 'PageDown' ? 1 : -1)
+        } else if (text !== null && ((e.ctrlKey && e.key.toLowerCase() === 'f') || e.key === 'F7' || e.key === '/')) {
           e.preventDefault()
           focusFind()
         } else if (e.key === 'F5' && !e.altKey && !e.ctrlKey && !e.shiftKey) {
@@ -260,7 +325,7 @@ export function Viewer({
         } else if (e.key === 'F3' && e.altKey) {
           // Alt+F3: into a window of its own (as Alt+F3 on a panel item); nothing in that window already.
           e.preventDefault()
-          detach?.(find.query)
+          detach?.(find.query, mode)
         } else if (e.key === 'F3' && find.count > 0) {
           // As in TC's lister: F3 / Shift+F3 find the next / previous match once there is a search.
           e.preventDefault()
@@ -269,8 +334,8 @@ export function Viewer({
           e.preventDefault()
           close()
         } else if (step && (e.key === 'PageDown' || e.key === 'PageUp')) {
-          // Like TC's lister: the next/previous file of the panel. In text, PgUp/PgDn scroll.
-          if (!d.media && d.head && !d.head.binary) return
+          // Like TC's lister: the next/previous file of the panel. In text, PgUp/PgDn scroll (the hex view takes them).
+          if (d.head && mode === 'text') return
           e.preventDefault()
           step(e.key === 'PageDown' ? 1 : -1)
         }
@@ -278,26 +343,42 @@ export function Viewer({
     >
       {d.error && <p className="dialog-message is-error">{d.error}</p>}
       {/* A failed reload keeps what was shown, with its bar (the reload button), under the error. */}
-      {d.media && (!d.error || d.media.url) && (
+      {d.media && mode !== 'hex' && (!d.error || d.media.url) && (
         <MediaView
           key={d.title}
           title={d.title}
           media={d.media}
           steps={step !== undefined}
-          detach={detach && (() => detach(''))}
+          hex={canHex}
+          detach={detach && (() => detach('', 'text'))}
           reload={reload && (() => reload(''))}
         />
       )}
       {!d.error && !d.media && !d.head && <p className="dialog-message">Loading…</p>}
-      {d.head && (
+      {mode === 'hex' && (d.head || d.media) && (
         <>
           <div className="viewer-bar">
             <p className="viewer-meta">
-              {formatBytes(d.head.size)} B{d.head.truncated ? ' · showing the first 4 MB' : ''}
+              {formatBytes(d.head?.size ?? d.media?.size ?? 0)} B · Hex · 1 {d.media ? d.media.kind : 'text'} · Ctrl+G go to · Ctrl+C copy
+              {step ? ' · Ctrl+PgUp/PgDn previous/next file' : ''} · Esc {d.media ? 'back' : 'to close'}
+            </p>
+            {reload && <ReloadButton onClick={() => reload(find.query)} />}
+            {detach && <DetachButton onClick={() => detach(find.query, 'hex')} />}
+          </div>
+          {fetch && <HexView key={`${version}:${d.title}`} fetch={fetch} size={d.head?.size ?? d.media?.size ?? 0} />}
+        </>
+      )}
+      {d.head && mode === 'text' && (
+        <>
+          <div className="viewer-bar">
+            <p className="viewer-meta">
+              {formatBytes(d.head.size)} B
+              {d.head.binary ? (d.head.size > RANGE_MAX ? ' · the first 256 KB as text' : ' · as text') : d.head.truncated ? ' · showing the first 4 MB' : ''}
               {shown ? ` · ${shown.language}` : ''}
+              {canHex ? ' · 3 hex' : ''}
               {' · '}Esc to close
             </p>
-            {!d.head.binary && (
+            {text !== null && (
               <div className="viewer-find" role="search">
                 <input
                   ref={findBox}
@@ -357,20 +438,20 @@ export function Viewer({
               </div>
             )}
             {reload && <ReloadButton onClick={() => reload(find.query)} />}
-            {detach && !d.head.binary && <DetachButton onClick={() => detach(find.query)} />}
+            {detach && text !== null && <DetachButton onClick={() => detach(find.query, 'text')} />}
           </div>
-          {d.head.binary ? (
-            <p className="dialog-message">Binary file. Use F4 or Enter to open it with another program.</p>
+          {text === null ? (
+            <p className="dialog-message">{canHex ? 'Loading…' : 'Binary file. Use F4 or Enter to open it with another program.'}</p>
           ) : shown ? (
             <pre ref={ref} tabIndex={0} className="viewer-text hljs" dangerouslySetInnerHTML={{ __html: shown.html }} />
           ) : (
             <pre ref={ref} tabIndex={0} className="viewer-text">
-              {d.head.text}
+              {text}
             </pre>
           )}
         </>
       )}
-      {(!d.head || d.head.binary) && (
+      {mode === 'text' && (!d.head || text === null) && (
         <div className="dialog-actions">
           {reload && (d.error || d.head?.binary) && (
             <button className="btn" onClick={() => reload(find.query)}>

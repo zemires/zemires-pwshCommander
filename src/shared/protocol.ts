@@ -314,6 +314,8 @@ export interface BridgeOps {
   list: { args: { path: string; format?: boolean }; reply: Listing }
   drives: { args: Record<string, never>; reply: DriveInfo[] }
   read: { args: { path: string; max?: number }; reply: FileHead }
+  /** The viewer's hex mode (#164): up to `length` (≤ 256 KiB) bytes at `offset`, base64; `size` is the file's. */
+  readRange: { args: { path: string; offset: number; length: number }; reply: { path: string; size: number; offset: number; data: string } }
   /** Recursive size of a folder (no junctions followed, unreadable parts skipped). */
   dirSize: { args: { path: string }; reply: { size: number; files: number; dirs: number } }
   /**
