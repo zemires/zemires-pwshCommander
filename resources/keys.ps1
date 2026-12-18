@@ -31,7 +31,7 @@
 #
 # Toolbar icons (-Icon; or a character / emoji; UI actions have a default icon):
 #   app:     back forward up home history refresh find filter pack unpack swap star eye table copy move
-#            folderPlus trash file edit paste sort info windows check drive terminal agent plus code settings
+#            folderPlus trash file edit paste sort info windows check drive terminal agent explain plus code settings
 #   files:   folder folderOpen filePlus fileText fileCode image music video archive save
 #   actions: download upload sync cut link external share compare play stop pause close minus print
 #   things:  terminalBox globe cloud git database server monitor process package lock unlock key shield user
@@ -47,7 +47,7 @@
 #
 # UI actions: cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith parent root switchPanel
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
-#   deselectAll reread view viewWindow edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
+#   deselectAll reread view viewWindow explain edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd
 #   toggleHidden toggleView normalView formatView galleryView thumbBigger thumbSmaller toggleTerminal focusNext focusPrev commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
@@ -110,6 +110,7 @@ Set-PcKey F2 reread
 Set-PcKey Ctrl+R reread
 Set-PcKey F3 view
 Set-PcKey Alt+F3 viewWindow
+Set-PcKey Ctrl+Shift+F3 explain             # what the selected files are: their facts (the agent explains them)
 Set-PcKey F4 edit
 Set-PcKey F5 copy
 Set-PcKey Shift+F5 copyHere                 # copy within this folder, under a new name
@@ -170,6 +171,7 @@ Add-PcCommand zip -Title 'Compress selection to archive.zip' {
 # ---------------------------------------------------------------- right-click menu of panel items
 Add-PcMenuItem 'Open' open
 Add-PcMenuItem 'View' -File view
+Add-PcMenuItem 'Explain…' explain
 Add-PcMenuItem 'Edit' -File edit
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Copy' copy
@@ -207,4 +209,5 @@ Add-PcToolbarItem 'Hotlist' hotlist
 Add-PcToolbarItem 'Hidden' toggleHidden
 Add-PcToolbarItem 'Format view' toggleView
 Add-PcToolbarItem -Separator
+Add-PcToolbarItem 'Explain…' explain
 Add-PcToolbarItem 'Agent' toggleAgent

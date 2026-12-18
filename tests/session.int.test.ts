@@ -673,6 +673,76 @@ describe('PwshSession + bridge', () => {
     expect(junk.fileSize).toBe(18)
   })
 
+  // The explain viewer's facts (#174, Describe.cs).
+  it('describes files, folders, zip archives and their entries, programs and items (describe)', async () => {
+    const root = join(dir, 'explain')
+    mkdirSync(join(root, 'sub'), { recursive: true })
+    const row = (d: { facts: { rows: { label: string; value: string; bytes?: number }[] } }, label: string) => d.facts.rows.find((r) => r.label === label)
+
+    // Text: encoding, line endings, lines, hash, the excerpt.
+    const text = join(root, 'notes.txt')
+    writeFileSync(text, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('one\r\ntwo\r\nthree')]))
+    const t = await s.request('describe', { path: text, maxBytes: 65536 })
+    expect(t).toMatchObject({ path: text, kind: 'file', describer: 'generic', version: '1' })
+    expect(t.stamp).toMatch(/^18\|\d+$/)
+    expect(row(t, 'Size')?.bytes).toBe(18)
+    expect(row(t, 'Encoding')?.value).toBe('UTF-8 with BOM')
+    expect(row(t, 'Line endings')?.value).toBe('CRLF')
+    expect(row(t, 'Lines')?.value).toBe('3')
+    expect(row(t, 'SHA-256')?.value).toMatch(/^[0-9A-F]{64}$/)
+    expect(t.text).toBe('one\r\ntwo\r\nthree')
+    expect(t.facts.rows[0].label).toBe('Type')
+
+    // A binary with an unknown extension: its type from its bytes, a hex dump for the model.
+    const bin = join(root, 'blob.pcx-unknown')
+    writeFileSync(bin, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]))
+    const b = await s.request('describe', { path: bin, maxBytes: 65536 })
+    expect(row(b, 'Type')?.value).toBe('PNG image')
+    expect(b.text).toMatch(/^0000 {2}89 50 4E 47/)
+    expect(row(b, 'Encoding')).toBeUndefined()
+
+    // A folder: counts, size, by extension.
+    writeFileSync(join(root, 'sub', 'a.md'), '# A')
+    const f = await s.request('describe', { path: root, maxBytes: 65536 })
+    expect(f).toMatchObject({ kind: 'folder', describer: 'folder', stamp: '' })
+    expect(row(f, 'Files')?.value).toBe('3')
+    expect(row(f, 'Folders')?.value).toBe('1')
+    expect(f.facts.markdown).toContain('By extension')
+    expect(f.text).toContain('sub\\a.md')
+
+    // A zip archive, an entry in it and a folder in it.
+    const zip = join(dir, 'explain.zip')
+    expect((await s.request('run', { kind: 'typed', script: ps.packCmd(q(root), zip) }))?.success).toBe(true)
+    const z = await s.request('describe', { path: zip, maxBytes: 65536 })
+    expect(z.describer).toBe('archive')
+    expect(row(z, 'Files')?.value).toBe('3')
+    expect(z.text).toContain('explain/sub/a.md')
+    const e = await s.request('describe', { path: join(zip, 'explain', 'notes.txt'), maxBytes: 65536 })
+    expect(e).toMatchObject({ kind: 'file', describer: 'generic', text: 'one\r\ntwo\r\nthree' })
+    expect(row(e, 'CRC-32')?.value).toMatch(/^[0-9A-F]{8}$/)
+    expect(e.facts.summary).toContain('in a zip archive')
+    const zf = await s.request('describe', { path: join(zip, 'explain', 'sub'), maxBytes: 65536 })
+    expect(zf).toMatchObject({ kind: 'folder', describer: 'folder' })
+    expect(row(zf, 'Files')?.value).toBe('1')
+
+    // A program: version info, the PE header, the signature.
+    const notepad = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'notepad.exe')
+    if (existsSync(notepad)) {
+      const p = await s.request('describe', { path: notepad, maxBytes: 4096 })
+      expect(p.describer).toBe('executable')
+      expect(row(p, 'Machine')?.value).toMatch(/x64|ARM64/)
+      expect(row(p, 'Kind')?.value).toContain('Windows GUI')
+    }
+
+    // An item of another provider: its properties.
+    const env = await s.request('describe', { path: 'Env:\\PWSHCMD_PIPE', maxBytes: 4096 })
+    expect(env).toMatchObject({ kind: 'item', describer: 'item' })
+    expect(row(env, 'Provider')?.value).toBe('Environment')
+    expect(env.text).toContain('PWSHCMD_PIPE')
+
+    await expect(s.request('describe', { path: join(root, 'nope.txt'), maxBytes: 4096 })).rejects.toThrow()
+  }, 60000)
+
   it('finds the embedded JPEG preview of camera raw files', async () => {
     const raws = join(dir, 'raws')
     mkdirSync(raws)

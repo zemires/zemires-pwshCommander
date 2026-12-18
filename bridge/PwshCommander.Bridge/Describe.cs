@@ -1,0 +1,782 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Management.Automation;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32;
+
+namespace PwshCommander.Bridge;
+
+/// <summary>
+/// The explain viewer's facts (#174, docs/design/specs/2026-12-18-explain-viewer-design.md §2–§3): what a file,
+/// folder or item is, gathered here in C# so they show at once, and the material a model would get (the head of the
+/// text, an archive's tree…). The `describe` op, in the background lane. Shipped describers: generic (always),
+/// image, media, archive, executable, folder, item. Files in a zip or a content store are first made local (up to
+/// <see cref="LocalLimit"/>), so the same describers apply.
+/// </summary>
+internal static class Describe
+{
+    /// <summary>The largest excerpt the page may ask for.</summary>
+    public const int MaxBytesLimit = 1 << 20;
+    /// <summary>Files in a zip or a content store up to this size are extracted / downloaded to be described.</summary>
+    private const long LocalLimit = 64L << 20;
+    /// <summary>Files up to this size get a SHA-256.</summary>
+    private const long HashLimit = 256L << 20;
+    /// <summary>Text files up to this size have their lines counted.</summary>
+    private const long CountLimit = 16L << 20;
+    /// <summary>The version of the shipped describers' facts: part of the explain cache key.</summary>
+    public const string Version = "1";
+
+    private static readonly HashSet<string> ImageExt = new(
+        ["png", "apng", "jpg", "jpeg", "jfif", "gif", "webp", "avif", "bmp", "ico", "cur", "heic", "heif", "hif", "tif", "tiff", "jxr", "wdp", "dds", "jxl",
+         "raf", "dng", "nef", "nrw", "cr2", "cr3", "crw", "arw", "srf", "sr2", "orf", "rw2", "pef", "srw", "3fr", "iiq", "erf", "mos", "mef", "x3f"],
+        StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> MediaExt = new(
+        ["mp4", "m4v", "mov", "webm", "mkv", "ogv", "avi", "wmv", "mpg", "mpeg", "ts", "m2ts", "3gp",
+         "mp3", "wav", "ogg", "oga", "opus", "flac", "m4a", "aac", "weba", "wma", "aiff", "aif"],
+        StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> ExecutableExt = new(
+        ["exe", "dll", "msi", "sys", "ocx", "cpl", "scr", "efi", "ps1", "psm1", "psd1", "bat", "cmd", "vbs", "js"], StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> RunnableExt = new(
+        ["exe", "dll", "msi", "sys", "scr", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "hta", "lnk", "jar", "cpl", "msc"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The reply as it is built; <see cref="ToReply"/> leaves out what was not set.</summary>
+    private sealed class Facts(string path)
+    {
+        public string Path = path;
+        public string Kind = "file";
+        public string Describer = "generic";
+        public string Stamp = "";
+        public string Summary = "";
+        public readonly List<Dictionary<string, object>> Rows = [];
+        public readonly StringBuilder Markdown = new();
+        public string? Text;
+        public object? Image;
+        public readonly List<string> Notes = [];
+
+        public void Row(string label, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value)) Rows.Add(new() { ["label"] = label, ["value"] = OneLine(value) });
+        }
+
+        public void Bytes(string label, long bytes) => Rows.Add(new() { ["label"] = label, ["value"] = "", ["bytes"] = bytes });
+
+        public void Time(string label, DateTime? utc)
+        {
+            if (utc is { } t && t.Year > 1601) Rows.Add(new() { ["label"] = label, ["value"] = "", ["time"] = new DateTimeOffset(DateTime.SpecifyKind(t, DateTimeKind.Utc)).ToUnixTimeMilliseconds() });
+        }
+
+        public Dictionary<string, object?> ToReply()
+        {
+            var facts = new Dictionary<string, object?> { ["summary"] = Summary, ["rows"] = Rows };
+            if (Notes.Count > 0) Markdown.Append(string.Join("\n", Notes.Select(n => "> " + n))).Append('\n');
+            if (Markdown.Length > 0) facts["markdown"] = Markdown.ToString().TrimEnd();
+            var r = new Dictionary<string, object?>
+            {
+                ["path"] = Path,
+                ["kind"] = Kind,
+                ["describer"] = Describer,
+                ["version"] = Version,
+                ["stamp"] = Stamp,
+                ["facts"] = facts,
+            };
+            if (Text is not null) r["text"] = Text;
+            if (Image is not null) r["image"] = Image;
+            return r;
+        }
+    }
+
+    /// <summary>One line of at most 200 characters, as plugin column cells.</summary>
+    internal static string OneLine(string s)
+    {
+        s = string.Join(' ', s.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()));
+        return s.Length > 200 ? s[..199] + "…" : s;
+    }
+
+    public static object Run(Lister lister, Func<Media> media, string path, int maxBytes)
+    {
+        maxBytes = Math.Clamp(maxBytes, 0, MaxBytesLimit);
+        path = Paths.Plain(path);
+        var f = new Facts(path);
+        if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0)
+            ZipItem(lister, media, f, zip, ArchivePath.Inner(inner), maxBytes);
+        else if (Path.IsPathFullyQualified(path) && File.Exists(path))
+            DiskFile(lister, media, f, new FileInfo(path), maxBytes, true);
+        else if (Path.IsPathFullyQualified(path) && Directory.Exists(path))
+            DiskFolder(f, new DirectoryInfo(path));
+        else
+        {
+            var (full, store, storePath) = lister.ResolveTarget(path);
+            if (store is not null) StoreItem(lister, media, f, store, storePath!, maxBytes);
+            else if (full is not null && File.Exists(full)) DiskFile(lister, media, f, new FileInfo(full), maxBytes, true);
+            else if (full is not null && Directory.Exists(full)) DiskFolder(f, new DirectoryInfo(full));
+            else Item(lister, f, maxBytes);
+        }
+        return f.ToReply();
+    }
+
+    // ---------------------------------------------------------------- files
+
+    /// <summary>
+    /// A file on disk (or a local copy): with <paramref name="generic"/> its file-system rows, then the head (type,
+    /// encoding, lines, hash) and the describer of its kind.
+    /// </summary>
+    private static void DiskFile(Lister lister, Func<Media> media, Facts f, FileInfo fi, int maxBytes, bool generic)
+    {
+        var ext = fi.Extension.TrimStart('.');
+        if (generic)
+        {
+            f.Stamp = $"{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
+            f.Bytes("Size", fi.Length);
+            f.Time("Created", fi.CreationTimeUtc);
+            f.Time("Modified", fi.LastWriteTimeUtc);
+            f.Row("Attributes", AttributeText(fi.Attributes));
+            f.Row("Owner", Owner(fi));
+            Zone(f, fi.FullName);
+        }
+        var head = ReadHead(fi.FullName, Math.Max(maxBytes, MagicBytes.HeadLength));
+        var magic = MagicBytes.Detect(head);
+        var text = TextInfo.Of(head, fi.Length);
+        f.Rows.Insert(0, new() { ["label"] = "Type", ["value"] = OneLine(RegisteredType(ext) ?? magic ?? (text is null ? "Binary file" : "Text file")) });
+        if (magic is not null && RegisteredType(ext) is not null) f.Row("Content", magic);
+        if (text is not null)
+        {
+            f.Row("Encoding", text.Encoding);
+            if (fi.Length <= CountLimit) text.Count(File.ReadAllBytes(fi.FullName));
+            f.Row("Line endings", text.LineEndings);
+            if (text.Lines >= 0) f.Row("Lines", text.Lines.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+            f.Text = text.Excerpt(head, maxBytes);
+        }
+        else f.Text = HexHead(head);
+        if (fi.Length <= HashLimit)
+        {
+            try
+            {
+                using var s = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+                f.Row("SHA-256", Convert.ToHexString(SHA256.HashData(s)));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        f.Summary = Join(RegisteredType(ext) ?? magic ?? (text is null ? "Binary file" : "Text file"), Size(fi.Length));
+
+        if (ImageExt.Contains(ext)) ImageFacts(media, f, fi.FullName);
+        else if (MediaExt.Contains(ext)) MediaFacts(f, fi.FullName);
+        else if (ext.Equals("zip", StringComparison.OrdinalIgnoreCase) || (magic?.StartsWith("ZIP") == true && ext.Length == 0)) ArchiveFacts(f, fi.FullName);
+        else if (ExecutableExt.Contains(ext) || magic == "Windows executable (PE)") ExecutableFacts(lister, f, fi.FullName, magic == "Windows executable (PE)");
+    }
+
+    /// <summary>An entry of a zip archive: its own rows, then the describers on an extracted copy when small enough.</summary>
+    private static void ZipItem(Lister lister, Func<Media> media, Facts f, string zip, string inner, int maxBytes)
+    {
+        using (var za = Archive.OpenRead(zip))
+        {
+            var entry = za.Entries.FirstOrDefault(e => string.Equals(e.FullName.Replace('\\', '/'), inner, StringComparison.OrdinalIgnoreCase));
+            if (entry is null)
+            {
+                // A folder inside the archive (explicit or implied by its entries).
+                var prefix = inner + "/";
+                var under = za.Entries.Where(e => e.FullName.Replace('\\', '/').StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (under.Count == 0) throw new InvalidOperationException("Not found in the archive: " + f.Path);
+                f.Kind = "folder";
+                f.Describer = "folder";
+                var files = under.Where(e => !e.FullName.EndsWith('/')).ToList();
+                f.Row("Files", files.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+                f.Bytes("Size", files.Sum(e => e.Length));
+                f.Bytes("Compressed", files.Sum(e => e.CompressedLength));
+                ExtensionTable(f, files.Select(e => (Path.GetExtension(e.Name), e.Length)));
+                f.Summary = Join("Folder in a zip archive", $"{files.Count:N0} files", Size(files.Sum(e => e.Length)));
+                f.Text = Tree(files.Select(e => (e.FullName[prefix.Length..], e.Length)));
+                return;
+            }
+            var zi = new FileInfo(zip);
+            f.Stamp = $"{zi.Length}|{zi.LastWriteTimeUtc.Ticks}|{entry.Crc32:x8}";
+            f.Bytes("Size", entry.Length);
+            f.Bytes("Compressed", entry.CompressedLength);
+            f.Time("Modified", entry.LastWriteTime.UtcDateTime);
+            f.Row("CRC-32", entry.Crc32.ToString("X8"));
+            if (entry.IsEncrypted) f.Row("Encrypted", "yes");
+            Zone(f, zip, "Archive's zone");
+            if (entry.Length > LocalLimit || entry.IsEncrypted)
+            {
+                f.Summary = Join(RegisteredType(Path.GetExtension(inner).TrimStart('.')) ?? "File", "in a zip archive", Size(entry.Length));
+                f.Notes.Add(entry.IsEncrypted ? "The entry is encrypted: its content was not read." : $"Over {Size(LocalLimit)}: only the archive's facts are shown.");
+                return;
+            }
+        }
+        DiskFile(lister, media, f, new FileInfo(Media.Local(f.Path)), maxBytes, false);
+        f.Summary = Join(f.Summary, "in a zip archive");
+    }
+
+    /// <summary>A file or folder of a content store (Azure:, S3:, Drop:…).</summary>
+    private static void StoreItem(Lister lister, Func<Media> media, Facts f, IPcContentStore store, string storePath, int maxBytes)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(50));
+        var stat = store.Stat(storePath, cts.Token) ?? throw new InvalidOperationException("Not found: " + f.Path);
+        if (stat.IsFolder)
+        {
+            f.Kind = "folder";
+            f.Describer = "folder";
+            var children = store.Children(storePath, cts.Token).Take(10_000).ToList();
+            var files = children.Where(c => !c.IsFolder).ToList();
+            f.Row("Files", files.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+            f.Row("Folders", children.Count(c => c.IsFolder).ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+            f.Bytes("Size of its files", files.Sum(c => c.Length));
+            f.Time("Newest change", files.Max(c => c.LastWriteUtc));
+            ExtensionTable(f, files.Select(c => (Path.GetExtension(c.Name), c.Length)));
+            f.Summary = Join("Folder", $"{files.Count:N0} files", Size(files.Sum(c => c.Length)));
+            f.Text = string.Join("\n", children.Take(300).Select(c => c.IsFolder ? c.Name + "/" : $"{c.Name} ({Size(c.Length)})"));
+            return;
+        }
+        f.Stamp = $"{stat.Length}|{stat.LastWriteUtc?.Ticks ?? 0}";
+        f.Bytes("Size", stat.Length);
+        f.Time("Modified", stat.LastWriteUtc);
+        if (stat.Length > LocalLimit)
+        {
+            // Too large to download for this: the head is enough for the type and the text facts.
+            var head = lister.Read(f.Path, Math.Max(maxBytes, 4096));
+            var text = (head.GetType().GetProperty("text")?.GetValue(head) as string);
+            f.Summary = Join(RegisteredType(Path.GetExtension(storePath).TrimStart('.')) ?? (text is null ? "Binary file" : "Text file"), Size(stat.Length));
+            if (text is not null) f.Text = text.Length > maxBytes ? text[..maxBytes] : text;
+            f.Notes.Add($"Over {Size(LocalLimit)}: not downloaded, only its first bytes were read.");
+            return;
+        }
+        var local = lister.StoreLocal(f.Path) ?? throw new InvalidOperationException("Not a file: " + f.Path);
+        DiskFile(lister, media, f, new FileInfo(local), maxBytes, false);
+    }
+
+    // ---------------------------------------------------------------- kinds
+
+    private static void ImageFacts(Func<Media> media, Facts f, string file)
+    {
+        f.Describer = "image";
+        try { f.Image = media().Info(file).GetAwaiter().GetResult(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { f.Notes.Add("The image's details could not be read: " + ex.Message); }
+    }
+
+    /// <summary>Video and audio: the Windows property system (the shell's, as Explorer's Details pane).</summary>
+    private static void MediaFacts(Facts f, string file)
+    {
+        f.Describer = "media";
+        var p = ShellProperties.Read(file, MediaProps);
+        if (p.Count == 0) return;
+        if (Num(p, "System.Media.Duration") is { } d && d > 0)
+        {
+            var t = TimeSpan.FromTicks((long)d);
+            f.Row("Duration", t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss"));
+        }
+        if (Num(p, "System.Video.FrameWidth") is { } w && Num(p, "System.Video.FrameHeight") is { } h && w > 0)
+            f.Row("Frame size", $"{w} × {h}");
+        if (Num(p, "System.Video.FrameRate") is { } fr && fr > 0) f.Row("Frame rate", $"{fr / 1000:0.##} fps");
+        f.Row("Video codec", FourCc(p.GetValueOrDefault("System.Video.Compression") as string));
+        if (Num(p, "System.Video.EncodingBitrate") is { } vb && vb > 0) f.Row("Video bit rate", $"{vb / 1000:N0} kbit/s");
+        f.Row("Audio format", AudioFormat(p.GetValueOrDefault("System.Audio.Format") as string));
+        if (Num(p, "System.Audio.ChannelCount") is { } ch && ch > 0) f.Row("Channels", ch switch { 1 => "mono", 2 => "stereo", _ => ch.ToString() });
+        if (Num(p, "System.Audio.SampleRate") is { } sr && sr > 0) f.Row("Sample rate", $"{sr / 1000:0.###} kHz");
+        if (Num(p, "System.Audio.EncodingBitrate") is { } ab && ab > 0) f.Row("Audio bit rate", $"{ab / 1000:N0} kbit/s");
+        f.Row("Title", Str(p, "System.Title"));
+        f.Row("Artist", Str(p, "System.Music.Artist"));
+        f.Row("Album", Str(p, "System.Music.AlbumTitle"));
+        f.Row("Genre", Str(p, "System.Music.Genre"));
+        if (Num(p, "System.Media.Year") is { } y && y > 0) f.Row("Year", y.ToString());
+    }
+
+    private static readonly string[] MediaProps =
+    [
+        "System.Media.Duration", "System.Video.FrameWidth", "System.Video.FrameHeight", "System.Video.FrameRate",
+        "System.Video.Compression", "System.Video.EncodingBitrate", "System.Audio.Format", "System.Audio.ChannelCount",
+        "System.Audio.SampleRate", "System.Audio.EncodingBitrate", "System.Title", "System.Music.Artist",
+        "System.Music.AlbumTitle", "System.Music.Genre", "System.Media.Year",
+    ];
+
+    private static double? Num(Dictionary<string, object?> p, string key) =>
+        p.GetValueOrDefault(key) is IConvertible c and not string ? c.ToDouble(System.Globalization.CultureInfo.InvariantCulture) : null;
+
+    private static string? Str(Dictionary<string, object?> p, string key) => p.GetValueOrDefault(key) switch
+    {
+        string s => s,
+        string[] a => string.Join(", ", a),
+        object[] a => string.Join(", ", a),
+        _ => null,
+    };
+
+    /// <summary>A video subtype GUID ({34363248-0000-0010-…}) as its FourCC (H264); other values as they are.</summary>
+    private static string? FourCc(string? guid)
+    {
+        if (guid is null || guid.Length < 9 || !uint.TryParse(guid.TrimStart('{')[..8], System.Globalization.NumberStyles.HexNumber, null, out var v)) return guid;
+        var chars = BitConverter.GetBytes(v).Select(b => (char)b).ToArray();
+        return chars.All(c => c is >= ' ' and <= '~') ? new string(chars).Trim() : guid;
+    }
+
+    /// <summary>An audio subtype GUID by its format tag (WAVE_FORMAT_*).</summary>
+    private static string? AudioFormat(string? guid)
+    {
+        if (guid is null || guid.Length < 9 || !uint.TryParse(guid.TrimStart('{')[..8], System.Globalization.NumberStyles.HexNumber, null, out var tag)) return guid;
+        return tag switch
+        {
+            0x0001 => "PCM",
+            0x0003 => "PCM (float)",
+            0x0055 => "MP3",
+            0x0161 or 0x0162 or 0x0163 => "Windows Media Audio",
+            0x1610 or 0x1600 or 0x00FF => "AAC",
+            0x2000 => "AC-3",
+            0x2001 => "DTS",
+            0xF1AC => "FLAC",
+            0x704F or 0x6750 => "Opus",
+            0x674F or 0x6771 => "Vorbis",
+            0x6C61 => "ALAC",
+            _ => FourCc(guid),
+        };
+    }
+
+    /// <summary>A zip archive: what is in it, the largest entries, executables and encrypted entries.</summary>
+    private static void ArchiveFacts(Facts f, string zip)
+    {
+        f.Describer = "archive";
+        try
+        {
+            using var za = Archive.OpenRead(zip);
+            var entries = za.Entries.Take(200_000).ToList();
+            var files = entries.Where(e => !e.FullName.EndsWith('/') && !e.FullName.EndsWith('\\')).ToList();
+            var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in entries)
+            {
+                var name = e.FullName.Replace('\\', '/').TrimEnd('/');
+                for (var i = name.IndexOf('/'); i > 0; i = name.IndexOf('/', i + 1)) folders.Add(name[..i]);
+                if (e.FullName.EndsWith('/')) folders.Add(name);
+            }
+            var total = files.Sum(e => e.Length);
+            var packed = files.Sum(e => e.CompressedLength);
+            f.Row("Files", files.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+            f.Row("Folders", folders.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+            f.Bytes("Unpacked size", total);
+            if (total > 0) f.Row("Compression", $"{100.0 * packed / total:0}% of the unpacked size");
+            var encrypted = files.Count(e => e.IsEncrypted);
+            if (encrypted > 0) f.Row("Encrypted entries", encrypted.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+            var runnable = files.Where(e => RunnableExt.Contains(Path.GetExtension(e.Name).TrimStart('.'))).ToList();
+            if (runnable.Count > 0) f.Row("Executables inside", $"{runnable.Count}: " + string.Join(", ", runnable.Take(5).Select(e => e.Name)) + (runnable.Count > 5 ? ", …" : ""));
+            var largest = files.OrderByDescending(e => e.Length).Take(5).ToList();
+            if (largest.Count > 1)
+            {
+                f.Markdown.Append("**Largest entries**\n\n| Entry | Size |\n|---|---:|\n");
+                foreach (var e in largest) f.Markdown.Append($"| {Cell(e.FullName)} | {Size(e.Length)} |\n");
+                f.Markdown.Append('\n');
+            }
+            f.Summary = Join("ZIP archive", $"{files.Count:N0} files", Size(total) + " unpacked");
+            f.Text = Tree(files.Select(e => (e.FullName, e.Length)));
+        }
+        catch (InvalidDataException ex) { f.Notes.Add("Not a readable zip archive: " + ex.Message); }
+    }
+
+    /// <summary>Programs and scripts: version info, the PE header, the Authenticode signature.</summary>
+    private static void ExecutableFacts(Lister lister, Facts f, string file, bool pe)
+    {
+        f.Describer = "executable";
+        if (pe)
+        {
+            var v = FileVersionInfo.GetVersionInfo(file);
+            f.Row("Description", v.FileDescription);
+            f.Row("Product", v.ProductName);
+            f.Row("Company", v.CompanyName);
+            f.Row("File version", v.FileVersion);
+            if (v.ProductVersion != v.FileVersion) f.Row("Product version", v.ProductVersion);
+            f.Row("Copyright", v.LegalCopyright);
+            f.Row("Original name", v.OriginalFilename);
+            if (PeHeader.Read(file) is { } h)
+            {
+                f.Row("Machine", h.Machine);
+                f.Row("Kind", Join(h.Dll ? "DLL" : "Program", h.Subsystem, h.DotNet ? ".NET" : "native"));
+            }
+            if (!string.IsNullOrWhiteSpace(v.FileDescription)) f.Summary = Join(v.FileDescription, f.Summary);
+        }
+        try
+        {
+            var r = lister.Invoke(ps => ps.AddScript("""
+                param($p)
+                $s = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $p -ErrorAction Stop
+                [pscustomobject]@{ Status = [string]$s.Status; Signer = $s.SignerCertificate.Subject; Stamped = $null -ne $s.TimeStamperCertificate }
+                """).AddArgument(file), TimeSpan.FromSeconds(10), "Checking the signature took over 10 s.");
+            if (r.Count > 0)
+            {
+                var status = r[0].Properties["Status"]?.Value as string;
+                var signer = r[0].Properties["Signer"]?.Value as string;
+                if (status is not null && status != "NotSupportedFileFormat")
+                {
+                    f.Row("Signature", status switch
+                    {
+                        "Valid" => "valid" + (r[0].Properties["Stamped"]?.Value is true ? ", timestamped" : ""),
+                        "NotSigned" => "not signed",
+                        "HashMismatch" => "INVALID: the file was changed after signing",
+                        "NotTrusted" => "not trusted",
+                        _ => status,
+                    });
+                    f.Row("Signer", CommonName(signer));
+                }
+            }
+        }
+        catch (Exception ex) when (ex is RuntimeException or TimeoutException or InvalidOperationException) { }
+    }
+
+    private static string? CommonName(string? subject)
+    {
+        if (string.IsNullOrEmpty(subject)) return null;
+        var cn = subject.Split(", ").FirstOrDefault(p => p.StartsWith("CN=", StringComparison.Ordinal));
+        return cn is null ? subject : cn[3..].Trim('"');
+    }
+
+    // ---------------------------------------------------------------- folders and items
+
+    /// <summary>A folder on disk: counts and sizes (bounded walk, no junctions), by extension, newest and oldest change, the tree.</summary>
+    private static void DiskFolder(Facts f, DirectoryInfo di)
+    {
+        f.Kind = "folder";
+        f.Describer = "folder";
+        f.Time("Created", di.CreationTimeUtc);
+        f.Time("Modified", di.LastWriteTimeUtc);
+        f.Row("Attributes", AttributeText(di.Attributes & ~FileAttributes.Directory));
+        f.Row("Owner", Owner(di));
+        long files = 0, dirs = 0, size = 0;
+        (string Name, DateTime Time)? newest = null, oldest = null;
+        var byExt = new List<(string, long)>();
+        var clock = Stopwatch.StartNew();
+        var cut = false;
+        var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        var walk = new System.IO.Enumeration.FileSystemEnumerable<(bool Dir, string Rel, long Len, DateTime Time)>(di.FullName,
+            (ref System.IO.Enumeration.FileSystemEntry e) => (e.IsDirectory, Path.Join(e.Directory[di.FullName.TrimEnd('\\').Length..].TrimStart('\\'), e.FileName.ToString()), e.IsDirectory ? 0 : e.Length, e.LastWriteTimeUtc.UtcDateTime), opts)
+        {
+            ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0,
+        };
+        var tree = new List<(string, long)>();
+        foreach (var e in walk)
+        {
+            if (files + dirs >= 200_000 || clock.ElapsedMilliseconds > 5000) { cut = true; break; }
+            if (e.Dir) { dirs++; if (e.Rel.Count(c => c == '\\') < 2) tree.Add((e.Rel + "\\", -1)); continue; }
+            files++;
+            size += e.Len;
+            byExt.Add((Path.GetExtension(e.Rel), e.Len));
+            if (e.Rel.Count(c => c == '\\') < 2) tree.Add((e.Rel, e.Len));
+            if (newest is null || e.Time > newest.Value.Time) newest = (e.Rel, e.Time);
+            if (oldest is null || e.Time < oldest.Value.Time) oldest = (e.Rel, e.Time);
+        }
+        var more = cut ? "+" : "";
+        f.Row("Files", files.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + more);
+        f.Row("Folders", dirs.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) + more);
+        f.Bytes("Size", size);
+        if (newest is { } n) { f.Time("Newest change", n.Time); f.Row("Newest file", n.Name); }
+        if (oldest is { } o) { f.Time("Oldest change", o.Time); f.Row("Oldest file", o.Name); }
+        if (cut) f.Notes.Add("Counted for 5 s or 200 000 entries only: the numbers are a lower bound.");
+        ExtensionTable(f, byExt);
+        f.Summary = Join("Folder", $"{files:N0}{more} files in {dirs:N0}{more} folders", Size(size) + more);
+        f.Text = string.Join("\n", tree.OrderBy(t => t.Item1, StringComparer.OrdinalIgnoreCase).Take(200)
+            .Select(t => t.Item2 < 0 ? t.Item1 : $"{t.Item1} ({Size(t.Item2)})"));
+    }
+
+    /// <summary>An item of another provider (registry key, certificate, process…): its properties, the F3 text.</summary>
+    private static void Item(Lister lister, Facts f, int maxBytes)
+    {
+        f.Kind = "item";
+        f.Describer = "item";
+        var r = lister.Invoke(ps => ps.AddScript("""
+            param($p)
+            $i = Microsoft.PowerShell.Management\Get-Item -LiteralPath $p -Force -ErrorAction Stop | Select-Object -First 1
+            [pscustomobject]@{ Provider = $i.PSProvider.Name; Type = $i.pstypenames[0]; Container = [bool]$i.PSIsContainer }
+            """).AddArgument(f.Path), TimeSpan.FromSeconds(10), "Reading the item took over 10 s.");
+        if (r.Count == 0) throw new InvalidOperationException("Not found: " + f.Path);
+        var provider = r[0].Properties["Provider"]?.Value as string ?? "";
+        var type = r[0].Properties["Type"]?.Value as string ?? "";
+        var container = r[0].Properties["Container"]?.Value is true;
+        f.Row("Provider", provider);
+        f.Row("Type", type);
+        f.Row("Container", container ? "yes" : "no");
+        f.Summary = Join(provider + " item", type.Split('.').LastOrDefault());
+        try
+        {
+            var head = lister.Read(f.Path, Math.Max(maxBytes, 4096));
+            if (head.GetType().GetProperty("text")?.GetValue(head) is string text && text.Length > 0)
+            {
+                f.Text = text.Length > maxBytes ? text[..maxBytes] : text;
+                var shown = text.Length > 4000 ? text[..4000] + "\n…" : text;
+                f.Markdown.Append("```text\n").Append(shown.Replace("```", "``\u200b`")).Append("\n```\n");
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or RuntimeException or TimeoutException) { }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private static byte[] ReadHead(string file, int length)
+    {
+        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var buf = new byte[(int)Math.Min(fs.Length, length)];
+        var n = fs.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
+        return n == buf.Length ? buf : buf[..n];
+    }
+
+    /// <summary>The name Windows gives the extension's type ("Microsoft Word Document"), or null.</summary>
+    internal static string? RegisteredType(string ext)
+    {
+        if (ext.Length == 0) return null;
+        try
+        {
+            using var k = Registry.ClassesRoot.OpenSubKey("." + ext);
+            if (k?.GetValue("") is not string progId || progId.Length == 0) return null;
+            using var p = Registry.ClassesRoot.OpenSubKey(progId);
+            return p?.GetValue("") is string name && name.Trim().Length > 0 ? name.Trim() : null;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static string? AttributeText(FileAttributes a)
+    {
+        var names = new List<string>();
+        if ((a & FileAttributes.ReadOnly) != 0) names.Add("read-only");
+        if ((a & FileAttributes.Hidden) != 0) names.Add("hidden");
+        if ((a & FileAttributes.System) != 0) names.Add("system");
+        if ((a & FileAttributes.Compressed) != 0) names.Add("compressed");
+        if ((a & FileAttributes.Encrypted) != 0) names.Add("encrypted (EFS)");
+        if ((a & FileAttributes.ReparsePoint) != 0) names.Add("link");
+        if ((a & FileAttributes.Offline) != 0) names.Add("offline");
+        if ((a & FileAttributes.SparseFile) != 0) names.Add("sparse");
+        if (((int)a & 0x400000) != 0) names.Add("online only (cloud)"); // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+        return names.Count == 0 ? null : string.Join(", ", names);
+    }
+
+    private static string? Owner(FileSystemInfo fi)
+    {
+        try
+        {
+            var sec = fi is FileInfo file ? (System.Security.AccessControl.FileSystemSecurity)file.GetAccessControl(System.Security.AccessControl.AccessControlSections.Owner)
+                : ((DirectoryInfo)fi).GetAccessControl(System.Security.AccessControl.AccessControlSections.Owner);
+            return sec.GetOwner(typeof(NTAccount))?.Value;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or IdentityNotMappedException or SystemException) { return null; }
+    }
+
+    /// <summary>The Mark of the Web: zone and where it came from.</summary>
+    private static void Zone(Facts f, string file, string label = "Zone")
+    {
+        var motw = ArchivePath.ReadMotw(file);
+        if (motw is null) return;
+        string? Value(string key) => motw.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))?[(key.Length + 1)..];
+        var zone = Value("ZoneId") switch
+        {
+            "0" => "this computer",
+            "1" => "local intranet",
+            "2" => "trusted sites",
+            "3" => "internet (downloaded)",
+            "4" => "restricted sites",
+            { } z => "zone " + z,
+            null => null,
+        };
+        f.Row(label, zone);
+        f.Row("Downloaded from", Value("HostUrl"));
+        f.Row("Referrer", Value("ReferrerUrl"));
+    }
+
+    /// <summary>The extensions with the most bytes, as a Markdown table under the facts.</summary>
+    private static void ExtensionTable(Facts f, IEnumerable<(string Ext, long Length)> items)
+    {
+        var groups = items.GroupBy(i => i.Ext.Length == 0 ? "(none)" : i.Ext.ToLowerInvariant())
+            .Select(g => (Ext: g.Key, Files: g.Count(), Size: g.Sum(i => i.Length)))
+            .OrderByDescending(g => g.Size).ThenByDescending(g => g.Files).ToList();
+        if (groups.Count < 2) return;
+        f.Markdown.Append("**By extension**\n\n| Extension | Files | Size |\n|---|---:|---:|\n");
+        foreach (var g in groups.Take(8)) f.Markdown.Append($"| {Cell(g.Ext)} | {g.Files:N0} | {Size(g.Size)} |\n");
+        if (groups.Count > 8)
+        {
+            var rest = groups.Skip(8).ToList();
+            f.Markdown.Append($"| {rest.Count} others | {rest.Sum(g => g.Files):N0} | {Size(rest.Sum(g => g.Size))} |\n");
+        }
+        f.Markdown.Append('\n');
+    }
+
+    /// <summary>Paths and sizes as an indented list, at most 300 lines.</summary>
+    private static string Tree(IEnumerable<(string Name, long Length)> items) =>
+        string.Join("\n", items.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).Take(300).Select(i => $"{i.Name.Replace('\\', '/')} ({Size(i.Length)})"));
+
+    private static string HexHead(byte[] head)
+    {
+        var n = Math.Min(head.Length, 256);
+        var sb = new StringBuilder();
+        for (var i = 0; i < n; i += 16)
+        {
+            sb.Append(i.ToString("X4")).Append("  ");
+            sb.AppendJoin(' ', head.Skip(i).Take(Math.Min(16, n - i)).Select(b => b.ToString("X2")));
+            sb.Append('\n');
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    private static string Cell(string s) => s.Replace("|", "\\|").Replace("\n", " ");
+
+    private static string Join(params string?[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+
+    /// <summary>Bytes as the panels show them (KB, MB, GB with one decimal).</summary>
+    internal static string Size(long bytes)
+    {
+        string[] units = ["bytes", "KB", "MB", "GB", "TB"];
+        if (bytes < 1024) return $"{bytes:N0} bytes";
+        double v = bytes;
+        var u = 0;
+        while (v >= 1024 && u < units.Length - 1) { v /= 1024; u++; }
+        return $"{v:0.#} {units[u]}";
+    }
+
+    /// <summary>A text file's encoding, line endings and lines (from its head, or all of it when small).</summary>
+    private sealed class TextInfo
+    {
+        public string Encoding = "";
+        public string? LineEndings;
+        public long Lines = -1;
+        private System.Text.Encoding _decoder = new UTF8Encoding(false);
+        private int _bom;
+
+        /// <summary>Null for binary content (a NUL in the first 8000 bytes without a UTF-16 BOM).</summary>
+        public static TextInfo? Of(byte[] head, long length)
+        {
+            var t = new TextInfo();
+            if (head.Length >= 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF) { t.Encoding = "UTF-8 with BOM"; t._bom = 3; return t; }
+            if (head.Length >= 2 && head[0] == 0xFF && head[1] == 0xFE) { t.Encoding = "UTF-16 LE with BOM"; t._decoder = System.Text.Encoding.Unicode; t._bom = 2; return t; }
+            if (head.Length >= 2 && head[0] == 0xFE && head[1] == 0xFF) { t.Encoding = "UTF-16 BE with BOM"; t._decoder = System.Text.Encoding.BigEndianUnicode; t._bom = 2; return t; }
+            if (head.AsSpan(0, Math.Min(head.Length, 8000)).Contains((byte)0)) return null;
+            if (head.All(b => b < 0x80)) { t.Encoding = "ASCII"; return t; }
+            // A head cut inside a UTF-8 sequence is still UTF-8: drop up to three bytes at its end before checking.
+            var strict = new UTF8Encoding(false, true);
+            for (var cut = 0; cut <= (head.LongLength < length ? 3 : 0) && cut < head.Length; cut++)
+            {
+                try { strict.GetCharCount(head, 0, head.Length - cut); t.Encoding = "UTF-8"; return t; }
+                catch (DecoderFallbackException) { }
+            }
+            var cp = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ANSICodePage;
+            t.Encoding = $"ANSI (code page {cp})";
+            try { t._decoder = CodePagesEncodingProvider.Instance.GetEncoding(cp) ?? System.Text.Encoding.Latin1; }
+            catch (ArgumentException) { t._decoder = System.Text.Encoding.Latin1; }
+            return t;
+        }
+
+        public void Count(byte[] all)
+        {
+            var s = _decoder.GetString(all, _bom, all.Length - _bom);
+            long crlf = 0, lf = 0, cr = 0;
+            for (var i = 0; i < s.Length; i++)
+            {
+                if (s[i] == '\r') { if (i + 1 < s.Length && s[i + 1] == '\n') { crlf++; i++; } else cr++; }
+                else if (s[i] == '\n') lf++;
+            }
+            var breaks = crlf + lf + cr;
+            Lines = s.Length == 0 ? 0 : breaks + (s.EndsWith('\n') || s.EndsWith('\r') ? 0 : 1);
+            var kinds = new List<string>();
+            if (crlf > 0) kinds.Add("CRLF");
+            if (lf > 0) kinds.Add("LF");
+            if (cr > 0) kinds.Add("CR");
+            LineEndings = kinds.Count switch { 0 => "none (one line)", 1 => kinds[0], _ => "mixed: " + string.Join(", ", kinds) };
+        }
+
+        /// <summary>The head as text for the model, at most maxBytes of it.</summary>
+        public string Excerpt(byte[] head, int maxBytes)
+        {
+            var n = Math.Min(head.Length, maxBytes + _bom);
+            if (n <= _bom) return "";
+            var s = _decoder.GetString(head, _bom, n - _bom);
+            return s.TrimEnd('\uFFFD');
+        }
+    }
+}
+
+/// <summary>A PE file's header: machine, DLL or program, subsystem, .NET (a CLR header).</summary>
+internal sealed record PeHeader(string Machine, bool Dll, string? Subsystem, bool DotNet)
+{
+    public static PeHeader? Read(string file)
+    {
+        try
+        {
+            using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var br = new BinaryReader(fs);
+            if (fs.Length < 0x40 || br.ReadUInt16() != 0x5A4D) return null;
+            fs.Position = 0x3C;
+            var pe = br.ReadInt32();
+            if (pe <= 0 || pe > fs.Length - 24) return null;
+            fs.Position = pe;
+            if (br.ReadUInt32() != 0x00004550) return null;
+            var machine = br.ReadUInt16();
+            fs.Position = pe + 4 + 16;
+            var optSize = br.ReadUInt16();
+            var characteristics = br.ReadUInt16();
+            var opt = pe + 24;
+            if (optSize < 0x60 || opt + optSize > fs.Length) return new PeHeader(MachineName(machine), (characteristics & 0x2000) != 0, null, false);
+            fs.Position = opt;
+            var magic = br.ReadUInt16();
+            fs.Position = opt + 68;
+            var subsystem = br.ReadUInt16();
+            // The data directories start at 96 (PE32) or 112 (PE32+); the CLR header is the 15th.
+            var dirs = opt + (magic == 0x20B ? 112 : 96);
+            var clr = false;
+            if (dirs + 15 * 8 <= opt + optSize)
+            {
+                fs.Position = dirs + 14 * 8;
+                clr = br.ReadUInt32() != 0 && br.ReadUInt32() != 0;
+            }
+            return new PeHeader(MachineName(machine), (characteristics & 0x2000) != 0, subsystem switch
+            {
+                1 => "driver or native",
+                2 => "Windows GUI",
+                3 => "console",
+                9 => "Windows CE",
+                10 or 11 or 12 or 13 => "EFI",
+                _ => null,
+            }, clr);
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static string MachineName(ushort m) => m switch
+    {
+        0x014C => "x86",
+        0x8664 => "x64",
+        0xAA64 => "ARM64",
+        0x01C4 => "ARM",
+        0xA641 => "ARM64EC",
+        0x0200 => "Itanium",
+        _ => $"0x{m:X4}",
+    };
+}
+
+/// <summary>
+/// Windows property system values (System.Media.Duration…) through Shell.Application's ExtendedProperty, on an STA
+/// thread of their own, with a timeout: a media file's properties come from the shell's property handlers.
+/// </summary>
+internal static class ShellProperties
+{
+    public static Dictionary<string, object?> Read(string file, IReadOnlyList<string> names)
+    {
+        var result = new Dictionary<string, object?>();
+        var t = new Thread(() =>
+        {
+            try
+            {
+                var type = Type.GetTypeFromProgID("Shell.Application");
+                if (type is null) return;
+                dynamic shell = Activator.CreateInstance(type)!;
+                try
+                {
+                    dynamic? folder = shell.NameSpace(Path.GetDirectoryName(file));
+                    dynamic? item = folder?.ParseName(Path.GetFileName(file));
+                    if (item is null) return;
+                    foreach (var n in names)
+                    {
+                        try { result[n] = (object?)item.ExtendedProperty(n); }
+                        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ArgumentException) { }
+                    }
+                }
+                finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }
+            }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+        }) { IsBackground = true, Name = "pwshCommander shell properties" };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        if (!t.Join(TimeSpan.FromSeconds(10))) return [];
+        return result;
+    }
+}

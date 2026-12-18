@@ -940,7 +940,21 @@ kbd {
   box-shadow: var(--shadow-lg);
   padding: var(--sp-4);
 }
-.dialog-viewer, .dialog-gallery { width: min(1100px, 94vw); height: 76vh; }
+.dialog-viewer, .dialog-gallery, .dialog-explain { width: min(1100px, 94vw); height: 76vh; }
+/* The explain viewer (#174): per target a summary, the facts table by section and the describer's Markdown. */
+.explain-doc { padding: var(--sp-4) var(--sp-5); }
+.explain-item + .explain-item { margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--border-hairline); }
+.explain-name { margin: 0 0 var(--sp-1); font: var(--text-fs-h3); color: var(--text-strong); overflow-wrap: anywhere; }
+.explain-summary { margin: 0 0 var(--sp-3); color: var(--text-strong); }
+.explain-summary.is-muted { color: var(--text-muted); }
+.explain-facts { border-collapse: collapse; font-size: var(--fs-caption); max-width: 100%; }
+.explain-facts th, .explain-facts td { padding: 2px var(--sp-3) 2px 0; text-align: left; vertical-align: top; }
+.explain-facts th[scope='row'] { color: var(--text-muted); font-weight: normal; white-space: nowrap; }
+.explain-facts td { color: var(--text-body); overflow-wrap: anywhere; user-select: text; }
+.explain-facts td a { color: var(--accent); }
+.explain-section > th { padding-top: var(--sp-3); color: var(--text-strong); font-weight: 600; }
+.explain-facts tr:first-child.explain-section > th { padding-top: 0; }
+.explain-md { padding: var(--sp-3) 0 0; }
 .dialog-title {
   flex: none;
   margin: 0 0 var(--sp-3);

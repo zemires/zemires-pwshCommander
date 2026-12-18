@@ -1,6 +1,7 @@
 import { StoreCore } from './core'
 import * as actions from './actions'
 import * as drops from './drops'
+import * as explain from './explain'
 import * as agent from './agent'
 import * as licence from './licence'
 import * as listPopup from './listPopup'
@@ -174,6 +175,10 @@ export class Store extends StoreCore {
   reloadViewer = viewer.reloadViewer
   showViewerLoad = viewer.showViewerLoad
   openViewerWindow = viewer.openViewerWindow
+  explain = explain.explain
+  openExplain = explain.openExplain
+  describeAll = explain.describeAll
+  explainStep = explain.explainStep
   initAgent = agent.initAgent
   onAgentEvent = agent.onAgentEvent
   agentContextText = agent.agentContextText

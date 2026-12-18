@@ -678,7 +678,7 @@ internal sealed class Lister : IDisposable
     /// What a PowerShell path points to: the file-system path, or, in a content store's provider, the store and
     /// the path inside it (the provider path without the drive).
     /// </summary>
-    private (string? full, IPcContentStore? store, string? storePath) ResolveTarget(string path)
+    internal (string? full, IPcContentStore? store, string? storePath) ResolveTarget(string path)
     {
         var result = Run("param($p) $r = Resolve-Path -LiteralPath $p -ErrorAction Stop | Select-Object -First 1; [pscustomobject]@{ Provider = $r.Provider.Name; ProviderPath = $r.ProviderPath }", path);
         if (result.Count == 0) return (null, null, null);

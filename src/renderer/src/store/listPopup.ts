@@ -159,6 +159,9 @@ export function listAction(this: Store, action: string): boolean {
       this.viewPath(cur.p, itemProvider(cur.p, l.provider), cur.s, l.find, true)
       return true
     }
+    case 'explain':
+      this.explain()
+      return true
     case 'edit': {
       if (!cur?.p || cur.d) return true
       if (itemProvider(cur.p, l.provider) !== 'FileSystem') {

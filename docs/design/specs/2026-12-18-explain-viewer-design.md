@@ -129,8 +129,13 @@ describe: {
 }
 ```
 
-- A renderer op (`RENDERER_OPS` in `sessions.rs`), background lane (`Lister`), with its own timeout of 60 s (the
-  facts script has 10 s, extraction the rest); `guard.rs` bounds `maxBytes` (≤ 1 MiB) and the path.
+- A renderer op (`RENDERER_OPS` in `sessions.rs`), background lane (`Lister`), with its own timeout of 120 s (the
+  facts script has 10 s; a content store's file up to 64 MB is downloaded first); the bridge clamps `maxBytes`
+  (≤ 1 MiB).
+- Files in a zip or a content store up to 64 MB are made local first (`Media.Local`, `Lister.StoreLocal`), so the
+  same describers apply; larger ones get their own rows and the head only. Images: the reply carries `image` (the
+  `imageInfo` reply), which the page turns into rows with `lib/exif.ts`'s `infoFields`. Rows give bytes and times as
+  numbers (`bytes`, `time` in ms), formatted by the page.
 - `Describe.cs` (new) resolves the path like `Lister.Read` (disk, zip entry through `Archive`, content store through
   `Lister.StoreLocal`, other providers through `Get-Item` in the pool) and runs the chosen describer's steps: the
   built-in C# facts (§3.4), then its `-Facts` script in the pool (`Lister.Invoke`, 10 s), merged (script rows after
@@ -384,7 +389,8 @@ content becomes `string | ContentPart[]` (`{type:'text'} | {type:'image', mime, 
    instructions files; parts and the combine call.
 6. **Several files and folders**, the combining summary; **vision** (`ContentPart`, provider mapping).
 
-PR 1 needs #167 for EXIF (without it, `image` shows format and dimensions only). CLAUDE.md gets an "Explain"
+PR 1 uses #167's EXIF (merged). In PR 1 the SHA-256 is computed for files up to 256 MB, always (not "on request"
+for larger ones), and the `folder` describer's well-known files are left to PR 6. CLAUDE.md gets an "Explain"
 section with PR 1 and is updated with each PR.
 
 ## Decided

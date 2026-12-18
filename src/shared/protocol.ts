@@ -130,6 +130,31 @@ export interface DriveInfo {
   icon?: string | null
 }
 
+/** A row of the explain viewer's facts: text, or bytes / a time (ms) the page formats. */
+export interface FactRow {
+  label: string
+  value: string
+  bytes?: number
+  time?: number
+}
+
+/** The `describe` op's reply (Describe.cs, #174). */
+export interface Described {
+  path: string
+  kind: 'file' | 'folder' | 'item'
+  /** The describer that matched: generic, image, media, archive, executable, folder, item. */
+  describer: string
+  /** Its version: part of the explain cache key. */
+  version: string
+  /** Size and time stamp; '' when the provider has none (never cached). */
+  stamp: string
+  facts: { summary: string; rows: FactRow[]; markdown?: string }
+  /** The excerpt for the model: the head of the text, a hex dump of a binary, an archive's or folder's tree. */
+  text?: string
+  /** Images: the photo's EXIF and decoder facts (as imageInfo), formatted by the page. */
+  image?: ImageInfo
+}
+
 /**
  * A photo's EXIF as the bridge reads it (Exif.cs, #167): raw values, formatted by the renderer (lib/exif.ts).
  * Every field is optional.
@@ -406,6 +431,11 @@ export interface BridgeOps {
   }
   /** A photo's EXIF for the viewer's info panel (#167). */
   imageInfo: { args: { path: string }; reply: ImageInfo }
+  /**
+   * The explain viewer's facts (#174, Describe.cs): what a file, folder or item is, and the material for a model
+   * (`text`, at most maxBytes, ≤ 1 MiB).
+   */
+  describe: { args: { path: string; maxBytes: number }; reply: Described }
   /**
    * Gallery thumbnails (#163, Thumbs.cs): one PNG file per item (null = none), at most 64 items. kind file: the
    * item's shell thumbnail (images, video frames…), else its icon; ext: the icon of files named like path (nothing is

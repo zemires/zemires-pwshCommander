@@ -61,9 +61,9 @@ function ViewButtons({ views, current }: { views: ViewChoice[]; current: ViewCho
 }
 
 /** Reads the file again: a circular arrow. */
-function ReloadButton({ onClick }: { onClick: () => void }): React.JSX.Element {
+export function ReloadButton({ onClick, title = 'Reload the file (F5)' }: { onClick: () => void; title?: string }): React.JSX.Element {
   return (
-    <button type="button" className="viewer-find-btn viewer-reload" title="Reload the file (F5)" aria-label="Reload the file" onClick={onClick}>
+    <button type="button" className="viewer-find-btn viewer-reload" title={title} aria-label={title} onClick={onClick}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
       </svg>
