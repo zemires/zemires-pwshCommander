@@ -173,6 +173,13 @@ public static class Engine
                 .ContinueWith(t => Boxed((_media ??= new Media()).Info((string)t.Result!)), TaskScheduler.Default)
                 .Unwrap();
         },
+        // The explain viewer's facts (#174, Describe.cs): what a file, folder or item is, and the excerpt for a model.
+        ["describe"] = m =>
+        {
+            var path = Str(m, "path");
+            var max = m.TryGetProperty("maxBytes", out var mx) && mx.ValueKind == JsonValueKind.Number ? mx.GetInt32() : 65536;
+            return Background(() => Describe.Run(_lister!, () => _media ??= new Media(), path, max));
+        },
         // Thumbnails for the gallery view (#163): PNG files from the shell's thumbnail cache, on threads of their own.
         ["thumbs"] = m =>
         {

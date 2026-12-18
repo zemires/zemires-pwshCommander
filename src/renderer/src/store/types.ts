@@ -10,6 +10,7 @@ import type { FindOptions } from '../lib/ps'
 import type { AgentView, Focus } from '../lib/agent'
 import type { ToolbarIcon } from '../lib/toolbar'
 import type { DropHover } from '../lib/drop'
+import type { ExplainItem } from '../lib/explain'
 
 export type Side = 'left' | 'right'
 export const other = (s: Side): Side => (s === 'left' ? 'right' : 'left')
@@ -121,6 +122,8 @@ export type Dialog =
       /** How it opens (#164): text (or media) or hex; none: hex for a binary file. */
       mode?: ViewMode
     }
+  /** Ctrl+Shift+F3 (#174): what the targets are, their facts (store/explain.ts). */
+  | { kind: 'explain'; title: string; items: ExplainItem[] }
   /** F3 on a folder (#163): its files as thumbnails; Enter views one, Esc there comes back. title = the folder. */
   | { kind: 'gallery'; title: string; gallery: GalleryContent; content?: boolean }
   | { kind: 'settings'; title: string }

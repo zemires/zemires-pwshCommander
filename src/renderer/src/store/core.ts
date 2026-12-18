@@ -356,6 +356,8 @@ export class StoreCore {
   viewDirection: 1 | -1 = 1
   /** The raw preview being prefetched (its path), at most one at a time. */
   rawPrefetch: string | null = null
+  /** The explain dialog's current set of describe requests: replies of an older one are dropped. */
+  explainToken = 0
 
   /** Options of the last search in this session; the dialog opens with them (and the panel's folder). */
   lastFind: FindOptions = {

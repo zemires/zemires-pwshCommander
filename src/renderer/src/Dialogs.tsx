@@ -5,6 +5,7 @@ import { useStore } from './useStore'
 import { formatBytes } from './lib/entries'
 import { filterRows } from './lib/hotlist'
 import { Viewer } from './Viewer'
+import { ExplainView } from './Explain'
 import { viewerRequest } from './store/viewer'
 import { GalleryViewer } from './GalleryViewer'
 import { panelThumbs } from './GalleryPanel'
@@ -45,6 +46,7 @@ export function DialogHost(): React.JSX.Element | null {
             request={viewerRequest}
           />
         )}
+        {d.kind === 'explain' && <ExplainView d={d} close={close} reload={() => store.describeAll()} step={(delta) => store.explainStep(delta)} />}
         {d.kind === 'gallery' && (
           <GalleryViewer
             key={d.title}

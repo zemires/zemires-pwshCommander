@@ -34,6 +34,8 @@ export const TOOLBAR_ICONS: Record<string, string> = {
   terminal: 'M4 17l6-5-6-5M12 19h8',
   // The agent's sparkles, as on the terminal's agent button (Terminal.tsx uses this path too).
   agent: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z',
+  // A page with the agent's spark (the explain viewer, #174).
+  explain: 'M13 3H6v18h12V8zM13 3v5h5M12 11.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z',
   plus: 'M12 5v14M5 12h14',
   code: 'M8 6l-6 6 6 6M16 6l6 6-6 6',
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1',
@@ -125,6 +127,7 @@ export const ACTION_ICONS: Record<string, string> = {
   toggleView: 'table',
   view: 'file',
   viewWindow: 'file',
+  explain: 'explain',
   edit: 'edit',
   copy: 'copy',
   copyHere: 'copy',

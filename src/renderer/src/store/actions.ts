@@ -15,6 +15,7 @@ import type { Store } from './index'
 export const ACTION_TITLES: Record<string, string> = {
   view: 'View file',
   viewWindow: 'View file in its own window',
+  explain: 'Explain with the agent',
   edit: 'Edit file',
   copy: 'Copy',
   copyHere: 'Copy within this folder (new name)',
@@ -185,6 +186,7 @@ export function createActions(s: Store): Record<string, () => void> {
 
     view: () => s.viewItem(),
     viewWindow: () => s.viewItem(true),
+    explain: () => s.explain(),
     edit: () => {
       const e = s.cursorEntry()
       if (!e || e === UP || e.d) return
