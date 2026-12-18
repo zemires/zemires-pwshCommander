@@ -843,22 +843,27 @@ internal sealed record PeHeader(string Machine, bool Dll, string? Subsystem, boo
 
 /// <summary>
 /// Windows property system values (System.Media.Duration…) through Shell.Application's ExtendedProperty, on an STA
-/// thread of their own, with a timeout: a media file's properties come from the shell's property handlers.
+/// thread with a timeout: a media file's properties come from the shell's property handlers. One read at a time: the
+/// shell hands out shared objects, and describes run in parallel. COM objects are left to the GC (releasing them by
+/// force broke a parallel read's RCW), and every exception stays on the thread, whose failure would end pwsh.
 /// </summary>
 internal static class ShellProperties
 {
+    private static readonly object Gate = new();
+
     public static Dictionary<string, object?> Read(string file, IReadOnlyList<string> names)
     {
-        var result = new Dictionary<string, object?>();
+        Dictionary<string, object?>? done = null;
         var t = new Thread(() =>
         {
             try
             {
-                var type = Type.GetTypeFromProgID("Shell.Application");
-                if (type is null) return;
-                dynamic shell = Activator.CreateInstance(type)!;
-                try
+                lock (Gate)
                 {
+                    var result = new Dictionary<string, object?>();
+                    var type = Type.GetTypeFromProgID("Shell.Application");
+                    if (type is null) return;
+                    dynamic shell = Activator.CreateInstance(type)!;
                     dynamic? folder = shell.NameSpace(Path.GetDirectoryName(file));
                     dynamic? item = folder?.ParseName(Path.GetFileName(file));
                     if (item is null) return;
@@ -867,14 +872,18 @@ internal static class ShellProperties
                         try { result[n] = (object?)item.ExtendedProperty(n); }
                         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ArgumentException) { }
                     }
+                    Volatile.Write(ref done, result);
                 }
-                finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }
             }
-            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+            catch (Exception)
+            {
+                // Any failure (a COM error, a binder error, a released object) means no properties.
+            }
         }) { IsBackground = true, Name = "pwshCommander shell properties" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         if (!t.Join(TimeSpan.FromSeconds(10))) return [];
-        return result;
+        return Volatile.Read(ref done) ?? [];
     }
 }
+
