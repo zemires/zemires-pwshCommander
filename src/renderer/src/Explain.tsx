@@ -228,6 +228,12 @@ export function ExplainView({ d, actions: a, agentBusy = false }: { d: ExplainDi
         </div>
       )}
       <div ref={box} tabIndex={0} className="viewer-doc explain-doc">
+        {d.items.length > 1 && d.summary && (
+          <section className="explain-item explain-overall" aria-label="Summary">
+            <h3 className="explain-name">Summary</h3>
+            <Answer a={d.summary} />
+          </section>
+        )}
         {d.items.map((item) => (
           <ExplainSection key={item.path} item={item} heading={d.items.length > 1} />
         ))}

@@ -167,6 +167,11 @@ export interface Described {
   text?: string
   /** Images: the photo's EXIF and decoder facts (as imageInfo), formatted by the page. */
   image?: ImageInfo
+  /**
+   * With `vision` asked and a describer that wants images (images, -Vision): JPEGs for the model, longest side
+   * ≤ 1568 px, at most 4 and 5 MB together.
+   */
+  images?: { mime: 'image/jpeg' | 'image/png'; data: string }[]
 }
 
 /**
@@ -450,7 +455,7 @@ export interface BridgeOps {
    * (`text`, at most maxBytes, ≤ 1 MiB).
    */
   /** provider: the panel's, for matching registered describers (the bridge finds it itself when it can). */
-  describe: { args: { path: string; maxBytes: number; provider?: string }; reply: Described }
+  describe: { args: { path: string; maxBytes: number; provider?: string; vision?: boolean }; reply: Described }
   /**
    * Gallery thumbnails (#163, Thumbs.cs): one PNG file per item (null = none), at most 64 items. kind file: the
    * item's shell thumbnail (images, video frames…), else its icon; ext: the icon of files named like path (nothing is

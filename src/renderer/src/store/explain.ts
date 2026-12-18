@@ -1,4 +1,4 @@
-import { isLoopback, ownsLoop, type AgentProvider, type ExplainRequest, type ToolCall } from '@shared/agent'
+import { isLoopback, ownsLoop, visionKinds, type AgentConfig, type AgentProvider, type ExplainRequest, type ImagePart, type ToolCall } from '@shared/agent'
 import type { Described } from '@shared/protocol'
 import { itemProvider, joinPath, splitPath, UP } from '../lib/entries'
 import { formatFileHead, formatFind, formatListing } from '../lib/agentTools'
@@ -11,7 +11,6 @@ import {
   partPrompt,
   readsProject,
   askMore,
-  EXPLAIN_MAX_FILES,
   excludedBy,
   explainCacheKey,
   explainMarkdown,
@@ -24,6 +23,9 @@ import {
   parseCached,
   sensitiveReason,
   sentText,
+  summaryCacheKey,
+  summaryItems,
+  summaryPrompt,
   type CachedAnswer,
   type ExplainAnswer,
   type ExplainItem,
@@ -86,11 +88,14 @@ export function describeAll(this: Store, fresh = false): void {
   const d = this.state.dialog
   if (d?.kind !== 'explain') return
   this.explainStop()
+  if (d.summary) this.openDialog({ ...d, summary: null })
   const token = ++this.explainToken
   this.explainRun = { token, controller: null, halted: false }
   const paths = d.items.map((i) => i.path)
   const providers = d.items.map((i) => i.provider)
   const maxBytes = this.state.config.agent.explainMaxBytes
+  const vision = visionWanted(this, this.state.config.agent)
+  const maxFiles = this.state.config.agent.explainMaxFiles
   const described = paths.map(() => {
     let done!: () => void
     const p = new Promise<void>((r) => (done = r))
@@ -98,7 +103,8 @@ export function describeAll(this: Store, fresh = false): void {
   })
   void inBatches(paths.length, DESCRIBE_PARALLEL, async (i) => {
     try {
-      const reply = await window.pc.request('describe', { path: paths[i], maxBytes, provider: providers[i] })
+      // Images are made only for targets the model will see.
+      const reply = await window.pc.request('describe', { path: paths[i], maxBytes, provider: providers[i], vision: vision && i < maxFiles })
       patchItem(this, token, i, { described: await withScriptCheck(reply), error: null })
     } catch (err) {
       patchItem(this, token, i, { error: (err as Error).message })
@@ -111,13 +117,77 @@ export function describeAll(this: Store, fresh = false): void {
       await described[i].p
       if (token !== this.explainToken) return
       if (this.explainRun?.halted) return
-      if (i >= EXPLAIN_MAX_FILES) {
-        patchItem(this, token, i, { answer: { state: 'off', text: '', note: `Not explained: at most ${EXPLAIN_MAX_FILES} files at a time` } })
+      if (i >= maxFiles) {
+        patchItem(this, token, i, { answer: { state: 'off', text: '', note: `Not explained: at most ${maxFiles} files at a time (Settings → Agent → Explain)` } })
         continue
       }
       await this.explainItem(i, token, fresh)
     }
+    if (token === this.explainToken && !this.explainRun?.halted) await this.explainOverall(token, fresh)
   })()
+}
+
+/** Whether images go to the model in use (§7.3): the setting, a provider kind that takes them, no earlier refusal. */
+function visionWanted(s: Store, cfg: AgentConfig): boolean {
+  const p = cfg.providers.find((x) => x.id === cfg.provider)
+  return !!p && cfg.explainVision && visionKinds.includes(p.kind) && !s.explainNoVision.has(`${p.id}/${cfg.model}`)
+}
+
+/** An error that says the model takes no images (OpenAI, Anthropic, Ollama and compatible servers word it so). */
+const refusesImages = (message: string): boolean => /image|vision|multi-?modal|content.?part/i.test(message)
+
+/**
+ * Several targets (design §1): once their explanations are done, one more call writes a short overall summary,
+ * shown above them. From the cache when the same explanations were summarized before.
+ */
+export async function explainOverall(this: Store, token: number, fresh: boolean): Promise<void> {
+  const dialog = this.state.dialog
+  if (dialog?.kind !== 'explain' || token !== this.explainToken) return
+  const items = summaryItems(dialog.items)
+  if (items.length === 0) return
+  const cfg = this.state.config.agent
+  const p = cfg.providers.find((x) => x.id === cfg.provider)
+  if (!p || !cfg.model || ownsLoop(p.kind) || this.explainFactsOnly) return
+  const set = (summary: ExplainAnswer): void => {
+    const now = this.state.dialog
+    if (token === this.explainToken && now?.kind === 'explain') this.openDialog({ ...now, summary })
+  }
+  const prompt = summaryPrompt(items)
+  const sent = `${items.length} explanations`
+  const key = await summaryCacheKey(p.id, cfg.model, prompt).catch(() => null)
+  if (!fresh && key) {
+    const cached = parseCached(await window.pc.explainCacheGet(key).catch(() => null))
+    if (token !== this.explainToken) return
+    if (cached) {
+      const { markdown, at, ...who } = cached
+      return set({ state: 'done', text: markdown, ...who, cachedAt: at })
+    }
+  }
+  const run = this.explainRun
+  if (!run || run.token !== token || run.halted) return
+  const controller = new AbortController()
+  run.controller = controller
+  let text = ''
+  set({ state: 'running', text, sent, step: 'Summarizing' })
+  try {
+    const r = await window.pc.agentExplain(
+      { prompt, maxCalls: 1 },
+      (e) => {
+        if (e.t === 'text') text += e.delta
+        else if (e.t === 'reset') text = ''
+        set({ state: 'running', text, sent, step: 'Summarizing' })
+      },
+      controller.signal,
+    )
+    const who = { provider: r.provider, kind: r.kind, model: r.model, sent, ...(r.usage ? { usage: r.usage } : {}) }
+    set({ state: 'done', text: r.text, ...who })
+    if (key && r.text.trim()) void window.pc.explainCachePut(key, { markdown: r.text, at: Date.now(), ...who } satisfies CachedAnswer).catch(() => undefined)
+  } catch (err) {
+    if (controller.signal.aborted) set({ state: 'stopped', text, sent })
+    else set({ state: 'error', text, sent, note: (err as Error).message })
+  } finally {
+    if (run.controller === controller) run.controller = null
+  }
 }
 
 /**
@@ -205,11 +275,13 @@ export async function explainItem(this: Store, index: number, token: number, fre
     if (token !== this.explainToken || ok === null) return
     if (!ok) return off(FACTS_ONLY)
   }
-  const prompt = explainPrompt(d, explainRows(d))
+  const images: ImagePart[] = visionWanted(this, cfg) ? (d.images ?? []) : []
+  const noVision = `${p.id}/${cfg.model}`
+  const prompt = explainPrompt(d, explainRows(d), images.length)
   const parts = d.parts?.map((x, i) => ({ title: x.title, prompt: partPrompt(d, i) }))
   const tools = readsProject(d)
-  const sent = sentText(d)
-  const whole = [prompt, ...(parts ?? []).map((x) => x.prompt), `calls ${cfg.explainMaxCalls}`, tools ? 'tools: read' : ''].join('\n\n')
+  const sent = sentText(d, images.length)
+  const whole = [prompt, ...(parts ?? []).map((x) => x.prompt), `calls ${cfg.explainMaxCalls}`, tools ? 'tools: read' : '', images.length ? `images ${images.length}` : ''].join('\n\n')
   const key = await explainCacheKey(d, p.id, cfg.model, whole).catch(() => null)
   if (!fresh && key) {
     const cached = parseCached(await window.pc.explainCacheGet(key).catch(() => null))
@@ -223,6 +295,7 @@ export async function explainItem(this: Store, index: number, token: number, fre
   const req: ExplainRequest = {
     prompt,
     maxCalls: cfg.explainMaxCalls,
+    ...(images.length ? { images } : {}),
     ...(parts?.length ? { parts, combine: (answers) => combinePrompt(prompt, answers) } : {}),
     ...(tools ? { tools: EXPLAIN_TOOLS, runTool: explainToolRunner(d, cfg.explainExclude, reads) } : {}),
   }
@@ -234,24 +307,39 @@ export async function explainItem(this: Store, index: number, token: number, fre
   let step: string | undefined
   const running = (): void => set({ state: 'running', text, sent, ...(step ? { step } : {}), ...(reads.length ? { reads: [...reads] } : {}) })
   running()
+  const onEvent = (e: Parameters<Parameters<typeof window.pc.agentExplain>[1]>[0]): void => {
+    if (e.t === 'text') {
+      text += e.delta
+      step = undefined
+    } else if (e.t === 'step') step = e.label
+    else text = ''
+    running()
+  }
+  let note: string | undefined
+  let sentNow = sent
   try {
-    const r = await window.pc.agentExplain(
-      req,
-      (e) => {
-        if (e.t === 'text') {
-          text += e.delta
-          step = undefined
-        } else if (e.t === 'step') step = e.label
-        else text = ''
-        running()
-      },
-      controller.signal,
-    )
+    let r
+    try {
+      r = await window.pc.agentExplain(req, onEvent, controller.signal)
+    } catch (err) {
+      // A model without vision: once more without the images, and none to it again this session (§7.3).
+      if (!images.length || controller.signal.aborted || !refusesImages((err as Error).message)) throw err
+      this.explainNoVision.add(noVision)
+      note = `Images not sent: ${cfg.model} does not take them (${(err as Error).message.slice(0, 160)})`
+      sentNow = sentText(d)
+      text = ''
+      reads.length = 0
+      const plain = explainPrompt(d, explainRows(d))
+      const again: ExplainRequest = { ...req, prompt: plain, ...(parts?.length ? { combine: (answers) => combinePrompt(plain, answers) } : {}) }
+      delete again.images
+      r = await window.pc.agentExplain(again, onEvent, controller.signal)
+    }
     const who = {
       provider: r.provider,
       kind: r.kind,
       model: r.model,
-      sent,
+      sent: sentNow,
+      ...(note ? { note } : {}),
       ...(r.usage ? { usage: r.usage } : {}),
       ...(r.parts ? { parts: r.parts } : {}),
       ...(reads.length ? { reads } : {}),
@@ -332,7 +420,7 @@ export function toggleExplainFactsOnly(this: Store): void {
 export function explainCopy(this: Store): void {
   const d = this.state.dialog
   if (d?.kind !== 'explain') return
-  navigator.clipboard.writeText(explainMarkdown(d.items)).then(
+  navigator.clipboard.writeText(explainMarkdown(d.items, d.summary)).then(
     () => this.flash('Explanation copied'),
     (err: Error) => this.flash(`Copy failed: ${err.message}`),
   )
@@ -360,14 +448,14 @@ export async function explainSave(this: Store): Promise<void> {
   }
   const now = this.state.dialog
   if (now?.kind === 'explain' && now.saveAsk) this.openDialog({ ...now, saveAsk: null })
-  if (await this.run(`Set-Content -LiteralPath ${q(path)} -Value ${q(explainMarkdown(d.items))} -Encoding utf8`)) this.flash(`Saved ${itemName(path)}`)
+  if (await this.run(`Set-Content -LiteralPath ${q(path)} -Value ${q(explainMarkdown(d.items, d.summary))} -Encoding utf8`)) this.flash(`Saved ${itemName(path)}`)
 }
 
 /** Detach (Alt+F3): the explanation as a Markdown document in a viewer window. */
 export function explainDetach(this: Store): void {
   const d = this.state.dialog
   if (d?.kind !== 'explain') return
-  const text = explainMarkdown(d.items)
+  const text = explainMarkdown(d.items, d.summary)
   const name = `${d.items.length === 1 ? itemName(d.items[0].path) : 'explain'}.explain.md`
   this.openViewerWindow({
     title: `${d.title} (explained)`,
@@ -375,7 +463,7 @@ export function explainDetach(this: Store): void {
     head: { path: name, size: text.length, truncated: false, binary: false, text },
     media: null,
     find: '',
-    askMore: askMore(d.items),
+    askMore: askMore(d.items, d.summary),
   })
 }
 
@@ -388,7 +476,7 @@ export function explainAskMore(this: Store): void {
   if (d?.kind !== 'explain') return
   if (this.agentBusy()) return this.flash('The agent is busy: Stop it first (Ctrl+C in the agent pane)')
   // The streamed text so far is already in the items; stopping only ends the request.
-  const a = askMore(d.items)
+  const a = askMore(d.items, d.summary)
   if (!a) return this.flash('Nothing explained yet')
   this.explainClose()
   this.agentAdoptExplain(a)

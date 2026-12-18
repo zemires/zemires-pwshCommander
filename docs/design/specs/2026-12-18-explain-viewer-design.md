@@ -425,6 +425,15 @@ parts, and `-Vision`/`Images` remain for PR 6. The read tools are the agent's `r
 `find_items`, checked in the page against the project folder the bridge found; they count against
 `explainMaxCalls` like the parts. The built-in describers' version is `2/<hash>`.
 
+PR 6 as built: the combining summary is one call after the files (its own cache entry, keyed by the whole prompt),
+shown as "Summary" above them; it is not counted against `explainMaxCalls`. Images ride on the user message as
+`images` (`ImagePart[]`) rather than turning its `content` into `string | ContentPart[]`, so the chat and its
+trimming are untouched; they go with the final call only (with parts, the combining call). A model that refuses
+images is detected by its error text and asked again without them. The `folder` describer's well-known files
+(≤ 8, each ≤ a third of the excerpt or 8 000 characters) follow its tree. A facts script's `Parts` replace the
+built-in ones; its `Images` are files (absolute or relative to the target's folder). Video frames are still not
+extracted.
+
 PR 1 uses #167's EXIF (merged). In PR 1 the SHA-256 is computed for files up to 256 MB, always (not "on request"
 for larger ones), and the `folder` describer's well-known files are left to PR 6. CLAUDE.md gets an "Explain"
 section with PR 1 and is updated with each PR.

@@ -54,6 +54,27 @@ describe('explain run (#174)', () => {
     expect(JSON.stringify(body)).not.toContain('CHAT')
   })
 
+  it('sends the images with the final call only, after parts', async () => {
+    const seen: ChatMessage[][] = []
+    const p: ChatProvider = {
+      async *stream(req) {
+        seen.push(req.messages)
+        yield { t: 'text', text: `answer ${seen.length}` }
+      },
+      models: () => Promise.resolve([]),
+    }
+    const images = [{ mime: 'image/jpeg' as const, data: 'AA==' }]
+    const r = await runExplain(
+      p,
+      { model: 'm', system: 's', prompt: 'main', temperature: null, maxCalls: 8, images, parts: [{ title: 'a', prompt: 'part a' }], combine: (a) => `combine ${a.length}` },
+      () => undefined,
+      new AbortController().signal,
+    )
+    expect(r.text).toBe('answer 2')
+    expect(seen[0]).toEqual([{ role: 'user', content: 'part a' }])
+    expect(seen[1]).toEqual([{ role: 'user', content: 'combine 1', images }])
+  })
+
   it('refuses without a provider, without a key, and for GitHub Copilot', async () => {
     const signal = new AbortController().signal
     await expect(setup({}).explain({ prompt: 'x', maxCalls: 8 }, () => undefined, signal)).rejects.toThrow('No agent provider')

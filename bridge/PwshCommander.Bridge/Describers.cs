@@ -30,6 +30,9 @@ public sealed record PcDescriber(
     /// <summary>Tools the model may use while explaining: "read" (read_file, list_dir, find_items in the project).</summary>
     public string[] Tools { get; init; } = [];
 
+    /// <summary>The describer wants images (vision, §7.3): the target's own when it is an image, and its facts' Images.</summary>
+    public bool Vision { get; init; }
+
     /// <summary>The instructions' `## Per part` section: asked for each part (§4.3).</summary>
     public string PerPart { get; init; } = "";
 
@@ -311,6 +314,7 @@ public static class PcDescribers
         string[] ext = [], prov = [], paths = [];
         string kind = "", ver = "";
         string[] tools = [];
+        var vision = false;
         int maxBytes = 0, priority = 0;
         foreach (var (key, (value, line)) in fields)
         {
@@ -338,8 +342,12 @@ public static class PcDescribers
                     tools = List(value).Select(t => t.ToLowerInvariant()).Distinct().ToArray();
                     if (tools.FirstOrDefault(t => !ToolNames.Contains(t)) is { } unknown) bad = $"'{unknown}' is not a tool set: read";
                     break;
+                case "vision":
+                    if (value is string b && bool.TryParse(b, out var v)) vision = v;
+                    else bad = "must be true or false";
+                    break;
                 default:
-                    errors.Add($"{leaf}: unknown key '{key}' (name, extension, provider, path, kind, maxBytes, priority, version, tools) (line {line})");
+                    errors.Add($"{leaf}: unknown key '{key}' (name, extension, provider, path, kind, maxBytes, priority, version, tools, vision) (line {line})");
                     continue;
             }
             if (bad is not null) errors.Add($"{leaf}: {key} {bad} (line {line})");
@@ -349,7 +357,7 @@ public static class PcDescribers
         if (instructions.Length > MaxInstructions) errors.Add($"{leaf}: the instructions are longer than {MaxInstructions} characters");
         if (errors.Count > 0) return new(null, errors.ToArray());
         if (ver.Length == 0) ver = AutoVersion(version, text);
-        return new(new PcDescriber(name, ext, prov, paths, kind, null, instructions, maxBytes, priority, ver, source) { Tools = tools }.WithSections(), []);
+        return new(new PcDescriber(name, ext, prov, paths, kind, null, instructions, maxBytes, priority, ver, source) { Tools = tools, Vision = vision }.WithSections(), []);
     }
 
     private static IEnumerable<string> List(object v) => v is List<string> l ? l : [(string)v.ToString()!];
@@ -428,17 +436,20 @@ public static class PcDescribers
         """;
 
     /// <summary>What a -Facts script gave, read from its output (design §3.1).</summary>
-    internal sealed record ScriptFacts(string? Summary, List<(string Label, string Value)> Rows, string? Markdown, string? Text);
+    internal sealed record ScriptFacts(string? Summary, List<(string Label, string Value)> Rows, string? Markdown, string? Text,
+        List<(string Title, string Text)> Parts, List<string> Images);
 
     internal static ScriptFacts ReadFacts(IEnumerable<PSObject> output)
     {
         var rows = new List<(string, string)>();
+        var parts = new List<(string, string)>();
+        var images = new List<string>();
         string? summary = null, markdown = null, text = null;
         foreach (var o in output)
         {
             if (o is null) continue;
             var b = o.BaseObject;
-            if (b is IDictionary dict && Keys(dict).Any(k => k is "summary" or "rows" or "markdown" or "text"))
+            if (b is IDictionary dict && Keys(dict).Any(k => k is "summary" or "rows" or "markdown" or "text" or "parts" or "images"))
             {
                 foreach (DictionaryEntry e in dict)
                 {
@@ -447,6 +458,23 @@ public static class PcDescribers
                         case "summary": summary = Plain(e.Value); break;
                         case "markdown": markdown = Plain(e.Value); break;
                         case "text": text = Plain(e.Value); break;
+                        case "parts":
+                            foreach (var item in Items(e.Value))
+                            {
+                                var po = PSObject.AsPSObject(item);
+                                var pb = po.BaseObject is IDictionary pd ? pd : null;
+                                var title = Plain(pb is not null ? pb["Title"] ?? pb["title"] : po.Properties["Title"]?.Value) ?? $"Part {parts.Count + 1}";
+                                var ptext = Plain(pb is not null ? pb["Text"] ?? pb["text"] : po.Properties["Text"]?.Value);
+                                if (!string.IsNullOrEmpty(ptext) && parts.Count < 50) parts.Add((Describe.OneLine(title), ptext));
+                            }
+                            break;
+                        case "images":
+                            foreach (var item in Items(e.Value))
+                            {
+                                var path = Plain(item is PSObject io && io.BaseObject is FileSystemInfo fsi ? fsi.FullName : item is FileSystemInfo fs ? fs.FullName : item);
+                                if (!string.IsNullOrWhiteSpace(path) && images.Count < 16) images.Add(path);
+                            }
+                            break;
                         case "rows":
                             var rv = e.Value is PSObject pr ? pr.BaseObject : e.Value;
                             if (rv is IDictionary rd) foreach (DictionaryEntry r in rd) AddRow(rows, r.Key, r.Value);
@@ -459,7 +487,16 @@ public static class PcDescribers
             else if (b is string s) summary ??= s;
             else foreach (var p in o.Properties) AddRow(rows, p.Name, p.Value);
         }
-        return new(summary is null ? null : Describe.OneLine(summary), rows, markdown, text);
+        return new(summary is null ? null : Describe.OneLine(summary), rows, markdown, text, parts, images);
+    }
+
+    /// <summary>A value as a list: an array or collection, else the value alone.</summary>
+    private static IEnumerable<object?> Items(object? v)
+    {
+        var b = v is PSObject p ? p.BaseObject : v;
+        if (b is null) return [];
+        if (b is string || b is IDictionary) return [b];
+        return b is IEnumerable e ? e.Cast<object?>() : [b];
     }
 
     private static IEnumerable<string> Keys(IDictionary d) => d.Keys.Cast<object?>().Select(k => k?.ToString()?.ToLowerInvariant() ?? "");
@@ -523,6 +560,10 @@ public sealed class RegisterDescriberCmdlet : PSCmdlet
     [ValidateSet("Read")]
     public string[] Tools { get; set; } = [];
 
+    /// <summary>The describer wants images: an image target's own and the Images its -Facts returns (when the user turned vision on).</summary>
+    [Parameter]
+    public SwitchParameter Vision { get; set; }
+
     /// <summary>Part of the explain cache key; by default the plugin's version and a hash of the definition.</summary>
     [Parameter]
     public string Version { get; set; } = "";
@@ -547,7 +588,7 @@ public sealed class RegisterDescriberCmdlet : PSCmdlet
         var info = (plugin is PSObject pw ? pw.BaseObject : plugin) as PluginInfo;
         var source = info is not null ? $"plugin {info.Name}" : "keys.ps1";
         var facts = Facts?.ToString();
-        var version = Version.Trim().Length > 0 ? Version.Trim() : PcDescribers.AutoVersion(info?.Version, text, facts, string.Join(",", Extension), Kind);
+        var version = Version.Trim().Length > 0 ? Version.Trim() : PcDescribers.AutoVersion(info?.Version, text, facts, string.Join(",", Extension), Kind, Vision ? "vision" : "");
         var noted = SessionState.PSVariable.GetValue("__pcTestDescribers");
         if ((noted is PSObject wrapped ? wrapped.BaseObject : noted) is List<string> list)
         {
@@ -559,7 +600,7 @@ public sealed class RegisterDescriberCmdlet : PSCmdlet
             Extension.Select(e => e.Trim().TrimStart('.')).Where(e => e.Length > 0).ToArray(),
             Provider.Select(p => p.Trim()).Where(p => p.Length > 0).ToArray(),
             Path.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray(),
-            Kind, facts, text, MaxBytes, Priority, version, source) { Tools = Tools.Select(t => t.ToLowerInvariant()).Distinct().ToArray() }.WithSections());
+            Kind, facts, text, MaxBytes, Priority, version, source) { Tools = Tools.Select(t => t.ToLowerInvariant()).Distinct().ToArray(), Vision = Vision }.WithSections());
     }
 
     private void Fail(string message, string id) =>

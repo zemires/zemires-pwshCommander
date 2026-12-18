@@ -10,7 +10,7 @@ import type { FindOptions } from '../lib/ps'
 import type { AgentView, Focus } from '../lib/agent'
 import type { ToolbarIcon } from '../lib/toolbar'
 import type { DropHover } from '../lib/drop'
-import type { ExplainItem } from '../lib/explain'
+import type { ExplainAnswer, ExplainItem } from '../lib/explain'
 
 export type Side = 'left' | 'right'
 export const other = (s: Side): Side => (s === 'left' ? 'right' : 'left')
@@ -127,6 +127,8 @@ export type Dialog =
       kind: 'explain'
       title: string
       items: ExplainItem[]
+      /** Several items: the combining summary written once their explanations are done (design §1). */
+      summary?: ExplainAnswer | null
       /** The consent bar: this provider would get file content for the first time. */
       consent?: { id: string; name: string; kb: number } | null
       /** Save found this file: the next Save replaces it. */

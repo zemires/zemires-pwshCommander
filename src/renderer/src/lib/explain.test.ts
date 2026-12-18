@@ -23,6 +23,9 @@ import {
   rowValue,
   sensitiveReason,
   sentText,
+  summaryCacheKey,
+  summaryItems,
+  summaryPrompt,
 } from './explain'
 import { EXPLAIN_EXCLUDE } from '@shared/agent'
 
@@ -260,5 +263,50 @@ describe('ask more in agent chat (#174 §5)', () => {
     const a = askMore([item('C:\\p\\a.txt', {}, 'x'.repeat(ASK_MORE_MAX))])!
     expect(a.assistant.length).toBeLessThan(ASK_MORE_MAX / 2 + 20)
     expect(a.assistant.endsWith('… [cut]')).toBe(true)
+  })
+})
+
+describe('several items and vision (#174 PR 6)', () => {
+  const item = (path: string, text = '## What it is\nA note.', state: 'done' | 'off' = 'done') => ({
+    path,
+    provider: 'FileSystem',
+    described: described({ path }),
+    error: null,
+    answer: { state, text },
+  })
+
+  it('summarizes only when at least two items were explained', () => {
+    expect(summaryItems([item('C:\\p\\a.txt'), item('C:\\p\\b.txt', '', 'off')])).toEqual([])
+    const two = summaryItems([item('C:\\p\\a.txt'), item('C:\\p\\b.txt', 'B'), item('C:\\p\\c.txt', '', 'off')])
+    expect(two.map((i) => itemName(i.path))).toEqual(['a.txt', 'b.txt'])
+    const p = summaryPrompt(two)
+    expect(p).toContain('overall summary')
+    expect(p).toContain('## a.txt\n\nPath: C:\\p\\a.txt\nText Document · 18 bytes')
+    expect(p).toContain('## b.txt')
+    expect(summaryPrompt([item('C:\\p\\a.txt', 'x'.repeat(100_000)), item('C:\\p\\b.txt')]).length).toBeLessThan(40_000)
+  })
+
+  it('keys the summary by provider, model and prompt', async () => {
+    const k = await summaryCacheKey('p', 'm', 'x')
+    expect(k).toMatch(/^[0-9a-f]{64}$/)
+    expect(await summaryCacheKey('p', 'm2', 'x')).not.toBe(k)
+  })
+
+  it('puts the summary first in the Markdown and the hand-over', () => {
+    const items = [item('C:\\p\\a.txt'), item('C:\\p\\b.txt')]
+    const summary = { state: 'done' as const, text: 'Two notes.' }
+    expect(explainMarkdown(items, summary).startsWith('# 2 items\n\nTwo notes.\n\n## a.txt')).toBe(true)
+    expect(askMore(items, summary)!.assistant.startsWith('Two notes.\n\n**a.txt**')).toBe(true)
+    expect(explainMarkdown([items[0]], summary)).not.toContain('Two notes.')
+  })
+
+  it('says images are attached and counts them as sent', () => {
+    const d = described({ describer: 'image', text: undefined })
+    expect(explainPrompt(d, [], 1)).toContain('## Images\n\nThe image itself is attached')
+    expect(explainPrompt(d, [], 0)).not.toContain('## Images')
+    expect(explainPrompt(described(), [], 2)).toContain('2 images are attached')
+    expect(sentText(d, 1)).toBe('facts + 1 image')
+    expect(sentText(d)).toBe('facts only')
+    expect(sentText(described({ text: 'abc' }), 2)).toBe('facts + 3 bytes of text + 2 images')
   })
 })

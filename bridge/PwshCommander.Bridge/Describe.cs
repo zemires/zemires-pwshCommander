@@ -57,6 +57,12 @@ internal static partial class Describe
         public readonly StringBuilder Markdown = new();
         public string? Text;
         public object? Image;
+        /// <summary>The image file a vision describer sends (an image target's local copy).</summary>
+        public string? ImageFile;
+        /// <summary>Further image files a facts script named (Images).</summary>
+        public readonly List<string> ImageFiles = [];
+        /// <summary>The images for the model (vision): JPEG, base64.</summary>
+        public readonly List<string> Images = [];
         public readonly List<string> Notes = [];
         /// <summary>The material in parts, explained one by one, then combined (§4.3).</summary>
         public readonly List<(string Title, string Text)> Parts = [];
@@ -109,6 +115,7 @@ internal static partial class Describe
             if (Imports.Count > 0) r["imports"] = Imports;
             if (Text is not null) r["text"] = Text;
             if (Image is not null) r["image"] = Image;
+            if (Images.Count > 0) r["images"] = Images.Select(d => new Dictionary<string, string> { ["mime"] = "image/jpeg", ["data"] = d }).ToList();
             return r;
         }
     }
@@ -121,7 +128,9 @@ internal static partial class Describe
     }
 
     /// <param name="provider">The target's provider as the panel knows it ('' when unknown), for matching describers.</param>
-    public static object Run(Lister lister, Func<Media> media, string path, int maxBytes, string provider = "")
+    /// <param name="vision">The page sends images (agent.explainVision, a provider that takes them): a describer that
+    /// wants them (the image describer, -Vision) gets its images converted (§7.3).</param>
+    public static object Run(Lister lister, Func<Media> media, string path, int maxBytes, string provider = "", bool vision = false)
     {
         maxBytes = Math.Clamp(maxBytes, 0, MaxBytesLimit);
         path = Paths.Plain(path);
@@ -139,18 +148,47 @@ internal static partial class Describe
         else if (Path.IsPathFullyQualified(path) && Directory.Exists(path))
         {
             f.Provider = "FileSystem";
-            DiskFolder(f, new DirectoryInfo(path));
+            DiskFolder(f, new DirectoryInfo(path), maxBytes);
         }
         else
         {
             var (full, store, storePath) = lister.ResolveTarget(path);
             if (store is not null) StoreItem(lister, media, f, store, storePath!, maxBytes);
             else if (full is not null && File.Exists(full)) DiskFile(lister, media, f, new FileInfo(full), maxBytes, true);
-            else if (full is not null && Directory.Exists(full)) DiskFolder(f, new DirectoryInfo(full));
+            else if (full is not null && Directory.Exists(full)) DiskFolder(f, new DirectoryInfo(full), maxBytes);
             else Item(lister, f, maxBytes);
         }
-        Registered(lister, f, maxBytes);
+        var wantsVision = Registered(lister, f, maxBytes);
+        if (vision && wantsVision) VisionImages(media, f);
         return f.ToReply();
+    }
+
+    /// <summary>At most this many images per target go to the model, together at most <see cref="VisionBytes"/>.</summary>
+    private const int VisionMax = 4;
+    private const int VisionBytes = 5 << 20;
+
+    /// <summary>The target's images for the model: its own (an image) and those its facts script named.</summary>
+    private static void VisionImages(Func<Media> media, Facts f)
+    {
+        var files = new List<string>();
+        if (f.ImageFile is not null) files.Add(f.ImageFile);
+        files.AddRange(f.ImageFiles);
+        var total = 0;
+        foreach (var file in files.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (f.Images.Count >= VisionMax) { f.Notes.Add($"Only {VisionMax} images go to the model."); break; }
+            try
+            {
+                var (data, bytes) = media().VisionJpeg(file).GetAwaiter().GetResult();
+                if (total + bytes > VisionBytes) { f.Notes.Add("Further images left out: 5 MB of images at most."); break; }
+                f.Images.Add(data);
+                total += bytes;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                f.Notes.Add($"{Path.GetFileName(file)} could not be prepared for the model: {OneLine(ex.Message)}");
+            }
+        }
     }
 
     /// <summary>
@@ -158,20 +196,19 @@ internal static partial class Describe
     /// the built-in ones, the same label replaced) and instructions; else the built-in one of its kind with the
     /// shipped instructions.
     /// </summary>
-    private static void Registered(Lister lister, Facts f, int maxBytes)
+    /// <returns>Whether the describer wants images (vision).</returns>
+    private static bool Registered(Lister lister, Facts f, int maxBytes)
     {
         var d = PcDescribers.Match(f.Path, f.Provider, f.Kind);
         if (d is null)
         {
-            if (PcDescribers.Builtin(f.Describer) is { } b)
-            {
-                f.Instructions = b.Instructions;
-                f.Version = $"{Version}/{b.Version}";
-                f.Tools = b.Tools;
-                f.PerPart = b.PerPart;
-                f.Combine = b.Combine;
-            }
-            return;
+            if (PcDescribers.Builtin(f.Describer) is not { } b) return false;
+            f.Instructions = b.Instructions;
+            f.Version = $"{Version}/{b.Version}";
+            f.Tools = b.Tools;
+            f.PerPart = b.PerPart;
+            f.Combine = b.Combine;
+            return b.Vision;
         }
         f.Describer = d.Name;
         f.Version = d.Version;
@@ -180,7 +217,7 @@ internal static partial class Describe
         f.PerPart = d.PerPart;
         f.Combine = d.Combine;
         if (d.MaxBytes > 0 && f.Text is { } t && t.Length > d.MaxBytes) f.Text = t[..d.MaxBytes];
-        if (d.Facts is null) return;
+        if (d.Facts is null) return d.Vision;
         try
         {
             var output = lister.Invoke(ps => ps.AddScript(PcDescribers.FactsScript).AddArgument(d.Facts).AddArgument(f.Path),
@@ -195,16 +232,33 @@ internal static partial class Describe
             }
             if (!string.IsNullOrWhiteSpace(s.Summary)) f.Summary = s.Summary;
             if (!string.IsNullOrWhiteSpace(s.Markdown)) f.Markdown.Append(s.Markdown.Trim()).Append('\n');
-            if (s.Text is { Length: > 0 } text)
+            var max = d.MaxBytes > 0 ? Math.Min(d.MaxBytes, maxBytes) : maxBytes;
+            if (s.Text is { Length: > 0 } text) f.Text = text.Length > max ? text[..max] : text;
+            if (s.Parts.Count > 0)
             {
-                var max = d.MaxBytes > 0 ? Math.Min(d.MaxBytes, maxBytes) : maxBytes;
-                f.Text = text.Length > max ? text[..max] : text;
+                // The script's parts replace the built-in ones: each ≤ max, all ≤ 4 × max (§4.3).
+                f.Parts.Clear();
+                long used = 0;
+                foreach (var (title, ptext) in s.Parts)
+                {
+                    var cut = ptext.Length > max ? ptext[..max] + "\n… [cut]" : ptext;
+                    if (used + cut.Length > 4L * max) { f.Notes.Add($"Only the first {f.Parts.Count} of {s.Parts.Count} parts go to the model."); break; }
+                    f.Parts.Add((title, cut));
+                    used += cut.Length;
+                }
+            }
+            foreach (var img in s.Images)
+            {
+                var full = System.IO.Path.IsPathFullyQualified(img) ? img : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(f.Path) ?? "", img);
+                if (File.Exists(full)) f.ImageFiles.Add(full);
+                else f.Notes.Add($"The image {OneLine(img)} of {d.Name} was not found.");
             }
         }
         catch (Exception ex) when (ex is RuntimeException or TimeoutException or InvalidOperationException)
         {
             f.Notes.Add($"The facts of {d.Name} failed: {OneLine(ex.Message)}");
         }
+        return d.Vision;
     }
 
     // ---------------------------------------------------------------- files
@@ -348,6 +402,7 @@ internal static partial class Describe
     private static void ImageFacts(Func<Media> media, Facts f, string file)
     {
         f.Describer = "image";
+        f.ImageFile = file;
         try { f.Image = media().Info(file).GetAwaiter().GetResult(); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { f.Notes.Add("The image's details could not be read: " + ex.Message); }
     }
@@ -525,7 +580,7 @@ internal static partial class Describe
     // ---------------------------------------------------------------- folders and items
 
     /// <summary>A folder on disk: counts and sizes (bounded walk, no junctions), by extension, newest and oldest change, the tree.</summary>
-    private static void DiskFolder(Facts f, DirectoryInfo di)
+    private static void DiskFolder(Facts f, DirectoryInfo di, int maxBytes)
     {
         f.Kind = "folder";
         f.Describer = "folder";
@@ -565,8 +620,58 @@ internal static partial class Describe
         if (cut) f.Notes.Add("Counted for 5 s or 200 000 entries only: the numbers are a lower bound.");
         ExtensionTable(f, byExt);
         f.Summary = Join("Folder", $"{files:N0}{more} files in {dirs:N0}{more} folders", Size(size) + more);
-        f.Text = string.Join("\n", tree.OrderBy(t => t.Item1, StringComparer.OrdinalIgnoreCase).Take(200)
+        var treeText = string.Join("\n", tree.OrderBy(t => t.Item1, StringComparer.OrdinalIgnoreCase).Take(200)
             .Select(t => t.Item2 < 0 ? t.Item1 : $"{t.Item1} ({Size(t.Item2)})"));
+        f.Text = treeText + WellKnownFiles(f, di, Math.Max(0, maxBytes - treeText.Length));
+    }
+
+    /// <summary>Files that say what a folder is (design §1), in this order; wildcards match top-level names.</summary>
+    private static readonly string[] WellKnown =
+        ["README*", "package.json", "*.sln", "*.slnx", "*.csproj", "*.fsproj", "*.vbproj", "Cargo.toml", "pyproject.toml", "go.mod", "pom.xml",
+         "build.gradle*", "composer.json", "Gemfile", "*.psd1", "Dockerfile", "docker-compose.y*ml", "Makefile", "LICENSE*", "COPYING*"];
+
+    /// <summary>
+    /// The text of the folder's well-known files (README, package.json, project files…), each as a fenced block, at
+    /// most <paramref name="budget"/> characters together (each ≤ a third of it or 8 000), as rows "Well-known files".
+    /// </summary>
+    private static string WellKnownFiles(Facts f, DirectoryInfo di, int budget)
+    {
+        if (budget < 512) return "";
+        var picked = new List<FileInfo>();
+        FileInfo[] top;
+        try { top = di.GetFiles(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+        foreach (var pattern in WellKnown)
+        {
+            foreach (var file in top.Where(x => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(pattern, x.Name)).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                if (picked.Count < 8 && !picked.Any(p => p.Name.Equals(file.Name, StringComparison.OrdinalIgnoreCase)) && file.Length > 0) picked.Add(file);
+            }
+        }
+        if (picked.Count == 0) return "";
+        var sb = new StringBuilder();
+        var each = Math.Min(8000, Math.Max(512, budget / 3));
+        var shown = new List<string>();
+        foreach (var file in picked)
+        {
+            var left = budget - sb.Length;
+            if (left < 256) break;
+            var head = ReadHead(file.FullName, Math.Min(each, left));
+            if (TextInfo.Of(head, file.Length) is not { } text) continue;
+            var body = text.Excerpt(head, Math.Min(each, left - 64));
+            var fence = new string('`', Math.Max(3, LongestRun(body, '`') + 1));
+            sb.Append($"\n\n## {file.Name}\n\n{fence}\n{body}{(file.Length > body.Length ? "\n…" : "")}\n{fence}");
+            shown.Add(file.Name);
+        }
+        if (shown.Count > 0) f.Row("Well-known files", string.Join(", ", shown));
+        return sb.ToString();
+    }
+
+    private static int LongestRun(string s, char c)
+    {
+        int best = 0, run = 0;
+        foreach (var ch in s) { run = ch == c ? run + 1 : 0; if (run > best) best = run; }
+        return best;
     }
 
     /// <summary>An item of another provider (registry key, certificate, process…): its properties, the F3 text.</summary>
