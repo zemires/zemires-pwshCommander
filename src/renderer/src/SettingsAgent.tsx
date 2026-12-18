@@ -11,6 +11,8 @@ function ExplainSettings({ value, set }: { value: AgentConfig; set: (patch: Part
   const [kb, setKb] = useState(String(Math.round(value.explainMaxBytes / 1024)))
   const [callsLo, callsHi] = AGENT_LIMITS.explainMaxCalls
   const [calls, setCalls] = useState(String(value.explainMaxCalls))
+  const [filesLo, filesHi] = AGENT_LIMITS.explainMaxFiles
+  const [files, setFiles] = useState(String(value.explainMaxFiles))
   const [exclude, setExclude] = useState(value.explainExclude.join('\n'))
   const [cleared, setCleared] = useState('')
   return (
@@ -45,6 +47,28 @@ function ExplainSettings({ value, set }: { value: AgentConfig; set: (patch: Part
             if (Number.isFinite(v) && v >= callsLo && v <= callsHi) set({ explainMaxCalls: v })
           }}
         />
+      </label>
+      <label className="settings-row" title="Files explained at a time; more show their facts only. Several get a short overall summary too.">
+        Files at a time
+        <input
+          className="input input-num"
+          type="number"
+          min={filesLo}
+          max={filesHi}
+          value={files}
+          onChange={(e) => {
+            setFiles(e.target.value)
+            const v = Math.round(Number(e.target.value))
+            if (Number.isFinite(v) && v >= filesLo && v <= filesHi) set({ explainMaxFiles: v })
+          }}
+        />
+      </label>
+      <label
+        className="settings-check"
+        title="Photos and images go to the agent too (scaled down to 1568 px), for providers that take them. A model that does not gets none for the rest of the session."
+      >
+        <input type="checkbox" className="checkbox" checked={value.explainVision} onChange={(e) => set({ explainVision: e.target.checked })} />
+        Send images (vision)
       </label>
       <label className="settings-row settings-row-top" title="Wildcards on the name or the full path, one per line: such files show their facts only.">
         Never send

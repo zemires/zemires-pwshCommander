@@ -241,6 +241,54 @@ internal sealed class Media
         return tcs.Task;
     }
 
+    /// <summary>The longest side of an image sent to a model (vision, #174 §7.3): what the providers work at.</summary>
+    public const int VisionSide = 1568;
+
+    /// <summary>
+    /// An image for a model (vision, #174 §7.3): the first frame (a raw's embedded preview), oriented, longest side
+    /// ≤ <see cref="VisionSide"/>, as JPEG at quality 85 (transparency on white). Base64 and the byte count.
+    /// </summary>
+    public Task<(string Data, int Bytes)> VisionJpeg(string path)
+    {
+        var tcs = new TaskCompletionSource<(string, int)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _work.Add(() =>
+        {
+            try
+            {
+                var file = Local(path);
+                var raw = RawExtensions.Contains(Path.GetExtension(file).TrimStart('.'));
+                BitmapSource frame = raw && Preview(file) is { } p ? WpfDecode(p.Path) : WpfDecode(file);
+                var longest = Math.Max(frame.PixelWidth, frame.PixelHeight);
+                if (longest > VisionSide)
+                {
+                    var scale = (double)VisionSide / longest;
+                    frame = new TransformedBitmap(frame, new ScaleTransform(scale, scale));
+                }
+                // JPEG has no alpha: draw on white, as a viewer shows a transparent image.
+                if (frame.Format.Masks.Count == 4 || frame.Format == PixelFormats.Bgra32 || frame.Format == PixelFormats.Pbgra32)
+                {
+                    var visual = new DrawingVisual();
+                    using (var dc = visual.RenderOpen())
+                    {
+                        var rect = new System.Windows.Rect(0, 0, frame.PixelWidth, frame.PixelHeight);
+                        dc.DrawRectangle(Brushes.White, null, rect);
+                        dc.DrawImage(frame, rect);
+                    }
+                    var target = new RenderTargetBitmap(frame.PixelWidth, frame.PixelHeight, 96, 96, PixelFormats.Pbgra32);
+                    target.Render(visual);
+                    frame = target;
+                }
+                var encoder = new JpegBitmapEncoder { QualityLevel = 85 };
+                encoder.Frames.Add(BitmapFrame.Create(frame));
+                using var ms = new MemoryStream();
+                encoder.Save(ms);
+                tcs.SetResult((Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length), (int)ms.Length));
+            }
+            catch (Exception ex) { tcs.SetException(ex); }
+        });
+        return tcs.Task;
+    }
+
     /// <summary>
     /// A raw file's largest embedded JPEG (RawPreview), copied to %TEMP%\pwshCommander\decoded (cached by path, size
     /// and time); null when it has none. Chromium applies a JPEG's own EXIF orientation, so only a preview without

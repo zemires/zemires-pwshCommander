@@ -2,7 +2,7 @@
 // agent pane's conversation. One call; with parts, one per part and then a combining call (§4.3); with read tools,
 // the model may read files of the project before it answers (§4.1). Pure apart from the provider and the tool runner.
 
-import type { ChatMessage, ExplainEvent, ToolCall, ToolSpec, Usage } from '@shared/agent'
+import type { ChatMessage, ExplainEvent, ImagePart, ToolCall, ToolSpec, Usage } from '@shared/agent'
 import type { ChatProvider } from './providers/types'
 
 /** What an explain run sends. */
@@ -18,6 +18,8 @@ export interface ExplainCall {
   combine?: (answers: { title: string; text: string }[]) => string
   /** Calls at most: parts, tool steps and the final call together (≥ 1). */
   maxCalls: number
+  /** Images sent with the final call's message (vision). */
+  images?: ImagePart[]
   /** Tools for the final call, run by `runTool`; none: no tools. */
   tools?: ToolSpec[]
   runTool?: (call: ToolCall, signal: AbortSignal) => Promise<string>
@@ -79,7 +81,7 @@ export async function runExplain(provider: ChatProvider, call: ExplainCall, emit
     prompt = call.combine ? call.combine(answers) : prompt
     emit({ t: 'step', label: 'Combining the parts' })
   }
-  const messages: ChatMessage[] = [{ role: 'user', content: prompt }]
+  const messages: ChatMessage[] = [call.images?.length ? { role: 'user', content: prompt, images: call.images } : { role: 'user', content: prompt }]
   const tools = call.tools && call.runTool ? call.tools : []
   let all = ''
   for (;;) {

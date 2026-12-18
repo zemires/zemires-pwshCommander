@@ -83,6 +83,10 @@ export interface AgentConfig {
   explainMaxBytes: number
   /** Explain viewer: model calls per file at most (parts, reading files and the answer together). */
   explainMaxCalls: number
+  /** Explain viewer: files explained at a time (more get their facts only); several also get a combining summary. */
+  explainMaxFiles: number
+  /** Explain viewer: send images to providers that take them, for describers that ask (images, -Vision). */
+  explainVision: boolean
   /** Explain viewer: wildcards (name or full path) whose content is never sent. */
   explainExclude: string[]
   /** Explain viewer: providers the user allowed to receive file content (asked once each). */
@@ -119,11 +123,13 @@ export const DEFAULT_AGENT: AgentConfig = {
   showOnStartup: false,
   explainMaxBytes: 65_536,
   explainMaxCalls: 8,
+  explainMaxFiles: 20,
+  explainVision: false,
   explainExclude: EXPLAIN_EXCLUDE,
   explainConsent: [],
 }
 
-export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7], explainMaxBytes: [4096, 1_048_576], explainMaxCalls: [1, 50] } as const
+export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7], explainMaxBytes: [4096, 1_048_576], explainMaxCalls: [1, 50], explainMaxFiles: [1, 100] } as const
 
 export type AgentDock = 'right' | 'bottom' | 'hidden'
 
@@ -163,6 +169,8 @@ export function parseAgentConfig(v: unknown): AgentConfig {
     scriptsPath: typeof v.scriptsPath === 'string' ? v.scriptsPath.trim() : DEFAULT_AGENT.scriptsPath,
     explainMaxBytes: num(v.explainMaxBytes) ? Math.round(clamp(v.explainMaxBytes, AGENT_LIMITS.explainMaxBytes)) : DEFAULT_AGENT.explainMaxBytes,
     explainMaxCalls: num(v.explainMaxCalls) ? Math.round(clamp(v.explainMaxCalls, AGENT_LIMITS.explainMaxCalls)) : DEFAULT_AGENT.explainMaxCalls,
+    explainMaxFiles: num(v.explainMaxFiles) ? Math.round(clamp(v.explainMaxFiles, AGENT_LIMITS.explainMaxFiles)) : DEFAULT_AGENT.explainMaxFiles,
+    explainVision: typeof v.explainVision === 'boolean' ? v.explainVision : DEFAULT_AGENT.explainVision,
     explainExclude: strings(v.explainExclude) ?? [...EXPLAIN_EXCLUDE],
     explainConsent: strings(v.explainConsent) ?? [],
   }
@@ -222,8 +230,17 @@ export interface ToolSpec {
   changes: boolean
 }
 
+/** An image for a model (explain viewer's vision, #174 §7.3): base64 data. */
+export interface ImagePart {
+  mime: 'image/jpeg' | 'image/png'
+  data: string
+}
+
+/** Provider kinds whose models may take images (a model that does not answers with an error, see the explain run). */
+export const visionKinds: readonly ProviderKind[] = ['openai', 'azure', 'anthropic', 'ollama', 'openaiCompatible']
+
 export type ChatMessage =
-  | { role: 'user'; content: string }
+  | { role: 'user'; content: string; images?: ImagePart[] }
   | { role: 'assistant'; content: string; toolCalls?: ToolCall[] }
   | { role: 'tool'; callId: string; name: string; content: string }
 
@@ -252,6 +269,8 @@ export interface ExplainRequest {
   parts?: { title: string; prompt: string }[]
   combine?: (answers: { title: string; text: string }[]) => string
   maxCalls: number
+  /** Images for the final call (vision): sent with its message. */
+  images?: ImagePart[]
   /** Read tools for the final call, run by the page (bounded to the project). */
   tools?: ToolSpec[]
   runTool?: (call: ToolCall, signal: AbortSignal) => Promise<string>

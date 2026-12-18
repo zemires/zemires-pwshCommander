@@ -313,7 +313,7 @@ them:
 | `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
 | `Show-PcDialog -Title -Fields [-Preview] -Command [-Items] [-Job] [-OkLabel]` | A form drawn by the app, with a live preview; on OK the command the plugin builds is typed: see Dialogs below. |
 | `Register-PcColumn [-Name] <string> -Provider <string[]> [-Path <string[]>] -Value <scriptblock> [-Width <1-60>] [-Align Left\|Right]` | Adds a column to the panels: see Columns below. |
-| `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>] [-Tools Read]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
+| `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>] [-Tools Read] [-Vision]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
 | `Unregister-PcDescriber [-Name] <string>`, `Get-PcDescriber [[-Name] <wildcard>]`, `Get-PcDescriber -Path <path>` | Drops a describer; lists them, or tells which one a file gets and why. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
@@ -550,6 +550,7 @@ priority: 10                          # -1000…1000, default 0
 maxBytes: 32768                       # the most of the file's text the model gets (1024…1048576)
 version: '2'                          # part of the explain cache key; default: a hash of the file
 tools: [read]                         # optional: the model may read files of the file's project (code)
+vision: false                         # optional: true sends the images (an image target itself, or a facts script's Images)
 ---
 This is an invoice. Give the vendor, the number and date, the total with VAT…
 
@@ -573,6 +574,12 @@ From the parts' summaries, give the vendor, the number and date, and the total.
   `find_items` there before it answers: only inside that folder, at most 10 files and 200 KB, never a file on the
   exclusion list or one that looks like it holds a secret. The app's code describer uses it to read the local
   imports it found.
+- **`vision: true`** (`-Vision`): the model also gets images, when the user turned on Settings → Agent → Explain
+  "Send images (vision)" and the provider takes them (OpenAI, Azure OpenAI, Anthropic, Ollama, OpenAI-compatible):
+  the target itself when it is an image (a camera raw's embedded preview), and the files a facts script names in
+  `Images`. Each is sent as a JPEG of at most 1568 px, at most 4 and 5 MB per file. A model that answers with an
+  error about images gets none for the rest of the session (the explanation is asked again without them). The app's
+  image describer has it.
 
 The front matter is a small YAML subset: `key: value`, `key: [a, b]`, quotes, numbers, `#` comments. An unknown key
 or a bad value is reported like a keys.ps1 problem (`describer invoice.md: … (line N)`) and the file is not used.
@@ -588,8 +595,11 @@ Register-PcDescriber checksum-file -Extension sha256, md5 -Kind File -Facts {
 
 - `-Facts` gets the target's path and its item (`Get-Item`; `$null` when that fails) and returns a hashtable with
   any of `Summary` (one line), `Rows` (a hashtable or object: label → value, shown after the app's own rows; a label
-  the app already has replaces that row), `Markdown` (tables or notes under the facts) and `Text` (replaces the
-  excerpt the model gets). A plain hashtable or object is taken as rows, a string as the summary.
+  the app already has replaces that row), `Markdown` (tables or notes under the facts), `Text` (replaces the
+  excerpt the model gets), `Parts` (a list of `@{ Title; Text }`: replaces the app's parts, each explained on its own
+  and then combined as above; each cut to the excerpt size, at most 50 and four excerpts together) and `Images` (paths
+  of image files, absolute or relative to the target's folder, sent with `-Vision`; a missing one is a note). A
+  plain hashtable or object is taken as rows, a string as the summary.
 - **It runs in the listing runspaces**, like a drive's or a column's scriptblocks: it sees the plugin's functions,
   never the user's session. It stops after 10 seconds; an error shows as a note and the app's facts stay.
 - `-Instructions` (or `-InstructionsFile`, Markdown) replace the app's request to the model for that target. A

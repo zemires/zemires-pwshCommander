@@ -363,6 +363,8 @@ export class StoreCore {
   explainRun: ExplainRunState | null = null
   /** Explain sends nothing to the model for the rest of the session (F, "Facts only"). */
   explainFactsOnly = false
+  /** `<provider id>/<model>` that answered an error about images: no images go to it again this session (#174 §7.3). */
+  explainNoVision = new Set<string>()
   /** The explain dialog's consent bar is waiting for this answer. */
   explainConsentAnswer: ((ok: boolean | null) => void) | null = null
 

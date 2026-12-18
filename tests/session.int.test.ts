@@ -3160,7 +3160,7 @@ describe('plugins', () => {
         expect(def.errors.filter((e) => e.includes('Describers'))).toEqual([])
         expect(def.errors).toEqual(
           expect.arrayContaining([
-            "describer broken.md: unknown key 'colour' (name, extension, provider, path, kind, maxBytes, priority, version, tools) (line 2)",
+            "describer broken.md: unknown key 'colour' (name, extension, provider, path, kind, maxBytes, priority, version, tools, vision) (line 2)",
             'describer broken.md: priority must be a number from -1000 to 1000 (line 3)',
           ]),
         )
@@ -3208,6 +3208,55 @@ describe('plugins', () => {
         rmSync(dir, { recursive: true, force: true })
         rmSync(mine, { recursive: true, force: true })
         await reload()
+      }
+    }, 60000)
+
+    it('Describers: images for vision, parts and images from a facts script, a folder\'s well-known files (#174 PR 6)', async () => {
+      const dir = join(root, 'vision-case')
+      mkdirSync(join(dir, 'project'), { recursive: true })
+      const png = join(dir, 'dot.png')
+      writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
+      const album = join(dir, 'trip.album')
+      writeFileSync(album, 'dot.png\n')
+      writeFileSync(join(dir, 'project', 'package.json'), '{ "name": "demo-app", "scripts": { "build": "vite build" } }\n')
+      writeFileSync(join(dir, 'project', 'README.md'), '# Demo app\n\nA small demo.\n')
+      writeFileSync(join(dir, 'project', 'index.js'), 'console.log(1)\n')
+      try {
+        // The built-in image describer wants images: one JPEG with vision asked, none without.
+        const seen = await s.request('describe', { path: png, maxBytes: 4096, vision: true })
+        expect(seen.describer).toBe('image')
+        expect(seen.images).toHaveLength(1)
+        expect(seen.images![0].mime).toBe('image/jpeg')
+        expect(seen.images![0].data.startsWith('/9j/')).toBe(true)
+        expect((await s.request('describe', { path: png, maxBytes: 4096 })).images).toBeUndefined()
+
+        // A -Vision describer whose facts return parts and images (relative to the file's folder).
+        await s.request('run', {
+          kind: 'silent',
+          script:
+            "Register-PcDescriber album -Extension album -Vision -Instructions 'An album.' -Facts { param($Path) @{ Summary = 'Album'; Parts = @(@{ Title = 'Day 1'; Text = 'beach' }, @{ Title = 'Day 2'; Text = 'hills' }); Images = @('dot.png', 'missing.png') } }",
+        })
+        const a = await s.request('describe', { path: album, maxBytes: 4096, vision: true })
+        expect(a).toMatchObject({ describer: 'album', parts: [{ title: 'Day 1', text: 'beach' }, { title: 'Day 2', text: 'hills' }] })
+        expect(a.images).toHaveLength(1)
+        expect(a.facts.markdown).toContain('The image missing.png of album was not found.')
+        expect((await s.request('describe', { path: album, maxBytes: 4096 })).images).toBeUndefined()
+        expect(await evaluate(`(Get-PcDescriber -Name album).Vision`)).toBe('True')
+
+        // A Markdown describer's front matter takes vision.
+        const md = JSON.parse(await evaluate(`[PwshCommander.Bridge.PcDescribers]::Parse("---\`nvision: true\`n---\`nLook.", 'v', 'v.md', 'test', '1') | ConvertTo-Json -Depth 3 -Compress`)) as { Describer: { Vision: boolean } }
+        expect(md.Describer.Vision).toBe(true)
+
+        // A folder: its well-known files' text follows the tree.
+        const f = await s.request('describe', { path: join(dir, 'project'), maxBytes: 65536 })
+        expect(f.facts.rows.find((r) => r.label === 'Well-known files')?.value).toBe('README.md, package.json')
+        expect(f.text).toContain('## package.json')
+        expect(f.text).toContain('"name": "demo-app"')
+        expect(f.text).toContain('# Demo app')
+        expect(f.instructions).toContain('well-known files')
+      } finally {
+        await s.request('run', { kind: 'silent', script: 'Unregister-PcDescriber album -ErrorAction Ignore' })
+        rmSync(dir, { recursive: true, force: true })
       }
     }, 60000)
 

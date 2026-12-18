@@ -55,6 +55,19 @@ describe('anthropicProvider', () => {
     expect(r.body).toMatchObject({ model: 'claude-x', max_tokens: 8192, system: 'sys', stream: true })
   })
 
+  it('sends images of a user message as base64 image blocks before its text (explain vision, #174)', async () => {
+    mock = await startMock((_r, res) => sendSse(res, [ev('message_stop', {})]))
+    const messages = [{ role: 'user' as const, content: 'look', images: [{ mime: 'image/png' as const, data: 'QUJD' }] }]
+    await parts(anthropicProvider(prov(), 'k').stream(req({ messages }), new AbortController().signal))
+    expect(mock.requests[0].body.messages[0]).toEqual({
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QUJD' } },
+        { type: 'text', text: 'look' },
+      ],
+    })
+  })
+
   it('assembles a tool_use with split input_json', async () => {
     mock = await startMock((_r, res) =>
       sendSse(

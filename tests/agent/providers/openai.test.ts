@@ -41,6 +41,19 @@ describe('openAiProvider', () => {
     expect(mock.requests[0].body).toMatchObject({ model: 'm1', stream: true, stream_options: { include_usage: true } })
   })
 
+  it('sends images of a user message as data URLs after its text (explain vision, #174)', async () => {
+    mock = await startMock((_r, res) => sendSse(res, [delta({ content: 'ok' })]))
+    const messages = [{ role: 'user' as const, content: 'look', images: [{ mime: 'image/jpeg' as const, data: 'QUJD' }] }]
+    await parts(openAiProvider(prov(), 'k').stream(req({ messages }), new AbortController().signal))
+    expect(mock.requests[0].body.messages[1]).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'look' },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } },
+      ],
+    })
+  })
+
   it('assembles parallel tool calls', async () => {
     mock = await startMock((_r, res) =>
       sendSse(res, [

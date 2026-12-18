@@ -21,8 +21,11 @@ function parseInput(args: string): unknown {
 function wireMessages(messages: ChatMessage[]): unknown[] {
   const out: { role: string; content: unknown }[] = []
   for (const m of messages) {
-    if (m.role === 'user') out.push({ role: 'user', content: m.content })
-    else if (m.role === 'assistant') {
+    if (m.role === 'user') {
+      if (!m.images?.length) out.push({ role: 'user', content: m.content })
+      // Vision: the images first, then the text, as Anthropic recommends.
+      else out.push({ role: 'user', content: [...m.images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })), { type: 'text', text: m.content }] })
+    } else if (m.role === 'assistant') {
       if (!m.toolCalls?.length) {
         out.push({ role: 'assistant', content: m.content })
         continue

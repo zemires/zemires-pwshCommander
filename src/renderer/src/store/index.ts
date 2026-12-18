@@ -180,6 +180,7 @@ export class Store extends StoreCore {
   describeAll = explain.describeAll
   explainStep = explain.explainStep
   explainItem = explain.explainItem
+  explainOverall = explain.explainOverall
   explainBusy = explain.explainBusy
   explainStop = explain.explainStop
   explainClose = explain.explainClose

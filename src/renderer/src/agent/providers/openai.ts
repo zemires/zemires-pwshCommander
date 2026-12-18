@@ -41,8 +41,11 @@ function chatUrl(p: AgentProvider): string {
 function wireMessages(system: string, messages: ChatMessage[]): unknown[] {
   const out: unknown[] = [{ role: 'system', content: system }]
   for (const m of messages) {
-    if (m.role === 'user') out.push({ role: 'user', content: m.content })
-    else if (m.role === 'tool') out.push({ role: 'tool', tool_call_id: m.callId, content: m.content })
+    if (m.role === 'user') {
+      if (!m.images?.length) out.push({ role: 'user', content: m.content })
+      // Vision: the text, then each image as a data URL (OpenAI, Azure, Ollama and most compatible servers).
+      else out.push({ role: 'user', content: [{ type: 'text', text: m.content }, ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } }))] })
+    } else if (m.role === 'tool') out.push({ role: 'tool', tool_call_id: m.callId, content: m.content })
     else if (m.toolCalls?.length) {
       out.push({
         role: 'assistant',
