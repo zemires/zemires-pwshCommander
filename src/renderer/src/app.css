@@ -1534,6 +1534,19 @@ select.input[multiple] { appearance: auto; }
 .pcform-preview tbody tr:nth-child(even) { background: color-mix(in srgb, var(--text-body) 4%, transparent); }
 .pcform-error, .pcform-empty, .pcform-more { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-small); color: var(--text-muted); }
 .pcform-error { color: var(--status-crit); white-space: pre-wrap; }
+/* Fields on one line (Inline), the insert menu (Insert) and preview row states (PcState). */
+.pcform-line-fields { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.pcform-line-fields > .input, .pcform-line-fields > .pcform-insert { flex: 1 1 0; min-width: 0; }
+.pcform-inline { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 0; min-width: 0; white-space: nowrap; }
+.pcform-inline > .input, .pcform-inline > .pcform-insert { flex: 1; min-width: 4em; }
+.pcform-insert { display: flex; gap: var(--sp-2); min-width: 0; }
+.pcform-insert > .input:first-child { flex: 1; min-width: 0; }
+.pcform-insert-menu { flex: 0 0 auto; width: auto; }
+.pcform-preview tbody tr.is-error td { color: var(--status-crit); }
+.pcform-preview tbody tr.is-warning td { color: var(--status-warn); }
+.pcform-preview tbody tr.is-changed td { color: var(--status-ok); }
+.pcform-preview tbody tr.is-muted td { color: var(--text-faint); }
+.pcform-summary { color: var(--status-crit); }
 
 .dialog-about { width: min(460px, 92vw); }
 .about { display: flex; flex-direction: column; gap: var(--sp-3); }

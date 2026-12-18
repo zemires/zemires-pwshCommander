@@ -13,7 +13,10 @@ namespace PwshCommander.Bridge;
 /// </summary>
 internal static class Dialogs
 {
-    internal const int MaxRows = 200;
+    internal const int MaxRows = 1000;
+    /// <summary>A preview row's state (its PcState property or key), which colours it; not shown as a column.</summary>
+    internal const string StateColumn = "PcState";
+    private static readonly string[] States = ["error", "warning", "changed", "muted"];
     internal const int MaxColumns = 8;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
@@ -104,9 +107,10 @@ internal static class Dialogs
         {
             return new { columns = new[] { "Value" }, rows = rows.Select(r => new[] { Text(r.BaseObject) }).ToArray(), more };
         }
+        bool Shown(string name) => !string.Equals(name, StateColumn, StringComparison.OrdinalIgnoreCase);
         if (first.BaseObject is IDictionary d)
         {
-            columns = d.Keys.Cast<object>().Select(k => k.ToString() ?? "").Take(MaxColumns).ToArray();
+            columns = d.Keys.Cast<object>().Select(k => k.ToString() ?? "").Where(Shown).Take(MaxColumns).ToArray();
             cell = (r, c) => r.BaseObject is IDictionary rd ? rd[c] : r.Properties[c]?.Value;
         }
         else
@@ -114,10 +118,19 @@ internal static class Dialogs
             var display = first.Members["PSStandardMembers"]?.Value is PSMemberSet ms
                 && ms.Members["DefaultDisplayPropertySet"] is PSPropertySet set ? set.ReferencedPropertyNames.ToArray() : null;
             columns = (display ?? first.Properties.Select(p => p.Name).Where(n => !n.StartsWith("PS", StringComparison.Ordinal)).ToArray())
-                .Take(MaxColumns).ToArray();
+                .Where(Shown).Take(MaxColumns).ToArray();
             cell = (r, c) => r.BaseObject is IDictionary rd ? rd[c] : SafeValue(r, c);
         }
-        return new { columns, rows = rows.Select(r => columns.Select(c => Text(cell(r, c))).ToArray()).ToArray(), more };
+        var table = rows.Select(r => columns.Select(c => Text(cell(r, c))).ToArray()).ToArray();
+        var states = rows.Select(r => State(r.BaseObject is IDictionary rd ? rd[StateColumn] : SafeValue(r, StateColumn))).ToArray();
+        return states.Any(s => s is not null) ? new { columns, rows = table, more, states } : new { columns, rows = table, more };
+    }
+
+    /// <summary>A row state the app knows (error, warning, changed, muted), or null.</summary>
+    private static string? State(object? v)
+    {
+        var s = (v is PSObject p ? p.BaseObject : v)?.ToString()?.Trim().ToLowerInvariant();
+        return s is not null && States.Contains(s) ? s : null;
     }
 
     private static object? SafeValue(PSObject r, string name)
@@ -158,8 +171,9 @@ internal static class Dialogs
 }
 
 /// <summary>
-/// Show-PcDialog -Title -Fields @(@{Name; Type; Label; Default; Options; Min; Max; Folder}) [-Preview {…}] -Command {…}
-/// [-Items] [-Job] [-OkLabel]: shows a form in the app and returns at once. -Preview's rows show as a table; on
+/// Show-PcDialog -Title -Fields @(@{Name; Type; Label; Default; Options; Min; Max; Folder; Inline; Insert}) [-Preview {…}]
+/// -Command {…} [-Items] [-Job] [-OkLabel]: shows a form in the app and returns at once. -Preview's rows show as a
+/// table (a row's PcState colours it); on
 /// OK, -Command's text is typed in the session. Both get param($Values, $Items, $AsJob) and run as text in the
 /// background lane: only the plugin's functions are there, no variables of the session or closures.
 /// </summary>
@@ -225,6 +239,34 @@ public sealed class ShowDialogCmdlet : PSCmdlet
                     break;
             }
             f["default"] = def;
+            if (h["Inline"] is { } inl && LanguagePrimitives.IsTrue(inl))
+            {
+                if (i == 0) Fail($"field '{name}': the first field cannot be Inline (it goes on the line of the field before it).");
+                f["inline"] = true;
+            }
+            if (h["Insert"] is { } ins)
+            {
+                if (type is not ("text" or "multiline")) Fail($"field '{name}': Insert works on Text and Multiline fields.");
+                var entries = new List<Dictionary<string, string>>();
+                var insBase = ins is PSObject pins ? pins.BaseObject : ins;
+                // One entry may be a hashtable on its own: never enumerate its keys as entries.
+                IEnumerable<object> list = insBase is IDictionary ? new[] { insBase } : LanguagePrimitives.GetEnumerable(ins)?.Cast<object>() ?? new[] { ins };
+                foreach (var x in list)
+                {
+                    var b = x is PSObject px ? px.BaseObject : x;
+                    string text, lbl;
+                    if (b is IDictionary e)
+                    {
+                        var eh = new Hashtable(e, StringComparer.OrdinalIgnoreCase);
+                        text = eh["Text"]?.ToString() ?? "";
+                        lbl = eh["Label"]?.ToString() is { Length: > 0 } el ? el : text;
+                    }
+                    else text = lbl = b?.ToString() ?? "";
+                    if (text.Length == 0) Fail($"field '{name}': an Insert entry has no Text.");
+                    entries.Add(new() { ["text"] = text, ["label"] = lbl });
+                }
+                if (entries.Count > 0) f["insert"] = entries;
+            }
             fields.Add(f);
             kept.Add(new Dialogs.Field(name, type, def));
         }

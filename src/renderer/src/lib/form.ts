@@ -1,5 +1,32 @@
-// Plugin forms (Show-PcDialog): the values a form starts with, numbers, and its keys.
-import type { PcDialogField, PcDialogFieldType, PcDialogValues } from '@shared/protocol'
+// Plugin forms (Show-PcDialog): the values a form starts with, numbers, lines, inserting, preview counts and keys.
+import type { PcDialogField, PcDialogFieldType, PcDialogRowState, PcDialogValues } from '@shared/protocol'
+
+/** The form's lines: each field starts one, unless it is `inline` (then it joins the line before it). */
+export function fieldLines(fields: readonly PcDialogField[]): PcDialogField[][] {
+  const lines: PcDialogField[][] = []
+  for (const f of fields) {
+    const last = lines[lines.length - 1]
+    if (f.inline && last) last.push(f)
+    else lines.push([f])
+  }
+  return lines
+}
+
+/** `text` put in place of value's selection [start, end) (clamped): the new value and the caret after it. */
+export function insertText(value: string, start: number | null, end: number | null, text: string): { value: string; caret: number } {
+  const a = Math.max(0, Math.min(start ?? value.length, value.length))
+  const b = Math.max(a, Math.min(end ?? a, value.length))
+  return { value: value.slice(0, a) + text + value.slice(b), caret: a + text.length }
+}
+
+/** The preview footer's count of error and warning rows ("2 errors · 1 warning"), or null when there are none. */
+export function previewSummary(states: readonly (PcDialogRowState | null)[] | undefined): string | null {
+  if (!states) return null
+  const errors = states.filter((s) => s === 'error').length
+  const warnings = states.filter((s) => s === 'warning').length
+  const parts = [errors ? `${errors} error${errors === 1 ? '' : 's'}` : '', warnings ? `${warnings} warning${warnings === 1 ? '' : 's'}` : ''].filter(Boolean)
+  return parts.length ? parts.join(' · ') : null
+}
 
 const clamp = (n: number, f: PcDialogField): number => Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, n))
 
