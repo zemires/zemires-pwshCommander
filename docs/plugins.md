@@ -846,7 +846,7 @@ menu work there the same.
 `resources/plugins/DirSync` is a script-only plugin (ApiVersion 1.5) on `Compare-PcFolder` and `Sync-PcFolder`:
 directory compare and synchronize, as in Total Commander.
 
-- **Compare:** "Compare and synchronize folders…" (palette; Shift+F2 in file-system panels) asks for the left
+- **Compare:** "Compare and synchronize folders…" (palette, the toolbar's "Compare folders" button; Shift+F2 in file-system panels) asks for the left
   and right folder (the active and the other panel's), the mode (both ways, left to right, right to left), mirror,
   subfolders, files (`*.cs;*.txt | bin;obj`, as in Find files), content and the time tolerance, and types
   `Compare-DirSync <left> <right> …`. The dialog remembers the last options in the session.

@@ -347,3 +347,4 @@ function Get-DirCompareCommand($Values) {
 
 Add-PcCommand dirsync-compare { Show-DirCompareDialog } -Title 'Compare and synchronize folders…' -Silent
 Set-PcKey Shift+F2 dirsync-compare -Provider FileSystem
+Add-PcToolbarItem 'Compare folders' dirsync-compare -Icon compare -Tooltip 'Compare and synchronize folders' -After 'Swap'
