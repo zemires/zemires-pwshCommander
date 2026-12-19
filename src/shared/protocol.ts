@@ -68,6 +68,8 @@ export interface ShowListEvent {
   t: 'list'
   /** Keys for this list only (omitted when none). */
   actions?: ListAction[]
+  /** Show-PcList -Id: replaces the open list of the same id in place (omitted when none). */
+  id?: string
   title: string
   /** FileSystem, Archive (zip entries, possibly with files), another provider's name, or '' (mixed / none). */
   provider: string

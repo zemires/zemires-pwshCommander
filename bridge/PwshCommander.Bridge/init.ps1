@@ -147,11 +147,30 @@ Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F24' -BriefDescription 'pwshComm
 function global:Start-PcJob {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory, Position = 0)][ValidateSet('Copy', 'Move', 'Recycle', 'Delete', 'Pack', 'Unpack', 'Extract')][string]$Operation,
-        [Parameter(Mandatory, Position = 1)][Alias('FullName', 'PSPath')][string[]]$LiteralPath,
+        [Parameter(Mandatory, Position = 0)][ValidateSet('Copy', 'Move', 'Recycle', 'Delete', 'Pack', 'Unpack', 'Extract', 'Sync')][string]$Operation,
+        [Parameter(Position = 1)][Alias('FullName', 'PSPath')][string[]]$LiteralPath,
         [Parameter(Position = 2)][string]$Destination,
-        [switch]$Force
+        [switch]$Force,
+        # Sync: Compare-PcFolder's items (their Action says what to do), and whether deletions run.
+        [object[]]$InputObject,
+        [switch]$Delete
     )
+    if ($Operation -eq 'Sync') {
+        # Sync-PcFolder in the job, with the items themselves (a thread job shares this process).
+        $items = @($InputObject | Where-Object { $_ })
+        if ($items.Count -eq 0) { throw 'Sync needs the items to synchronize (-InputObject, from Compare-PcFolder).' }
+        $name = "Sync $($items.Count) items"
+        $policy = [PwshCommander.Bridge.OverwritePolicy]::new([bool]$Force, $name)
+        $module = (Get-Module PwshCommander.Bridge).Path
+        Start-ThreadJob -Name $name -ArgumentList $items, $module, $policy, $Delete.IsPresent -ScriptBlock {
+            param([object[]]$Items, [string]$Module, $Policy, [bool]$Delete)
+            $ProgressPreference = 'Continue'
+            Import-Module $Module
+            Sync-PcFolder -InputObject $Items -Policy $Policy -Delete:$Delete
+        }
+        return
+    }
+    if (-not $LiteralPath) { throw "$Operation needs the paths to work on (-LiteralPath)." }
     # Copy and Move (Copy-PcItem, Move-PcItem), Pack (Compress-PcArchive into the zip $Destination), Unpack
     # (Expand-PcArchive of zip files into the folder $Destination) and Extract (Copy-PcArchiveItem of entries
     # out of an archive) run the bridge's cmdlets, which report their own progress. They share one overwrite

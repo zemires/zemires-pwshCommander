@@ -11,7 +11,7 @@ namespace PwshCommander.Bridge;
 /// with a registered content store (<see cref="PcContentStores"/>) work too, to and from disk and within the store
 /// (<see cref="StoreTransfer"/>); between folders on disk nothing changes.
 /// </summary>
-public abstract class PcTransferCmdlet : PSCmdlet
+public abstract class PcTransferCmdlet : PcTransferBase
 {
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true, ValueFromPipelineByPropertyName = true)]
     [Alias("PSPath", "Path", "FullName")]
@@ -20,24 +20,7 @@ public abstract class PcTransferCmdlet : PSCmdlet
     [Parameter(Mandatory = true, Position = 1)]
     public string Destination { get; set; } = "";
 
-    /// <summary>Overwrite existing files without asking.</summary>
-    [Parameter]
-    public SwitchParameter Force { get; set; }
-
-    /// <summary>Shared with the caller (Start-PcJob): carries -Force, "all" answers and the job's name.</summary>
-    [Parameter(DontShow = true)]
-    public OverwritePolicy? Policy { get; set; }
-
     private readonly List<StorePath> _sources = [];
-    private readonly CancellationTokenSource _cts = new();
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private long _lastProgress = -1000;
-    protected OverwritePolicy Overwrites = null!;
-
-    protected abstract string Activity { get; }
-
-    /// <summary>Cancelled when the command is stopped: passed to every content-store call.</summary>
-    internal CancellationToken Token => _cts.Token;
 
     protected override void ProcessRecord()
     {
@@ -48,13 +31,9 @@ public abstract class PcTransferCmdlet : PSCmdlet
         }
     }
 
-    protected override void StopProcessing() => _cts.Cancel();
-
     protected override void EndProcessing()
     {
-        Overwrites = Policy ?? new OverwritePolicy();
-        if (Force) Overwrites.Force = true;
-        Overwrites.Stopping = () => Stopping;
+        InitPolicy();
         StorePath target;
         try { target = Resolve(Destination); }
         catch (Exception ex)
@@ -164,6 +143,41 @@ public abstract class PcTransferCmdlet : PSCmdlet
         }
         throw new ArgumentException($"{MyInvocation.MyCommand.Name} works on files and folders; for the {provider.Name} provider use Copy-Item or Move-Item: {path}");
     }
+}
+
+/// <summary>
+/// The copy engine of Copy-PcItem, Move-PcItem and Sync-PcFolder: the overwrite policy (-Force, the app's
+/// questions), progress, stopping and <see cref="CopyTrees"/>.
+/// </summary>
+public abstract class PcTransferBase : PSCmdlet
+{
+    /// <summary>Overwrite existing files without asking.</summary>
+    [Parameter]
+    public SwitchParameter Force { get; set; }
+
+    /// <summary>Shared with the caller (Start-PcJob): carries -Force, "all" answers and the job's name.</summary>
+    [Parameter(DontShow = true)]
+    public OverwritePolicy? Policy { get; set; }
+
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private long _lastProgress = -1000;
+    protected OverwritePolicy Overwrites = null!;
+
+    protected abstract string Activity { get; }
+
+    /// <summary>Cancelled when the command is stopped: passed to every content-store call.</summary>
+    internal CancellationToken Token => _cts.Token;
+
+    protected override void StopProcessing() => _cts.Cancel();
+
+    /// <summary>Sets <see cref="Overwrites"/> from -Policy and -Force; call first in EndProcessing.</summary>
+    protected void InitPolicy()
+    {
+        Overwrites = Policy ?? new OverwritePolicy();
+        if (Force) Overwrites.Force = true;
+        Overwrites.Stopping = () => Stopping;
+    }
 
     protected internal void Fail(string target, Exception ex)
     {
@@ -212,8 +226,9 @@ public abstract class PcTransferCmdlet : PSCmdlet
     /// Copies files and folder trees, merging into existing folders and asking about existing files. Progress
     /// follows the bytes; files of 32 MB and more are streamed, so a stop takes effect within the file (the
     /// partial file is removed). Returns the sources that were copied completely (nothing skipped or failed).
+    /// Existing files in <paramref name="replace"/> (full paths) are overwritten without asking.
     /// </summary>
-    protected HashSet<string> CopyTrees(List<(string src, string dst)> pairs)
+    protected HashSet<string> CopyTrees(List<(string src, string dst)> pairs, IReadOnlySet<string>? replace = null)
     {
         var work = new List<Work>();
         var roots = new List<(string src, int first, int count)>();
@@ -268,7 +283,7 @@ public abstract class PcTransferCmdlet : PSCmdlet
                     if (File.Exists(w.Dst))
                     {
                         if (Same(w.Src, w.Dst)) throw new IOException("Source and destination are the same file: " + w.Src);
-                        if (!ShouldOverwrite(w.Src, w.Dst))
+                        if (replace?.Contains(w.Dst) != true && !ShouldOverwrite(w.Src, w.Dst))
                         {
                             ok = false;
                             done += w.Size;

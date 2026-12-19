@@ -1,4 +1,4 @@
-import { listActionMap } from '../lib/listActions'
+import { keepListPlace, listActionMap } from '../lib/listActions'
 import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
 import { shouldAskUpdate, updateText, type UpdateState } from '@shared/update'
 import { startDock } from '../lib/agent'
@@ -196,8 +196,11 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       this.closeContextMenu()
       // A list from our own search: files viewed from it start with its text in the viewer's find box.
       const find = this.findList?.title === e.title ? this.findList.text || undefined : undefined
+      // The same list shown again (Show-PcList -Id): its cursor and selection stay where they were.
+      const open = this.state.list
+      const place = e.id && open?.id === e.id ? keepListPlace(open, e.items) : { cursor: 0, selected: new Set<number>() }
       this.set({
-        list: { title: e.title, provider: e.provider, items: e.items, format: e.format, cursor: 0, selected: new Set(), find, actions: listActionMap(e.actions) },
+        list: { title: e.title, id: e.id, provider: e.provider, items: e.items, format: e.format, ...place, find: find ?? (e.id && open?.id === e.id ? open.find : undefined), actions: listActionMap(e.actions) },
         focus: 'panel',
       })
       this.scheduleSelection()

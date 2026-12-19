@@ -91,7 +91,8 @@ public sealed class FindPcItemCommand : PSCmdlet
         }
     }
 
-    private static Func<string, bool> Masks(IEnumerable<string> masks)
+    /// <summary>Name masks as Find uses them (also Compare-PcFolder): a mask without wildcards matches inside names.</summary>
+    internal static Func<string, bool> Masks(IEnumerable<string> masks)
     {
         var patterns = masks
             .Select(m => m.Trim())
