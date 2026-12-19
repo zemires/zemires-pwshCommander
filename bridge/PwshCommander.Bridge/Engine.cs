@@ -159,6 +159,27 @@ public static class Engine
             var path = Str(m, "path");
             return Background(() => _lister!.DirSize(path));
         },
+        // The panel's disk usage view (#33): one walk per tree, its folders asked for level by level.
+        ["usage"] = m =>
+        {
+            var action = Str(m, "action");
+            if (action == "start")
+            {
+                var path = Str(m, "path");
+                return Background(() => UsageWalks.Start(path));
+            }
+            var walk = Required(m, "walk").GetInt32();
+            return action switch
+            {
+                "level" => Background(() => UsageWalks.Level(walk, Str(m, "path"), Bool(m, "files"))),
+                "sync" => Background(() => UsageWalks.Sync(walk, Str(m, "path"),
+                    Required(m, "names").EnumerateArray().Select(n => n.GetString() ?? "").ToArray())),
+                "refresh" => Background(() => UsageWalks.Refresh(walk, Str(m, "path"))),
+                "stop" => Background(() => UsageWalks.Stop(walk)),
+                "close" => Background(() => UsageWalks.Close(walk)),
+                _ => throw new ArgumentException("usage: unknown action " + action),
+            };
+        },
         // Enter on a .lnk (#134): where the shortcut points, so a folder target opens in the panel.
         ["shortcut"] = m =>
         {

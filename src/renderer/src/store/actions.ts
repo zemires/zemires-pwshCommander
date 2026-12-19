@@ -57,6 +57,7 @@ export const ACTION_TITLES: Record<string, string> = {
   normalView: 'View: normal list',
   formatView: 'View: PowerShell format',
   galleryView: 'View: gallery (thumbnails) / normal',
+  usageView: 'View: disk usage (folder sizes) / normal',
   thumbBigger: 'Gallery: larger thumbnails',
   thumbSmaller: 'Gallery: smaller thumbnails',
   toolbarStyle: 'Toolbar: icons, icons and text, text or hidden',
@@ -180,9 +181,12 @@ export function createActions(s: Store): Record<string, () => void> {
       const m = /^(.*?:\\|\\\\[^\\]+\\[^\\]+\\?)/.exec(p.path)
       if (m) void s.load(s.state.active, m[1])
     },
+    // In the disk usage view the active panel's folder is also walked again.
     reread: () => {
-      void s.reload('left')
-      void s.reload('right')
+      for (const side of ['left', 'right'] as const) {
+        if (side === s.state.active && s.state[side].view === 'usage') void s.usageRefresh(side)
+        else void s.reload(side)
+      }
     },
 
     view: () => s.viewItem(),
@@ -277,6 +281,7 @@ export function createActions(s: Store): Record<string, () => void> {
     normalView: () => s.setView('normal'),
     formatView: () => s.setView('format'),
     galleryView: () => s.toggleGallery(),
+    usageView: () => s.toggleUsage(),
     thumbBigger: () => s.stepThumbSize(1),
     thumbSmaller: () => s.stepThumbSize(-1),
     toolbarStyle: () => s.openDialog({ kind: 'menu', title: 'Toolbar', items: toolbarStyleItems(s), filter: false }),
@@ -293,7 +298,10 @@ export function createActions(s: Store): Record<string, () => void> {
     jobs: () => s.toggleJobs(),
     quickFilter: () => s.openQuick('filter'),
     quickSearch: () => s.openQuick('search'),
-    clearFilter: () => s.applyFilter(s.state.active, ''),
+    // Esc: stops a disk usage walk that is counting, else clears the quick filter.
+    clearFilter: () => {
+      if (!s.stopUsage()) s.applyFilter(s.state.active, '')
+    },
     clearJobs: () => s.clearJobs(),
     contextMenu: () => {
       const side = s.state.active

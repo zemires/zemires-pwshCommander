@@ -277,7 +277,7 @@ toggleTerminal focusNext focusPrev commandPalette settings about registerLicence
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings
 editAgentInstructions viewAgentInstructions clipboardCopy clipboardCut copyPaths toggleView
-normalView formatView galleryView thumbBigger thumbSmaller
+normalView formatView galleryView usageView thumbBigger thumbSmaller
 toolbarStyle openConfig clearJobs adminRun stopAdmin checkUpdate installUpdate newSession closeSession
 nextSession prevSession
 ```
@@ -328,8 +328,29 @@ them:
 | `Rename-PcItems [-LiteralPath] <string[]> [-NameMask <mask>] [-ExtMask <mask>] [-Search <s>] [-Replace <s>] [-Regex] [-Case Keep\|Lower\|Upper\|Title\|First] [-CounterStart <n>] [-CounterStep <n>] [-CounterDigits <1-18>] [-PassThru] [-WhatIf]` | Renames files and folders by masks, all or nothing, swaps included, with an undo log (API 1.5): see Multi-rename below. |
 | `Get-PcRenamePlan` (the same parameters, without `-PassThru`) | What `Rename-PcItems` would do, per item: `Name`, `NewName`, `Status`, `Message`, `Path` (API 1.5). |
 | `Undo-PcRename [-List]` | Renames the newest `Rename-PcItems` run back; `-List` shows the recorded runs (API 1.5). |
+| `Get-PcFolderUsage [[-LiteralPath] <folder>] [-Depth <1-64>] [-AsTree]` | Disk usage of a folder on disk: its items with size on disk, logical length, share of the folder and counts, largest first (API 1.6): see Disk usage below. |
 
 `Get-Command <name> -Syntax` lists each one's parameters in the terminal.
+
+#### Disk usage: `Get-PcFolderUsage` (API 1.6)
+
+```powershell
+Get-PcFolderUsage C:\Users\me | Select-Object -First 10 Name, Size, Percent, Files
+Get-PcFolderUsage . -Depth 2 | Where-Object Size -gt 1GB
+(Get-PcFolderUsage D:\ -AsTree).Children | Format-Table Name, Size, Folders
+```
+
+It walks the folder once, on up to 8 threads (2 on a rotating disk), reading each folder's entries in one call, so
+every file's size on disk comes without a call per file. Junctions and folder links are not followed; folders that
+cannot be read are skipped and counted. File-system folders only. The walk reports progress and stops with Ctrl+C.
+
+- Each item is a `PwshCommander.Bridge.PcFolderUsage`: `Name`, `Path`, `IsFolder`, `Size` (size on disk: allocated
+  bytes, ≈ 0 for OneDrive online-only files), `Length` (logical), `Percent` (of the folder above), `Files`,
+  `Folders`, `Inaccessible` and `Depth` (1 for the folder's own items).
+- `-Depth n` writes each folder's items after it, down to n levels. `-AsTree` writes one object for the folder, its
+  subfolders (all levels, largest first) in `Children`; files are not included there.
+- The panel's disk usage view (action `usageView`, Ctrl+Shift+F2 with the shipped DiskUsage plugin) shows the same
+  numbers with bars.
 
 #### Processes: `Get-PcProcess` (API 1.3)
 
@@ -896,6 +917,19 @@ the selection, or the cursor item, in the panel's order:
   problem remains, the dialog stays open and says why.
 - "Undo last rename" (palette, `multirename-undo`) types `Undo-PcRename`.
 
+#### Shipped: DiskUsage
+
+`resources/plugins/DiskUsage` is a script-only plugin (ApiVersion 1.6): Ctrl+Shift+F2 and the toolbar's "Disk usage"
+button switch a file-system panel to the disk usage view (action `usageView`), and "Disk usage report in the
+terminal" (palette, `diskusage-report`) types `Show-DiskUsage -LiteralPath $source`, a table of the folder's largest
+items with text bars from `Get-PcFolderUsage`.
+
+In the view, the panel's folder is walked once in the background; rows are its files and folders by size on disk,
+with a bar (relative to the largest), the share of the folder and the files below. Enter goes into a folder without
+a new walk, and the usual keys work on the items. Esc stops counting (the sizes found so far stay), Ctrl+R counts the
+shown folder again. Items deleted or moved away, and new folders, are taken into account when the panel lists again;
+other changes made outside the app need Ctrl+R. The view is not saved: after a restart the panel shows the list.
+
 #### Shipped: DirSync
 
 `resources/plugins/DirSync` is a script-only plugin (ApiVersion 1.5) on `Compare-PcFolder` and `Sync-PcFolder`:
@@ -1119,7 +1153,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcFolderUsage` and the action id `usageView`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

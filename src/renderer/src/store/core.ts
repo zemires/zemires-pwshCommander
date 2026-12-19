@@ -97,6 +97,10 @@ export class StoreCore {
   gridCols: Record<Side, number> = { left: 1, right: 1 }
   listeners = new Set<() => void>()
   loadToken: Record<Side, number> = { left: 0, right: 0 }
+  /** The disk usage view (store/usage.ts): the newest walk start, a level request on its way, one more wanted. */
+  usageToken: Record<Side, number> = { left: 0, right: 0 }
+  usageBusy: Record<Side, boolean> = { left: false, right: false }
+  usagePending: Record<Side, 'none' | 'level' | 'files'> = { left: 'none', right: 'none' }
   /** When each panel last started a listing (Date.now()): a focus reload right after another one is skipped. */
   listedAt: Record<Side, number> = { left: 0, right: 0 }
   focusTimer: ReturnType<typeof setTimeout> | null = null
@@ -184,8 +188,9 @@ export class StoreCore {
       right: right.path,
       leftSort: left.sort,
       rightSort: right.sort,
-      leftView: left.view,
-      rightView: right.view,
+      // The usage view is not saved (#33): a restart would start a walk by itself.
+      leftView: left.view === 'usage' ? 'normal' : left.view,
+      rightView: right.view === 'usage' ? 'normal' : right.view,
       // Only a size someone chose: panels left at the default follow it when it changes.
       leftThumbSize: left.thumbSize === THUMB_DEFAULT ? undefined : left.thumbSize,
       rightThumbSize: right.thumbSize === THUMB_DEFAULT ? undefined : right.thumbSize,

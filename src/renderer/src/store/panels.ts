@@ -12,6 +12,7 @@ import type { CursorModel, CursorMove } from '../lib/cursor'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { clampThumb, stepThumb } from '../lib/thumbs'
+import { sortUsage } from '../lib/usage'
 import type { MenuItem, PanelView, Side } from './types'
 import type { Store } from './index'
 
@@ -78,7 +79,7 @@ export async function load(
     const p = this.state[side]
     // The quick filter belongs to the folder it was typed in.
     const filter = samePath(p.path, l.path) ? p.filter : ''
-    const entries = this.arrange(l.items, p.sort, l.parent, filter)
+    const entries = this.arrange(l.items, p.sort, l.parent, filter, side)
     const focus = opts.focusName ?? this.pendingFocus[side]
     this.pendingFocus[side] = null
     let cursor = 0
@@ -113,6 +114,7 @@ export async function load(
     const names = this.pendingSelect[side]
     this.pendingSelect[side] = null
     if (names) this.selectNames(side, names, false)
+    if (this.state[side].view === 'usage') void this.usageListed(side)
     return true
   } catch (err) {
     if (token !== this.loadToken[side]) return false
@@ -171,9 +173,19 @@ export function toggleView(this: Store, side: Side = this.state.active): void {
 export function setView(this: Store, view: PanelView, side: Side = this.state.active): void {
   const p = this.state[side]
   if (p.view === view) return
+  if (view === 'usage' && !this.usageAllowed(side)) return this.flash('Disk usage works on file-system folders only')
   const relist = p.view === 'format' || view === 'format'
   if (view !== 'gallery') this.gridCols[side] = 1
+  if (p.view === 'usage') this.leaveUsage(side)
   this.setPanel(side, { view, format: view === 'format' ? p.format : null })
+  if (view === 'usage') this.enterUsage(side)
+  // The usage view sorts by size, the others by the panel's sort: re-arrange on the way in and out.
+  if (!relist && (view === 'usage' || p.view === 'usage')) {
+    const cur = this.state[side]
+    const name = cur.entries[cur.cursor]?.n
+    const entries = this.arrange(cur.raw, cur.sort, cur.parent, cur.filter, side)
+    this.setPanel(side, { entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
+  }
   if (relist) void this.reload(side)
 }
 
@@ -245,7 +257,7 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
     const l = await window.pc.request('list', { path: p.path, format: p.view === 'format' })
     if (token !== this.loadToken[side]) return
     const cur = this.state[side]
-    const entries = this.arrange(l.items, cur.sort, l.parent, cur.filter)
+    const entries = this.arrange(l.items, cur.sort, l.parent, cur.filter, side)
     const want = this.pendingFocus[side] ?? cur.entries[cur.cursor]?.n
     this.pendingFocus[side] = null
     let cursor = want ? entries.findIndex((x) => x.n.toLowerCase() === want.toLowerCase()) : -1
@@ -269,6 +281,7 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
       format: l.format ?? null,
     })
     this.scheduleDriveRefresh(side)
+    if (this.state[side].view === 'usage') void this.usageListed(side)
   } catch (err) {
     if (token !== this.loadToken[side]) return
     // A plugin drive's refresh tick: a passing failure (a network blip) must not move the panel; a folder that is
@@ -281,8 +294,10 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
   }
 }
 
-export function arrange(this: Store, items: Entry[], sort: SortSpec, parent: string | null, filter: string): Entry[] {
-  let sorted = sortEntries(items, sort, this.state.showHidden)
+export function arrange(this: Store, items: Entry[], sort: SortSpec, parent: string | null, filter: string, side?: Side): Entry[] {
+  // The usage view (#33) has its own order: by size on disk, files and folders mixed.
+  const usage = side && this.state[side].view === 'usage' ? this.state[side].usage : null
+  let sorted = usage ? sortUsage(items, usage.level, usage.sort, this.state.showHidden) : sortEntries(items, sort, this.state.showHidden)
   const re = quickPattern(filter, 'filter')
   if (re) sorted = sorted.filter((e) => re.test(e.n))
   return parent ? [UP, ...sorted] : sorted
@@ -312,7 +327,7 @@ export function applyHidden(this: Store, show: boolean): void {
   for (const s of ['left', 'right'] as const) {
     const p = this.state[s]
     const name = p.entries[p.cursor]?.n
-    const entries = this.arrange(p.raw, p.sort, p.parent, p.filter)
+    const entries = this.arrange(p.raw, p.sort, p.parent, p.filter, s)
     this.setPanel(s, { entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
   }
 }
@@ -454,7 +469,7 @@ export function applyFilter(this: Store, side: Side, filter: string): void {
   const p = this.state[side]
   if (filter === p.filter) return
   const name = p.entries[p.cursor]?.n
-  const entries = this.arrange(p.raw, p.sort, p.parent, filter)
+  const entries = this.arrange(p.raw, p.sort, p.parent, filter, side)
   const visible = new Set(entries.map((x) => x.n))
   const selected = new Set([...p.selected].filter((n) => visible.has(n)))
   let cursor = entries.findIndex((x) => x.n === name)
@@ -621,8 +636,9 @@ export function cancelRename(this: Store): void {
 /** A column header click or Ctrl+F3…F6: a new column sorts ascending, the same column again reverses it. */
 export function sortBy(this: Store, key: SortKey, side: Side = this.state.active): void {
   const p = this.state[side]
+  if (p.view === 'usage') return this.usageSortBy(key, side)
   const sort = nextSort(p.sort, key)
   const name = p.entries[p.cursor]?.n
-  const entries = this.arrange(p.raw, sort, p.parent, p.filter)
+  const entries = this.arrange(p.raw, sort, p.parent, p.filter, side)
   this.setPanel(side, { sort, entries, cursor: Math.max(0, entries.findIndex((x) => x.n === name)) })
 }

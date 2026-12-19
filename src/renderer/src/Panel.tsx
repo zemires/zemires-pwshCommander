@@ -17,7 +17,8 @@ import {
   type SortKey,
 } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
-import { formatColumns, listMetrics } from './lib/layout'
+import { formatColumns, listMetrics, usageColumns } from './lib/layout'
+import { barShare, cellTitle, largest, percentText, progressText, usageCell } from './lib/usage'
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
 import { countText, panelCounts, sizeText, statusTitle } from './lib/panelStatus'
 import { altSearchChar, keyHints } from './lib/keys'
@@ -58,6 +59,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const dropMove = hover?.target === 'panel' && hover.side === side && hover.move
   const canDrag = p.provider === 'FileSystem'
   const gallery = p.view === 'gallery'
+  // Disk usage (#33): sizes on disk with bars, relative to the largest item; percentages of the shown folder.
+  const usage = p.view === 'usage' ? p.usage : null
+  const level = usage?.level && usage.level.path === p.path ? usage.level : null
+  const usageMax = usage ? largest(p.entries, level) : 0
+  const usageTotal = level?.node.size ?? 0
 
   useLayoutEffect(() => {
     const el = list.current
@@ -109,6 +115,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         draggable={canDrag && e !== UP}
         isDropTarget={dropRow === i}
         columns={extra}
+        usage={usage ? usageRow(e, level, usageMax, usageTotal) : undefined}
       />,
     )
   }
@@ -194,14 +201,44 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         </>
       ),
     },
+    {
+      view: 'usage',
+      label: 'Disk usage view',
+      title: withKey('Disk usage: folder sizes on disk, largest first (Esc stops counting, Ctrl+R counts again)', 'usageView'),
+      icon: <path d="M2.5 4h11M2.5 8h7M2.5 12h4" strokeWidth="2" />,
+    },
   ]
+  const usageCol = (k: 'name' | 'size', label: string, cls: string): React.JSX.Element => {
+    const on = usage?.sort.key === k
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        className={`panel-col ${cls}${on ? ' is-sorted' : ''}`}
+        aria-sort={on ? (usage?.sort.desc ? 'descending' : 'ascending') : 'none'}
+        title={`Sort by ${label.toLowerCase()}`}
+        onMouseDown={(ev) => ev.preventDefault()}
+        onClick={() => store.usageSortBy(k, side)}
+      >
+        <span className="panel-col-label">{label}</span>
+        {on && (
+          <svg className="panel-col-arrow" viewBox="0 0 10 10" aria-hidden="true">
+            <path d={usage?.sort.desc ? 'M2 3.5 5 6.5 8 3.5' : 'M2 6.5 5 3.5 8 6.5'} />
+          </svg>
+        )}
+      </button>
+    )
+  }
+  const counting = !!usage && (!usage.ev || (!usage.ev.done && !usage.ev.stopped))
 
   return (
     <section
       className={`panel${active ? ' is-active' : ''}${focused ? ' is-focused' : ''}${dropRow === -1 ? ' is-drop-target' : ''}`}
       data-side={side}
       style={
-        fmt
+        usage
+          ? ({ '--cols': usageColumns(fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
+          : fmt
           ? ({ '--cols': formatColumns(fmt.columns, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
           : extra.length > 0
             ? ({ '--cols': metrics.columns } as React.CSSProperties)
@@ -336,6 +373,15 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       </header>
       {gallery ? (
         <GalleryPanel side={side} p={p} dropRow={dropRow} />
+      ) : usage ? (
+        <div className="panel-cols">
+          {showIcons && <span />}
+          {usageCol('name', 'Name', 'c-name')}
+          <span className="panel-col c-bar" />
+          <span className="panel-col c-pct">%</span>
+          {usageCol('size', 'On disk', 'c-size')}
+          <span className="panel-col c-files">Files</span>
+        </div>
       ) : fmt ? (
         <div className="panel-cols">
           {showIcons && <span />}
@@ -376,6 +422,23 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         </div>
       )}
       {p.quick && active && <QuickBox mode={p.quick.mode} text={p.quick.text} found={quickFound(p)} />}
+      {usage && (
+        <div className={`usage-progress${counting ? ' is-counting' : ''}`} aria-live="polite">
+          <span className="usage-progress-text">{progressText(usage.ev)}</span>
+          {counting && (
+            <button
+              type="button"
+              tabIndex={-1}
+              className="usage-stop"
+              title="Stop counting (Esc): the sizes found so far stay"
+              onMouseDown={(ev) => ev.preventDefault()}
+              onClick={() => store.stopUsage(side)}
+            >
+              Stop
+            </button>
+          )}
+        </div>
+      )}
       <footer className={`panel-status${selection ? ' has-selection' : ''}`} title={statusTitle(counts, selection)}>
         <span className="status-count">{countText(counts, selection)}</span>
         {sizeText(counts, selection) && <span className="status-size">{sizeText(counts, selection)}</span>}
@@ -487,7 +550,36 @@ interface RowProps {
   isDropTarget: boolean
   /** Plugin columns (normal view): the row shows the entry's cells (Entry.c) after Ext. */
   columns?: PluginColumn[]
+  /** The disk usage view's cells (#33). */
+  usage?: UsageRow
 }
+
+/** A row's disk usage cells, as plain values (the row is memoized on them). */
+interface UsageRow {
+  size: string
+  pct: string
+  /** The bar's width, 0–1. */
+  bar: number
+  files: string
+  counting: boolean
+  title: string | undefined
+}
+
+function usageRow(e: Entry, level: Parameters<typeof usageCell>[1], max: number, total: number): UsageRow {
+  const c = usageCell(e, level)
+  return {
+    size: c.size === null ? '' : formatSize(c.size),
+    pct: percentText(c.size, total),
+    bar: barShare(c.size, max),
+    files: c.files === null ? '' : c.files.toLocaleString('en-US').replace(/,/g, ' '),
+    counting: c.counting,
+    title: cellTitle(c),
+  }
+}
+
+const sameUsage = (a: UsageRow | undefined, b: UsageRow | undefined): boolean =>
+  a === b ||
+  (!!a && !!b && a.size === b.size && a.pct === b.pct && a.bar === b.bar && a.files === b.files && a.counting === b.counting && a.title === b.title)
 
 function RowIcon({ icon }: { icon: string }): React.JSX.Element {
   if (icon === 'up')
@@ -532,6 +624,7 @@ const Row = memo(function Row({
   draggable,
   isDropTarget,
   columns,
+  usage,
 }: RowProps) {
   const [base, ext] = splitExt(e)
   const cls =
@@ -567,6 +660,21 @@ const Row = memo(function Row({
     >
       {renaming ? (
         <RenameInput name={e.n} />
+      ) : usage ? (
+        <>
+          {icon !== null && <RowIcon icon={icon} />}
+          <span className="c-name" onMouseEnter={(ev) => titleIfCut(ev.currentTarget, e === UP ? '..' : e.n)}>
+            {e === UP ? '..' : e.n}
+          </span>
+          <span className={`c-bar${usage.counting ? ' is-counting' : ''}`} title={usage.title} aria-hidden="true">
+            {e !== UP && <span className={e.d ? 'bar-dir' : 'bar-file'} style={{ width: `${usage.bar * 100}%` }} />}
+          </span>
+          <span className="c-pct">{usage.pct}</span>
+          <span className="c-size" title={usage.title}>
+            {usage.counting && !usage.size ? <span className="size-pending" aria-label="counting">…</span> : usage.size}
+          </span>
+          <span className="c-files">{usage.files}</span>
+        </>
       ) : format ? (
         <>
           {icon !== null && <RowIcon icon={icon} />}
@@ -600,5 +708,14 @@ const Row = memo(function Row({
       )}
     </div>
   )
-})
+}, sameRow)
+
+/** memo's comparison: shallow, except the usage cells, which are a new object every render. */
+function sameRow(a: RowProps, b: RowProps): boolean {
+  for (const k of Object.keys(a) as (keyof RowProps)[]) {
+    if (k === 'usage') continue
+    if (a[k] !== b[k]) return false
+  }
+  return Object.keys(a).length === Object.keys(b).length && sameUsage(a.usage, b.usage)
+}
 

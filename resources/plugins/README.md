@@ -28,6 +28,10 @@ comes from the bridge's `Get-PcProcess` (plugin API 1.3).
 where each item's direction is chosen, and a sync in the foreground or as a job. It is built on the bridge's
 `Compare-PcFolder`, `Sync-PcFolder` and `Show-PcList -Id` (plugin API 1.5).
 
+`DiskUsage` is script only and lives here as source: the panel's disk usage view (folder sizes on disk with bars,
+largest first) on Ctrl+Shift+F2 and in the toolbar, and "Disk usage report in the terminal" in the palette. It is
+built on the app's `usageView` action and the bridge's `Get-PcFolderUsage` (plugin API 1.6).
+
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
 checks this folder and the samples.

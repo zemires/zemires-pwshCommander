@@ -11,6 +11,7 @@ import type { AgentView, Focus } from '../lib/agent'
 import type { ToolbarIcon } from '../lib/toolbar'
 import type { DropHover } from '../lib/drop'
 import type { ExplainAnswer, ExplainItem } from '../lib/explain'
+import type { UsageState } from '../lib/usage'
 
 export type Side = 'left' | 'right'
 export const other = (s: Side): Side => (s === 'left' ? 'right' : 'left')
@@ -54,9 +55,12 @@ export interface Panel {
   format: ListFormat | null
   /** Folders visited (Alt+Left / Alt+Right, the history menu), saved in session.json. */
   history: PanelHistory
+  /** The disk usage view's walk and shown folder (#33); null outside that view. */
+  usage: UsageState | null
 }
 
-export type PanelView = 'normal' | 'format' | 'gallery'
+/** 'usage': disk usage (#33), sizes on disk with bars; never saved, so a restart starts no walk. */
+export type PanelView = 'normal' | 'format' | 'gallery' | 'usage'
 
 export interface MenuItem {
   label: string
@@ -340,4 +344,5 @@ export const emptyPanel = (): Panel => ({
   thumbSize: THUMB_DEFAULT,
   format: null,
   history: { paths: [], index: -1 },
+  usage: null,
 })

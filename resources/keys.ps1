@@ -31,7 +31,7 @@
 #
 # Toolbar icons (-Icon; or a character / emoji; UI actions have a default icon):
 #   app:     back forward up home history refresh find filter pack unpack swap star eye eyeOff table copy move
-#            folderPlus trash file edit paste sort info windows check drive terminal agent explain rename plus code settings
+#            folderPlus trash file edit paste sort info windows check drive terminal agent explain rename usage plus code settings
 #   files:   folder folderOpen filePlus fileText fileCode image music video archive save
 #   actions: download upload sync cut link external share compare play stop pause close minus print
 #   things:  terminalBox globe cloud git database server monitor process package lock unlock key shield user
@@ -49,7 +49,7 @@
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
 #   deselectAll reread view viewWindow explain edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd
-#   toggleHidden toggleView normalView formatView galleryView thumbBigger thumbSmaller toggleTerminal focusNext focusPrev commandPalette settings about jobs quickFilter quickSearch clearFilter
+#   toggleHidden toggleView normalView formatView galleryView usageView thumbBigger thumbSmaller toggleTerminal focusNext focusPrev commandPalette settings about jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
 #   toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings editAgentInstructions viewAgentInstructions
 

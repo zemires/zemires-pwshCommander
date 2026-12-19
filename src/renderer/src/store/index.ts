@@ -10,6 +10,7 @@ import * as forms from './forms'
 import * as hotlist from './hotlist'
 import * as panels from './panels'
 import * as sessions from './sessions'
+import * as usage from './usage'
 import * as viewer from './viewer'
 
 export type {
@@ -71,6 +72,18 @@ export class Store extends StoreCore {
   toggleView = panels.toggleView
   setView = panels.setView
   toggleGallery = panels.toggleGallery
+  usageAllowed = usage.usageAllowed
+  toggleUsage = usage.toggleUsage
+  enterUsage = usage.enterUsage
+  leaveUsage = usage.leaveUsage
+  startUsage = usage.startUsage
+  usageLevel = usage.usageLevel
+  applyUsage = usage.applyUsage
+  onUsage = usage.onUsage
+  usageListed = usage.usageListed
+  usageRefresh = usage.usageRefresh
+  stopUsage = usage.stopUsage
+  usageSortBy = usage.usageSortBy
   setThumbSize = panels.setThumbSize
   stepThumbSize = panels.stepThumbSize
   goHistory = panels.goHistory

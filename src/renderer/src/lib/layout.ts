@@ -24,6 +24,12 @@ export function listMetrics(fontSize: number, showIcons: boolean, extra: readonl
   return { fontSize, row, icon, columns: `${name} ${px(4.3)}${plugin} ${px(5.2)} ${px(date)} ${px(2.6)}` }
 }
 
+/** grid-template-columns of the disk usage view (#33): name, bar, percent, size on disk, files. */
+export function usageColumns(fontSize: number, icon: number | null): string {
+  const px = (em: number): string => `${Math.round(em * fontSize)}px`
+  return `${icon !== null ? `${icon}px ` : ''}minmax(0, 1fr) minmax(${px(3)}, ${px(10)}) ${px(3.8)} ${px(5.2)} ${px(5.4)}`
+}
+
 /**
  * grid-template-columns for the PowerShell format view. Widths are in characters, as in the format data:
  * those columns shrink when the panel is narrow; width 0 takes the remaining space, and with none the

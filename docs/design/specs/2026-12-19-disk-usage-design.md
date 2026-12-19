@@ -47,39 +47,43 @@ Not chosen: reading the MFT directly (`FSCTL_ENUM_USN_DATA` or the raw `$MFT`, a
 
 ### `usage` op (renderer op, background lane)
 
-The panel does not type a command for a view switch (same as `list`); it uses an op that shares the walker:
+The panel does not type a command for a view switch (same as `list`); it uses one op, `usage {action, …}`, that shares the walker (`UsageWalks` in `FolderUsage.cs`). The tree stays in the bridge and the panel asks for one folder at a time, so nothing the size of the tree crosses the pipe:
 
-- `usageStart {path} → {walk}`: starts a walk on its own thread (not the Lister pool, so listings are not blocked) and returns its id. One walk per panel; starting another for the same panel cancels the old.
-- Events `{t:'usage', walk, nodes, done, files, bytes, elapsedMs}` every ~250 ms: the folder nodes finished since the last event (path relative to the root, size, logical, files, folders, inaccessible) plus totals so far. Folder nodes are sent once complete, so the renderer never shows a partial size as final; the folder being walked shows as "counting".
-- `usageStop {walk}`.
-- Memory: only folders are kept as nodes (files are summed into their folder; the shown folder's files are listed by the normal `list`), so a drive of 2 M files and 300 k folders stays in the tens of MB in the renderer.
+- `start {path} → {walk, path}`: starts a walk on threads of its own (not the Lister pool, so listings are not blocked). At most 4 trees are kept; the panel closes its old one when it starts another.
+- Events `{t:'usage', walk, done, running, stopped, size, length, files, folders, inaccessible, ms}` every 250 ms while anything of the walk runs, and once when it ends: the root's totals so far. Totals are added up the tree as each folder is read, so a folder's numbers climb while it is counted; `done` per node says everything below it has been read.
+- `level {walk, path, files?} → {inside, ev, node, dirs, files}`: the folder's totals and its subfolders'. With `files`, its files are read again (one directory read) and its own share of the totals corrected, so files added, deleted or grown show at once. `inside: false`: the path is not in the tree.
+- `sync {walk, path, names}`: after the panel listed a folder of the tree, subfolders not in `names` leave the tree (totals above corrected) and new ones are walked and added.
+- `refresh {walk, path}`: Ctrl+R; the folder is walked again and swapped in when done (the root: a new walk).
+- `stop {walk}`: Esc; what was found stays. `close {walk}`: the view closed; the tree is dropped.
+- Memory: only folders are kept as nodes (files are summed into their folder; the shown folder's files are read again with `level`).
 
 ## Renderer
 
-- `PanelView` gains `'usage'`; `store.setView` starts the walk (`usageStart`) for the panel's folder when it is on the file system, else flashes "Disk usage works on file-system folders only" and stays in its view. `parseLastPaths` maps a saved `usage` to `normal` (decision 5).
-- State per panel: `usage: { root, walk, nodes: Map<rel, UsageNode>, done, totals }` (`lib/usage.ts`, pure, unit-tested: insert, lookup, adjust, sort, percentages).
-- Navigation inside the walked root reuses the tree: the rows are the folder's subfolders (from the tree) and its files (from the normal listing, with their size on disk taken from the walk's per-file info for that level, sent with the node), sorted by size descending, `..` first. Going above the root (or to another drive) starts a new walk there. History, `cd` and the other panel behave as in the list view.
-- Row (`UsagePanel.tsx`, fixed-height rows like `Panel.tsx`): icon, name, a bar proportional to the largest sibling (cyan for folders, the muted text colour for files; a hatched bar while a folder is still counting), percent of the shown folder, size on disk (`shortSize`), files count for folders. Tooltip: logical size, size on disk, files, folders, inaccessible folders. Header: the shown folder's total, progress ("Counting… 1.2 M files, 412 GB, 0:14") until done, and the drive's free space as now.
-- Sorting: by size by default; the column headers (name, size, percent) sort as `nextSort` does, folders not forced above files.
-- Operations: cursor, selection, F5/F6/F8, rename, Enter, the context menus, drag out and drops work as in the list view (the rows are the same `Entry` names). After a successful operation from the app, `adjustUsage` subtracts the deleted/moved-out items' sizes from their folder and its ancestors, and for copies/moves into a walked folder walks only the new items (a `usageStart` on them, merged). `reloadOnFocus` and the prompt's reload refresh the file rows but do not walk again (decision 6).
-- Ctrl+R in the usage view: walks the shown folder again and replaces that subtree (parents adjusted by the difference).
-- Esc while counting stops the walk (`usageStop`); the sizes found so far stay, marked "stopped" in the header.
+- `PanelView` gains `'usage'`; `store.setView` starts the walk for the panel's folder when it is on the file system, else flashes "Disk usage works on file-system folders only" and stays in its view. `rememberPaths` saves `usage` as `normal` (decision 5).
+- State per panel: `Panel.usage` (`UsageState`: walk, root, last event, the shown level, the view's sort), `store/usage.ts` for the requests (one `level` at a time per panel, the next one coalesced), `lib/usage.ts` pure and unit-tested (level view, cells, sort, bars, percentages, progress text).
+- The view is the list view with other columns (`Panel.tsx`, `usageColumns`): icon, name, a bar relative to the largest item (blue for folders, grey for files: cyan stays the focus colour; striped while a folder is still counting), percent of the shown folder, size on disk, files below. The tooltip has both sizes and the counts. Under the list, a line with the progress ("Counting… 1 234 567 files, 890 folders, 412 GB · 0:14", then the totals and time) and a Stop button while counting.
+- Entries are sorted by `sortUsage` (`arrange` with the side): by size on disk, files and folders mixed, equal sizes by name; the Name and On disk headers sort (name ascending or size descending first). The panel's own sort is kept for the other views.
+- Navigation inside the walked root reuses the tree; going above the root (or to another drive) starts a new walk there. History, `cd` and the other panel behave as in the list view.
+- Operations: cursor, selection, F5/F6/F8, rename, Enter, the context menus, drag out and drops work as in the list view (the rows are the panel's entries). After every listing of the panel (navigation, the prompt's reload, the focus reload) `usageListed` sends `sync` with the listed folder names and asks for the level with its files: deleted, moved-away and new items show without Ctrl+R; a change inside an existing subfolder made elsewhere needs Ctrl+R (decision 6).
+- Ctrl+R (`reread`) in the usage view: the active panel's folder is walked again (`refresh`).
+- Esc (`clearFilter`) while counting stops the walk; the sizes found so far stay, "Stopped: …" under the list.
+- Walks live in the session that started them: after switching session tabs the next `level` finds no walk and a new one starts.
 
 ## Plugin `resources/plugins/DiskUsage`
 
 Script only, tracked source, on by default, ApiVersion 1.6:
 
 - Key **Ctrl+Shift+F2** → `usageView` (toggles usage ↔ normal; next to the gallery's Ctrl+Shift+F1), FileSystem scope.
-- Toolbar "Disk usage" (icon `usage`, a new `TOOLBAR_ICONS` entry) after "Compare folders".
-- Menu "Disk usage" on folders (opens the panel in that folder in the usage view).
-- Palette command `diskusage-report`: types `Get-PcFolderUsage $source | Sort-Object Size -Descending | Format-Table Name, @{n='Size';e={…}}, Percent` for a text report in the terminal.
+- Toolbar "Disk usage" (icon `usage`, a new `TOOLBAR_ICONS` entry, the default icon of `usageView`) after "Swap" (not after "Compare folders": that anchor is missing when DirSync is disabled).
+- Palette command `diskusage-report` ("Disk usage report in the terminal"): types `Show-DiskUsage -LiteralPath $source`, a table of the largest items with text bars from `Get-PcFolderUsage`.
+- No menu entry on folders: no plugin command can open a folder in a given view, and Enter then Ctrl+Shift+F2 does it.
 
-The action id `usageView` is core (`store/actions.ts`, `ACTION_TITLES`, docs/plugins.md "UI action ids"); `usageView` without the plugin works through the panel header's button and the palette.
+The action id `usageView` is core (`store/actions.ts`, `ACTION_TITLES`, docs/plugins.md "UI action ids"); without the plugin it works through the panel header's button and the palette.
 
 ## Tests
 
-- Unit: `lib/usage.test.ts` (tree insert, partial nodes, adjust after delete/move, sort and percentages, root change).
-- Integration (`describe('disk usage')`): a temp tree with nested folders, a junction (not followed), an unreadable folder (counted as inaccessible), a sparse file (size on disk < length); the parallel walk gives the same totals as one thread and as `Get-ChildItem -Recurse -Force`; `Get-PcFolderUsage` output and `-AsTree`; the `usage` op's events, stop, and a second start cancelling the first; the plugin through `Test-PcPlugin`.
+- Unit: `lib/usage.test.ts` (root containment, cells by name, files kept between levels, sort, header clicks, bars and percentages, progress text, tooltip).
+- Integration (`describe('disk usage (#33)')`): a temp tree with nested folders, a junction (not followed) and a sparse file (size on disk < length); `Get-PcFolderUsage` order, `-AsTree`, `-Depth`, a non-file-system path refused; Space's `dirSize` on the same walk; the `usage` op: a walk to its end, levels, a path outside the tree, `sync` after a folder was deleted and another created, `refresh` of a subfolder, stop, close, an unknown walk. The plugin passes `Test-PcPlugin` with the other shipped plugins. Not covered: an unreadable folder (needs changing ACLs) and a rotating disk's 2-thread limit.
 
 ## Out of scope
 

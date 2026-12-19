@@ -748,7 +748,8 @@ internal sealed class Lister : IDisposable
     /// <summary>
     /// Total bytes used by a folder (Space on a directory, like TC). Counts hidden and system files,
     /// does not follow junctions or symlinked folders (no double counting, no loops) and skips what it
-    /// cannot read. Raw .NET enumeration: Get-ChildItem -Recurse is an order of magnitude slower here.
+    /// cannot read. The parallel walk of the disk usage view (FolderWalk): about 5× faster than one enumeration.
+    /// The size is the files' logical length, as in the Size column.
     /// </summary>
     public object DirSize(string path)
     {
@@ -756,21 +757,8 @@ internal sealed class Lister : IDisposable
         var (full, store, storePath) = ResolveTarget(path);
         if (store is not null) return StoreDirSize(store, storePath!, path);
         if (full is null || !Directory.Exists(full)) throw new InvalidOperationException("Not a folder: " + path);
-
-        var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
-        long files = 0, dirs = 0;
-        var walk = new System.IO.Enumeration.FileSystemEnumerable<long>(full, (ref System.IO.Enumeration.FileSystemEntry e) =>
-        {
-            if (e.IsDirectory) { dirs++; return 0; }
-            files++;
-            return e.Length;
-        }, opts)
-        {
-            ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0,
-        };
-        long size = 0;
-        foreach (var n in walk) size += n;
-        return new { size, files, dirs };
+        var n = FolderWalk.Measure(full);
+        return new { size = n.Length, files = n.Files, dirs = n.Folders };
     }
 
     public void Dispose()
