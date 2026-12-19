@@ -67,6 +67,7 @@ export function App(): React.JSX.Element {
   const showIcons = useStore((s) => s.config.showIcons)
   const showFkeyBar = useStore((s) => s.config.showFkeyBar)
   const syntaxTheme = useStore((s) => s.config.syntaxTheme)
+  const selectionColor = useStore((s) => s.config.selectionColor)
   const psColors = useStore((s) => s.psColors)
   const title = useStore((s) =>
     windowTitle({
@@ -92,6 +93,12 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     document.documentElement.dataset.syntax = syntaxTheme
   }, [syntaxTheme])
+  // Selected items' colour (app.css `--sel`, `--sel-soft`): a design-system tag colour.
+  useEffect(() => {
+    const s = document.documentElement.style
+    s.setProperty('--sel', `var(--tag-${selectionColor})`)
+    s.setProperty('--sel-soft', `var(--tag-${selectionColor}-soft)`)
+  }, [selectionColor])
   useEffect(() => {
     for (const [k, v] of Object.entries(ansiVars(THEME))) document.documentElement.style.setProperty(k, v)
   }, [])

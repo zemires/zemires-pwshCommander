@@ -410,7 +410,9 @@ Design: `docs/design/specs/2026-12-13-agent-design.md` (phases 1–6). Phase 5, 
 
 Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are copied from `D:\zemires\zemires-design-authority`, so copy updates over rather than referencing that repo.
 
-- Warm near-black canvas, with cyan `#00b6f1` as the only accent. Cyan marks the cursor, the active panel, selection and focus.
+- Warm near-black canvas, with cyan `#00b6f1` as the only accent. Cyan means "the keys go here": the focus and the cursor, never the selection.
+  - Focus: what has the keyboard (panel, terminal, agent) gets a 2px cyan bar on top; a focused panel's header is tinted too. The active panel while the terminal or agent has the keyboard keeps a dimmed bar and a faint cyan outline on its cursor; the inactive panel's cursor is a hairline outline. The focused panel's (and list popup's) cursor is filled cyan with a 3px bar.
+  - Selection: `config.selectionColor` (`yellow` default | `orange` | `red` | `pink` | `purple` | `green` | `blue`, `parseSelectionColor`; Settings → General → File list, Alt+O): a design-system tag colour, which `App.tsx` puts on the root as `--sel`/`--sel-soft` (`var(--tag-<name>)`, so the light theme adapts; app.css's `:root` holds yellow as the fallback). Selected rows and tiles get the soft tint and the colour on their text; a selected cursor row mixes it with the cyan.
 - Fonts: Stack Sans Text for the UI; the terminal defaults to Cascadia Mono (installed with Windows 11). Installed Nerd Fonts provide prompt glyphs as a fallback.
 - Caskaydia Cove (`design-system/fonts/CaskaydiaCove-*.woff2`) is for local use only: it is git-ignored and not in the repository. Where a local copy exists, `terminalFontFamily: "Caskaydia Cove"` uses it at weight 300 in dev; without it the build warns that the font URL stays unresolved, which is expected.
 - The terminal's ANSI theme in `Terminal.tsx` is built from the same palette.

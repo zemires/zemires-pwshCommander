@@ -46,6 +46,8 @@ export interface Config {
   showFkeyBar: boolean
   /** Syntax colours of highlighted code in the F3 viewer and the agent pane. */
   syntaxTheme: SyntaxTheme
+  /** Colour of selected items in the panels, the gallery and the list popup (cyan marks focus and the cursor). */
+  selectionColor: SelectionColor
   /** An update version the user chose to skip: automatic checks do not offer it again. */
   skippedUpdate: string
   /** How pwshCommander is used: '' until the first-start dialog asks (src/shared/licence.ts). */
@@ -66,6 +68,12 @@ export interface Config {
 export type SyntaxTheme = 'powershell' | 'vs-dark' | 'vs'
 export const SYNTAX_THEMES: readonly SyntaxTheme[] = ['powershell', 'vs-dark', 'vs']
 export const parseSyntaxTheme = (v: unknown): SyntaxTheme => (SYNTAX_THEMES.includes(v as SyntaxTheme) ? (v as SyntaxTheme) : 'powershell')
+
+/** A design-system tag colour (`--tag-<name>`, `--tag-<name>-soft`); `blue` is the accent cyan. */
+export type SelectionColor = 'yellow' | 'orange' | 'red' | 'pink' | 'purple' | 'green' | 'blue'
+export const SELECTION_COLORS: readonly SelectionColor[] = ['yellow', 'orange', 'red', 'pink', 'purple', 'green', 'blue']
+export const parseSelectionColor = (v: unknown): SelectionColor =>
+  SELECTION_COLORS.includes(v as SelectionColor) ? (v as SelectionColor) : 'yellow'
 
 export type ToolbarStyle = 'icon' | 'iconText' | 'text' | 'hidden'
 export const TOOLBAR_STYLES: readonly ToolbarStyle[] = ['icon', 'iconText', 'text', 'hidden']
@@ -94,6 +102,7 @@ export const DEFAULT_CONFIG: Config = {
   toolbarStyle: 'icon',
   showFkeyBar: true,
   syntaxTheme: 'powershell',
+  selectionColor: 'yellow',
   skippedUpdate: '',
   usage: '',
   evaluationStart: '',
@@ -131,6 +140,7 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     toolbarStyle: parseToolbarStyle(user.toolbarStyle),
     showFkeyBar: typeof user.showFkeyBar === 'boolean' ? user.showFkeyBar : DEFAULT_CONFIG.showFkeyBar,
     syntaxTheme: parseSyntaxTheme(user.syntaxTheme),
+    selectionColor: parseSelectionColor(user.selectionColor),
     skippedUpdate: typeof user.skippedUpdate === 'string' ? user.skippedUpdate : '',
     usage: parseUsage(user.usage),
     evaluationStart: isDate(user.evaluationStart) ? user.evaluationStart : '',

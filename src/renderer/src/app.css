@@ -9,6 +9,9 @@
 :root {
   --ai: var(--tag-pink);
   --ai-soft: var(--tag-pink-soft);
+  /* Selected items (config.selectionColor; App.tsx sets them on the root element). */
+  --sel: var(--tag-yellow);
+  --sel-soft: var(--tag-yellow-soft);
 }
 
 html, body, #root {
@@ -225,7 +228,10 @@ html, body, #root {
   color: var(--text-muted);
   white-space: nowrap;
 }
-.panel.is-active .panel-path { border-top-color: var(--accent); color: var(--text-strong); }
+/* Focus: one cyan bar on top of whatever has the keyboard (panel, terminal, agent). The active panel while the
+   terminal or agent has the keyboard keeps a dim bar, so its role as the commands' source stays visible. */
+.panel.is-active .panel-path { border-top-color: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--text-strong); }
+.panel.is-focused .panel-path { border-top-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface-card)); }
 .panel-path-text { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; flex: 1 1 auto; min-width: 0; }
 /* Free and total size of the drive, left of the tools, in the status bar's small font. Its large shrink
    factor makes it give way before the path does when the header is narrow. */
@@ -368,10 +374,14 @@ html, body, #root {
 .size-pending { color: var(--accent); animation: pulse 1s var(--ease-in-out) infinite; }
 .row.is-hidden { opacity: 0.55; }
 
+/* Selection: its own colour (config.selectionColor → --sel, --sel-soft), never the focus cyan. A tint across
+   the row plus the coloured text, so a selection reads at a glance even on a busy list. */
+.row.is-selected { background: var(--sel-soft); }
 .row.is-selected .c-name,
 .row.is-selected .c-ext,
 .row.is-selected .c-size,
-.row.is-selected .c-fmt { color: var(--accent); font-weight: var(--fw-semibold); }
+.row.is-selected .c-plugin,
+.row.is-selected .c-fmt { color: var(--sel); font-weight: var(--fw-semibold); }
 
 /* PowerShell format view: columns and alignment from the type's format data (Get-FormatData). */
 .c-fmt { font-variant-numeric: tabular-nums; }
@@ -387,8 +397,10 @@ html, body, #root {
 .panel-col.plugin-col.has-error { color: var(--text-faint); text-decoration: line-through; }
 .panel-col.fmt-col.a-center { justify-content: center; }
 
-.row.is-cursor { box-shadow: inset 0 0 0 1px var(--border-strong); }
-.panel.is-active .row.is-cursor { background: var(--surface-raised); box-shadow: inset 2px 0 0 var(--accent); }
+/* Cursor: an outline only in the inactive panel, a dim cyan outline in the active one while the keyboard is
+   elsewhere, a filled cyan bar where the keys go (is-focused, below). A selected row keeps its tint under it. */
+.row.is-cursor { box-shadow: inset 0 0 0 1px var(--border-hairline); }
+.panel.is-active .row.is-cursor { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 /* Files dragged over a panel: the folder row they would drop into, or the panel's own folder. */
 .row.is-drop-target { background: rgba(0, 182, 241, 0.22); box-shadow: inset 0 0 0 1px var(--accent); }
 .panel.is-drop-target .panel-list { box-shadow: inset 0 0 0 2px var(--accent); background: rgba(0, 182, 241, 0.05); }
@@ -412,7 +424,8 @@ html, body, #root {
 }
 .drop-badge.is-move { background: var(--accent); color: var(--surface-page); font-weight: var(--fw-semibold); }
 .drop-hint { color: var(--text-muted); }
-.panel.is-focused .row.is-cursor { background: rgba(0, 182, 241, 0.16); box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.35); }
+.panel.is-focused .row.is-cursor { background: rgba(0, 182, 241, 0.18); box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.5); }
+.panel.is-focused .row.is-cursor.is-selected { background: color-mix(in srgb, var(--sel) 22%, rgba(0, 182, 241, 0.14)); }
 
 /* View switch (#163): list, PowerShell format, gallery; the active one lit. */
 .panel-views { display: flex; align-items: center; gap: 0; padding: 1px; border: 1px solid var(--border-hairline); border-radius: 5px; }
@@ -469,8 +482,8 @@ html, body, #root {
 }
 .tile.is-dir .tile-name { color: var(--text-strong); }
 .tile.is-hidden { opacity: 0.6; }
-.tile.is-selected .tile-name { color: var(--accent); font-weight: var(--fw-semibold); }
-.tile.is-selected { background: rgba(0, 182, 241, 0.08); }
+.tile.is-selected .tile-name { color: var(--sel); font-weight: var(--fw-semibold); }
+.tile.is-selected { background: var(--sel-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sel) 45%, transparent); }
 .tile.is-cursor { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .panel.is-active .tile.is-cursor { background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--accent); }
 .panel.is-focused .tile.is-cursor,
@@ -1151,7 +1164,8 @@ kbd {
 }
 .list-close:hover { background: var(--surface-raised); color: var(--text-strong); }
 .list-rows { contain: strict; }
-.list-popup .row.is-cursor { background: rgba(0, 182, 241, 0.16); box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.35); }
+.list-popup .row.is-cursor { background: rgba(0, 182, 241, 0.18); box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.5); }
+.list-popup .row.is-cursor.is-selected { background: color-mix(in srgb, var(--sel) 22%, rgba(0, 182, 241, 0.14)); }
 .c-folder { color: var(--text-muted); }
 .list-empty { margin: var(--sp-4); color: var(--text-muted); }
 .list-foot {
@@ -1375,6 +1389,15 @@ select.input[multiple] { appearance: auto; }
 .settings-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); color: var(--text-body); }
 .settings-row .input { width: 100%; }
 .settings-row .input-num { width: 88px; }
+.settings-swatch-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.settings-swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; }
+.settings-swatch.sel-yellow { background: var(--tag-yellow); }
+.settings-swatch.sel-orange { background: var(--tag-orange); }
+.settings-swatch.sel-red { background: var(--tag-red); }
+.settings-swatch.sel-pink { background: var(--tag-pink); }
+.settings-swatch.sel-purple { background: var(--tag-purple); }
+.settings-swatch.sel-green { background: var(--tag-green); }
+.settings-swatch.sel-blue { background: var(--tag-blue); }
 /* A checkbox before its text (a whole sentence, too long for the label column). */
 .settings-check { display: flex; align-items: center; gap: var(--sp-2); color: var(--text-body); cursor: pointer; }
 .settings-check .checkbox { flex: none; }
