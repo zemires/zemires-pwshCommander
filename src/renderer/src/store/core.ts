@@ -1,7 +1,7 @@
 import type { HotlistFolder, PanelSnapshot, PcBinding } from '@shared/protocol'
 import { DEFAULT_CONFIG } from '@shared/config'
 import { type LastPaths, THUMB_DEFAULT } from '@shared/ipc'
-import { joinPath, samePath, UP } from '../lib/entries'
+import { joinPath, samePath, selectedInOrder, UP } from '../lib/entries'
 import { emptyAgentView, type Focus } from '../lib/agent'
 import { defaultBaseKeymap, type Keymap, keymapFor } from '../lib/keys'
 import { contextKey, type KeyContext, keyContextOf } from '../lib/scope'
@@ -226,7 +226,7 @@ export class StoreCore {
         return {
           dir: p.path,
           provider: p.provider,
-          selected: [...p.selected].map((n) => joinPath(p.path, n)),
+          selected: selectedInOrder(p.entries, p.selected).map((n) => joinPath(p.path, n)),
           cursor: cur && cur !== UP ? joinPath(p.path, cur.n) : null,
         }
       }

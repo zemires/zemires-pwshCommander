@@ -37,6 +37,8 @@ export const TOOLBAR_ICONS: Record<string, string> = {
   // A lens with the agent's spark in it and a small spark beside it (the explain viewer, #174).
   explain:
     'M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM14.8 14.8L20.5 20.5M10 6.6l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9zM19.5 2.5l.55 1.45 1.45.55-1.45.55-.55 1.45-.55-1.45-1.45-.55 1.45-.55z',
+  // A name field with a text cursor (multi-rename, #26).
+  rename: 'M14 7H3v10h11M20 7h1v10h-1M17 4v16M15 4h4M15 20h4M6.5 12h4',
   plus: 'M12 5v14M5 12h14',
   code: 'M8 6l-6 6 6 6M16 6l6 6-6 6',
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1',

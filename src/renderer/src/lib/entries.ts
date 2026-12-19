@@ -93,6 +93,18 @@ export function sortEntries(items: Entry[], sort: SortSpec, showHidden: boolean)
   return list
 }
 
+/**
+ * The selected names in the panel's order (as shown), so $sel/$selPaths follow what the user sees: a counter in a
+ * multi-rename numbers them top to bottom. Names not among the entries (hidden by a filter) follow, as selected.
+ */
+export function selectedInOrder(entries: readonly Entry[], selected: ReadonlySet<string>): string[] {
+  if (selected.size < 2) return [...selected]
+  const shown = entries.filter((e) => selected.has(e.n)).map((e) => e.n)
+  if (shown.length === selected.size) return shown
+  const seen = new Set(shown)
+  return [...shown, ...[...selected].filter((n) => !seen.has(n))]
+}
+
 export function joinPath(dir: string, name: string): string {
   if (dir.endsWith('\\') || dir.endsWith('/')) return dir + name
   return dir + '\\' + name

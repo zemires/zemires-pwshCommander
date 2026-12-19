@@ -20,6 +20,10 @@ in the item menu, "Pull image…" and "Prune…" in the palette.
 `Proc:\All`) with CPU, memory, user and path, and kill (F8), kill tree (Shift+F8), priority, open file location and properties. Its data
 comes from the bridge's `Get-PcProcess` (plugin API 1.3).
 
+`MultiRename` is script only and lives here as source: Total Commander's multi-rename tool (Ctrl+M) as a
+`Show-PcDialog` form with a live preview, built on the bridge's `Rename-PcItems`, `Get-PcRenamePlan` and
+`Undo-PcRename` (plugin API 1.5).
+
 `DirSync` is script only and lives here as source: "Compare and synchronize folders…" (Shift+F2), a result list
 where each item's direction is chosen, and a sync in the foreground or as a job. It is built on the bridge's
 `Compare-PcFolder`, `Sync-PcFolder` and `Show-PcList -Id` (plugin API 1.5).

@@ -325,6 +325,9 @@ them:
 | `Invoke-PcAdmin { … }`, `Stop-PcAdmin` | Runs a script block in the elevated helper (one UAC prompt per session), and ends it. |
 | `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
 | `Show-PcProperties [-LiteralPath] <string[]>` | Opens the Windows Properties sheet of files and folders on disk, as Alt+Enter does in a panel (API 1.3). |
+| `Rename-PcItems [-LiteralPath] <string[]> [-NameMask <mask>] [-ExtMask <mask>] [-Search <s>] [-Replace <s>] [-Regex] [-Case Keep\|Lower\|Upper\|Title\|First] [-CounterStart <n>] [-CounterStep <n>] [-CounterDigits <1-18>] [-PassThru] [-WhatIf]` | Renames files and folders by masks, all or nothing, swaps included, with an undo log (API 1.5): see Multi-rename below. |
+| `Get-PcRenamePlan` (the same parameters, without `-PassThru`) | What `Rename-PcItems` would do, per item: `Name`, `NewName`, `Status`, `Message`, `Path` (API 1.5). |
+| `Undo-PcRename [-List]` | Renames the newest `Rename-PcItems` run back; `-List` shows the recorded runs (API 1.5). |
 
 `Get-Command <name> -Syntax` lists each one's parameters in the terminal.
 
@@ -344,6 +347,36 @@ them:
   `-ChildOf <id>` the children of that process.
 - `Path` and `User` stay empty where Windows refuses to tell (other users' and protected processes, when not
   elevated).
+
+#### Multi-rename: `Rename-PcItems` (API 1.5)
+
+`Rename-PcItems` renames files and folders (FileSystem only, not inside zip archives) the way Total Commander's
+multi-rename tool does. The paths' order (arguments, then the pipeline: `gci *.jpg | Rename-PcItems -NameMask
+'img_[C]' -CounterDigits 3`) is the counter's order.
+
+| Placeholder | Value |
+| --- | --- |
+| `[N]`, `[E]` | the name without extension; the extension without the dot |
+| `[P]`, `[G]` | the parent and the grandparent folder's name |
+| `[N3]`, `[N2-5]`, `[N2,5]`, `[N2-]` | the 3rd character; characters 2 to 5; 5 characters from the 2nd; from the 2nd on (also for E, P, G) |
+| `[N-3-]`, `[N-5,2]` | counted from the end: the last 3; 2 characters from the 5th last |
+| `[C]`, `[C10+5:3]` | the counter (`-CounterStart`, `-CounterStep`, `-CounterDigits`), or with its own start, step and digits |
+| `[Y]` `[y]` `[M]` `[D]` `[h]` `[m]` `[s]`, `[YMD]`, `[hms]` | the last write time: year, 2-digit year, month, day, hour, minute, second; several letters in one bracket |
+| `[U]`, `[L]`, `[F]`, `[n]` | from here on: upper case, lower case, first letter of each word upper, as it is |
+| `[[]`, `[]]` | the characters `[` and `]` |
+
+- **Steps:** the masks give the name (`-NameMask`, default `[N]`) and extension (`-ExtMask`, default `[E]`; empty =
+  no extension); then `-Search`/`-Replace` on the whole new name (plain text ignoring case, several terms
+  separated by `|`; with `-Regex` a .NET regular expression, `$1` in the replacement); then `-Case` (Title: each
+  word of the name, the extension lower case).
+- **All or nothing:** an invalid new name (empty, characters Windows refuses, a trailing dot or space, `CON`, `NUL`
+  …), two items on one name, or a name that exists and stays makes the whole command fail before anything is
+  renamed. Swaps and chains (`a→b`, `b→a`) and case-only renames work. When a rename fails half way (a file in
+  use, access denied), the renames already done are undone; access denied offers "Retry as administrator".
+- **Undo:** each run is recorded in `%LOCALAPPDATA%\pwshCommander\rename-undo` (the newest 20). `Undo-PcRename`
+  renames the newest run back and forgets it, so running it again goes one run further back.
+- `Get-PcRenamePlan` takes the same parameters and changes nothing: one `PwshCommander.Bridge.RenamePlanItem`
+  per item, `Status` `Unchanged`, `Rename`, `Conflict` or `Invalid` with a `Message`. Use it for a preview.
 
 #### Folders: `Compare-PcFolder`, `Sync-PcFolder`, `Get-PcFileHash` (API 1.5)
 
@@ -472,12 +505,19 @@ Show-PcDialog -Title 'Rename with pattern' -OkLabel 'Rename' -Fields @(
   | `Number` | double | `Min`, `Max` |
   | `Path` | string, with a Browse button | `Folder = $true` picks a folder instead of a file |
 
-  A field without a `Name`, a name used twice, an unknown `Type` or a `Choice` without `Options` is an error at
-  `Show-PcDialog`.
+  Any field may also have `Inline = $true`: it goes on the line of the field before it, its label before its
+  control (counter start, step and digits side by side). A `Text` or `Multiline` field may have `Insert`, a list of
+  texts (`'[N]'`) or `@{ Text = '[C]'; Label = 'Counter' }`: a menu next to the field inserts the chosen text at
+  the caret (API 1.5).
+
+  A field without a `Name`, a name used twice, an unknown `Type`, a `Choice` without `Options`, `Inline` on the
+  first field or `Insert` on another type is an error at `Show-PcDialog`.
 - **`-Preview`** (optional) runs after each change, 300 ms after typing stops; its output shows as a table under
   the fields: objects by their properties (their default display set if they have one), hashtables by key,
-  strings and numbers as one `Value` column; at most 200 rows and 8 columns. A thrown error shows instead of the
-  table. It is stopped after 10 seconds.
+  strings and numbers as one `Value` column; at most 1000 rows and 8 columns. A thrown error shows instead of the
+  table. It is stopped after 10 seconds. A row with a property or key `PcState` is coloured by it: `error`,
+  `warning`, `changed` or `muted`; `PcState` is not shown as a column, and the footer counts the errors and
+  warnings (API 1.5).
 - **`-Command`** runs on OK (Enter) and returns the command text: one string, or several lines that are typed
   together. A thrown error, or no text at all, is shown as a message and nothing is typed. With `-Job`, the
   dialog also offers **As job** (Shift+Enter), and `$AsJob` is `$true` then: return a `Start-PcJob …` or
@@ -841,6 +881,21 @@ menu work there the same.
   `Show-ProcessFile`, `Show-ProcessKillDialog`, `Show-ProcessPriorityDialog`. A hotlist entry `Processes` opens the
   drive.
 
+#### Shipped: MultiRename
+
+`resources/plugins/MultiRename` is a script-only plugin (ApiVersion 1.5) on top of `Rename-PcItems`: Ctrl+M and
+the item menu's "Multi-rename…" (file-system panels and the list popup, so find results too) open a dialog for
+the selection, or the cursor item, in the panel's order:
+
+- **Fields:** name and extension masks with an insert menu of the placeholders, search for / replace with,
+  regular expression, case, counter start / step / digits.
+- **Preview:** each item's old and new name; new names green, unchanged ones grey, problems red with the reason
+  (and counted under the table).
+- **Rename** (Enter) types one line, for example `Rename-PcItems -LiteralPath $selPaths -NameMask 'img_[C]'
+  -CounterDigits 3`, with only the options that differ from the defaults (up to three items by name). While a
+  problem remains, the dialog stays open and says why.
+- "Undo last rename" (palette, `multirename-undo`) types `Undo-PcRename`.
+
 #### Shipped: DirSync
 
 `resources/plugins/DirSync` is a script-only plugin (ApiVersion 1.5) on `Compare-PcFolder` and `Sync-PcFolder`:
@@ -1064,7 +1119,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DialogPreview, PcDialogField, PcDialogValues } from '@shared/protocol'
 import { store, type Dialog } from './store'
 import { Mn, accelOf, handleAccel } from './Accel'
-import { PreviewGate, formKey, initialValues, invalidNumber, numberValue } from './lib/form'
+import { PreviewGate, fieldLines, formKey, initialValues, insertText, invalidNumber, numberValue, previewSummary } from './lib/form'
 
 /** How long typing must pause before the preview runs again. */
 const PREVIEW_DELAY = 300
@@ -57,6 +57,8 @@ export function FormDialog({ d }: { d: Extract<Dialog, { kind: 'form' }> }): Rea
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
+  const lines = useMemo(() => fieldLines(e.fields), [e.fields])
+  const summary = previewSummary(preview?.states)
   const set = (name: string, v: string | number | boolean): void => setValues((x) => ({ ...x, [name]: v }))
   const ok = (asJob: boolean): void => {
     // A number that is not one (or out of range) would be sent as its last valid value: say so and stay.
@@ -100,20 +102,41 @@ export function FormDialog({ d }: { d: Extract<Dialog, { kind: 'form' }> }): Rea
       }}
     >
       <div className="pcform-fields">
-        {e.fields.map((f) => (
-          <Field
-            key={f.name}
-            f={f}
-            value={values[f.name]}
-            numberText={numbers[f.name]}
-            onChange={(v) => set(f.name, v)}
-            onNumber={(text) => {
-              setNumbers((x) => ({ ...x, [f.name]: text }))
-              const n = numberValue(text, f)
-              if (n !== null) set(f.name, n)
-            }}
-          />
-        ))}
+        {lines.map((line) => {
+          const field = (f: PcDialogField, place: Place): React.JSX.Element => (
+            <Field
+              key={f.name}
+              f={f}
+              place={place}
+              value={values[f.name]}
+              numberText={numbers[f.name]}
+              onChange={(v) => set(f.name, v)}
+              onNumber={(text) => {
+                setNumbers((x) => ({ ...x, [f.name]: text }))
+                const n = numberValue(text, f)
+                if (n !== null) set(f.name, n)
+              }}
+            />
+          )
+          if (line.length === 1) return field(line[0], 'row')
+          // Fields on one line: the first one's label in the label column, the others' labels before their controls.
+          const [first, ...rest] = line
+          return (
+            <div key={first.name} className="pcform-row pcform-line">
+              {first.type === 'bool' ? (
+                <span />
+              ) : (
+                <label htmlFor={`pcform-${first.name}`}>
+                  <Mn>{first.label}</Mn>
+                </label>
+              )}
+              <div className="pcform-line-fields">
+                {field(first, first.type === 'bool' ? 'inline' : 'first')}
+                {rest.map((f) => field(f, 'inline'))}
+              </div>
+            </div>
+          )
+        })}
       </div>
       {e.preview && (
         <div className={`pcform-preview${busy ? ' is-busy' : ''}`} aria-live="polite">
@@ -129,19 +152,28 @@ export function FormDialog({ d }: { d: Extract<Dialog, { kind: 'form' }> }): Rea
                 </tr>
               </thead>
               <tbody>
-                {preview.rows.map((r, i) => (
-                  <tr key={i}>
-                    {r.map((c, j) => (
-                      <td key={j}>{c}</td>
-                    ))}
-                  </tr>
-                ))}
+                {preview.rows.map((r, i) => {
+                  const state = preview.states?.[i]
+                  return (
+                    <tr key={i} className={state ? `is-${state}` : undefined}>
+                      {r.map((c, j) => (
+                        <td key={j}>{c}</td>
+                      ))}
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           ) : (
             <p className="pcform-empty">{preview ? 'Nothing to preview.' : 'Preview…'}</p>
           )}
-          {preview?.more && !error && <p className="pcform-more">Showing the first {preview.rows.length}.</p>}
+          {!error && (summary || preview?.more) && (
+            <p className="pcform-more">
+              {summary && <span className="pcform-summary">{summary}</span>}
+              {summary && preview?.more && ' · '}
+              {preview?.more && `Showing the first ${preview.rows.length}.`}
+            </p>
+          )}
         </div>
       )}
       <div className="dialog-actions">
@@ -164,32 +196,70 @@ export function FormDialog({ d }: { d: Extract<Dialog, { kind: 'form' }> }): Rea
   )
 }
 
+/** Where a field goes: a line of its own, first on a shared line (its label is the line's), or after another. */
+type Place = 'row' | 'first' | 'inline'
+
 function Field({
   f,
+  place,
   value,
   numberText,
   onChange,
   onNumber,
 }: {
   f: PcDialogField
+  place: Place
   value: string | number | boolean | undefined
   numberText: string | undefined
   onChange: (v: string | number | boolean) => void
   onNumber: (text: string) => void
 }): React.JSX.Element {
   const accel = accelOf(f.label) || undefined
-  const common = { 'data-field': f.name, 'data-accel': accel, spellCheck: false }
+  const common = { id: `pcform-${f.name}`, 'data-field': f.name, 'data-accel': accel, spellCheck: false }
+  const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
   if (f.type === 'bool') {
-    return (
+    const box = (
+      <span className="pcform-check-box">
+        <input type="checkbox" className="checkbox" checked={value === true} onChange={(ev) => onChange(ev.target.checked)} {...common} />
+        <Mn>{f.label}</Mn>
+      </span>
+    )
+    return place === 'row' ? (
       <label className="pcform-check">
         <span />
-        <span className="pcform-check-box">
-          <input type="checkbox" className="checkbox" checked={value === true} onChange={(ev) => onChange(ev.target.checked)} {...common} />
-          <Mn>{f.label}</Mn>
-        </span>
+        {box}
       </label>
+    ) : (
+      <label className="pcform-inline">{box}</label>
     )
   }
+  // A menu of texts to insert at the caret (Insert): the field keeps its selection while the menu has the focus.
+  const insertMenu = f.insert?.length ? (
+    <select
+      className="input pcform-insert-menu"
+      value=""
+      title="Insert at the cursor"
+      aria-label={`Insert into ${f.label.replace(/&(.)/g, '$1')}`}
+      onChange={(ev) => {
+        const text = ev.target.value
+        const el = input.current
+        if (!text || !el) return
+        const r = insertText(String(value ?? ''), el.selectionStart, el.selectionEnd, text)
+        onChange(r.value)
+        requestAnimationFrame(() => {
+          el.focus()
+          el.setSelectionRange(r.caret, r.caret)
+        })
+      }}
+    >
+      <option value="">Insert…</option>
+      {f.insert.map((x) => (
+        <option key={x.text} value={x.text}>
+          {x.label === x.text ? x.text : `${x.text}  ${x.label}`}
+        </option>
+      ))}
+    </select>
+  ) : null
   let control: React.JSX.Element
   switch (f.type) {
     case 'choice':
@@ -218,7 +288,7 @@ function Field({
       break
     }
     case 'multiline':
-      control = <textarea className="input pcform-multiline" rows={4} value={String(value ?? '')} onChange={(ev) => onChange(ev.target.value)} {...common} />
+      control = <textarea ref={input} className="input pcform-multiline" rows={4} value={String(value ?? '')} onChange={(ev) => onChange(ev.target.value)} {...common} />
       break
     case 'path':
       control = (
@@ -236,12 +306,33 @@ function Field({
       )
       break
     default:
-      control = <input className="input" value={String(value ?? '')} onChange={(ev) => onChange(ev.target.value)} {...common} />
+      control = <input ref={input} className="input" value={String(value ?? '')} onChange={(ev) => onChange(ev.target.value)} {...common} />
+  }
+  if (insertMenu) {
+    control = (
+      <span className="pcform-insert">
+        {control}
+        {insertMenu}
+      </span>
+    )
+  }
+  if (place === 'first') return control
+  if (place === 'inline') {
+    return (
+      <span className="pcform-inline">
+        <label htmlFor={common.id}>
+          <Mn>{f.label}</Mn>
+        </label>
+        {control}
+      </span>
+    )
   }
   return (
-    <label className="pcform-row">
-      <Mn>{f.label}</Mn>
+    <div className="pcform-row">
+      <label htmlFor={common.id}>
+        <Mn>{f.label}</Mn>
+      </label>
       {control}
-    </label>
+    </div>
   )
 }

@@ -549,16 +549,25 @@ export interface PcDialogField {
   max?: number
   /** Path: browse for a folder instead of a file. */
   folder?: boolean
+  /** On the line of the field before it (never the first field). */
+  inline?: boolean
+  /** Text, Multiline: entries of a menu next to the field; choosing one inserts its text at the caret. */
+  insert?: { text: string; label: string }[]
 }
+
+/** A preview row's state (Show-PcDialog: the row's PcState), which colours it. */
+export type PcDialogRowState = 'error' | 'warning' | 'changed' | 'muted'
 
 /** A dialog's values by field name: text, path, multiline and choice as strings, bool, number. */
 export type PcDialogValues = Record<string, string | number | boolean>
 
-/** A preview's rows as text: at most 200 rows (more = there were more) and 8 columns. */
+/** A preview's rows as text: at most 1000 rows (more = there were more) and 8 columns. */
 export interface DialogPreview {
   columns: string[]
   rows: string[][]
   more: boolean
+  /** Each row's state, by index; only when some row has one. */
+  states?: (PcDialogRowState | null)[]
 }
 
 /** A plugin's form (Show-PcDialog): the app shows it; preview, OK and close go back to the session that sent it. */
