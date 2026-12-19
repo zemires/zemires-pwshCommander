@@ -143,3 +143,5 @@ Add-PcCommand multirename { Show-PcMultiRename } -Title 'Multi-rename…' -Silen
 Add-PcCommand multirename-undo { Undo-PcRename } -Title 'Undo last rename'
 Set-PcKey Ctrl+M multirename -Provider FileSystem
 Add-PcMenuItem 'Multi-rename…' multirename -After 'Rename' -Provider FileSystem
+# Toolbar items have no scope: outside the file system the button flashes "not available here".
+Add-PcToolbarItem 'Multi-rename…' multirename -Icon rename -Tooltip 'Rename the selected items with masks' -After 'Unpack'

@@ -31,7 +31,7 @@
 #
 # Toolbar icons (-Icon; or a character / emoji; UI actions have a default icon):
 #   app:     back forward up home history refresh find filter pack unpack swap star eye table copy move
-#            folderPlus trash file edit paste sort info windows check drive terminal agent explain plus code settings
+#            folderPlus trash file edit paste sort info windows check drive terminal agent explain rename plus code settings
 #   files:   folder folderOpen filePlus fileText fileCode image music video archive save
 #   actions: download upload sync cut link external share compare play stop pause close minus print
 #   things:  terminalBox globe cloud git database server monitor process package lock unlock key shield user

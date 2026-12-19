@@ -3107,6 +3107,9 @@ describe('plugins', () => {
         expect(def.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['multirename', 'multirename-undo']))
         const menu = def.menu.map((m) => m.title)
         expect(menu.indexOf('Multi-rename…')).toBe(menu.indexOf('Rename') + 1)
+        const bar = (def.toolbar ?? []).map((t) => t.title)
+        expect(bar.indexOf('Multi-rename…')).toBe(bar.indexOf('Unpack') + 1)
+        expect(def.toolbar?.find((t) => t.title === 'Multi-rename…')).toMatchObject({ action: 'multirename', icon: 'rename' })
 
         // The panel's order is the counter's: d, a, c, b as selected there.
         const order = ['d.txt', 'a.txt', 'c.txt', 'b.txt']
