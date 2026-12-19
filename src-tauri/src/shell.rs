@@ -65,6 +65,69 @@ pub fn set_title(window: WebviewWindow, title: String) -> Result<(), String> {
     window.set_title(&t).map_err(|e| e.to_string())
 }
 
+/// The page's own title bar (the window has no native one, `decorations: false`): its buttons and its drag
+/// area. `drag` hands the mouse to Windows' move loop, so Aero Snap works; `state` only asks. Answers whether
+/// the window is maximized now, for the maximize/restore button.
+#[tauri::command]
+pub fn window_control(window: WebviewWindow, action: String) -> Result<bool, String> {
+    match action.as_str() {
+        "minimize" => window.minimize().map_err(err)?,
+        "maximize" => {
+            if window.is_maximized().map_err(err)? {
+                window.unmaximize().map_err(err)?
+            } else {
+                window.maximize().map_err(err)?
+            }
+        }
+        "close" => window.close().map_err(err)?,
+        "drag" => window.start_dragging().map_err(err)?,
+        // A right click on the title bar: Windows' own window menu (Restore, Move, Size, Minimize, Maximize, Close).
+        "menu" => {
+            let hwnd = window.hwnd().map_err(err)?.0 as isize;
+            let maximized = window.is_maximized().map_err(err)?;
+            window.run_on_main_thread(move || system_menu(hwnd, maximized)).map_err(err)?
+        }
+        "state" => {}
+        _ => return Err(format!("unknown window action '{action}'")),
+    }
+    window.is_maximized().map_err(err)
+}
+
+/// Shows the window's system menu at the mouse and runs the chosen command, as a right click on a native title
+/// bar does. The menu's items are enabled by hand: DefWindowProc does that only for a menu it opens itself.
+fn system_menu(hwnd: isize, maximized: bool) {
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnableMenuItem, GetCursorPos, GetSystemMenu, MENU_ITEM_FLAGS, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, PostMessageW, SC_MAXIMIZE,
+        SC_MOVE, SC_RESTORE, SC_SIZE, SetForegroundWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_SYSCOMMAND,
+    };
+    let hwnd = HWND(hwnd as *mut std::ffi::c_void);
+    // SAFETY: plain Win32 calls on our own top-level window, on the thread that owns it (run_on_main_thread).
+    unsafe {
+        let menu = GetSystemMenu(hwnd, false);
+        if menu.is_invalid() {
+            return;
+        }
+        let state = |on: bool| MF_BYCOMMAND | if on { MF_ENABLED } else { MF_GRAYED };
+        let set = |cmd: u32, on: bool| {
+            let _ = EnableMenuItem(menu, cmd, MENU_ITEM_FLAGS(state(on).0));
+        };
+        set(SC_RESTORE, maximized);
+        set(SC_MOVE, !maximized);
+        set(SC_SIZE, !maximized);
+        set(SC_MAXIMIZE, !maximized);
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_err() {
+            return;
+        }
+        let _ = SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, Some(0), hwnd, None);
+        if cmd.0 != 0 {
+            let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(cmd.0 as usize), LPARAM(0));
+        }
+    }
+}
+
 /// Shell icons from the bridge (SHGetFileInfo inside pwsh), on the active session.
 #[tauri::command]
 pub async fn icons(sessions: State<'_, Sessions>, items: Value) -> Result<Value, String> {

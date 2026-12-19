@@ -1,4 +1,5 @@
 import type { ProgressBar } from '@shared/protocol'
+import { store } from './store'
 import { useStore } from './useStore'
 import { formatDuration } from './lib/jobs'
 
@@ -7,11 +8,13 @@ const MAX = 6
 
 /**
  * Progress of the command running in the terminal (Write-Progress, Invoke-WebRequest, Copy-Item...),
- * stacked bottom right. Bars disappear when completed, and all of them when the prompt returns.
+ * stacked bottom right. Bars disappear when completed, and all of them when the prompt returns. The app's
+ * messages (`store.flash`) show under them as a toast, gone after a few seconds or on a click.
  */
 export function ProgressStack(): React.JSX.Element | null {
   const bars = useStore((s) => s.progress)
-  if (bars.length === 0) return null
+  const message = useStore((s) => s.message)
+  if (bars.length === 0 && !message) return null
   const shown = bars.slice(0, MAX)
   return (
     <div className="progress-stack" role="status" aria-live="polite">
@@ -19,6 +22,11 @@ export function ProgressStack(): React.JSX.Element | null {
         <ProgressCard key={b.key} bar={b} />
       ))}
       {bars.length > MAX && <div className="progress-more">+{bars.length - MAX} more</div>}
+      {message && (
+        <div className="toast" key={message} title="Click to close" onMouseDown={(e) => e.preventDefault()} onClick={() => store.set({ message: null })}>
+          {message}
+        </div>
+      )}
     </div>
   )
 }

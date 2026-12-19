@@ -31,30 +31,100 @@ html, body, #root {
 }
 
 /* ---------------------------------------------------------------- top bar */
+/* The window's only title bar (TitleBar.tsx; the native one is off). Narrow windows lose the location first
+   (the drag area only gets the space left over), then toolbar items (they wrap out of the one-line toolbar
+   into its » menu), then the version texts (container query below). */
 .topbar {
+  container: titlebar / inline-size;
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  height: 30px;
-  padding: 0 var(--sp-3);
+  gap: var(--sp-1);
+  height: 32px;
+  padding: 0 0 0 4px;
   background: var(--surface-bar);
   color: var(--text-on-bar);
   border-bottom: 1px solid var(--border-hairline);
+  user-select: none;
 }
-.topbar-icon { width: 16px; height: 16px; }
-.topbar-title { font-weight: var(--fw-semibold); letter-spacing: 0.01em; }
-.topbar-spacer { flex: 1; }
+.topbar-app {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+.topbar-app:hover { background: var(--surface-raised); }
+/* Only the toolbar and the free space give way. */
+.topbar > button,
+.topbar > .jobs { flex: none; }
+.topbar-icon { width: 16px; height: 16px; display: block; }
+/* The free space: drags the window, a double click maximizes. Never narrower than 48px. */
+.topbar-drag {
+  flex: 1 1 0;
+  min-width: 48px;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--sp-3);
+  overflow: hidden;
+}
+.topbar-location {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Drawn like a folder name in the panels: their font, size, colour and weight. */
+  font-family: var(--list-font);
+  font-size: var(--list-size);
+  font-weight: var(--fw-medium);
+  color: var(--text-strong);
+  pointer-events: none;
+}
+.topbar.is-inactive .topbar-location,
+.topbar.is-inactive .toolbar-item,
+.topbar.is-inactive .window-button { color: var(--text-faint); }
 
-/* The toolbar (keys.ps1 Add-PcToolbarItem): flat, as small as the other title bar buttons. */
+/* Minimize, maximize/restore, close: Windows' own sizes (46 × 32), close turns red. */
+.window-buttons { display: flex; flex: none; align-self: stretch; margin-left: var(--sp-1); }
+.window-button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-on-bar);
+  cursor: default;
+}
+.window-button svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; shape-rendering: crispEdges; }
+.window-button:hover { background: var(--surface-raised); color: var(--text-strong); }
+.window-button.is-close:hover { background: #c42b1c; color: #fff; }
+.window-button.is-close:active { background: #b22a1b; }
+
+/* The toolbar (keys.ps1 Add-PcToolbarItem): flat, as small as the other title bar buttons. One line: items
+   that do not fit wrap below it, out of sight (Toolbar.tsx offers them in the » menu). */
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 1px;
   min-width: 0;
+  height: 22px;
   flex: 0 1 auto;
   overflow: hidden;
-  margin-left: var(--sp-2);
+  margin-left: var(--sp-1);
 }
+.toolbar-more { flex: none; font-size: 14px; color: var(--text-muted); }
+/* A toggle that is on (hidden items shown, the agent pane open). */
+.toolbar-item.is-on { background: var(--surface-raised); color: var(--text-strong); }
+.toolbar-item.is-ai.is-on { background: var(--ai-soft); color: var(--ai); }
 .toolbar-item {
   display: inline-flex;
   align-items: center;
@@ -73,6 +143,8 @@ html, body, #root {
   cursor: pointer;
 }
 .toolbar-icon .toolbar-item { justify-content: center; padding: 0; width: 24px; }
+/* The agent's buttons keep their label in the icon style. */
+.toolbar-icon .toolbar-item.is-ai { width: auto; padding: 0 6px 0 5px; }
 .toolbar-item:hover { background: var(--surface-raised); color: var(--text-strong); }
 .toolbar-item:active { color: var(--accent); }
 /* The agent's buttons (agent, explain) in the AI colour, so they are easy to find. */
@@ -81,20 +153,17 @@ html, body, #root {
 .toolbar-item svg { width: 14px; height: 14px; flex: none; }
 .toolbar-glyph { display: inline-grid; place-items: center; width: 14px; height: 14px; font-size: 12px; line-height: 1; }
 .toolbar-sep { flex: none; width: 1px; height: 14px; margin: 0 4px; background: var(--border-hairline); }
-.topbar-message {
-  color: var(--status-warn);
-  font-size: var(--fs-caption);
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* The active session: a dot (starting grey, idle green, running cyan, both pulsing while not idle) and the
+   PowerShell version; the tooltip says it in words. */
 .topbar-status {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex: none;
+  padding: 0 var(--sp-1);
   font-size: var(--fs-caption);
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .topbar-status .dot {
   width: 7px;
@@ -102,9 +171,31 @@ html, body, #root {
   border-radius: 50%;
   background: var(--status-ok);
 }
-.topbar-status.is-busy .dot { background: var(--accent); animation: pulse 1s var(--ease-in-out) infinite; }
-.topbar-status.is-off .dot { background: var(--text-faint); }
+.topbar-status.is-running .dot { background: var(--accent); animation: pulse 1s var(--ease-in-out) infinite; }
+.topbar-status.is-starting .dot { background: var(--text-faint); animation: pulse 1s var(--ease-in-out) infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
+@container titlebar (max-width: 1000px) {
+  .topbar-version,
+  .topbar-update-text { display: none; }
+}
+
+/* App messages (store.flash), under the command's progress bottom right. */
+.toast {
+  align-self: flex-end;
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text-strong);
+  font-size: var(--fs-small);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: toast-in 0.15s var(--ease-out, ease-out);
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---------------------------------------------------------------- panels */
 .panels {
@@ -469,7 +560,15 @@ html, body, #root {
 .quick-box.is-none .quick-input { border-color: var(--status-crit); }
 .quick-box.is-none .quick-count { color: var(--status-crit); }
 
-.panel-status strong { color: var(--text-strong); font-weight: var(--fw-semibold); }
+/* "3 folders, 12 files · 1.2 GB · 5 hidden"; a selection's counts in the text colour. */
+.panel-status { gap: var(--sp-2); font-variant-numeric: tabular-nums; }
+.panel-status > span + span::before { content: '·'; margin-right: var(--sp-2); color: var(--text-faint); }
+.panel-status.has-selection .status-count,
+.panel-status.has-selection .status-size { color: var(--text-strong); }
+.status-count,
+.status-size { overflow: hidden; text-overflow: ellipsis; }
+.status-hidden { margin-left: auto; flex: none; }
+.panel-status > .status-hidden::before { display: none; }
 
 /* ---------------------------------------------------------------- terminal */
 .splitter {
@@ -1070,22 +1169,8 @@ kbd {
 .list-foot kbd { font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin-right: 4px; }
 
 /* The elevated helper runs: commands typed as Invoke-PcAdmin run as administrator without a UAC prompt. */
-.topbar-admin {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 var(--sp-2);
-  font: inherit;
-  font-size: var(--fs-caption);
-  color: var(--status-warn);
-  background: transparent;
-  border: 1px solid color-mix(in srgb, var(--status-warn) 45%, transparent);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.topbar-admin:hover { background: var(--surface-raised); }
-.topbar-admin svg { width: 13px; height: 13px; }
+.topbar-button.topbar-admin { color: var(--status-warn); }
+.topbar-button.topbar-admin:hover { color: var(--status-warn); }
 
 /* Business use after the evaluation (#57): discreet, muted, no accent. */
 .topbar-licence {

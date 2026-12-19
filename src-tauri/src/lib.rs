@@ -100,6 +100,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             shell::set_title,
+            shell::window_control,
             drop_target::drop_share,
             drop_target::drop_finish,
             updater::update_state,

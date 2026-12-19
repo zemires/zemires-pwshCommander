@@ -4,6 +4,7 @@
 // list equal to generate_handler!.
 const COMMANDS: &[&str] = &[
     "set_title",
+    "window_control",
     "drop_share",
     "drop_finish",
     "update_state",

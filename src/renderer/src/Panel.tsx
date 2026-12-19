@@ -7,7 +7,6 @@ import {
   UP,
   dateWidth,
   exactSize,
-  formatBytes,
   formatNameColumn,
   formatSize,
   formatTime,
@@ -20,6 +19,7 @@ import {
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { formatColumns, listMetrics } from './lib/layout'
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
+import { countText, panelCounts, sizeText, statusTitle } from './lib/panelStatus'
 import { altSearchChar, keyHints } from './lib/keys'
 import { GalleryPanel } from './GalleryPanel'
 import { RenameInput } from './RenameInput'
@@ -32,6 +32,7 @@ const NO_COLUMNS: PluginColumn[] = []
 
 export function Panel({ side }: { side: Side }): React.JSX.Element {
   const p = useStore((s) => s[side])
+  const showHidden = useStore((s) => s.showHidden)
   const active = useStore((s) => s.active === side)
   const focused = useStore((s) => s.active === side && s.focus === 'panel' && s.dialog === null)
   const fontSize = useStore((s) => s.config.listFontSize)
@@ -112,35 +113,14 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     )
   }
 
-  // Status line, TC style.
-  let selFiles = 0,
-    selBytes = 0,
-    files = 0,
-    bytes = 0,
-    dirs = 0,
-    selDirs = 0
-  // With a quick filter the totals count what it shows.
-  for (const e of p.filter ? p.entries : p.raw) {
-    if (e === UP) continue
-    const sel = p.selected.has(e.n)
-    if (e.d) {
-      dirs++
-      // Folder sizes calculated with Space count like TC: in the totals and the selection.
-      const size = p.dirSizes.get(e.n) ?? 0
-      bytes += size
-      if (sel) {
-        selDirs++
-        selBytes += size
-      }
-    } else {
-      files++
-      bytes += e.s
-      if (sel) {
-        selFiles++
-        selBytes += e.s
-      }
-    }
-  }
+  // Status line: what the panel shows (with a quick filter, what it lets through) and the selection.
+  const counts = panelCounts(
+    (p.filter ? p.entries : p.raw).filter((e) => e !== UP),
+    p.selected,
+    p.dirSizes,
+    showHidden,
+  )
+  const selection = counts.selFiles + counts.selDirs > 0
 
   // Click: sort by the column (ascending); click the sorted column again to reverse it. Folders stay on top.
   const col = (k: SortKey, label: string): React.JSX.Element => {
@@ -396,21 +376,13 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         </div>
       )}
       {p.quick && active && <QuickBox mode={p.quick.mode} text={p.quick.text} found={quickFound(p)} />}
-      <footer className="panel-status">
-        {selFiles + selDirs > 0 ? (
-          <>
-            <strong>{formatBytes(selBytes)}</strong> B of {formatBytes(bytes)} B · <strong>{selFiles}</strong> of {files} files
-            {selDirs > 0 && (
-              <>
-                , <strong>{selDirs}</strong> of {dirs} dirs
-              </>
-            )}{' '}
-            selected
-          </>
-        ) : (
-          <>
-            {files} files, {dirs} dirs · {formatBytes(bytes)} B
-          </>
+      <footer className={`panel-status${selection ? ' has-selection' : ''}`} title={statusTitle(counts, selection)}>
+        <span className="status-count">{countText(counts, selection)}</span>
+        {sizeText(counts, selection) && <span className="status-size">{sizeText(counts, selection)}</span>}
+        {counts.hidden > 0 && (
+          <span className="status-hidden" title="Hidden items are not shown (Ctrl+H shows them)">
+            {counts.hidden} hidden
+          </span>
         )}
       </footer>
     </section>
@@ -609,7 +581,7 @@ const Row = memo(function Row({
           {icon !== null && <RowIcon icon={icon} />}
           {/* A cut name shows in full (extension included) as a tooltip. */}
           <span className="c-name" onMouseEnter={(ev) => titleIfCut(ev.currentTarget, e === UP ? '..' : e.n)}>
-            {e === UP ? '[..]' : e.d ? `[${e.n}]` : base}
+            {e === UP ? '..' : e.d ? e.n : base}
           </span>
           <span className="c-ext" onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
             {ext}

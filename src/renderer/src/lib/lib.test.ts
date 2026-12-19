@@ -44,7 +44,7 @@ import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } fro
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
 import { allowsEffect, baseName, dropEffectFor, dropHoverFor, parentOf, planDrop, sameHover, virtualDropTitle, virtualPaths } from './drop'
-import { sessionLabel, tabTitle, windowTitle } from './sessions'
+import { sessionLabel, tabTitle, titleLocation, windowTitle } from './sessions'
 import { listActionMap } from './listActions'
 import { keysReloaded, mirrored, newSessionInfo } from '../store/types'
 import type { DriveInfo } from '@shared/protocol'
@@ -160,17 +160,18 @@ describe('sessionLabel', () => {
 })
 
 describe('windowTitle', () => {
-  const base = { focus: 'panel', panelPath: 'C:\\Users\\me\\src', sessionLocation: 'D:\\work', listTitle: null, home: 'C:\\Users\\me' }
+  const base = { focus: 'panel', panelPath: 'C:\\Users\\me\\src', sessionLocation: 'D:\\work', listTitle: null }
   it('shows the active panel while the panels have focus', () => {
-    expect(windowTitle(base)).toBe('~\\src')
-    expect(windowTitle({ ...base, focus: 'agent' })).toBe('~\\src')
+    expect(windowTitle(base)).toBe('C:\\Users\\me\\src - pwshCommander')
+    expect(windowTitle({ ...base, focus: 'agent' })).toBe('C:\\Users\\me\\src - pwshCommander')
+    expect(titleLocation(base)).toBe('C:\\Users\\me\\src')
   })
   it("shows the active session's location while the terminal has focus", () => {
-    expect(windowTitle({ ...base, focus: 'terminal' })).toBe('D:\\work')
-    expect(windowTitle({ ...base, focus: 'terminal', sessionLocation: '' })).toBe('~\\src')
+    expect(windowTitle({ ...base, focus: 'terminal' })).toBe('D:\\work - pwshCommander')
+    expect(windowTitle({ ...base, focus: 'terminal', sessionLocation: '' })).toBe('C:\\Users\\me\\src - pwshCommander')
   })
   it("shows an open list popup's title", () => {
-    expect(windowTitle({ ...base, focus: 'terminal', listTitle: 'Find *.txt' })).toBe('Find *.txt')
+    expect(windowTitle({ ...base, focus: 'terminal', listTitle: 'Find *.txt' })).toBe('Find *.txt - pwshCommander')
   })
   it('falls back to the app name before any location is known', () => {
     expect(windowTitle({ ...base, panelPath: '', sessionLocation: '' })).toBe('pwshCommander')

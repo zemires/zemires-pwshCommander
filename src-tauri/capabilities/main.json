@@ -6,6 +6,7 @@
   "permissions": [
     "core:default",
     "allow-set-title",
+    "allow-window-control",
     "allow-drop-share",
     "allow-drop-finish",
     "allow-update-state",
