@@ -33,6 +33,13 @@ public sealed class ShowPcListCommand : PSCmdlet
     [Parameter]
     public Hashtable[]? Actions { get; set; }
 
+    /// <summary>
+    /// Names the list (API 1.5): when the open list has the same id, these items replace its items in place,
+    /// keeping the cursor and the selection by path (a list action that changes items shows them again so).
+    /// </summary>
+    [Parameter]
+    public string? Id { get; set; }
+
     /// <summary>The keys DSL's chord check (__pcTestChord in dsl.ps1).</summary>
     private static readonly System.Text.RegularExpressions.Regex Chord = new(
         @"^(Ctrl\+)?(Alt\+)?(Shift\+)?(F([1-9]|1[0-9]|2[0-4])|[A-Z0-9]|Up|Down|Left|Right|PageUp|PageDown|Home|End|Enter|Esc|Tab|Space|Backspace|Ins|Del|ContextMenu|Num[-+*/]|[^\sA-Za-z0-9])$",
@@ -115,6 +122,7 @@ public sealed class ShowPcListCommand : PSCmdlet
             ["formatted"] = format is not null || objects.Count == 0,
         };
         if (actions.Count > 0) ev["actions"] = actions;
+        if (!string.IsNullOrWhiteSpace(Id)) ev["id"] = Id.Trim();
         Engine.Send(ev);
     }
 

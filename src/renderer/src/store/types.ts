@@ -287,6 +287,8 @@ export const newSessionInfo = (key: number, id: number, location = '', title = '
 /** A Show-PcList popup: items from anywhere, with the panel's commands on their full paths. */
 export interface ListPopup {
   title: string
+  /** Show-PcList -Id: a list shown again with the same id keeps its cursor and selection. */
+  id?: string
   provider: string
   items: ListItem[]
   format: ListFormat | null

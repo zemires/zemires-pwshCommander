@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Compare-PcFolder's items (PwshCommander.Bridge.CompareItem): the result list's columns and Format-Table. -->
+<Configuration>
+  <ViewDefinitions>
+    <View>
+      <Name>PwshCommander.Bridge.CompareItem</Name>
+      <ViewSelectedBy><TypeName>PwshCommander.Bridge.CompareItem</TypeName></ViewSelectedBy>
+      <TableControl>
+        <TableHeaders>
+          <TableColumnHeader><Label>Action</Label><Width>8</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Status</Label><Width>12</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Path</Label><Width>40</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Left size</Label><Width>14</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Left date</Label><Width>16</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Right size</Label><Width>14</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Right date</Label><Width>16</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Note</Label></TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem><ScriptBlock>Get-DirSyncActionText $_.Action</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>Get-DirSyncStatusText $_.Status</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.IsFolder -and $_.LeftExists -ne $_.RightExists) { "$($_.Path)\" } else { $_.Path }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.LeftExists) { if ($_.IsFolder -and $null -eq $_.LeftLength) { '&lt;DIR&gt;' } else { '{0:N0}' -f $_.LeftLength } }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.LeftTime) { $_.LeftTime.ToString('yyyy-MM-dd HH:mm') }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.RightExists) { if ($_.IsFolder -and $null -eq $_.RightLength) { '&lt;DIR&gt;' } else { '{0:N0}' -f $_.RightLength } }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.RightTime) { $_.RightTime.ToString('yyyy-MM-dd HH:mm') }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Note</PropertyName></TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
+    </View>
+  </ViewDefinitions>
+</Configuration>
