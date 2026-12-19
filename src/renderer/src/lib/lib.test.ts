@@ -6,6 +6,7 @@ import {
   UP,
   exactSize,
   findMatch,
+  folderOf,
   formatNameColumn,
   formatSize,
   indexRange,
@@ -1338,6 +1339,18 @@ describe('plugin drives in the renderer', () => {
     expect(driveIcon(drive('Proc', 'PcScript', { icon: '⚙' }))).toEqual({ glyph: '⚙' })
     expect(driveIcon(drive('Proc', 'PcScript', { icon: 'no-such-icon' }))).toEqual({ path: TOOLBAR_ICONS.drive })
     expect(driveIcon(drive('C', 'FileSystem'))).toEqual({ path: TOOLBAR_ICONS.drive })
+  })
+
+  it('finds the folder a viewed file is in', () => {
+    expect(folderOf('C:\\Users\\x\\OneDrive\\a.txt')).toBe('C:\\Users\\x\\OneDrive')
+    expect(folderOf('C:\\a.txt')).toBe('C:\\')
+    expect(folderOf('\\\\srv\\share\\a.txt')).toBe('\\\\srv\\share')
+    expect(folderOf('a.txt')).toBeNull()
+  })
+
+  it('gives a cloud folder drive its cloud icon; other providers keep the drive icon', () => {
+    expect(driveIcon(drive('OneDrive', 'FileSystem', { icon: 'cloud' }))).toEqual({ path: TOOLBAR_ICONS.cloud })
+    expect(driveIcon(drive('Azure', 'Azure', { icon: 'cloud' }))).toEqual({ path: TOOLBAR_ICONS.drive })
   })
 
   it('says which operation a plugin drive does not offer', () => {

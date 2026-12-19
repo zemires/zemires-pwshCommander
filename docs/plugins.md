@@ -115,7 +115,7 @@ Each plugin's entry script runs in a scope of its own:
 | What the script creates | Where it ends up |
 | --- | --- |
 | Functions | The session's global scope. Keys, menu entries, other commands and the user can call them. |
-| Aliases (`Set-Alias`), PSDrives (`New-PSDrive`) | Global too. |
+| Aliases (`Set-Alias`), PSDrives (`New-PSDrive`) | Global too. A drive the plugin creates again on a reload with another root or description replaces its earlier one; one no plugin creates any more (the plugin turned off, its folder gone) is removed. A drive of that name the user made is left alone. |
 | Plain variables (`$x = …`) | Private to the file, gone after loading. They never overwrite the user's variables. |
 | `$script:x`, `$global:x` | Kept. The session's global scope is shared by all plugins, so prefix names with the plugin's name: `$script:ChecksumsAlgorithm`. |
 
@@ -329,6 +329,9 @@ them:
 | `Get-PcRenamePlan` (the same parameters, without `-PassThru`) | What `Rename-PcItems` would do, per item: `Name`, `NewName`, `Status`, `Message`, `Path` (API 1.5). |
 | `Undo-PcRename [-List]` | Renames the newest `Rename-PcItems` run back; `-List` shows the recorded runs (API 1.5). |
 | `Get-PcFolderUsage [[-LiteralPath] <folder>] [-Depth <1-64>] [-AsTree]` | Disk usage of a folder on disk: its items with size on disk, logical length, share of the folder and counts, largest first (API 1.6): see Disk usage below. |
+| `Get-PcCloudRoot [-Refresh]` | The cloud folders of the user: OneDrive, Dropbox, Google Drive for desktop and other Cloud Files providers (API 1.6): see Cloud files below. |
+| `Get-PcCloudState [-LiteralPath] <string[]>`, `Get-PcCloudState -InputObject <FileSystemInfo[]>` | Whether files of a cloud folder are online only, on the device or always kept there (API 1.6). |
+| `Set-PcCloudState [-LiteralPath] <string[]> [-State] AlwaysKeep\|OnlineOnly\|Available [-WhatIf]` | "Always keep on this device", "Free up space", or neither, for files and folders with everything in them (API 1.6). |
 
 `Get-Command <name> -Syntax` lists each one's parameters in the terminal.
 
@@ -436,6 +439,29 @@ Get-PcFileHash *.iso -Algorithm SHA1
   partly copied file is removed), and it writes a summary (`Copied`, `ToCopy`, `Deleted`, `ToDelete`, `Changed`).
 - **`Get-PcFileHash`** gives `Algorithm`, `Hash` (upper-case hex), `Path` and `Length`, with progress on files over
   64 MB; folders are an error.
+
+#### Cloud files: `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState` (API 1.6)
+
+```powershell
+Get-PcCloudRoot | Format-Table Name, Provider, Path, OnDemand
+Get-ChildItem ~\OneDrive\Photos | Get-PcCloudState | Where-Object State -eq OnlineOnly
+Set-PcCloudState -LiteralPath ~\OneDrive\Archive -State OnlineOnly     # Free up space
+```
+
+- **`Get-PcCloudRoot`** writes a `PwshCommander.Bridge.PcCloudRoot` (`Name`, `Provider`, `Path`, `OnDemand`) per
+  folder that exists: the Cloud Files sync roots registered for the user (OneDrive's accounts and synced libraries,
+  Dropbox, iCloud, Box…; `OnDemand` true), OneDrive's accounts from its settings, Dropbox's folders from its
+  `info.json`, Google Drive for desktop's volume (labelled "Google Drive", at its `My Drive`) and mirror folder
+  (`~\My Drive`), then the entries of `$env:PWSHCMD_CLOUD_ROOTS` (`Provider|Name|Path`, separated by `;`, on demand:
+  a provider this list does not know). The list is kept for 30 seconds in the process; `-Refresh` reads it again.
+- **`Get-PcCloudState`** gives `Path`, `State`, `Pinned`, `Unpinned` and `Root` from the item's attributes (no
+  network, no download): `AlwaysKeep` (pinned), `OnlineOnly` (only in the cloud, or freeing up was asked),
+  `Available` (on the device), `None` outside an `OnDemand` folder. A folder's state is its own, not its files'.
+- **`Set-PcCloudState`** sets the attributes Explorer's commands set (`attrib +P -U`, `-P +U`, `-P -U`) on each
+  item and on everything in a folder (junctions and symbolic links are not followed); the provider then downloads or
+  frees the files in the background. Only inside an `OnDemand` folder, else an error (`NotInCloudFolder`). Progress
+  shows the items done; Ctrl+C stops it.
+- Google Drive's streaming volume is no Cloud Files provider: it has no state and no actions.
 
 ### Drives: `Register-PcDrive`
 
@@ -630,6 +656,8 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
   GitStatus sample does.
 - A value that throws leaves its cell empty; the header is struck through and its tooltip shows the first error.
 - A reload of the plugins replaces all columns; one of the same `-Name` replaces the earlier one.
+- Viewing a file (F3) can change it, as a cloud provider downloads it: after the viewer reads a file, and again
+  when it closes, a file-system panel showing that folder with plugin columns lists again.
 
 ### Describers: `Register-PcDescriber` and `describers\*.md` (API 1.4)
 
@@ -902,6 +930,21 @@ menu work there the same.
   `Show-ProcessFile`, `Show-ProcessKillDialog`, `Show-ProcessPriorityDialog`. A hotlist entry `Processes` opens the
   drive.
 
+#### Shipped: CloudDrives
+
+`resources/plugins/CloudDrives` is a script-only plugin (ApiVersion 1.6) on `Get-PcCloudRoot`, `Get-PcCloudState` and
+`Set-PcCloudState`:
+
+- **Drives:** each cloud folder becomes a FileSystem drive named after it (`OneDrive:`, `OneDrive-Contoso:`,
+  `Dropbox:`, `GoogleDrive:`; `-2` when the name is taken by a drive of the user's), so the drive menu (Alt+F1/F2)
+  lists it with a cloud icon and its name, and `cd OneDrive:` works in the terminal. A panel shows the folder's own
+  path. The hotlist (Ctrl+D) has a "Cloud drives" group. `$CloudDrives` holds the drives it made.
+- **Column and commands** (only inside folders that keep files online only): the Cloud column, headed ☁ and two
+  characters wide, shows ☁ (online only), ✓ (available on this device) or ● (always keep on this device); the item menu (after "Calculate size") and the palette have "Always keep on this
+  device" (`cloud-keep`), "Free up space" (`cloud-free`) and "Stop always keeping" (`cloud-auto`), which type
+  `Set-PcCloudState -LiteralPath $selPaths -State …`.
+- The folders are read when the plugins load: "Reload plugins" after installing a client or adding an account.
+
 #### Shipped: MultiRename
 
 `resources/plugins/MultiRename` is a script-only plugin (ApiVersion 1.5) on top of `Rename-PcItems`: Ctrl+M and
@@ -1153,7 +1196,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcFolderUsage` and the action id `usageView`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

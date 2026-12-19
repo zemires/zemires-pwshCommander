@@ -1,7 +1,7 @@
 import { viewerMedia } from '@shared/media'
 import type { GalleryContent, ViewerContent } from '@shared/ipc'
 import { loadViewer, mediaArgs, type ViewerRequest, type ViewMode } from '@shared/viewer'
-import { joinPath, sortEntries, UP } from '../lib/entries'
+import { folderOf, joinPath, samePath, sortEntries, UP } from '../lib/entries'
 import { hasBytes } from '../lib/hex'
 import type { ViewerDialog } from './types'
 import type { Store } from './index'
@@ -59,6 +59,8 @@ export function detachGallery(this: Store, size: number): void {
  */
 export function viewPath(this: Store, path: string, provider: string, size: number, find?: string, inWindow = false, content = false): void {
   const load = loadViewer(viewerRequest, path, provider, size, content)
+  const settled = (): void => this.refreshViewedFolder(path)
+  void load.then(settled, settled)
   if (inWindow) {
     load.then(
       ({ head, media }) => {
@@ -93,6 +95,22 @@ export function prefetchRaw(this: Store): void {
   viewerRequest('media', mediaArgs(next.path, m.type))
     .catch(() => undefined)
     .finally(() => (this.rawPrefetch = null))
+}
+
+/**
+ * Reading a file can change it in its folder: a cloud provider downloads an online-only file (#29), so a plugin
+ * column showing its state is stale. After a view reads a file, and when the viewer closes (a large file or a video
+ * may finish downloading later), the file-system panels showing its folder that have plugin columns re-list,
+ * keeping cursor and selection. Panels without plugin columns show nothing that changes, so they are left alone.
+ */
+export function refreshViewedFolder(this: Store, path: string): void {
+  const dir = folderOf(path)
+  if (!dir) return
+  for (const side of ['left', 'right'] as const) {
+    const p = this.state[side]
+    if (p.provider !== 'FileSystem' || p.columns.length === 0 || p.loading || p.renaming || !samePath(p.path, dir)) continue
+    void this.reload(side)
+  }
 }
 
 /** The file PgUp/PgDn would view next, without moving there. */

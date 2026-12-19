@@ -297,8 +297,15 @@ export class StoreCore {
       this.updateAsk = false
       dialog = { kind: 'update', title: 'pwshCommander update' }
     }
+    // The viewer closes: the viewed file may have finished downloading since (a cloud file, #29).
+    const was = this.state.dialog
+    const viewed = was?.kind === 'viewer' && dialog?.kind !== 'viewer' && was.provider === 'FileSystem' ? was.title : null
     this.set({ dialog })
+    if (viewed) this.onViewerClosed(viewed)
   }
+
+  /** The F3 viewer dialog of a file on disk closed (`path`); the Store re-lists its folder (refreshViewedFolder). */
+  protected onViewerClosed(_path: string): void {}
 
   /** Run in the user's session as a typed command (echoed, in history). */
   run(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent' } = {}): Promise<boolean> {

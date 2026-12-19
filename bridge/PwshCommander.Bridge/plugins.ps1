@@ -66,10 +66,24 @@ $global:__pcRunStatements = {
         }
     }
     foreach ($__pcD in Get-PSDrive -Scope 0 -ErrorAction Ignore) {
-        if (-not $__pcDriveBefore.Contains($__pcD.Name) -and -not (Get-PSDrive -Name $__pcD.Name -Scope Global -ErrorAction Ignore)) {
-            try { New-PSDrive -Name $__pcD.Name -PSProvider $__pcD.Provider.Name -Root $__pcD.Root -Description ([string]$__pcD.Description) -Scope Global -ErrorAction Stop | Out-Null }
+        if ($__pcDriveBefore.Contains($__pcD.Name)) { continue }
+        $__pcG = Get-PSDrive -Name $__pcD.Name -Scope Global -ErrorAction Ignore
+        # A drive a plugin promoted on an earlier load (__pcPluginDrives) is the plugin's: one with another root or
+        # description (a moved folder) replaces it. A drive of that name the user made stays theirs.
+        $__pcOurs = $__pcG -and $global:__pcPluginDrives -and $global:__pcPluginDrives.Contains($__pcD.Name)
+        if ($__pcOurs -and ($__pcG.Provider.Name -ne $__pcD.Provider.Name -or $__pcG.Root -ne $__pcD.Root -or "$($__pcG.Description)" -ne "$($__pcD.Description)")) {
+            Remove-PSDrive -Name $__pcD.Name -Scope Global -Force -ErrorAction Ignore
+            $__pcG = Get-PSDrive -Name $__pcD.Name -Scope Global -ErrorAction Ignore
+        }
+        if (-not $__pcG) {
+            try {
+                New-PSDrive -Name $__pcD.Name -PSProvider $__pcD.Provider.Name -Root $__pcD.Root -Description ([string]$__pcD.Description) -Scope Global -ErrorAction Stop | Out-Null
+                $__pcOurs = $true
+            }
             catch { $__pcKeys.errors.Add("${__pcLeaf}: drive $($__pcD.Name): $($_.Exception.Message)") }
         }
+        # While plugins load, note the drives they made, so one no plugin makes again is removed afterwards.
+        if ($__pcOurs -and $null -ne $global:__pcPluginDrivesNow) { [void]$global:__pcPluginDrivesNow.Add($__pcD.Name) }
     }
     if ($__pcKeepVariables) {
         foreach ($__pcV in Get-Variable -Scope 0) {
@@ -113,8 +127,19 @@ function global:__pcImportPlugins([PwshCommander.Bridge.PluginInfo[]]$Plugins) {
     # Register-PcDrive notes each drive here; plugin drives nobody registered again are dropped afterwards.
     $global:__pcDrivesRegistered = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $global:__pcModulesNow = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    # Other drives plugins create (New-PSDrive in an entry script, promoted to global by $__pcRunStatements).
+    $global:__pcPluginDrivesNow = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     try { __pcImportPluginList $Plugins }
     finally {
+        if ($global:__pcPluginDrives) {
+            foreach ($__pcN in @($global:__pcPluginDrives)) {
+                if ($__pcPluginDrivesNow.Contains($__pcN)) { continue }
+                $__pcD = Get-PSDrive -Name $__pcN -Scope Global -ErrorAction Ignore
+                if ($__pcD -and $__pcD.Provider.Name -ne 'PcScript') { Remove-PSDrive -Name $__pcN -Scope Global -Force -ErrorAction Ignore }
+            }
+        }
+        $global:__pcPluginDrives = $global:__pcPluginDrivesNow
+        Remove-Variable -Scope Global -Name __pcPluginDrivesNow -ErrorAction Ignore
         # A module of a plugin that is not loaded now (disabled, removed): drop its drives and unload it, so
         # enabling it again initializes its provider afresh (and its default drives come back).
         if ($global:__pcModuleProviders) {
