@@ -34,6 +34,10 @@ export { ACTION_TITLES } from './actions'
 export class Store extends StoreCore {
   readonly actions = actions.createActions(this)
 
+  protected override onViewerClosed(path: string): void {
+    this.refreshViewedFolder(path)
+  }
+
   init = sessions.init
   startSession = sessions.startSession
   attachTerminal = sessions.attachTerminal
@@ -171,6 +175,7 @@ export class Store extends StoreCore {
   viewStep = viewer.viewStep
   prefetchRaw = viewer.prefetchRaw
   nextViewable = viewer.nextViewable
+  refreshViewedFolder = viewer.refreshViewedFolder
   detachViewer = viewer.detachViewer
   reloadViewer = viewer.reloadViewer
   showViewerLoad = viewer.showViewerLoad

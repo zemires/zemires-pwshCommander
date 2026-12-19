@@ -23,9 +23,12 @@ export function driveMenuHint(d: DriveInfo): string {
   return d.provider === 'PcScript' ? 'plugin' : d.provider
 }
 
-/** A drive's icon in the menu: a plugin drive's -Icon (a toolbar icon name or a glyph), else the drive icon. */
+/**
+ * A drive's icon in the menu: a plugin drive's -Icon (a toolbar icon name or a glyph), a cloud folder's drive
+ * (FileSystem, `cloud` from the bridge), else the drive icon.
+ */
 export function driveIcon(d: DriveInfo): ToolbarIcon {
-  const icon = d.provider === 'PcScript' ? d.icon?.trim() : ''
+  const icon = d.provider === 'PcScript' || d.provider === 'FileSystem' ? d.icon?.trim() : ''
   if (icon) {
     const shown = toolbarIcon({ title: d.name, icon })
     // toolbarIcon falls back to its generic icon for an unknown name: a drive shows the drive icon instead.

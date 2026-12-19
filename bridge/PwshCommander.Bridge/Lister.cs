@@ -26,6 +26,8 @@ internal sealed class Lister : IDisposable
         # File-system paths without the provider prefix pwsh adds on shares without a drive letter
         # (Microsoft.PowerShell.Core\FileSystem::\\server\share); a share's parent is its server on the Network drive.
         $path = if ($r.Provider.Name -eq 'FileSystem') { $r.ProviderPath } else { $r.Path }
+        # The root of a drive on a folder (Temp:\, a cloud folder's OneDrive:\) ends with \: the folder's own path.
+        if ($r.Provider.Name -eq 'FileSystem' -and $path.Length -gt 3 -and $path.EndsWith('\') -and $path -notmatch '^\\\\[^\\]+\\[^\\]+\\$') { $path = $path.TrimEnd('\') }
         $parent = if ($path -match '^\\\\([^\\]+)\\[^\\]+\\?$') { 'Network:\' + $Matches[1] }
             elseif ($r.Provider.Name -eq 'Network' -and $path -match '^Network:\\[^\\]+\\?$') { 'Network:\' }
             else { Split-Path -Path $path -Parent }
@@ -57,7 +59,8 @@ internal sealed class Lister : IDisposable
                     free = if ($_.Provider.Name -eq 'FileSystem') { [long]$_.Free } else { $null }
                     used = if ($_.Provider.Name -eq 'FileSystem') { [long]$_.Used } else { $null }
                     description = $_.Description
-                    icon = if ($_.Provider.Name -eq 'PcScript') { $_.Icon } elseif ($_.Provider.Name -in $stores) { [PwshCommander.Bridge.PcContentStores]::Icon($_.Provider.Name) } else { $null }
+                    icon = if ($_.Provider.Name -eq 'PcScript') { $_.Icon } elseif ($_.Provider.Name -in $stores) { [PwshCommander.Bridge.PcContentStores]::Icon($_.Provider.Name) }
+                        elseif ($_.Provider.Name -eq 'FileSystem') { [PwshCommander.Bridge.CloudFiles]::DriveIcon($_.Root) } else { $null }
                 }
             }
         """;
