@@ -110,6 +110,14 @@ export function joinPath(dir: string, name: string): string {
   return dir + '\\' + name
 }
 
+/** The folder a file path is in (`C:\a\b.txt` → `C:\a`, `C:\b.txt` → `C:\`); null without one. */
+export function folderOf(path: string): string | null {
+  const i = path.replace(/[\\/]+$/, '').search(/[\\/][^\\/]*$/)
+  if (i <= 0) return null
+  const dir = path.slice(0, i)
+  return /^[A-Za-z]:$/.test(dir) ? dir + '\\' : dir
+}
+
 /** Normalised for comparisons between panel paths and shell locations. */
 export function samePath(a: string, b: string): boolean {
   const norm = (p: string): string => p.replace(/[\\/]+$/, '').toLowerCase()
