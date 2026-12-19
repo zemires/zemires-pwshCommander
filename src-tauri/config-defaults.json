@@ -53,6 +53,7 @@
     "toolbarStyle": "icon",
     "showFkeyBar": true,
     "syntaxTheme": "powershell",
+    "selectionColor": "yellow",
     "skippedUpdate": "",
     "usage": "",
     "evaluationStart": "",
@@ -62,6 +63,7 @@
     "agentDock": ["right", "bottom", "hidden"],
     "toolbarStyle": ["icon", "iconText", "text", "hidden"],
     "syntaxTheme": ["powershell", "vs-dark", "vs"],
+    "selectionColor": ["yellow", "orange", "red", "pink", "purple", "green", "blue"],
     "usage": ["", "personal", "business"]
   },
   "providerKinds": ["anthropic", "openai", "azure", "ollama", "openaiCompatible", "copilot"],

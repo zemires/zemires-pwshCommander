@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { LIMITS, SYNTAX_THEMES, TOOLBAR_STYLES, type Config, type SyntaxTheme, type ToolbarStyle } from '@shared/config'
+import {
+  LIMITS,
+  SELECTION_COLORS,
+  SYNTAX_THEMES,
+  TOOLBAR_STYLES,
+  type Config,
+  type SelectionColor,
+  type SyntaxTheme,
+  type ToolbarStyle,
+} from '@shared/config'
 import { coverageText, EVALUATION_DAYS, licenceText, USAGES, usagePatch, type Usage } from '@shared/licence'
 import { TOOLBAR_STYLE_LABELS } from './store/actions'
 import type { AgentProvider } from '@shared/agent'
@@ -29,6 +38,7 @@ type FontKeys =
   | 'toolbarStyle'
   | 'showFkeyBar'
   | 'syntaxTheme'
+  | 'selectionColor'
   | 'disabledPlugins'
   | 'usage'
 type Draft = Pick<Config, FontKeys>
@@ -85,6 +95,7 @@ const pick = (c: Config): Draft => ({
   toolbarStyle: c.toolbarStyle,
   showFkeyBar: c.showFkeyBar,
   syntaxTheme: c.syntaxTheme,
+  selectionColor: c.selectionColor,
   disabledPlugins: c.disabledPlugins,
   usage: c.usage,
 })
@@ -99,6 +110,16 @@ const SYNTAX_THEME_LABELS: Record<SyntaxTheme, string> = {
   powershell: 'PowerShell (terminal colours)',
   'vs-dark': 'Visual Studio dark (vs-dark)',
   vs: 'Visual Studio light (vs)',
+}
+
+const SELECTION_COLOR_LABELS: Record<SelectionColor, string> = {
+  yellow: 'Yellow (default)',
+  orange: 'Orange',
+  red: 'Red',
+  pink: 'Pink',
+  purple: 'Purple',
+  green: 'Green',
+  blue: 'Cyan (as the cursor)',
 }
 
 const SUGGESTED = ['Stack Sans Text', 'Caskaydia Cove', 'CaskaydiaCove Nerd Font', 'Cascadia Code', 'Cascadia Mono', 'Consolas', 'Segoe UI', 'Segoe UI Variable', 'Arial']
@@ -350,6 +371,24 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
               <label className="settings-check">
                 <input type="checkbox" className="checkbox" data-accel="i" checked={draft.showIcons} onChange={(e) => update('showIcons', e.target.checked)} />
                 <Mn>File &icons</Mn>
+              </label>
+              <label className="settings-row" title="Selected items in the panels, the gallery and the list popup. Cyan marks the focus and the cursor.">
+                <Mn>Selection c&olour</Mn>
+                <span className="settings-swatch-row">
+                  <span className={`settings-swatch sel-${draft.selectionColor}`} aria-hidden />
+                  <select
+                    className="input"
+                    data-accel="o"
+                    value={draft.selectionColor}
+                    onChange={(e) => update('selectionColor', e.target.value as SelectionColor)}
+                  >
+                    {SELECTION_COLORS.map((c) => (
+                      <option key={c} value={c}>
+                        {SELECTION_COLOR_LABELS[c]}
+                      </option>
+                    ))}
+                  </select>
+                </span>
               </label>
               <label className="settings-check">
                 <input type="checkbox" className="checkbox" data-accel="h" checked={draft.showHidden} onChange={(e) => update('showHidden', e.target.checked)} />

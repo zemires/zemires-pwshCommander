@@ -21,13 +21,19 @@ export function sessionLabel(location: string, home: string): string {
   return loc
 }
 
+export type TitleSource = { focus: string; panelPath: string; sessionLocation: string; listTitle: string | null }
+
 /**
- * The window title follows what has focus: the list popup's title while it is open, the active
- * session's location while the terminal has focus, else the active panel's folder. Locations are
- * shortened like a tab's; "pwshCommander" while there is none yet.
+ * What the title bar names: the list popup's title while it is open, the active session's location while
+ * the terminal has focus, else the active panel's folder, as a full path; '' while there is none yet.
  */
-export function windowTitle(t: { focus: string; panelPath: string; sessionLocation: string; listTitle: string | null; home: string }): string {
+export function titleLocation(t: TitleSource): string {
   if (t.listTitle) return t.listTitle
-  const loc = (t.focus === 'terminal' && t.sessionLocation) || t.panelPath || t.sessionLocation
-  return loc ? sessionLabel(loc, t.home) : 'pwshCommander'
+  return (t.focus === 'terminal' && t.sessionLocation) || t.panelPath || t.sessionLocation
+}
+
+/** The window's title (taskbar, Alt+Tab, Task Manager): "<location> - pwshCommander", or the name alone. */
+export function windowTitle(t: TitleSource): string {
+  const loc = titleLocation(t)
+  return loc ? `${loc} - pwshCommander` : 'pwshCommander'
 }

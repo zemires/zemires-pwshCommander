@@ -9,6 +9,9 @@
 :root {
   --ai: var(--tag-pink);
   --ai-soft: var(--tag-pink-soft);
+  /* Selected items (config.selectionColor; App.tsx sets them on the root element). */
+  --sel: var(--tag-yellow);
+  --sel-soft: var(--tag-yellow-soft);
 }
 
 html, body, #root {
@@ -31,30 +34,100 @@ html, body, #root {
 }
 
 /* ---------------------------------------------------------------- top bar */
+/* The window's only title bar (TitleBar.tsx; the native one is off). Narrow windows lose the location first
+   (the drag area only gets the space left over), then toolbar items (they wrap out of the one-line toolbar
+   into its » menu), then the version texts (container query below). */
 .topbar {
+  container: titlebar / inline-size;
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  height: 30px;
-  padding: 0 var(--sp-3);
+  gap: var(--sp-1);
+  height: 32px;
+  padding: 0 0 0 4px;
   background: var(--surface-bar);
   color: var(--text-on-bar);
   border-bottom: 1px solid var(--border-hairline);
+  user-select: none;
 }
-.topbar-icon { width: 16px; height: 16px; }
-.topbar-title { font-weight: var(--fw-semibold); letter-spacing: 0.01em; }
-.topbar-spacer { flex: 1; }
+.topbar-app {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+.topbar-app:hover { background: var(--surface-raised); }
+/* Only the toolbar and the free space give way. */
+.topbar > button,
+.topbar > .jobs { flex: none; }
+.topbar-icon { width: 16px; height: 16px; display: block; }
+/* The free space: drags the window, a double click maximizes. Never narrower than 48px. */
+.topbar-drag {
+  flex: 1 1 0;
+  min-width: 48px;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--sp-3);
+  overflow: hidden;
+}
+.topbar-location {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Drawn like a folder name in the panels: their font, size, colour and weight. */
+  font-family: var(--list-font);
+  font-size: var(--list-size);
+  font-weight: var(--fw-medium);
+  color: var(--text-strong);
+  pointer-events: none;
+}
+.topbar.is-inactive .topbar-location,
+.topbar.is-inactive .toolbar-item,
+.topbar.is-inactive .window-button { color: var(--text-faint); }
 
-/* The toolbar (keys.ps1 Add-PcToolbarItem): flat, as small as the other title bar buttons. */
+/* Minimize, maximize/restore, close: Windows' own sizes (46 × 32), close turns red. */
+.window-buttons { display: flex; flex: none; align-self: stretch; margin-left: var(--sp-1); }
+.window-button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-on-bar);
+  cursor: default;
+}
+.window-button svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; shape-rendering: crispEdges; }
+.window-button:hover { background: var(--surface-raised); color: var(--text-strong); }
+.window-button.is-close:hover { background: #c42b1c; color: #fff; }
+.window-button.is-close:active { background: #b22a1b; }
+
+/* The toolbar (keys.ps1 Add-PcToolbarItem): flat, as small as the other title bar buttons. One line: items
+   that do not fit wrap below it, out of sight (Toolbar.tsx offers them in the » menu). */
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 1px;
   min-width: 0;
+  height: 22px;
   flex: 0 1 auto;
   overflow: hidden;
-  margin-left: var(--sp-2);
+  margin-left: var(--sp-1);
 }
+.toolbar-more { flex: none; font-size: 14px; color: var(--text-muted); }
+/* A toggle that is on (hidden items shown, the agent pane open). */
+.toolbar-item.is-on { background: var(--surface-raised); color: var(--text-strong); }
+.toolbar-item.is-ai.is-on { background: var(--ai-soft); color: var(--ai); }
 .toolbar-item {
   display: inline-flex;
   align-items: center;
@@ -73,6 +146,8 @@ html, body, #root {
   cursor: pointer;
 }
 .toolbar-icon .toolbar-item { justify-content: center; padding: 0; width: 24px; }
+/* The agent's buttons keep their label in the icon style. */
+.toolbar-icon .toolbar-item.is-ai { width: auto; padding: 0 6px 0 5px; }
 .toolbar-item:hover { background: var(--surface-raised); color: var(--text-strong); }
 .toolbar-item:active { color: var(--accent); }
 /* The agent's buttons (agent, explain) in the AI colour, so they are easy to find. */
@@ -81,20 +156,17 @@ html, body, #root {
 .toolbar-item svg { width: 14px; height: 14px; flex: none; }
 .toolbar-glyph { display: inline-grid; place-items: center; width: 14px; height: 14px; font-size: 12px; line-height: 1; }
 .toolbar-sep { flex: none; width: 1px; height: 14px; margin: 0 4px; background: var(--border-hairline); }
-.topbar-message {
-  color: var(--status-warn);
-  font-size: var(--fs-caption);
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* The active session: a dot (starting grey, idle green, running cyan, both pulsing while not idle) and the
+   PowerShell version; the tooltip says it in words. */
 .topbar-status {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex: none;
+  padding: 0 var(--sp-1);
   font-size: var(--fs-caption);
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .topbar-status .dot {
   width: 7px;
@@ -102,9 +174,31 @@ html, body, #root {
   border-radius: 50%;
   background: var(--status-ok);
 }
-.topbar-status.is-busy .dot { background: var(--accent); animation: pulse 1s var(--ease-in-out) infinite; }
-.topbar-status.is-off .dot { background: var(--text-faint); }
+.topbar-status.is-running .dot { background: var(--accent); animation: pulse 1s var(--ease-in-out) infinite; }
+.topbar-status.is-starting .dot { background: var(--text-faint); animation: pulse 1s var(--ease-in-out) infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
+@container titlebar (max-width: 1000px) {
+  .topbar-version,
+  .topbar-update-text { display: none; }
+}
+
+/* App messages (store.flash), under the command's progress bottom right. */
+.toast {
+  align-self: flex-end;
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text-strong);
+  font-size: var(--fs-small);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: toast-in 0.15s var(--ease-out, ease-out);
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---------------------------------------------------------------- panels */
 .panels {
@@ -134,7 +228,10 @@ html, body, #root {
   color: var(--text-muted);
   white-space: nowrap;
 }
-.panel.is-active .panel-path { border-top-color: var(--accent); color: var(--text-strong); }
+/* Focus: one cyan bar on top of whatever has the keyboard (panel, terminal, agent). The active panel while the
+   terminal or agent has the keyboard keeps a dim bar, so its role as the commands' source stays visible. */
+.panel.is-active .panel-path { border-top-color: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--text-strong); }
+.panel.is-focused .panel-path { border-top-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface-card)); }
 .panel-path-text { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; flex: 1 1 auto; min-width: 0; }
 /* Free and total size of the drive, left of the tools, in the status bar's small font. Its large shrink
    factor makes it give way before the path does when the header is narrow. */
@@ -277,10 +374,14 @@ html, body, #root {
 .size-pending { color: var(--accent); animation: pulse 1s var(--ease-in-out) infinite; }
 .row.is-hidden { opacity: 0.55; }
 
+/* Selection: its own colour (config.selectionColor → --sel, --sel-soft), never the focus cyan. A tint across
+   the row plus the coloured text, so a selection reads at a glance even on a busy list. */
+.row.is-selected { background: var(--sel-soft); }
 .row.is-selected .c-name,
 .row.is-selected .c-ext,
 .row.is-selected .c-size,
-.row.is-selected .c-fmt { color: var(--accent); font-weight: var(--fw-semibold); }
+.row.is-selected .c-plugin,
+.row.is-selected .c-fmt { color: var(--sel); font-weight: var(--fw-semibold); }
 
 /* PowerShell format view: columns and alignment from the type's format data (Get-FormatData). */
 .c-fmt { font-variant-numeric: tabular-nums; }
@@ -296,8 +397,10 @@ html, body, #root {
 .panel-col.plugin-col.has-error { color: var(--text-faint); text-decoration: line-through; }
 .panel-col.fmt-col.a-center { justify-content: center; }
 
-.row.is-cursor { box-shadow: inset 0 0 0 1px var(--border-strong); }
-.panel.is-active .row.is-cursor { background: var(--surface-raised); box-shadow: inset 2px 0 0 var(--accent); }
+/* Cursor: an outline only in the inactive panel, a dim cyan outline in the active one while the keyboard is
+   elsewhere, a filled cyan bar where the keys go (is-focused, below). A selected row keeps its tint under it. */
+.row.is-cursor { box-shadow: inset 0 0 0 1px var(--border-hairline); }
+.panel.is-active .row.is-cursor { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 /* Files dragged over a panel: the folder row they would drop into, or the panel's own folder. */
 .row.is-drop-target { background: rgba(0, 182, 241, 0.22); box-shadow: inset 0 0 0 1px var(--accent); }
 .panel.is-drop-target .panel-list { box-shadow: inset 0 0 0 2px var(--accent); background: rgba(0, 182, 241, 0.05); }
@@ -321,7 +424,8 @@ html, body, #root {
 }
 .drop-badge.is-move { background: var(--accent); color: var(--surface-page); font-weight: var(--fw-semibold); }
 .drop-hint { color: var(--text-muted); }
-.panel.is-focused .row.is-cursor { background: rgba(0, 182, 241, 0.16); box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.35); }
+.panel.is-focused .row.is-cursor { background: rgba(0, 182, 241, 0.18); box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.5); }
+.panel.is-focused .row.is-cursor.is-selected { background: color-mix(in srgb, var(--sel) 22%, rgba(0, 182, 241, 0.14)); }
 
 /* View switch (#163): list, PowerShell format, gallery; the active one lit. */
 .panel-views { display: flex; align-items: center; gap: 0; padding: 1px; border: 1px solid var(--border-hairline); border-radius: 5px; }
@@ -378,8 +482,8 @@ html, body, #root {
 }
 .tile.is-dir .tile-name { color: var(--text-strong); }
 .tile.is-hidden { opacity: 0.6; }
-.tile.is-selected .tile-name { color: var(--accent); font-weight: var(--fw-semibold); }
-.tile.is-selected { background: rgba(0, 182, 241, 0.08); }
+.tile.is-selected .tile-name { color: var(--sel); font-weight: var(--fw-semibold); }
+.tile.is-selected { background: var(--sel-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sel) 45%, transparent); }
 .tile.is-cursor { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .panel.is-active .tile.is-cursor { background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--accent); }
 .panel.is-focused .tile.is-cursor,
@@ -469,7 +573,15 @@ html, body, #root {
 .quick-box.is-none .quick-input { border-color: var(--status-crit); }
 .quick-box.is-none .quick-count { color: var(--status-crit); }
 
-.panel-status strong { color: var(--text-strong); font-weight: var(--fw-semibold); }
+/* "3 folders, 12 files · 1.2 GB · 5 hidden"; a selection's counts in the text colour. */
+.panel-status { gap: var(--sp-2); font-variant-numeric: tabular-nums; }
+.panel-status > span + span::before { content: '·'; margin-right: var(--sp-2); color: var(--text-faint); }
+.panel-status.has-selection .status-count,
+.panel-status.has-selection .status-size { color: var(--text-strong); }
+.status-count,
+.status-size { overflow: hidden; text-overflow: ellipsis; }
+.status-hidden { margin-left: auto; flex: none; }
+.panel-status > .status-hidden::before { display: none; }
 
 /* ---------------------------------------------------------------- terminal */
 .splitter {
@@ -1052,7 +1164,8 @@ kbd {
 }
 .list-close:hover { background: var(--surface-raised); color: var(--text-strong); }
 .list-rows { contain: strict; }
-.list-popup .row.is-cursor { background: rgba(0, 182, 241, 0.16); box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.35); }
+.list-popup .row.is-cursor { background: rgba(0, 182, 241, 0.18); box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.5); }
+.list-popup .row.is-cursor.is-selected { background: color-mix(in srgb, var(--sel) 22%, rgba(0, 182, 241, 0.14)); }
 .c-folder { color: var(--text-muted); }
 .list-empty { margin: var(--sp-4); color: var(--text-muted); }
 .list-foot {
@@ -1070,22 +1183,8 @@ kbd {
 .list-foot kbd { font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin-right: 4px; }
 
 /* The elevated helper runs: commands typed as Invoke-PcAdmin run as administrator without a UAC prompt. */
-.topbar-admin {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 var(--sp-2);
-  font: inherit;
-  font-size: var(--fs-caption);
-  color: var(--status-warn);
-  background: transparent;
-  border: 1px solid color-mix(in srgb, var(--status-warn) 45%, transparent);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.topbar-admin:hover { background: var(--surface-raised); }
-.topbar-admin svg { width: 13px; height: 13px; }
+.topbar-button.topbar-admin { color: var(--status-warn); }
+.topbar-button.topbar-admin:hover { color: var(--status-warn); }
 
 /* Business use after the evaluation (#57): discreet, muted, no accent. */
 .topbar-licence {
@@ -1290,6 +1389,15 @@ select.input[multiple] { appearance: auto; }
 .settings-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); color: var(--text-body); }
 .settings-row .input { width: 100%; }
 .settings-row .input-num { width: 88px; }
+.settings-swatch-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.settings-swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; }
+.settings-swatch.sel-yellow { background: var(--tag-yellow); }
+.settings-swatch.sel-orange { background: var(--tag-orange); }
+.settings-swatch.sel-red { background: var(--tag-red); }
+.settings-swatch.sel-pink { background: var(--tag-pink); }
+.settings-swatch.sel-purple { background: var(--tag-purple); }
+.settings-swatch.sel-green { background: var(--tag-green); }
+.settings-swatch.sel-blue { background: var(--tag-blue); }
 /* A checkbox before its text (a whole sentence, too long for the label column). */
 .settings-check { display: flex; align-items: center; gap: var(--sp-2); color: var(--text-body); cursor: pointer; }
 .settings-check .checkbox { flex: none; }

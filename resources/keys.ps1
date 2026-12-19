@@ -30,7 +30,7 @@
 #   Add-PcHotlistItem 'Title' -Items { paths }      entries listed each time it opens; Remove-PcHotlistItem <title>
 #
 # Toolbar icons (-Icon; or a character / emoji; UI actions have a default icon):
-#   app:     back forward up home history refresh find filter pack unpack swap star eye table copy move
+#   app:     back forward up home history refresh find filter pack unpack swap star eye eyeOff table copy move
 #            folderPlus trash file edit paste sort info windows check drive terminal agent explain rename plus code settings
 #   files:   folder folderOpen filePlus fileText fileCode image music video archive save
 #   actions: download upload sync cut link external share compare play stop pause close minus print
@@ -207,7 +207,6 @@ Add-PcToolbarItem -Separator
 Add-PcToolbarItem 'Swap' swapPanels
 Add-PcToolbarItem 'Hotlist' hotlist
 Add-PcToolbarItem 'Hidden' toggleHidden
-Add-PcToolbarItem 'Format view' toggleView
 Add-PcToolbarItem -Separator
 Add-PcToolbarItem 'Explain…' explain
 Add-PcToolbarItem 'Agent' toggleAgent

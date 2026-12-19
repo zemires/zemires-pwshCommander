@@ -197,7 +197,7 @@ export const Tile = memo(function Tile(p: TileProps) {
           </svg>
         )}
       </div>
-      <div className="tile-name">{p.rename ?? (p.dir && p.name !== '..' ? `[${p.name}]` : p.name)}</div>
+      <div className="tile-name">{p.rename ?? p.name}</div>
     </div>
   )
 })

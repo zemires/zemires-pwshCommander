@@ -13,11 +13,15 @@ export const TOOLBAR_ICONS: Record<string, string> = {
   refresh: 'M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5',
   find: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
   filter: 'M3 5h18l-7 8v6l-4 2v-8z',
-  pack: 'M3 4h18v4H3zM5 8v12h14V8M12 11v6M9.5 14.5 12 17l2.5-2.5',
-  unpack: 'M3 4h18v4H3zM5 8v12h14V8M12 17v-6M9.5 13.5 12 11l2.5 2.5',
+  // A zip file (its zipper), and an open box with an arrow coming out: unlike each other and the rename field.
+  pack: 'M14 3H6v18h12V7zM14 3v4h4M11 3v1.5M12 5.5V7M11 8v1.5M12 10.5V12M10 14h3v4h-3z',
+  unpack: 'M4 12h16v8H4zM4 12l2-3M20 12l-2-3M12 16V3M9 6l3-3 3 3',
   swap: 'M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7',
   star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z',
   eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  // The eye struck through: "Hidden" while hidden items are not shown.
+  eyeOff:
+    'M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.5 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2',
   table: 'M3 4h18v16H3zM3 10h18M3 15h18M9 10v10',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   move: 'M3 5h6l2 2h8v3M3 5v14h8M14 16h8M19 13l3 3-3 3',
@@ -179,6 +183,25 @@ export function toolbarIcon(item: PcToolbarItem): ToolbarIcon {
   }
   const byAction = item.action ? ACTION_ICONS[item.action] : undefined
   return { path: TOOLBAR_ICONS[byAction ?? (item.prompt ? 'agent' : 'code')] }
+}
+
+/** The state a toolbar button shows (pressed, its icon), from the settings it toggles. */
+export type ToolbarState = { showHidden: boolean; agentOpen: boolean }
+
+/**
+ * Whether an item's button shows as pressed: the toggles it stands for (hidden items shown, the agent pane
+ * open). Null for a button that toggles nothing.
+ */
+export function toolbarPressed(item: PcToolbarItem, s: ToolbarState): boolean | null {
+  if (item.action === 'toggleHidden') return s.showHidden
+  if (item.action === 'toggleAgent') return s.agentOpen
+  return null
+}
+
+/** toolbarIcon, with the hidden toggle's eye struck through while hidden items are not shown. */
+export function toolbarIconFor(item: PcToolbarItem, s: ToolbarState): ToolbarIcon {
+  if (item.action === 'toggleHidden' && !item.icon?.trim() && !s.showHidden) return { path: TOOLBAR_ICONS.eyeOff }
+  return toolbarIcon(item)
 }
 
 /** Icons that mark the agent's features: their buttons get the AI colour (pink), so they are easy to find. */

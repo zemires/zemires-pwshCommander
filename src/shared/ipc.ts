@@ -106,6 +106,9 @@ export function parseHistory(v: unknown): PanelHistory | undefined {
 
 export type SavedView = 'normal' | 'format' | 'gallery'
 
+/** What the app's title bar asks of the window (PcApi.windowControl). */
+export type WindowAction = 'minimize' | 'maximize' | 'close' | 'drag' | 'menu' | 'state'
+
 /** A view read from session.json, or undefined when it is missing or unknown. */
 export function parseView(v: unknown): SavedView | undefined {
   return v === 'normal' || v === 'format' || v === 'gallery' ? v : undefined
@@ -215,6 +218,11 @@ export interface PcApi {
    * Call it from a dragstart handler that prevented the default.
    */
   startDrag(paths: string[]): void
+  /**
+   * The app's own title bar (the window has no native one): minimize, maximize (or restore), close, drag (from a
+   * mouse down on its free area), Windows' window menu at the mouse (a right click) or only ask. Resolves to whether the window is maximized afterwards.
+   */
+  windowControl(action: WindowAction): Promise<boolean>
   /** Answers an overwrite question of session `id` (which may not be the active one). */
   overwriteAnswer(id: number, ask: string, answer: OverwriteAnswer): Promise<void>
   /** A plugin form's preview, OK or close, sent to session `id`, the one that showed it (which may not be the active one). */
