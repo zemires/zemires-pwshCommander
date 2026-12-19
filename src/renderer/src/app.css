@@ -397,6 +397,45 @@ html, body, #root {
 .panel-col.plugin-col.has-error { color: var(--text-faint); text-decoration: line-through; }
 .panel-col.fmt-col.a-center { justify-content: center; }
 
+/* Disk usage view (#33): a bar per item relative to the largest one (folders blue, files grey; cyan stays the
+   focus colour), the share of the shown folder, size on disk and files. A folder still counting has a striped bar. */
+.panel-col.c-pct, .panel-col.c-files { justify-content: flex-end; cursor: default; }
+.panel-col.c-bar, .panel-col.c-pct:hover, .panel-col.c-files:hover { cursor: default; color: inherit; }
+.c-pct, .c-files { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.c-bar { height: 45%; display: flex; align-items: stretch; background: var(--surface-card); border-radius: 2px; }
+.c-bar > span { display: block; border-radius: 2px; min-width: 1px; transition: width 200ms var(--ease-out, ease-out); }
+.c-bar .bar-dir { background: var(--tag-blue); }
+.c-bar .bar-file { background: var(--text-faint); }
+.c-bar.is-counting > span {
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.35) 3px 6px);
+}
+.row.is-selected .c-pct, .row.is-selected .c-files { color: var(--sel); }
+.usage-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 22px;
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+  border-top: 1px solid var(--border-hairline);
+  font-variant-numeric: tabular-nums;
+}
+.usage-progress-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-progress.is-counting .usage-progress-text { color: var(--text-strong); }
+.usage-stop {
+  flex: none;
+  height: 18px;
+  padding: 0 var(--sp-2);
+  font: inherit;
+  color: var(--text-strong);
+  background: var(--surface-card);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.usage-stop:hover { border-color: var(--text-muted); }
+
 /* Cursor: an outline only in the inactive panel, a dim cyan outline in the active one while the keyboard is
    elsewhere, a filled cyan bar where the keys go (is-focused, below). A selected row keeps its tint under it. */
 .row.is-cursor { box-shadow: inset 0 0 0 1px var(--border-hairline); }

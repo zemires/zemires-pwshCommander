@@ -164,6 +164,10 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'jobs':
       this.onJobs(id, e.jobs)
       break
+    case 'usage':
+      // Walks run in the session that started them; panels ask the active one.
+      if (isActive) this.onUsage(e)
+      break
     case 'network':
       for (const side of ['left', 'right'] as const) if (this.state[side].provider === 'Network') void this.reload(side)
       break

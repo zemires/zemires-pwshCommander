@@ -428,6 +428,12 @@ export interface BridgeOps {
   /** Recursive size of a folder (no junctions followed, unreadable parts skipped). */
   dirSize: { args: { path: string }; reply: { size: number; files: number; dirs: number } }
   /**
+   * The disk usage view (#33): `start` walks a folder tree in the background (events `usage`), `level` gives one of
+   * its folders (with `files`: its files read again), `sync` drops subfolders the panel no longer lists and walks new
+   * ones, `refresh` walks a folder again (the root: a new walk), `stop` keeps what was found, `close` drops the tree.
+   */
+  usage: { args: UsageArgs; reply: UsageReply }
+  /**
    * Where a Windows shortcut (.lnk) points (#134). kind: folder or file (exists), missing (a path that does not
    * exist), other (no file-system path: This PC, a URL, an advertised MSI link; target null).
    */
@@ -690,7 +696,59 @@ export interface NewSessionEvent {
   cwd: string
 }
 
+/** A folder of a disk usage walk: sizes on disk (`size`) and logical (`length`) of everything below it. */
+export interface UsageNode {
+  n: string
+  size: number
+  length: number
+  files: number
+  folders: number
+  /** Folders below that could not be read. */
+  inaccessible: number
+  /** Everything below has been read. */
+  done: boolean
+}
+
+/** A walk's progress: its root's totals so far. */
+export interface UsageEvent {
+  t: 'usage'
+  walk: number
+  /** The walk read everything (not stopped). */
+  done: boolean
+  /** The walk, or a folder walked again, is running. */
+  running: boolean
+  stopped: boolean
+  size: number
+  length: number
+  files: number
+  folders: number
+  inaccessible: number
+  ms: number
+}
+
+export type UsageArgs =
+  | { action: 'start'; path: string }
+  | { action: 'level'; walk: number; path: string; files?: boolean }
+  | { action: 'sync'; walk: number; path: string; names: string[] }
+  | { action: 'refresh'; walk: number; path: string }
+  | { action: 'stop' | 'close'; walk: number }
+
+export interface UsageLevel {
+  walk: number
+  path: string
+  /** false: the path is not in the walk's tree (start a new walk there). */
+  inside: boolean
+  ev?: UsageEvent
+  node?: UsageNode
+  dirs?: UsageNode[]
+  /** The folder's files, read again (only when asked for). */
+  files?: { n: string; size: number; length: number }[] | null
+}
+
+export type UsageReply = { walk: number; path?: string; changed?: boolean; started?: boolean } & Partial<UsageLevel>
+
 export type BridgeEvent =
+  | UsageEvent
   /** dateFormat: the session's culture (Windows regional settings); missing from an older bridge. */
   | { t: 'hello'; pid: number; psVersion: string; location: string; dateFormat?: DateFormat }
   /** lastError: the last command's newest error (none when it had none). */
