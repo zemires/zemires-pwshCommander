@@ -918,8 +918,8 @@ menu work there the same.
   `Dropbox:`, `GoogleDrive:`; `-2` when the name is taken by a drive of the user's), so the drive menu (Alt+F1/F2)
   lists it with a cloud icon and its name, and `cd OneDrive:` works in the terminal. A panel shows the folder's own
   path. The hotlist (Ctrl+D) has a "Cloud drives" group. `$CloudDrives` holds the drives it made.
-- **Column and commands** (only inside folders that keep files online only): the Cloud column says `online-only`,
-  `available` or `always keep`; the item menu (after "Calculate size") and the palette have "Always keep on this
+- **Column and commands** (only inside folders that keep files online only): the Cloud column, headed ☁ and two
+  characters wide, shows ☁ (online only), ✓ (available on this device) or ● (always keep on this device); the item menu (after "Calculate size") and the palette have "Always keep on this
   device" (`cloud-keep`), "Free up space" (`cloud-free`) and "Stop always keeping" (`cloud-auto`), which type
   `Set-PcCloudState -LiteralPath $selPaths -State …`.
 - The folders are read when the plugins load: "Reload plugins" after installing a client or adding an account.

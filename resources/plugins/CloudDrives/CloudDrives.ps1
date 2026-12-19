@@ -22,15 +22,16 @@ function ConvertTo-CloudDriveName {
 
 <#
 .SYNOPSIS
-The Cloud column's text for an item: online-only, available, always keep; nothing outside a cloud folder.
+The Cloud column's symbol for an item, as Explorer's status icons: ☁ online-only, ✓ available on this device,
+● always keep on this device; nothing outside a cloud folder.
 #>
 function Get-CloudStateText {
     param($Item)
     if ($Item -isnot [System.IO.FileSystemInfo]) { return '' }
     switch ((Get-PcCloudState -InputObject $Item).State) {
-        'OnlineOnly' { 'online-only' }
-        'Available' { 'available' }
-        'AlwaysKeep' { 'always keep' }
+        'OnlineOnly' { [string][char]0x2601 }
+        'Available' { [string][char]0x2713 }
+        'AlwaysKeep' { [string][char]0x25CF }
         default { '' }
     }
 }
@@ -66,7 +67,8 @@ $onDemand = @($cloudRoots | Where-Object OnDemand | ForEach-Object Path)
 if ($onDemand.Count -gt 0) {
     $cloudScope = @{ Provider = 'FileSystem'; Path = $onDemand }
 
-    Register-PcColumn -Name Cloud @cloudScope -Width 11 -Value { param($Item) Get-CloudStateText $Item }
+    # Two characters wide, headed by the cloud symbol itself (a "Cloud" header would be cut).
+    Register-PcColumn -Name ([string][char]0x2601) @cloudScope -Width 2 -Value { param($Item) Get-CloudStateText $Item }
 
     Add-PcCommand cloud-keep { Set-PcCloudState -LiteralPath $selPaths -State AlwaysKeep } -Title 'Always keep on this device' @cloudScope
     Add-PcCommand cloud-free { Set-PcCloudState -LiteralPath $selPaths -State OnlineOnly } -Title 'Free up space' @cloudScope

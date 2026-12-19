@@ -64,8 +64,9 @@ plugin creates again is removed after the import. PcScript drives keep their own
   icon and `cd OneDrive:` works in the terminal. A name taken by a drive that is not the plugin's gets the next
   free one; `$global:CloudDrives` (name → folder) tells the plugin's own drives from the user's on a reload.
   Listing a drive on a folder (`OneDrive:\`) gives the folder's path without a trailing `\` (`ListScript`).
-- Column `Cloud` (`Register-PcColumn -Provider FileSystem -Path <on-demand roots>`, width 11): `online-only`,
-  `available`, `always keep`, from `Get-PcCloudState -InputObject $Item` (attributes only: cheap).
+- Column `☁` (`Register-PcColumn -Provider FileSystem -Path <on-demand roots>`, width 2): symbols like Explorer's
+  status icons, ☁ online-only, ✓ available, ● always keep, from `Get-PcCloudState -InputObject $Item` (attributes
+  only: cheap). Plain characters: no colour or tooltip (real icons would need an icon option on plugin columns).
 - Commands scoped `-Provider FileSystem -Path <on-demand roots>` (palette and item menu after "Calculate size"):
   `cloud-keep` "Always keep on this device", `cloud-free` "Free up space", `cloud-auto` "Stop always keeping";
   each types `Set-PcCloudState -LiteralPath $selPaths -State …`. No default keys (Explorer has none).

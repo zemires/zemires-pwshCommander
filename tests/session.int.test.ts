@@ -3826,6 +3826,8 @@ describe('plugins', () => {
       const UNPINNED = 0x100000
       const attrs = async (path: string): Promise<number> => Number(await evaluate(`[int][IO.File]::GetAttributes(${q(path)})`))
       const state = async (path: string): Promise<string> => evaluate(`(Get-PcCloudState -LiteralPath ${q(path)}).State`)
+      /** The Cloud column: headed and filled with symbols (\u2601 online-only, \u2713 available, \u25CF always keep). */
+      const CLOUD = '\u2601'
 
       beforeAll(async () => {
         cloud = join(root, 'cloud', 'Test Cloud')
@@ -3845,7 +3847,7 @@ describe('plugins', () => {
         // The pool is replaced in the background: wait until its listings have the column.
         for (let i = 0; i < 50; i++) {
           const l = (await s.request('list', { path: cloud }).catch(() => null)) as Listing | null
-          if (l?.columns?.some((c) => c.name === 'Cloud') && l.items.some((it) => it.c?.some(Boolean))) break
+          if (l?.columns?.some((c) => c.name === CLOUD) && l.items.some((it) => it.c?.some(Boolean))) break
           await new Promise((r) => setTimeout(r, 200))
         }
       }, 60000)
@@ -3902,13 +3904,13 @@ describe('plugins', () => {
 
         await evaluate(`Set-PcCloudState -LiteralPath ${q(join(cloud, 'a.txt'))} -State AlwaysKeep; Set-PcCloudState -LiteralPath ${q(join(cloud, 'Photos'))} -State OnlineOnly`)
         const l = (await s.request('list', { path: cloud })) as Listing
-        const col = l.columns!.findIndex((c) => c.name === 'Cloud')
+        const col = l.columns!.findIndex((c) => c.name === CLOUD)
         expect(col).toBeGreaterThanOrEqual(0)
         const cell = (n: string): string | undefined => l.items.find((i) => i.n === n)?.c?.[col]
-        expect(cell('a.txt')).toBe('always keep')
-        expect(cell('Photos')).toBe('online-only')
+        expect(cell('a.txt')).toBe('\u25CF')
+        expect(cell('Photos')).toBe('\u2601')
         // Only in cloud folders.
-        expect(((await s.request('list', { path: outside })) as Listing).columns?.some((c) => c.name === 'Cloud') ?? false).toBe(false)
+        expect(((await s.request('list', { path: outside })) as Listing).columns?.some((c) => c.name === CLOUD) ?? false).toBe(false)
 
         const { def } = await reload()
         const scoped = def.commands.filter((c) => c.name.startsWith('cloud-'))
