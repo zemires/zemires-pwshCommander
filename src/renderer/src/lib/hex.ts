@@ -14,7 +14,7 @@ export const IN_FLIGHT = 2
 
 /**
  * Whether a viewed path has bytes the bridge can read at an offset: files on disk, zip entries and content stores
- * (Azure:, S3:, Drop:…). A plugin drive's item (-Read) or another provider's item has only text.
+ * (Az:, S3:, Drop:…). A plugin drive's item (-Read) or another provider's item has only text.
  */
 export function hasBytes(provider: string | undefined, content: boolean | undefined): boolean {
   return content === true || provider === 'FileSystem' || provider === 'Archive'

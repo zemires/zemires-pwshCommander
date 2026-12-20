@@ -439,7 +439,7 @@ public class AzureStoreTests
         w.Put("acct", "f//x", "unreachable");
         w.Put("acct", "f/a.txt", "a");
         var e = Assert.Throws<IOException>(() => w.Store.Children($@"{Flat}\f", default).ToList());
-        Assert.Equal(@"1 items in Azure:\contoso.com\Sub A\acct\c1\f have names Azure: cannot address and cannot be copied", e.Message);
+        Assert.Equal(@"1 items in Az:\contoso.com\Sub A\acct\c1\f have names Az: cannot address and cannot be copied", e.Message);
     }
 
     [Fact]

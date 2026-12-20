@@ -12,7 +12,7 @@ import { DEFAULT_IN_TERMINAL, defaultKeymap, keymapFromDef } from '../src/render
 import * as ps from '../src/renderer/src/lib/ps'
 import { toolbarIconError } from '../src/renderer/src/lib/toolbar'
 import { q } from '../src/renderer/src/lib/ps'
-import { startFakeAzure, TEST_TOKEN } from './fixtures/fakeAzure'
+import { startFakeAzure, SUBSCRIPTION, TENANT, TEST_TOKEN } from './fixtures/fakeAzure'
 import { startFakeS3 } from './fixtures/fakeS3'
 
 const bridgeDir = resolve(__dirname, '../resources/bridge')
@@ -5576,7 +5576,7 @@ describe('azure', () => {
   let fake: Awaited<ReturnType<typeof startFakeAzure>>
   let root: string
   let n = 0
-  const acct = 'Azure:\\contoso.com\\Sub A\\acct'
+  const acct = 'Az:\\contoso.com\\Sub A\\acct'
   const c1 = `${acct}\\c1`
   const typed = (script: string) => s.request('run', { kind: 'typed', script })
   const names = (l: Listing): [string, boolean][] => l.items.map((i): [string, boolean] => [i.n, i.d]).sort((a, b) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1))
@@ -5627,11 +5627,11 @@ describe('azure', () => {
   })
 
   it('lists every level', async () => {
-    const top = await s.request('list', { path: 'Azure:\\' })
-    expect(top).toMatchObject({ provider: 'Azure', path: 'Azure:\\', parent: null })
+    const top = await s.request('list', { path: 'Az:\\' })
+    expect(top).toMatchObject({ provider: 'Azure', path: 'Az:\\', parent: null })
     expect(names(top)).toEqual([['contoso.com', true]])
-    expect(names(await s.request('list', { path: 'Azure:\\contoso.com' }))).toEqual([['Sub A', true]])
-    expect(names(await s.request('list', { path: 'Azure:\\contoso.com\\Sub A' }))).toEqual([
+    expect(names(await s.request('list', { path: 'Az:\\contoso.com' }))).toEqual([['Sub A', true]])
+    expect(names(await s.request('list', { path: 'Az:\\contoso.com\\Sub A' }))).toEqual([
       ['acct', true],
       ['hns', true],
     ])
@@ -5640,7 +5640,10 @@ describe('azure', () => {
       ['many', true],
       ['same', true],
     ])
-    expect((await s.request('list', { path: 'Azure:\\contoso.com' })).parent).toBe('Azure:\\')
+    expect((await s.request('list', { path: 'Az:\\contoso.com' })).parent).toBe('Az:\\')
+    // Tenant and subscription by id, with forward slashes.
+    const byId = `Az://${TENANT.tenantId}/${SUBSCRIPTION.subscriptionId}/acct`
+    expect(names(await s.request('list', { path: byId })).filter(([n]) => n === 'c1')).toEqual([['c1', true]])
     const l = await s.request('list', { path: c1 })
     expect(l).toMatchObject({ provider: 'Azure', path: c1, parent: acct })
     expect(names(l)).toEqual([
@@ -5717,7 +5720,7 @@ describe('azure', () => {
 
   it('the Azure drive is in the drive list', async () => {
     const drives = (await s.request('drives', {})) as DriveInfo[]
-    expect(drives.find((d) => d.name === 'Azure')).toMatchObject({ provider: 'Azure', path: 'Azure:\\', description: 'Azure Blob Storage' })
+    expect(drives.find((d) => d.name === 'Az')).toMatchObject({ provider: 'Azure', path: 'Az:\\', description: 'Azure Blob Storage' })
   }, 30000)
 
   // ---- changes through the content store (Copy-PcItem/Move-PcItem, jobs, the provider's item cmdlets)
@@ -5824,7 +5827,7 @@ describe('azure', () => {
   }, 30000)
 
   it('F7 on an HNS account makes a directory', async () => {
-    const h1 = 'Azure:\\contoso.com\\Sub A\\hns\\h1'
+    const h1 = 'Az:\\contoso.com\\Sub A\\hns\\h1'
     expect((await typed(`New-Item -ItemType Directory -Path ${q(`${h1}\\dir`)} | Out-Null`))?.success).toBe(true)
     const marker = fake.state.accounts.get('hns')!.get('h1')!.get('dir')!
     expect(marker.data.length).toBe(0)
@@ -5858,7 +5861,7 @@ describe('azure', () => {
   }, 30000)
 
   it('a move out of Azure refuses a folder with names it cannot address and deletes nothing', async () => {
-    // "f//x" has an empty segment: no Azure: path reaches it, so the walk cannot copy it.
+    // "f//x" has an empty segment: no Az: path reaches it, so the walk cannot copy it.
     fake.state.put('acct', 'skip', 'f//x', 'unreachable')
     fake.state.put('acct', 'skip', 'f/a.txt', 'a')
     mkdirSync(disk('skipout'), { recursive: true })
@@ -5961,7 +5964,7 @@ describe('azure', () => {
       await s2.start()
       await hello
       await plugins
-      await expect(s2.request('list', { path: 'Azure:\\' })).rejects.toThrow(
+      await expect(s2.request('list', { path: 'Az:\\' })).rejects.toThrow(
         'Azure sign-in for home has expired or is missing: run Connect-AzAccount -Tenant home (or az login --tenant home), then Ctrl+R.',
       )
     } finally {

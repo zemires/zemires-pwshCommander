@@ -986,7 +986,8 @@ instead of renaming on the same volume).
 #### Shipped: Azure
 
 `resources/plugins/Azure` (source in `plugins/Azure`, built by `pnpm bridge`) is a complete example of a plugin that
-uses `Modules` and a content store: Azure Blob Storage as the `Azure:` drive, `Azure:\<tenant>\<subscription>\<account>\<container>\<blob>`.
+uses `Modules` and a content store: Azure Blob Storage as the `Az:` drive, `Az:\<tenant>\<subscription>\<account>\<container>\<blob>`
+(tenant and subscription by name, or by id: `Az:\<tenant id>\<subscription id>\…`).
 It signs in with your existing `Connect-AzAccount` or `az login` (a separate token helper process, so no Azure SDK
 assembly loads into your pwsh) and shows the sign-in message when neither has a valid sign-in. Its entry script adds the
 `azure-signin` command ("Sign in to Azure…", typed visibly in the terminal), the menu entries "Copy URL" (blob and

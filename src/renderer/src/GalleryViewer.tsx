@@ -33,7 +33,7 @@ export function GalleryViewer({
   detach,
 }: {
   gallery: GalleryContent
-  /** The folder is in a content store (Azure:…): its media are downloaded by the bridge to be viewed. */
+  /** The folder is in a content store (Az:…): its media are downloaded by the bridge to be viewed. */
   content?: boolean
   loader: ThumbLoader
   /** The bridge's read and media ops, for viewing a file. */

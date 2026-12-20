@@ -1,7 +1,7 @@
 namespace PwshCommander.Azure;
 
 /// <summary>
-/// An item of the Azure: drive (PSTypeName <see cref="TypeName"/>): a tenant, subscription, storage account,
+/// An item of the Az: drive (PSTypeName <see cref="TypeName"/>): a tenant, subscription, storage account,
 /// container, folder (a blob name prefix, a directory of a hierarchical-namespace account, or a virtual folder) or
 /// blob. Properties that do not apply to the kind are null. <see cref="LastWriteTime"/> is local time.
 /// <see cref="Url"/> (containers and blobs) never carries a query.

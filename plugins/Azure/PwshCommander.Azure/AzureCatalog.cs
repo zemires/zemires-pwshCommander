@@ -3,7 +3,7 @@ using PwshCommander.Azure.Rest;
 namespace PwshCommander.Azure;
 
 /// <summary>
-/// What the Azure: drive shows, one catalog per process (<see cref="Shared"/>, used by the main session, every
+/// What the Az: drive shows, one catalog per process (<see cref="Shared"/>, used by the main session, every
 /// listing runspace and thread jobs alike; thread-safe, no lock held during a request).
 /// <list type="bullet">
 /// <item><see cref="List"/> always asks Azure; it rebuilds the name → id lookups of that level (tenants by default
@@ -157,7 +157,7 @@ public sealed class AzureCatalog
         }
         if (skipped > 0 && onSkipped != null) onSkipped(skipped);
         else if (skipped > 0)
-            warn?.Invoke($"{skipped} item(s) in Azure:\\{p.ToProviderPath()} have names an Azure: path cannot address (empty, \".\", \"..\" or with \"\\\") and are not shown.");
+            warn?.Invoke($"{skipped} item(s) in Az:\\{p.ToProviderPath()} have names an Az: path cannot address (empty, \".\", \"..\" or with \"\\\") and are not shown.");
 
         lock (gate)
         {
@@ -234,11 +234,18 @@ public sealed class AzureCatalog
         _ => p.BlobPath[(p.BlobPath.LastIndexOf('/') + 1)..],
     };
 
-    /// <summary>The child of that name; a folder before a blob of the same name.</summary>
+    /// <summary>The child of that name; a folder before a blob of the same name. A tenant or subscription is also
+    /// found by its id (<c>Az:\&lt;tenant id&gt;\&lt;subscription id&gt;\…</c>) when no folder has that name.</summary>
     static AzureItem? Pick(IReadOnlyList<AzureItem> items, string name, AzureLevel level)
     {
         var cmp = Comparison(level);
-        return items.Where(i => string.Equals(i.Name, name, cmp)).OrderBy(i => i.PSIsContainer ? 0 : 1).FirstOrDefault();
+        return items.Where(i => string.Equals(i.Name, name, cmp)).OrderBy(i => i.PSIsContainer ? 0 : 1).FirstOrDefault()
+            ?? level switch
+            {
+                AzureLevel.Tenant => items.FirstOrDefault(i => string.Equals(i.TenantId, name, StringComparison.OrdinalIgnoreCase)),
+                AzureLevel.Subscription => items.FirstOrDefault(i => string.Equals(i.SubscriptionId, name, StringComparison.OrdinalIgnoreCase)),
+                _ => null,
+            };
     }
 
     /// <summary>Drops a folder's listing (after a write into it), so <see cref="Find"/> asks Azure.</summary>
@@ -316,7 +323,8 @@ public sealed class AzureCatalog
         return (tenant, sub, acct);
     }
 
-    /// <summary>The tenant and subscription of a path at a subscription or below.</summary>
+    /// <summary>The tenant and subscription of a path at a subscription or below, each by its folder name, else by
+    /// its id.</summary>
     public (TenantInfo Tenant, SubscriptionInfo Subscription) ResolveSubscription(AzurePath p, CancellationToken ct)
     {
         if (p.Level < AzureLevel.Subscription) throw new ArgumentException("The path does not name a subscription.", nameof(p));
@@ -326,6 +334,7 @@ public sealed class AzureCatalog
             lock (gate)
                 return subscriptions.TryGetValue(tenant.Id, out var list)
                     ? list.Where(s => s.Folder.Equals(p.Subscription, StringComparison.OrdinalIgnoreCase)).Select(s => s.Sub).FirstOrDefault()
+                      ?? list.Where(s => s.Sub.Id.Equals(p.Subscription, StringComparison.OrdinalIgnoreCase)).Select(s => s.Sub).FirstOrDefault()
                     : null;
         }
         var sub = Lookup();
@@ -342,7 +351,9 @@ public sealed class AzureCatalog
     {
         TenantInfo? Lookup()
         {
-            lock (gate) return tenants?.FirstOrDefault(t => TenantFolder(t).Equals(folder, StringComparison.OrdinalIgnoreCase));
+            lock (gate)
+                return tenants?.FirstOrDefault(t => TenantFolder(t).Equals(folder, StringComparison.OrdinalIgnoreCase))
+                    ?? tenants?.FirstOrDefault(t => t.Id.Equals(folder, StringComparison.OrdinalIgnoreCase));
         }
         var tenant = Lookup();
         if (tenant == null)
@@ -355,5 +366,5 @@ public sealed class AzureCatalog
     }
 
     static AzureRequestException NotFound(string what, string name) =>
-        new(404, "PathNotFound", $"PathNotFound: there is no {what} \"{name}\" on the Azure: drive.");
+        new(404, "PathNotFound", $"PathNotFound: there is no {what} \"{name}\" on the Az: drive.");
 }

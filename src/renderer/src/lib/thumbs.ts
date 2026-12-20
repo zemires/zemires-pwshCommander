@@ -45,7 +45,7 @@ export interface ThumbItem {
 
 /**
  * What to ask for an item of a folder of `provider`: on disk its own thumbnail (images, video frames…, else its
- * icon); in a zip, images are extracted for one and other entries get their type's icon; other providers (Azure:,
+ * icon); in a zip, images are extracted for one and other entries get their type's icon; other providers (Az:,
  * S3:, the registry…) never download: their type's icon. Folders get the folder icon.
  */
 export function thumbRequest(e: ThumbItem, dir: string, provider: string): ThumbRequest {

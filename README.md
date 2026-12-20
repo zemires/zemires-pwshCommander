@@ -146,7 +146,7 @@ A scriptblock runs in the session as if you had typed it (`-Silent` runs it with
 
 ### Plugins
 
-The shipped **Azure** plugin browses Azure Blob Storage as the `Azure:` drive (tenant, subscription, storage account, container, blob): view, copy, move and delete between disk and Azure like ordinary files. It uses your existing `Connect-AzAccount` or `az login` sign-in; the command palette's "Sign in to Azure…" starts one in the terminal.
+The shipped **Azure** plugin browses Azure Blob Storage as the `Az:` drive (tenant, subscription, storage account, container, blob): view, copy, move and delete between disk and Azure like ordinary files. It uses your existing `Connect-AzAccount` or `az login` sign-in; the command palette's "Sign in to Azure…" starts one in the terminal.
 
 The shipped **S3** plugin browses Amazon S3 as the `S3:` drive (AWS profile, bucket, folders, objects) in the same way. It uses the profiles and sign-ins of your AWS shared config (`~/.aws/config` and `credentials`: access keys, IAM Identity Center, `aws login`, `credential_process`, roles), with the AWS CLI v2 as fallback, and never writes those files; "Sign in to AWS…" runs the right `aws` command in the terminal. A bucket your role may open but not list (no `s3:ListAllMyBuckets`) opens by path, `cd S3:\<profile>\<bucket>`, and is remembered. "Copy presigned URL…" shares an object for up to 7 days.
 

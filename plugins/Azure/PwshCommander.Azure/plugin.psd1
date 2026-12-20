@@ -1,7 +1,7 @@
 @{
     Name          = 'Azure'
     Version       = '1.0.0'
-    Description   = 'Azure Blob Storage as the Azure: drive (tenants, subscriptions, storage accounts, containers), signed in with Connect-AzAccount or az login.'
+    Description   = 'Azure Blob Storage as the Az: drive (tenants, subscriptions, storage accounts, containers), signed in with Connect-AzAccount or az login.'
     Author        = 'zemires'
     ApiVersion    = '1.2'
     EntryScript   = 'Azure.ps1'

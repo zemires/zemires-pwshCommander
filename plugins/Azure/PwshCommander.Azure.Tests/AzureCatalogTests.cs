@@ -15,7 +15,7 @@ public class AzureCatalogTests
 
     static readonly AzurePath C1 = AzurePath.Parse(@"contoso.com\Sub A\acct\c1");
 
-    /// <summary>A fake Azure: ARM answers above, the blob listing from <paramref name="blobs"/> (the request's
+    /// <summary>A fake Az: ARM answers above, the blob listing from <paramref name="blobs"/> (the request's
     /// prefix → the XML of its Blobs element).</summary>
     sealed class World
     {
@@ -73,6 +73,20 @@ public class AzureCatalogTests
         Assert.Equal(5, f.Length);
         Assert.Equal(new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc).ToLocalTime(), f.LastWriteTime);
         Assert.Equal("https://acct.blob.core.windows.net/c1/f.txt", f.Url);
+    }
+
+    [Fact]
+    public void TenantsAndSubscriptionsAlsoResolveById()
+    {
+        var w = new World { Blobs = p => p == "" ? Blob("f.txt", 5) : "" };
+        Assert.Equal("contoso.com", w.Catalog.Find(AzurePath.Parse("T1"), default)?.Name);
+        Assert.Equal("Sub A", w.Catalog.Find(AzurePath.Parse(@"t1\S1"), default)?.Name);
+        Assert.Equal("Sub A", w.Catalog.Find(AzurePath.Parse(@"contoso.com\s1"), default)?.Name);
+        Assert.Equal(new[] { "acct" }, w.Catalog.List(AzurePath.Parse(@"t1\s1"), default).Select(i => i.Name));
+        Assert.Equal(new[] { "f.txt" }, w.Catalog.List(AzurePath.Parse(@"t1\s1\acct\c1"), default).Select(i => i.Name));
+        var (tenant, sub, acct) = w.Catalog.Resolve(AzurePath.Parse(@"t1\s1\acct\c1"), default);
+        Assert.Equal(("t1", "s1", "acct"), (tenant.Id, sub.Id, acct.Name));
+        Assert.Null(w.Catalog.Find(AzurePath.Parse(@"t1\s2"), default));
     }
 
     [Fact]

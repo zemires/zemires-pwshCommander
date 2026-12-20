@@ -4,7 +4,7 @@ using PwshCommander.Bridge;
 namespace PwshCommander.Azure;
 
 /// <summary>
-/// The Azure: drive as a content store (plugin API 1.2), registered by <see cref="AzureProvider"/>'s Start: Copy-PcItem,
+/// The Az: drive as a content store (plugin API 1.2), registered by <see cref="AzureProvider"/>'s Start: Copy-PcItem,
 /// Move-PcItem, jobs, the viewer and folder sizes use it. Paths are provider paths (<c>tenant\subscription\account\
 /// container\blob\path</c>). Levels above a container are read-only folders.
 /// <list type="bullet">
@@ -41,7 +41,7 @@ public sealed class AzureStore : IPcContentStore
 
     static AzurePath P(string path) => AzurePath.Parse(path);
 
-    static string Display(AzurePath p) => "Azure:\\" + p.ToProviderPath();
+    static string Display(AzurePath p) => "Az:\\" + p.ToProviderPath();
 
     static PcEntry Entry(AzureItem i) =>
         new(i.Name, i.PSIsContainer, i.Length ?? 0, i.LastWriteTime?.ToUniversalTime());
@@ -64,7 +64,7 @@ public sealed class AzureStore : IPcContentStore
     public PcEntry? Stat(string path, CancellationToken ct) => catalog.Find(P(path), ct) is { } i ? Entry(i) : null;
 
     /// <summary>
-    /// The children, for transfers and folder sizes: a folder holding blobs whose names no Azure: path can address
+    /// The children, for transfers and folder sizes: a folder holding blobs whose names no Az: path can address
     /// (an empty segment as in <c>dir//x</c>, a <c>dir/sub/</c> placeholder, <c>.</c>, <c>..</c>, <c>\</c>) fails
     /// with an <see cref="IOException"/>, since they could be neither copied nor counted (a move would leave the
     /// source incomplete without saying so). Listings (panel, gci) show the rest with one warning instead.
@@ -73,7 +73,7 @@ public sealed class AzureStore : IPcContentStore
     {
         var p = P(path);
         return catalog.List(p, ct, skipped: n =>
-            throw new IOException($"{n} items in {Display(p)} have names Azure: cannot address and cannot be copied")).Select(Entry);
+            throw new IOException($"{n} items in {Display(p)} have names Az: cannot address and cannot be copied")).Select(Entry);
     }
 
     public Stream OpenRead(string path, CancellationToken ct)
@@ -313,7 +313,7 @@ public sealed class AzureStore : IPcContentStore
     }
 
     /// <summary>
-    /// The second half of a move inside Azure: deletes exactly the blobs <see cref="Copy"/> copied, then their HNS
+    /// The second half of a move inside Az: deletes exactly the blobs <see cref="Copy"/> copied, then their HNS
     /// directories bottom-up when nothing is left in them (a blob added meanwhile stays, with its folders).
     /// </summary>
     internal void DeleteCopied(AzurePath s, Copied copied, CancellationToken ct)

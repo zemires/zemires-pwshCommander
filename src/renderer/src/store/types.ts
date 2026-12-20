@@ -129,7 +129,7 @@ export type Dialog =
       find?: string
       /** The path's provider, so the refresh button reads it the same way again. */
       provider?: string
-      /** The path is in a content store (Azure:…): media are downloaded by the bridge first. */
+      /** The path is in a content store (Az:…): media are downloaded by the bridge first. */
       content?: boolean
       /** How it opens (#164): text (or media) or hex; none: hex for a binary file. */
       mode?: ViewMode
