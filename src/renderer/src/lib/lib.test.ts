@@ -1137,6 +1137,23 @@ describe('scoped keys, commands and menu entries', () => {
     expect(scopeMatches(sc(['FileSystem'], ['C:\\']), fs('C:\\a'))).toBe(true)
   })
 
+  it('needs every -Tag of a scope among the folder tags (API 1.7)', () => {
+    const git = { provider: [], path: [], tag: ['git'] }
+    expect(scopeMatches(git, { provider: 'FileSystem', path: 'C:\\repo', tags: ['git', 'git-status'] })).toBe(true)
+    expect(scopeMatches(git, { provider: 'FileSystem', path: 'C:\\repo', tags: ['GIT'] })).toBe(true)
+    expect(scopeMatches(git, { provider: 'FileSystem', path: 'C:\\other' })).toBe(false)
+    expect(scopeMatches({ ...git, tag: ['git', 'git-status'] }, { provider: 'FileSystem', path: 'C:\\repo', tags: ['git'] })).toBe(false)
+    expect(sameScope(git, { provider: [], path: [], tag: ['GIT'] })).toBe(true)
+    expect(sameScope(git, undefined)).toBe(false)
+    const ctx = keyContextOf({
+      active: 'left',
+      left: { provider: 'FileSystem', path: 'C:\\repo', tags: ['git'] },
+      right: { provider: 'FileSystem', path: 'C:\\' },
+      list: null,
+    })
+    expect(ctx.tags).toEqual(['git'])
+  })
+
   it("takes the context from the active panel, or from the list popup's cursor item", () => {
     const left = { provider: 'FileSystem', path: 'C:\\a' }
     const right = { provider: 'Registry', path: 'HKCU:\\Software' }

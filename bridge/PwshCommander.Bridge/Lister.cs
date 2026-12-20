@@ -89,6 +89,86 @@ internal sealed class Lister : IDisposable
         var pool = Path.Combine(Path.GetDirectoryName(typeof(Lister).Assembly.Location)!, "pool.ps1");
         if (File.Exists(pool)) iss.StartupScripts.Add(pool);
         _iss = iss;
+        _decorations = new DecorationQueue(RunBudget);
+    }
+
+    /// <summary>Deferred columns, colours and folder infos (Decorations.cs), run after the listings.</summary>
+    private readonly DecorationQueue _decorations;
+
+    /// <summary>
+    /// Runs a script in the pool for at most <paramref name="budget"/> (the wait for the pool included) and returns
+    /// its output so far; past the budget the pipeline is stopped without waiting, and its runspace given back when
+    /// it ends.
+    /// </summary>
+    private (List<PSObject> Output, bool Stopped) RunBudget(string script, object[] args, TimeSpan budget)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        if (!TryTake(budget, out var lease)) return ([], true);
+        var output = new PSDataCollection<PSObject>();
+        var ps = PowerShell.Create();
+        var handedOff = false;
+        try
+        {
+            ps.RunspacePool = lease.Runspaces;
+            ps.AddScript(script);
+            foreach (var a in args) ps.AddArgument(a);
+            var run = ps.BeginInvoke<PSObject, PSObject>(null, output);
+            var left = budget - clock.Elapsed;
+            if (!run.AsyncWaitHandle.WaitOne(left > TimeSpan.Zero ? left : TimeSpan.Zero))
+            {
+                var (p, held) = (ps, lease);
+                p.BeginStop(_ =>
+                {
+                    try { p.Dispose(); } catch { /* stopping */ }
+                    held.Dispose();
+                }, null);
+                handedOff = true;
+                return (output.ReadAll().ToList(), true);
+            }
+            ps.EndInvoke(run);
+            return (output.ReadAll().ToList(), false);
+        }
+        finally
+        {
+            if (!handedOff)
+            {
+                ps.Dispose();
+                lease.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The folder's tags from the -Test blocks of its folder infos (within <see cref="PcDecorations.TestBudget"/>),
+    /// and the first error of each test that failed.
+    /// </summary>
+    private (string[] Tags, HashSet<string> Passed, Dictionary<string, string>? Errors) FolderTags(string folder, IReadOnlyList<PcFolderInfoDef> infos)
+    {
+        var passed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var tests = infos.Where(i => i.Test is not null).ToList();
+        if (tests.Count == 0) return ([], passed, null);
+        Dictionary<string, string>? errors = null;
+        var tags = new List<string>();
+        try
+        {
+            var (output, _) = RunBudget(PcDecorations.TestScript, [folder, tests.Select(t => t.Test!).ToArray()], PcDecorations.TestBudget);
+            foreach (var o in output)
+            {
+                if (Unwrap(o.Properties["I"]?.Value) is not int i || i < 0 || i >= tests.Count) continue;
+                if (o.Properties["E"]?.Value is { } e) (errors ??= [])[tests[i].Name] = PcColumns.Cell(e);
+                else if (Unwrap(o.Properties["V"]?.Value) is true)
+                {
+                    tags.AddRange(tests[i].Tags);
+                    passed.Add(tests[i].Name);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errors ??= [];
+            foreach (var t in tests) errors.TryAdd(t.Name, ex.Message);
+        }
+        return (PcDecorations.CleanTags(tags), passed, errors);
     }
 
     /// <summary>A listing runspace's session state, without its startup script (Test-PcPlugin uses it too).</summary>
@@ -327,11 +407,49 @@ internal sealed class Lister : IDisposable
         var parent = Str(r.Properties["Parent"].Value);
         var listPath = Str(r.Properties["Path"].Value) ?? path;
         var provider = Str(r.Properties["Provider"].Value) ?? "";
+        // The folder's tags (Register-PcFolderInfo -Test): columns, colours and the app's scoped keys follow them.
+        var folders = PcColumns.Folders(listPath);
+        var infos = PcDecorations.Infos(provider, folders);
+        var (tags, passed, decorErrors) = FolderTags(listPath, infos);
         // Plugin columns (Register-PcColumn) of the normal view.
         List<object>? columns = null;
         var cut = false;
-        var defs = format || entries.Count == 0 ? [] : PcColumns.For(provider, listPath);
+        var defs = format || entries.Count == 0 ? [] : PcColumns.For(provider, listPath, tags);
         if (defs.Count > 0) (columns, cut) = Columns(provider + "|" + listPath, defs, entries, mapped);
+        // Deferred work (API 1.7): -Folder columns (headers now, cells later), colour rules, folder infos' -Folder.
+        var later = format || entries.Count == 0 ? [] : PcColumns.For(provider, listPath, tags, deferred: true);
+        var colors = format || entries.Count == 0 ? [] : PcDecorations.Colors(provider, folders, tags);
+        // An info with a -Test runs its -Folder only where the test passed.
+        var laterInfos = infos.Where(i => i.Folder is not null && (i.Test is null || passed.Contains(i.Name))).ToList();
+        string? decorate = null;
+        if (later.Count > 0 || colors.Count > 0 || laterInfos.Count > 0)
+        {
+            decorate = DecorationQueue.NewId();
+            if (later.Count > 0)
+            {
+                columns ??= [];
+                var have = columns.Count;
+                columns.AddRange(later.Select(d => (object)new { name = d.Name, width = d.Width, align = d.Align, deferred = true }));
+                for (var i = 0; i < entries.Count; i++)
+                {
+                    var c = new string[columns.Count];
+                    Array.Fill(c, "");
+                    if (entries[i].c is { } had) Array.Copy(had, c, Math.Min(had.Length, have));
+                    entries[i] = entries[i] with { c = c };
+                }
+            }
+            _decorations.Enqueue(new DecorationJob
+            {
+                Key = provider + "|" + listPath,
+                Ids = [decorate],
+                Path = listPath,
+                Names = entries.Select(e => e.n).ToArray(),
+                Items = mapped.ToArray(),
+                Columns = later,
+                Colors = colors,
+                Infos = laterInfos,
+            });
+        }
         return new
         {
             path = listPath,
@@ -345,6 +463,9 @@ internal sealed class Lister : IDisposable
             pcDrive = (r.Properties["Drive"].Value is PSObject { BaseObject: PcDriveInfo pd } ? pd : r.Properties["Drive"].Value as PcDriveInfo)?.Describe(),
             content = Unwrap(r.Properties["Content"].Value) is true ? (bool?)true : null,
             space = provider == "FileSystem" ? DiskSpace.Of(listPath) : null,
+            tags = tags.Length > 0 ? tags : null,
+            decorate,
+            decorErrors,
         };
     }
 

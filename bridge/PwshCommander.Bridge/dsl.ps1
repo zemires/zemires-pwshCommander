@@ -41,16 +41,20 @@ function global:__pcBinding($Do, [string]$What, [string]$Prompt, [switch]$Edit, 
     $null
 }
 
-# -Provider / -Path of a key, command or menu entry: @{ provider = @(…); path = @(…) }, or $null (everywhere).
-# $Bound is the caller's $PSBoundParameters: a parameter given with nothing in it (-Path $env:Unset) is an
-# error, so the entry is not added at all instead of applying everywhere.
+# -Provider / -Path / -Tag of a key, command or menu entry: @{ provider = @(…); path = @(…) [; tag = @(…)] }, or
+# $null (everywhere). $Bound is the caller's $PSBoundParameters (its -Tag is read from there): a parameter given
+# with nothing in it (-Path $env:Unset) is an error, so the entry is not added at all instead of applying everywhere.
 function global:__pcScope([string[]]$Provider, [string[]]$Path, $Bound) {
     $p = @(foreach ($x in @($Provider)) { if ($x -and $x.Trim()) { $x.Trim() } })
     $q = @(foreach ($x in @($Path)) { if ($x -and $x.Trim()) { $x.Trim() } })
+    $t = @(if ($Bound -and $Bound.ContainsKey('Tag')) { foreach ($x in @($Bound['Tag'])) { if ($x -and "$x".Trim()) { "$x".Trim().ToLowerInvariant() } } })
     if ($Bound -and $Bound.ContainsKey('Provider') -and $p.Count -eq 0) { throw '-Provider is empty: give a provider name, or leave -Provider out.' }
     if ($Bound -and $Bound.ContainsKey('Path') -and $q.Count -eq 0) { throw '-Path is empty: give a folder or wildcard, or leave -Path out.' }
-    if ($p.Count -eq 0 -and $q.Count -eq 0) { return $null }
-    @{ provider = $p; path = $q }
+    if ($Bound -and $Bound.ContainsKey('Tag') -and $t.Count -eq 0) { throw '-Tag is empty: give a folder tag (Register-PcFolderInfo), or leave -Tag out.' }
+    if ($p.Count -eq 0 -and $q.Count -eq 0 -and $t.Count -eq 0) { return $null }
+    $s = @{ provider = $p; path = $q }
+    if ($t.Count) { $s.tag = @($t | Select-Object -Unique) }
+    $s
 }
 
 # A scope as text for comparing two: case-insensitive, order-free, '' for none.
@@ -58,7 +62,10 @@ function global:__pcScopeKey($Scope) {
     if (-not $Scope) { return '' }
     $p = @($Scope.provider | ForEach-Object { "$_".ToLowerInvariant() } | Sort-Object)
     $q = @($Scope.path | ForEach-Object { "$_".ToLowerInvariant().Replace('/', '\').TrimEnd('\') } | Sort-Object)
-    ($p -join '|') + '#' + ($q -join '|')
+    $t = @($Scope.tag | ForEach-Object { "$_".ToLowerInvariant() } | Sort-Object)
+    $k = ($p -join '|') + '#' + ($q -join '|')
+    if ($t.Count) { $k += '#' + ($t -join '|') }
+    $k
 }
 
 <#
@@ -82,7 +89,8 @@ function global:Set-PcKey {
         [switch]$Terminal,
         [switch]$InTerminal,
         [string[]]$Provider,
-        [string[]]$Path
+        [string[]]$Path,
+        [string[]]$Tag
     )
     if (-not (__pcTestChord $Chord 'Set-PcKey')) { return }
     $b = __pcBinding $Do "Set-PcKey $Chord" $Prompt -Edit:$Edit -HasPrompt:$PSBoundParameters.ContainsKey('Prompt')
@@ -106,7 +114,7 @@ function global:__pcTestChord([string]$Chord, [string]$What) {
 Unbinds key chords, for example ones the default keys.ps1 binds: Remove-PcKey F7, Ctrl+U
 #>
 function global:Remove-PcKey {
-    param([Parameter(Mandatory, Position = 0)][string[]]$Chord, [string[]]$Provider, [string[]]$Path)
+    param([Parameter(Mandatory, Position = 0)][string[]]$Chord, [string[]]$Provider, [string[]]$Path, [string[]]$Tag)
     # Sent as an entry, so the app applies it in order and compares chords in its normalized form; with
     # -Provider / -Path it unbinds only the key of that scope.
     $s = __pcScope $Provider $Path $PSBoundParameters
@@ -131,7 +139,8 @@ function global:Add-PcCommand {
         [switch]$Silent,
         [switch]$Terminal,
         [string[]]$Provider,
-        [string[]]$Path
+        [string[]]$Path,
+        [string[]]$Tag
     )
     $c = @{ name = $Name; title = $Title; script = $Script.ToString().Trim(); silent = [bool]$Silent; terminal = [bool]$Terminal }
     $s = __pcScope $Provider $Path $PSBoundParameters
@@ -145,7 +154,7 @@ function global:Add-PcCommand {
 Removes named commands, for example ones the default keys.ps1 defines.
 #>
 function global:Remove-PcCommand {
-    param([Parameter(Mandatory, Position = 0)][string[]]$Name, [string[]]$Provider, [string[]]$Path)
+    param([Parameter(Mandatory, Position = 0)][string[]]$Name, [string[]]$Provider, [string[]]$Path, [string[]]$Tag)
     $k = __pcScopeKey (__pcScope $Provider $Path $PSBoundParameters)
     foreach ($n in $Name) {
         $i = __pcFindIndex $__pcKeys.commands 'name' $n $k
@@ -166,7 +175,8 @@ function global:Add-PcPrompt {
         [string]$Title,
         [switch]$Edit,
         [string[]]$Provider,
-        [string[]]$Path
+        [string[]]$Path,
+        [string[]]$Tag
     )
     $c = __pcBinding $null "Add-PcPrompt $Name" $Prompt -Edit:$Edit -HasPrompt
     if (-not $c) { return }
@@ -211,7 +221,8 @@ function global:Add-PcMenuItem {
         [string]$Before,
         [string]$After,
         [string[]]$Provider,
-        [string[]]$Path
+        [string[]]$Path,
+        [string[]]$Tag
     )
     $what = if ($Separator) { 'Add-PcMenuItem -Separator' } else { "Add-PcMenuItem '$Title'" }
     if ($Before -and $After) { $__pcKeys.errors.Add("${what}: give -Before or -After, not both."); return }
@@ -297,7 +308,7 @@ function global:Remove-PcToolbarItem {
 Removes right-click menu entries by title, for example ones the default keys.ps1 adds.
 #>
 function global:Remove-PcMenuItem {
-    param([Parameter(Mandatory, Position = 0)][string[]]$Title, [string[]]$Provider, [string[]]$Path)
+    param([Parameter(Mandatory, Position = 0)][string[]]$Title, [string[]]$Provider, [string[]]$Path, [string[]]$Tag)
     $k = __pcScopeKey (__pcScope $Provider $Path $PSBoundParameters)
     foreach ($t in $Title) {
         $i = __pcFindIndex $__pcKeys.menu 'title' $t $k

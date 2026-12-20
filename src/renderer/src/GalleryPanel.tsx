@@ -38,6 +38,7 @@ export function GalleryPanel({ side, p, dropRow }: { side: Side; p: Panel; dropR
         video={!e.d && isVideo(e.n)}
         dir={e.d}
         hidden={e.a.includes('h') || e.a.includes('s')}
+        fileStyle={e.st}
         x={x}
         y={y}
         w={g.tileW}

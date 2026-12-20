@@ -4,8 +4,13 @@ using System.Text;
 
 namespace PwshCommander.Bridge;
 
-/// <summary>A plugin column (Register-PcColumn): its value scriptblock is kept as text and runs in the listing pool.</summary>
-public sealed record PcColumnDef(string Name, string[] Providers, string[] Paths, string Script, int Width, string Align);
+/// <summary>
+/// A plugin column (Register-PcColumn): its scriptblock is kept as text and runs in the listing pool. A
+/// <see cref="Deferred"/> column's script is a -Folder block (param($Folder, $Names) → name → value) that runs after
+/// the listing (Decorations.cs); <see cref="Tags"/>: the folder must have all of them (Register-PcFolderInfo).
+/// </summary>
+public sealed record PcColumnDef(string Name, string[] Providers, string[] Paths, string Script, int Width, string Align,
+    string[]? Tags = null, bool Deferred = false);
 
 /// <summary>
 /// The plugin columns of this process. The main session's plugin load runs between <see cref="Begin"/> and
@@ -29,16 +34,21 @@ public static class PcColumns
     public static void Begin()
     {
         lock (Lock) _pending = [];
+        // Colour rules and folder infos (Decorations.cs) load and reload together with the columns.
+        PcDecorations.Begin();
     }
 
     public static void Commit()
     {
         lock (Lock)
         {
-            if (_pending is null) return;
-            _current = _pending;
-            _pending = null;
+            if (_pending is not null)
+            {
+                _current = _pending;
+                _pending = null;
+            }
         }
+        PcDecorations.Commit();
     }
 
     internal static void Register(PcColumnDef def)
@@ -62,19 +72,30 @@ public static class PcColumns
         else list.Add(def);
     }
 
-    /// <summary>The columns of a listing of <paramref name="path"/> (a folder of <paramref name="provider"/>).</summary>
-    internal static IReadOnlyList<PcColumnDef> For(string provider, string path)
+    /// <summary>
+    /// The columns of a listing of <paramref name="path"/> (a folder of <paramref name="provider"/> with
+    /// <paramref name="tags"/>): the per-item ones, or with <paramref name="deferred"/> the -Folder ones.
+    /// </summary>
+    internal static IReadOnlyList<PcColumnDef> For(string provider, string path, IReadOnlyCollection<string>? tags = null, bool deferred = false)
     {
         var all = _current;
         if (all.Count == 0) return [];
         var folders = Folders(path);
-        return all.Where(c => c.Providers.Contains(provider, StringComparer.OrdinalIgnoreCase)
-                              && (c.Paths.Length == 0 || c.Paths.Any(p => folders.Any(Wildcard(p).IsMatch))))
+        return all.Where(c => c.Deferred == deferred && Applies(c.Providers, c.Paths, c.Tags, provider, folders, tags))
             .Take(MaxColumns).ToList();
     }
 
+    /// <summary>
+    /// Whether a registration of these providers, path wildcards and tags covers a folder (<paramref name="folders"/>
+    /// from <see cref="Folders"/>, <paramref name="tags"/> the folder's).
+    /// </summary>
+    internal static bool Applies(string[] providers, string[] paths, string[]? want, string provider, List<string> folders, IReadOnlyCollection<string>? tags) =>
+        providers.Contains(provider, StringComparer.OrdinalIgnoreCase)
+        && (paths.Length == 0 || paths.Any(p => folders.Any(Wildcard(p).IsMatch)))
+        && (want is null || want.Length == 0 || (tags is not null && want.All(t => tags.Contains(t, StringComparer.OrdinalIgnoreCase))));
+
     /// <summary>The folder and every folder above it, without trailing separators (a root keeps its own).</summary>
-    private static List<string> Folders(string path)
+    internal static List<string> Folders(string path)
     {
         var list = new List<string>();
         var p = path;
@@ -141,7 +162,7 @@ public static class PcColumns
 }
 
 /// <summary>Register-PcColumn: an extra column in the panels' normal view, computed per item in the background.</summary>
-[Cmdlet(VerbsLifecycle.Register, "PcColumn")]
+[Cmdlet(VerbsLifecycle.Register, "PcColumn", DefaultParameterSetName = "Value")]
 public sealed class RegisterColumnCmdlet : PSCmdlet
 {
     [Parameter(Mandatory = true, Position = 0)]
@@ -156,8 +177,19 @@ public sealed class RegisterColumnCmdlet : PSCmdlet
     public string[] Path { get; set; } = [];
 
     /// <summary>param($Item): the cell's value; runs in the listing pool, so it sees the plugin's functions only.</summary>
-    [Parameter(Mandatory = true)]
+    [Parameter(Mandatory = true, ParameterSetName = "Value")]
     public ScriptBlock Value { get; set; } = null!;
+
+    /// <summary>
+    /// param($Folder, $Names): the cells of a whole folder at once, as a hashtable name → value; runs after the
+    /// listing, which shows at once with the column empty (API 1.7).
+    /// </summary>
+    [Parameter(Mandatory = true, ParameterSetName = "Folder")]
+    public ScriptBlock Folder { get; set; } = null!;
+
+    /// <summary>Only in folders with all these tags (Register-PcFolderInfo, API 1.7).</summary>
+    [Parameter]
+    public string[] Tag { get; set; } = [];
 
     /// <summary>Width in characters.</summary>
     [Parameter]
@@ -184,7 +216,8 @@ public sealed class RegisterColumnCmdlet : PSCmdlet
             list.Add(Name.Trim());
             return;
         }
+        var deferred = ParameterSetName == "Folder";
         PcColumns.Register(new PcColumnDef(Name.Trim(), providers, Path.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray(),
-            Value.ToString(), Width, Align.ToLowerInvariant()));
+            (deferred ? Folder : Value).ToString(), Width, Align.ToLowerInvariant(), PcDecorations.CleanTags(Tag), deferred));
     }
 }

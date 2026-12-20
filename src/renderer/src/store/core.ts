@@ -109,6 +109,8 @@ export class StoreCore {
   driveTimers: Record<Side, ReturnType<typeof setTimeout> | null> = { left: null, right: null }
   /** The last folder either panel listed on each drive (`driveKey`), for the drive menu. */
   lastDirs = new Map<string, string>()
+  /** Decoration errors already shown (name and message), so each flashes once per run. */
+  decorErrorsSeen = new Set<string>()
   /** Names Select-PcItem selects once the panel has gone to their folder. */
   pendingSelect: Record<Side, string[] | null> = { left: null, right: null }
   /** The last drag started from a panel: a drop of the same paths is a panel-to-panel drag. */

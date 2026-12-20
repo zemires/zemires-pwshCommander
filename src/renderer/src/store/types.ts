@@ -30,6 +30,14 @@ export interface Panel {
   columns: PluginColumn[]
   /** Some of their cells were not computed (too many items, or too slow). */
   columnsCut: boolean
+  /** The folder's tags (API 1.7): the listing's (`listTags`, from -Test) and its decorate event's; -Tag scopes match them. */
+  tags: string[]
+  listTags: string[]
+  /** The listing's decorate id: the event with it among its ids belongs to this panel; null when none follows. */
+  decorate: string | null
+  /** Folder infos' status text, right in the status line ('' none), and its tooltip. */
+  status: string
+  statusTitle: string
   /** The folder's volume (Listing.space): free and total size in the header; null for other providers. */
   space: DiskSpace | null
   raw: Entry[]
@@ -328,6 +336,11 @@ export const emptyPanel = (): Panel => ({
   content: false,
   columns: [],
   columnsCut: false,
+  tags: [],
+  listTags: [],
+  decorate: null,
+  status: '',
+  statusTitle: '',
   space: null,
   raw: [],
   entries: [],

@@ -21,6 +21,7 @@ import { formatColumns, listMetrics, usageColumns } from './lib/layout'
 import { barShare, cellTitle, largest, percentText, progressText, usageCell } from './lib/usage'
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
 import { countText, panelCounts, sizeText, statusTitle } from './lib/panelStatus'
+import { fileStyleProps } from './lib/decorations'
 import { altSearchChar, keyHints } from './lib/keys'
 import { GalleryPanel } from './GalleryPanel'
 import { RenameInput } from './RenameInput'
@@ -442,6 +443,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       <footer className={`panel-status${selection ? ' has-selection' : ''}`} title={statusTitle(counts, selection)}>
         <span className="status-count">{countText(counts, selection)}</span>
         {sizeText(counts, selection) && <span className="status-size">{sizeText(counts, selection)}</span>}
+        {p.status && (
+          <span className="status-decor" title={p.statusTitle || undefined}>
+            {p.status}
+          </span>
+        )}
         {counts.hidden > 0 && (
           <span className="status-hidden" title="Hidden items are not shown (Ctrl+H shows them)">
             {counts.hidden} hidden
@@ -627,6 +633,8 @@ const Row = memo(function Row({
   usage,
 }: RowProps) {
   const [base, ext] = splitExt(e)
+  // A colour rule's style (Register-PcColor) on the name and extension; selection keeps its own colour (app.css).
+  const fs = fileStyleProps(e.st)
   const cls =
     'row' +
     (e.d ? ' is-dir' : '') +
@@ -688,10 +696,14 @@ const Row = memo(function Row({
         <>
           {icon !== null && <RowIcon icon={icon} />}
           {/* A cut name shows in full (extension included) as a tooltip. */}
-          <span className="c-name" onMouseEnter={(ev) => titleIfCut(ev.currentTarget, e === UP ? '..' : e.n)}>
+          <span
+            className={`c-name ${fs.className}`}
+            style={fs.style as React.CSSProperties | undefined}
+            onMouseEnter={(ev) => titleIfCut(ev.currentTarget, e === UP ? '..' : e.n)}
+          >
             {e === UP ? '..' : e.d ? e.n : base}
           </span>
-          <span className="c-ext" onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
+          <span className={`c-ext ${fs.className}`} style={fs.style as React.CSSProperties | undefined} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
             {ext}
           </span>
           {columns?.map((c, i) => (

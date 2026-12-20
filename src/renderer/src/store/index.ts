@@ -97,6 +97,9 @@ export class Store extends StoreCore {
   toggleHotlist = hotlist.toggleHotlist
   reload = panels.reload
   reloadOnFocus = panels.reloadOnFocus
+  decorFields = panels.decorFields
+  onDecorate = panels.onDecorate
+  decorError = panels.decorError
   scheduleDriveRefresh = panels.scheduleDriveRefresh
   arrange = panels.arrange
   previewConfig = panels.previewConfig
