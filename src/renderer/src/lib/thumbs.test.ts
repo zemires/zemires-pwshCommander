@@ -50,7 +50,7 @@ describe('gallery thumbnails (#163)', () => {
     expect(thumbRequest({ ...f, n: 'a.txt' }, 'C:\\pics', 'FileSystem')).toEqual({ path: 'C:\\pics\\a.txt', kind: 'file' })
     expect(thumbRequest(f, 'C:\\x.zip\\sub', 'Archive')).toEqual({ path: 'C:\\x.zip\\sub\\a.jpg', kind: 'file' })
     expect(thumbRequest({ ...f, n: 'a.mp4' }, 'C:\\x.zip', 'Archive')).toEqual({ path: 'a.mp4', kind: 'ext' })
-    expect(thumbRequest(f, 'Azure:\\t\\s\\a\\c', 'Azure')).toEqual({ path: 'a.jpg', kind: 'ext' })
+    expect(thumbRequest(f, 'Az:\\t\\s\\a\\c', 'Azure')).toEqual({ path: 'a.jpg', kind: 'ext' })
     expect(thumbRequest({ ...f, d: true }, 'C:\\pics', 'FileSystem')).toEqual({ path: 'folder', kind: 'dir' })
   })
 

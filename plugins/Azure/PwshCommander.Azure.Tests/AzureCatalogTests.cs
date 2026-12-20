@@ -15,7 +15,7 @@ public class AzureCatalogTests
 
     static readonly AzurePath C1 = AzurePath.Parse(@"contoso.com\Sub A\acct\c1");
 
-    /// <summary>A fake Azure: ARM answers above, the blob listing from <paramref name="blobs"/> (the request's
+    /// <summary>A fake Az: ARM answers above, the blob listing from <paramref name="blobs"/> (the request's
     /// prefix → the XML of its Blobs element).</summary>
     sealed class World
     {

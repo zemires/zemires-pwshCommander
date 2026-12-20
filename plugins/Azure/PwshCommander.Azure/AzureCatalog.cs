@@ -3,7 +3,7 @@ using PwshCommander.Azure.Rest;
 namespace PwshCommander.Azure;
 
 /// <summary>
-/// What the Azure: drive shows, one catalog per process (<see cref="Shared"/>, used by the main session, every
+/// What the Az: drive shows, one catalog per process (<see cref="Shared"/>, used by the main session, every
 /// listing runspace and thread jobs alike; thread-safe, no lock held during a request).
 /// <list type="bullet">
 /// <item><see cref="List"/> always asks Azure; it rebuilds the name → id lookups of that level (tenants by default
@@ -157,7 +157,7 @@ public sealed class AzureCatalog
         }
         if (skipped > 0 && onSkipped != null) onSkipped(skipped);
         else if (skipped > 0)
-            warn?.Invoke($"{skipped} item(s) in Azure:\\{p.ToProviderPath()} have names an Azure: path cannot address (empty, \".\", \"..\" or with \"\\\") and are not shown.");
+            warn?.Invoke($"{skipped} item(s) in Az:\\{p.ToProviderPath()} have names an Az: path cannot address (empty, \".\", \"..\" or with \"\\\") and are not shown.");
 
         lock (gate)
         {
@@ -355,5 +355,5 @@ public sealed class AzureCatalog
     }
 
     static AzureRequestException NotFound(string what, string name) =>
-        new(404, "PathNotFound", $"PathNotFound: there is no {what} \"{name}\" on the Azure: drive.");
+        new(404, "PathNotFound", $"PathNotFound: there is no {what} \"{name}\" on the Az: drive.");
 }

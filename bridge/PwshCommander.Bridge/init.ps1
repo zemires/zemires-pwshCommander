@@ -197,7 +197,7 @@ function global:Start-PcJob {
             $ProgressPreference = 'Continue'
             # The assembly is already loaded in this process; importing only makes its cmdlets visible here.
             Import-Module $Module
-            # The providers of content stores (Mem:, Azure:), so their paths resolve in this runspace.
+            # The providers of content stores (Mem:, Az:), so their paths resolve in this runspace.
             foreach ($m in $StoreModules) { Import-Module -Name $m -Global -ErrorAction SilentlyContinue }
             switch ($Operation) {
                 'Copy' { Copy-PcItem -LiteralPath $Paths -Destination $Destination -Policy $Policy }

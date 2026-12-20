@@ -360,7 +360,7 @@ internal static partial class Describe
         f.Summary = Join(f.Summary, "in a zip archive");
     }
 
-    /// <summary>A file or folder of a content store (Azure:, S3:, Drop:…).</summary>
+    /// <summary>A file or folder of a content store (Az:, S3:, Drop:…).</summary>
     private static void StoreItem(Lister lister, Func<Media> media, Facts f, IPcContentStore store, string storePath, int maxBytes)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(50));

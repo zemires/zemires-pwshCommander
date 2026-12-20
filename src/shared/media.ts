@@ -102,7 +102,7 @@ export const VIEWER_READ_MAX = 4 * 1024 * 1024
 
 /**
  * How the viewer shows a path of `provider`: media (images, video, audio of the file system, a zip or a content
- * store such as Azure:, `content`) or, when null, text. `direct`: a plain file Chromium shows from disk; otherwise
+ * store such as Az:, `content`) or, when null, text. `direct`: a plain file Chromium shows from disk; otherwise
  * the bridge's `media` op first downloads the store's file or extracts the zip entry and/or decodes the image
  * (all cached by the source's size and time stamp).
  */

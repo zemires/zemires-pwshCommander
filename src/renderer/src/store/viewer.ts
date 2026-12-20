@@ -56,7 +56,7 @@ export function detachGallery(this: Store, size: number): void {
  * `find` is what the text find box starts with. With `inWindow` no dialog opens: once the content is read
  * (or the media extracted/decoded), it opens in a window of its own. Every open reads the file as it is now
  * (`loadViewer`: media get a new URL version, so Chromium does not show an image as it was viewed before).
- * `content`: the path is in a content store (Azure:…), whose images, video and audio the bridge downloads first.
+ * `content`: the path is in a content store (Az:…), whose images, video and audio the bridge downloads first.
  */
 export function viewPath(this: Store, path: string, provider: string, size: number, find?: string, inWindow = false, content = false): void {
   const load = loadViewer(viewerRequest, path, provider, size, content)

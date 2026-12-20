@@ -9,7 +9,7 @@ using PwshCommander.Bridge;
 namespace PwshCommander.Azure;
 
 /// <summary>
-/// The Azure: drive: <c>Azure:\&lt;tenant&gt;\&lt;subscription&gt;\&lt;account&gt;\&lt;container&gt;\&lt;blob path&gt;</c>
+/// The Az: drive: <c>Az:\&lt;tenant&gt;\&lt;subscription&gt;\&lt;account&gt;\&lt;container&gt;\&lt;blob path&gt;</c>
 /// (root <c>''</c>, so provider paths are <c>tenant\subscription\…</c>). Everything it shows comes from
 /// <see cref="AzureCatalog.Shared"/>: listings always ask Azure, existence and item questions answer from a listing
 /// of the parent under 5 s old. Every call can be stopped (Ctrl+C), and Azure's failures are written as errors:
@@ -19,6 +19,9 @@ namespace PwshCommander.Azure;
 public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProvider
 {
     public const string ProviderName = "Azure";
+
+    /// <summary>The drive's name: Az: (the provider stays Azure).</summary>
+    public const string DriveName = "Az";
 
     /// <summary>Cancelled by <see cref="StopProcessing"/>; PowerShell makes a provider instance per operation.</summary>
     readonly CancellationTokenSource stop = new();
@@ -30,7 +33,7 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
     protected override void StopProcessing() => stop.Cancel();
 
     /// <summary>Registers the content store, so Copy-PcItem/Move-PcItem, jobs, the viewer and folder sizes work on
-    /// Azure: (registering again replaces it).</summary>
+    /// Az: (registering again replaces it).</summary>
     protected override ProviderInfo Start(ProviderInfo providerInfo)
     {
         PcContentStores.Register(ProviderName, AzureStore.Shared, typeof(AzureProvider).Assembly.Location, "cloud");
@@ -40,11 +43,11 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
     static AzureStore Store => AzureStore.Shared;
 
     protected override Collection<PSDriveInfo> InitializeDefaultDrives() =>
-        new() { new PSDriveInfo(ProviderName, ProviderInfo, "", "Azure Blob Storage", null) };
+        new() { new PSDriveInfo(DriveName, ProviderInfo, "", "Azure Blob Storage", null) };
 
     // ---- paths
 
-    /// <summary>A path's qualifier (<c>Module\Azure::</c> or <c>Azure:</c>) and the rest.</summary>
+    /// <summary>A path's qualifier (<c>Module\Azure::</c> or <c>Az:</c>) and the rest.</summary>
     static (string Prefix, string Tail) SplitQualifier(string path)
     {
         var q = path.IndexOf("::", StringComparison.Ordinal);
@@ -86,7 +89,7 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
         var parent = i < 0 ? "" : normal[..i];
         if (prefix.EndsWith("::", StringComparison.Ordinal)) return prefix + parent;
         // A drive-relative parent starts with \: PowerShell puts the drive's name and a colon in front of it as it
-        // is (the root is ''), so "Azure:" + "\contoso.com", and Azure:\ for a tenant's parent.
+        // is (the root is ''), so "Az:" + "\contoso.com", and Az:\ for a tenant's parent.
         return (prefix.EndsWith(':') ? prefix : "") + "\\" + parent;
     }
 
@@ -119,7 +122,7 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
         if (item == null)
         {
             if (!Stopping && !failed)
-                WriteError(new ErrorRecord(new ItemNotFoundException($"Cannot find path 'Azure:\\{p.ToProviderPath()}' because it does not exist."),
+                WriteError(new ErrorRecord(new ItemNotFoundException($"Cannot find path 'Az:\\{p.ToProviderPath()}' because it does not exist."),
                     "PathNotFound", ErrorCategory.ObjectNotFound, path));
             return;
         }
@@ -164,7 +167,7 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
             !itemTypeName.Equals("Container", StringComparison.OrdinalIgnoreCase))
         {
             WriteError(new ErrorRecord(new PSNotSupportedException(
-                    "New-Item on the Azure: drive makes folders and containers only (-ItemType Directory); copy files there with Copy-PcItem."),
+                    "New-Item on the Az: drive makes folders and containers only (-ItemType Directory); copy files there with Copy-PcItem."),
                 "AzureNewItemType", ErrorCategory.InvalidArgument, path));
             return;
         }
@@ -202,7 +205,7 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
         }
         if (p.Level != AzureLevel.Blob)
         {
-            WriteError(new ErrorRecord(new PSNotSupportedException("Only blobs and folders can be renamed on the Azure: drive."),
+            WriteError(new ErrorRecord(new PSNotSupportedException("Only blobs and folders can be renamed on the Az: drive."),
                 "AzureRenameLevel", ErrorCategory.InvalidOperation, path));
             return;
         }
@@ -242,7 +245,7 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
     {
         if (source.Level != AzureLevel.Blob || target.Level != AzureLevel.Blob)
         {
-            WriteError(new ErrorRecord(new PSNotSupportedException("Copying and moving on the Azure: drive works on blobs and folders inside containers."),
+            WriteError(new ErrorRecord(new PSNotSupportedException("Copying and moving on the Az: drive works on blobs and folders inside containers."),
                 "AzureTransferLevel", ErrorCategory.InvalidOperation, path));
             return;
         }
@@ -271,7 +274,7 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
             WriteItemObject(Wrap(item), target.ToProviderPath(), item.PSIsContainer);
     }
 
-    static string Display(AzurePath p) => "Azure:\\" + p.ToProviderPath();
+    static string Display(AzurePath p) => "Az:\\" + p.ToProviderPath();
 
     /// <summary>Account and container without case, the blob path with it.</summary>
     static string Key(AzurePath p) => $"{p.Tenant}\\{p.Subscription}\\{p.Account}\\{p.Container}".ToLowerInvariant() + "|" + p.BlobPath;
@@ -329,7 +332,7 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
             return lines;
         }
 
-        public void Seek(long offset, SeekOrigin origin) => throw new PSNotSupportedException("Seeking is not supported on the Azure: drive.");
+        public void Seek(long offset, SeekOrigin origin) => throw new PSNotSupportedException("Seeking is not supported on the Az: drive.");
 
         public void Close() => reader.Dispose();
 
@@ -339,12 +342,12 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
     public object? GetContentReaderDynamicParameters(string path) => null;
 
     public IContentWriter GetContentWriter(string path) =>
-        throw new PSNotSupportedException("Set-Content is not supported on the Azure: drive: copy files there with Copy-PcItem.");
+        throw new PSNotSupportedException("Set-Content is not supported on the Az: drive: copy files there with Copy-PcItem.");
 
     public object? GetContentWriterDynamicParameters(string path) => null;
 
     public void ClearContent(string path) =>
-        throw new PSNotSupportedException("Clear-Content is not supported on the Azure: drive.");
+        throw new PSNotSupportedException("Clear-Content is not supported on the Az: drive.");
 
     public object? ClearContentDynamicParameters(string path) => null;
 }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The table view of Azure: items (PwshCommander.Azure.Item): Get-ChildItem in the terminal and the panel's format
+<!-- The table view of Az: items (PwshCommander.Azure.Item): Get-ChildItem in the terminal and the panel's format
      view. One view for every level; a column a kind does not have stays empty. -->
 <Configuration>
   <ViewDefinitions>

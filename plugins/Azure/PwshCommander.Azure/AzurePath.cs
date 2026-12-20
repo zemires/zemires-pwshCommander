@@ -2,7 +2,7 @@ namespace PwshCommander.Azure;
 
 public enum AzureLevel { Root, Tenant, Subscription, Account, Container, Blob }
 
-/// <summary>A path on the Azure: drive: tenant\subscription\account\container\blob/path.</summary>
+/// <summary>A path on the Az: drive: tenant\subscription\account\container\blob/path.</summary>
 public sealed record AzurePath(string Tenant, string Subscription, string Account, string Container, string BlobPath)
 {
     public static AzurePath Parse(string providerPath)
