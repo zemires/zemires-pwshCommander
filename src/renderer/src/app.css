@@ -621,6 +621,20 @@ html, body, #root {
 .status-size { overflow: hidden; text-overflow: ellipsis; }
 .status-hidden { margin-left: auto; flex: none; }
 .panel-status > .status-hidden::before { display: none; }
+/* Folder infos' status text (Register-PcFolderInfo): right, before "N hidden". */
+.status-decor { margin-left: auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.panel-status > .status-decor::before { display: none; }
+.status-decor + .status-hidden { margin-left: 0; }
+.panel-status > .status-decor + .status-hidden::before { display: inline; }
+
+/* File styles (Register-PcColor, #197): the name's colour and attributes. Selected rows and tiles keep the
+   selection colour (their rules are more specific). */
+.row .c-name.has-fc, .row .c-ext.has-fc, .tile .tile-name.has-fc { color: var(--fc); }
+.fs-b { font-weight: var(--fw-semibold); }
+.fs-i { font-style: italic; }
+.fs-d { opacity: 0.55; }
+.fs-s { text-decoration: line-through; }
+.row.is-selected .c-name.has-fc, .row.is-selected .c-ext.has-fc, .tile.is-selected .tile-name.has-fc { color: var(--sel); }
 
 /* ---------------------------------------------------------------- terminal */
 .splitter {

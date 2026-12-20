@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from './session'
-import type { BridgeEvent, DialogEvent, DialogPreview, DriveInfo, FileHead, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../src/shared/protocol'
+import type { BridgeEvent, DecorateEvent, DialogEvent, DialogPreview, DriveInfo, FileHead, JobInfo, Listing, OverwriteAnswer, PcKeysDef, PluginInfo, ProgressBar, PsColors } from '../src/shared/protocol'
 import { DEFAULT_IN_TERMINAL, defaultKeymap, keymapFromDef } from '../src/renderer/src/lib/keys'
 import * as ps from '../src/renderer/src/lib/ps'
 import { toolbarIconError } from '../src/renderer/src/lib/toolbar'
@@ -2599,6 +2599,92 @@ describe('plugins', () => {
     }, 30000)
   })
 
+  describe('decorations', () => {
+    let plugin: string
+    let repo: string
+    let plain: string
+
+    /** Lists a folder and waits for the decorate event that answers it. */
+    const decorated = async (path: string): Promise<{ l: Listing; e: DecorateEvent }> => {
+      const events: DecorateEvent[] = []
+      const on = (e: BridgeEvent): void => void (e.t === 'decorate' && events.push(e))
+      s.on('event', on)
+      try {
+        const l = await s.request('list', { path })
+        expect(l.decorate).toBeTruthy()
+        const deadline = Date.now() + 15000
+        let e: DecorateEvent | undefined
+        while (!(e = events.find((x) => x.ids.includes(l.decorate!))) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+        expect(e).toBeTruthy()
+        return { l, e: e! }
+      } finally {
+        s.off('event', on)
+      }
+    }
+
+    beforeAll(async () => {
+      repo = join(root, 'deco-repo')
+      plain = join(root, 'deco-plain')
+      mkdirSync(repo, { recursive: true })
+      mkdirSync(plain, { recursive: true })
+      writeFileSync(join(repo, '.decor'), '')
+      writeFileSync(join(repo, 'a.txt'), 'x')
+      writeFileSync(join(repo, 'bb.txt'), 'x')
+      writeFileSync(join(plain, 'a.txt'), 'x')
+      const scope = `-Provider FileSystem -Path ${q(join(root, 'deco-*'))}`
+      plugin = makePlugin(userDir, 'Decor', { ApiVersion: '1.7' }, [
+        `Register-PcFolderInfo DecoRepo ${scope} -Tag deco -Test { param($F) Test-Path -LiteralPath (Join-Path $F '.decor') } -Folder { param($F) @{ Status = 'st-ok'; Title = 'the title'; Tags = 'extra' } }`,
+        `Register-PcFolderInfo BadTest ${scope} -Test { throw 'testfail' }`,
+        `Register-PcColumn DState ${scope} -Tag deco -Width 3 -Folder { param($F, $Names) $h = @{}; foreach ($n in $Names) { $h[$n] = "S$($n.Length)" }; $h }`,
+        `Register-PcColor DFolder ${scope} -Tag deco -Folder { param($F, $Names) @{ 'a.txt' = 'yellow'; 'bb.txt' = @{ Color = '#112233'; Bold = $true } } }`,
+        `Register-PcColor DItem ${scope} -Tag deco -Item { param($I) if ($I.Name -eq 'a.txt') { $PSStyle.Italic } }`,
+        `Register-PcColor DLater ${scope} -Tag deco -Folder { param($F, $Names) @{ 'a.txt' = 'brightRed' } }`,
+        "Set-PcKey Ctrl+Shift+F11 { 'deco' } -Tag deco",
+        "Add-PcMenuItem 'Deco only' { 'x' } -Tag deco, extra",
+      ])
+      const { def } = await reload()
+      expect(def.errors.filter((e) => e.includes('Decor'))).toEqual([])
+      expect(def.keys.find((k) => k.chord === 'Ctrl+Shift+F11')?.scope).toEqual({ provider: [], path: [], tag: ['deco'] })
+      expect(def.menu.find((m) => m.title === 'Deco only')?.scope?.tag).toEqual(['deco', 'extra'])
+    }, 30000)
+
+    afterAll(async () => {
+      rmSync(plugin, { recursive: true, force: true })
+      await reload()
+    }, 30000)
+
+    it('tags a folder by its test and decorates it after the listing', async () => {
+      const { l, e } = await decorated(repo)
+      expect(l.tags).toEqual(['deco'])
+      expect(l.decorErrors).toEqual({ BadTest: expect.stringMatching(/testfail/) })
+      expect(l.columns).toEqual([{ name: 'DState', width: 3, align: 'left', deferred: true }])
+      expect(l.items.find((i) => i.n === 'a.txt')?.c).toEqual([''])
+      expect(e.path).toBe(repo)
+      const at = (n: string): number => l.items.findIndex((i) => i.n === n)
+      expect(new Map(e.columns.DState)).toEqual(new Map([[at('a.txt'), 'S5'], [at('bb.txt'), 'S6'], [at('.decor'), 'S6']]))
+      const style = (n: string) => e.palette[e.styles.find(([i]) => i === at(n))![1]]
+      // Merged per property in registration order: DFolder's colour, DItem's italic, then DLater's colour wins.
+      expect(style('a.txt')).toEqual({ c: 'ansi:9', i: true })
+      expect(style('bb.txt')).toEqual({ c: '#112233', b: true })
+      expect(e.status).toBe('st-ok')
+      expect(e.title).toBe('the title')
+      expect(e.tags).toEqual(expect.arrayContaining(['deco', 'extra']))
+      expect(e.errors).toEqual({})
+    }, 30000)
+
+    it('leaves a folder whose test fails alone', async () => {
+      const l = await s.request('list', { path: plain })
+      expect(l.tags ?? null).toBeNull()
+      expect(l.columns ?? null).toBeNull()
+      // No info's -Folder runs where its test failed, and the tagged rules do not apply.
+      expect(l.decorate ?? null).toBeNull()
+    }, 30000)
+
+    it('reports the rules in Test-PcPlugin', async () => {
+      expect(await evaluate(`((Test-PcPlugin ${q(plugin)} 3>$null).Decorations | Sort-Object) -join ','`)).toBe('BadTest,DecoRepo,DFolder,DItem,DLater')
+    }, 30000)
+  })
+
   describe('columns', () => {
     let colPlugin: string
     let cols: string
@@ -2771,6 +2857,7 @@ describe('plugins', () => {
         HotlistItems: ['Tp folder'],
         Providers: [],
         Describers: [],
+        Decorations: [],
       })
     }, 30000)
 

@@ -17,6 +17,24 @@ export interface Entry {
   f?: string[]
   /** Plugin columns' cells (Register-PcColumn), one per `Listing.columns`; '' where none was computed. */
   c?: string[]
+  /** Set by the page from a decorate event (Register-PcColor, #197): the name's style. Never from the bridge. */
+  st?: FileStyle
+}
+
+/**
+ * A file's style (Register-PcColor): a colour and text attributes, each optional. c: a design-system tag name
+ * (yellow, orange, red, pink, purple, green, blue), `ansi:N` (0–15, the terminal palette), `#rrggbb` or `default`.
+ */
+export interface FileStyle {
+  c?: string
+  /** bold */
+  b?: boolean
+  /** italic */
+  i?: boolean
+  /** dim */
+  d?: boolean
+  /** strike through */
+  s?: boolean
 }
 
 /** A plugin column (Register-PcColumn) of a listing. */
@@ -27,6 +45,8 @@ export interface PluginColumn {
   align: 'left' | 'right'
   /** The first error its value gave in this listing. */
   error?: string
+  /** A -Folder column (API 1.7): its cells arrive with the listing's decorate event. */
+  deferred?: boolean
 }
 
 /** A column of the PowerShell format view: a table view header from the type's format data (Get-FormatData). */
@@ -101,6 +121,30 @@ export interface Listing {
   content?: boolean
   /** The volume of a file-system folder (inside a zip: the archive's), in bytes; other providers: null. */
   space?: DiskSpace | null
+  /** The folder's tags from folder infos' -Test (Register-PcFolderInfo, API 1.7): -Tag scopes match them. */
+  tags?: string[] | null
+  /** Deferred columns, colours or folder infos apply: a decorate event with this id among its ids follows. */
+  decorate?: string | null
+  /** Folder infos whose -Test failed: name → first error. */
+  decorErrors?: Record<string, string> | null
+}
+
+/**
+ * What a listing's deferred work found (API 1.7), sent after it: for every listing whose `decorate` is in ids.
+ * columns: a -Folder column's cells by column name, as [index into Listing.items, text]; styles: [index, palette
+ * index]; tags, status and title: from folder infos' -Folder; errors: rule or column name → first error.
+ */
+export interface DecorateEvent {
+  t: 'decorate'
+  ids: string[]
+  path: string
+  columns: Record<string, [number, string][]>
+  palette: FileStyle[]
+  styles: [number, number][]
+  tags: string[]
+  status: string
+  title: string
+  errors: Record<string, string>
 }
 
 /** Free, used and total size of a volume, in bytes (free: what the user may still write). */
@@ -317,6 +361,8 @@ export interface PcBinding {
 export interface PcScope {
   provider: string[]
   path: string[]
+  /** -Tag (API 1.7): the folder must have all of these tags (lower case; Register-PcFolderInfo). */
+  tag?: string[]
 }
 
 export interface PcKey extends PcBinding {
@@ -749,6 +795,7 @@ export type UsageReply = { walk: number; path?: string; changed?: boolean; start
 
 export type BridgeEvent =
   | UsageEvent
+  | DecorateEvent
   /** dateFormat: the session's culture (Windows regional settings); missing from an older bridge. */
   | { t: 'hello'; pid: number; psVersion: string; location: string; dateFormat?: DateFormat }
   /** lastError: the last command's newest error (none when it had none). */

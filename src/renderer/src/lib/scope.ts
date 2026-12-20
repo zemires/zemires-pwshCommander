@@ -5,29 +5,33 @@ import type { PcCommand, PcScope } from '@shared/protocol'
 export interface KeyContext {
   provider: string
   path: string
+  /** The folder's tags (Register-PcFolderInfo, API 1.7), lower case; -Tag scopes need all of theirs here. */
+  tags?: readonly string[]
 }
 
 interface ContextSource {
   active: 'left' | 'right'
-  left: { provider: string; path: string }
-  right: { provider: string; path: string }
+  left: { provider: string; path: string; tags?: readonly string[] }
+  right: { provider: string; path: string; tags?: readonly string[] }
   list: { provider: string; cursor: number; items: readonly { p: string }[] } | null
 }
 
 /**
- * The context keys resolve in: the list popup while it is open (its provider, the folder of its cursor item),
- * else the active panel, also while the terminal or the agent pane has the focus.
+ * The context keys resolve in: the list popup while it is open (its provider, the folder of its cursor item,
+ * the active panel's tags), else the active panel, also while the terminal or the agent pane has the focus.
  */
 export function keyContextOf(s: ContextSource): KeyContext {
+  const tags = s[s.active].tags
+  const withTags = tags && tags.length > 0 ? { tags } : {}
   if (s.list) {
     const p = plainPath(s.list.items[s.list.cursor]?.p ?? '')
     const i = p.replace(/\//g, '\\').lastIndexOf('\\')
     // The folder of C:\x.txt or Demo:\a is the drive's root, written with its separator.
     const dir = i < 0 ? '' : p.slice(0, i).endsWith(':') ? p.slice(0, i + 1) : p.slice(0, i)
-    return { provider: s.list.provider, path: dir }
+    return { provider: s.list.provider, path: dir, ...withTags }
   }
   const p = s[s.active]
-  return { provider: p.provider, path: p.path }
+  return { provider: p.provider, path: p.path, ...withTags }
 }
 
 /** Drives a PSPath's provider root goes by in a panel (Registry::HKEY_CURRENT_USER\x → HKCU:\x). */
@@ -56,7 +60,7 @@ function plainPath(p: string): string {
 }
 
 /** The context as a string, for memoizing and subscribing. */
-export const contextKey = (c: KeyContext): string => `${c.provider}\u0000${c.path}`
+export const contextKey = (c: KeyContext): string => `${c.provider}\u0000${c.path}\u0000${(c.tags ?? []).join('|')}`
 
 const norm = (p: string): string => {
   const s = p.replace(/\//g, '\\')
@@ -95,13 +99,19 @@ export function scopeMatches(scope: PcScope | null | undefined, ctx: KeyContext)
     if (root && !root.endsWith('\\')) folders.push(`${root}\\`)
     if (!scope.path.some((pat) => folders.some((f) => wildcard(pat).test(f)))) return false
   }
+  if (scope.tag && scope.tag.length > 0) {
+    const have = new Set((ctx.tags ?? []).map((t) => t.toLowerCase()))
+    if (!scope.tag.every((t) => have.has(t.toLowerCase()))) return false
+  }
   return true
 }
 
-const key = (s: PcScope | null | undefined): string =>
-  s && (s.provider.length > 0 || s.path.length > 0)
-    ? `${s.provider.map((p) => p.toLowerCase()).sort().join('|')}#${s.path.map((p) => norm(p).toLowerCase()).sort().join('|')}`
-    : ''
+const key = (s: PcScope | null | undefined): string => {
+  const tags = s?.tag ?? []
+  if (!s || (s.provider.length === 0 && s.path.length === 0 && tags.length === 0)) return ''
+  const k = `${s.provider.map((p) => p.toLowerCase()).sort().join('|')}#${s.path.map((p) => norm(p).toLowerCase()).sort().join('|')}`
+  return tags.length > 0 ? `${k}#${tags.map((t) => t.toLowerCase()).sort().join('|')}` : k
+}
 
 /** The same scope (a later definition replaces or removes an earlier one only within it). */
 export function sameScope(a: PcScope | null | undefined, b: PcScope | null | undefined): boolean {

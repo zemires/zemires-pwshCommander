@@ -2,7 +2,9 @@
 // gallery view (GalleryPanel.tsx) and the folder viewer (GalleryViewer.tsx). Imports no store, so the viewer window
 // can use it.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { FileStyle } from '@shared/protocol'
 import { exactSize, formatSize, formatTime } from './lib/entries'
+import { fileStyleProps } from './lib/decorations'
 import { isVideo, thumbBucket, thumbKey, thumbRequest, type ThumbItem, type ThumbLoader } from './lib/thumbs'
 
 /** Space around a thumbnail in its tile, and the name line under it (px). */
@@ -149,6 +151,8 @@ export interface TileProps {
   draggable?: boolean
   /** The inline rename box, in place of the name. */
   rename?: React.ReactNode
+  /** A colour rule's style for the name (Register-PcColor). */
+  fileStyle?: FileStyle
   onMouseDown?: (ev: React.MouseEvent) => void
   onDoubleClick?: () => void
   onContextMenu?: (ev: React.MouseEvent) => void
@@ -159,6 +163,7 @@ export const Tile = memo(function Tile(p: TileProps) {
   // A thumbnail that fails to load shows the icon instead.
   const [broken, setBroken] = useState<string | null>(null)
   const thumb = p.thumb && p.thumb !== broken ? p.thumb : ''
+  const fs = fileStyleProps(p.fileStyle)
   const cls =
     'tile' +
     (p.dir ? ' is-dir' : '') +
@@ -197,7 +202,9 @@ export const Tile = memo(function Tile(p: TileProps) {
           </svg>
         )}
       </div>
-      <div className="tile-name">{p.rename ?? p.name}</div>
+      <div className={`tile-name ${fs.className}`} style={fs.style as React.CSSProperties | undefined}>
+        {p.rename ?? p.name}
+      </div>
     </div>
   )
 })

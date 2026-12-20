@@ -1,5 +1,6 @@
-import type { Entry } from '@shared/protocol'
+import type { DecorateEvent, Entry, Listing } from '@shared/protocol'
 import type { Config } from '@shared/config'
+import { applyDecorate, carryOver, remapEntries, unionTags } from '../lib/decorations'
 import { findMatch, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
 import { transferable } from '../lib/transfer'
 import { driveKey } from '../lib/drives'
@@ -13,10 +14,59 @@ import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { clampThumb, stepThumb } from '../lib/thumbs'
 import { sortUsage } from '../lib/usage'
-import type { MenuItem, PanelView, Side } from './types'
+import type { MenuItem, Panel, PanelView, Side } from './types'
 import type { Store } from './index'
 
 /** The panels: listing, cursor and selection, quick filter and search, sorting, renaming, item menus. */
+
+/**
+ * A listing's entries and folder decorations (API 1.7). A listing of the folder the panel shows keeps the last
+ * decorate event's cells, styles, tags and status until its own event comes; another folder starts bare.
+ */
+export function decorFields(
+  this: Store,
+  p: Panel,
+  l: Listing,
+): Pick<Panel, 'raw' | 'tags' | 'listTags' | 'decorate' | 'status' | 'statusTitle'> {
+  const listTags = unionTags(l.tags, [])
+  if (l.decorErrors) for (const [name, message] of Object.entries(l.decorErrors)) this.decorError(name, message)
+  const same = samePath(p.path, l.path) && !!l.decorate
+  if (!same) return { raw: l.items, tags: listTags, listTags, decorate: l.decorate ?? null, status: '', statusTitle: '' }
+  const carried = p.tags.filter((t) => !p.listTags.includes(t))
+  return {
+    raw: carryOver(p.raw, p.columns, l.items, l.columns ?? []),
+    tags: unionTags(listTags, carried),
+    listTags,
+    decorate: l.decorate ?? null,
+    status: p.status,
+    statusTitle: p.statusTitle,
+  }
+}
+
+/** A decorate event: applied to the panels whose listing it answers (by id), in place, cursor and selection kept. */
+export function onDecorate(this: Store, e: DecorateEvent): void {
+  for (const [name, message] of Object.entries(e.errors)) this.decorError(name, message)
+  for (const side of ['left', 'right'] as const) {
+    const p = this.state[side]
+    if (!p.decorate || !e.ids.includes(p.decorate)) continue
+    const raw = applyDecorate(p.raw, p.columns, e)
+    this.setPanel(side, {
+      raw,
+      entries: remapEntries(p.entries, p.raw, raw),
+      tags: unionTags(p.listTags, e.tags),
+      status: e.status,
+      statusTitle: e.title,
+    })
+  }
+}
+
+/** A failing decoration (a -Test, -Folder or colour rule) says so once per message, not at every listing. */
+export function decorError(this: Store, name: string, message: string): void {
+  const key = `${name}\u0000${message}`
+  if (this.decorErrorsSeen.has(key)) return
+  this.decorErrorsSeen.add(key)
+  this.flash(`${name}: ${message}`)
+}
 
 /** Keep calculated folder sizes for folders that still exist after a re-list. */
 export function keepExisting(sizes: ReadonlyMap<string, number | null>, items: Entry[]): ReadonlyMap<string, number | null> {
@@ -79,7 +129,8 @@ export async function load(
     const p = this.state[side]
     // The quick filter belongs to the folder it was typed in.
     const filter = samePath(p.path, l.path) ? p.filter : ''
-    const entries = this.arrange(l.items, p.sort, l.parent, filter, side)
+    const decor = this.decorFields(p, l)
+    const entries = this.arrange(decor.raw, p.sort, l.parent, filter, side)
     const focus = opts.focusName ?? this.pendingFocus[side]
     this.pendingFocus[side] = null
     let cursor = 0
@@ -94,7 +145,7 @@ export async function load(
       columns: l.columns ?? [],
       columnsCut: l.columnsCut ?? false,
       space: l.space ?? null,
-      raw: l.items,
+      ...decor,
       entries,
       cursor,
       selected: new Set(),
@@ -257,7 +308,8 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
     const l = await window.pc.request('list', { path: p.path, format: p.view === 'format' })
     if (token !== this.loadToken[side]) return
     const cur = this.state[side]
-    const entries = this.arrange(l.items, cur.sort, l.parent, cur.filter, side)
+    const decor = this.decorFields(cur, l)
+    const entries = this.arrange(decor.raw, cur.sort, l.parent, cur.filter, side)
     const want = this.pendingFocus[side] ?? cur.entries[cur.cursor]?.n
     this.pendingFocus[side] = null
     let cursor = want ? entries.findIndex((x) => x.n.toLowerCase() === want.toLowerCase()) : -1
@@ -265,7 +317,7 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
     const names = new Set(l.items.map((x) => x.n))
     const selected = new Set([...cur.selected].filter((n) => names.has(n)))
     this.setPanel(side, {
-      raw: l.items,
+      ...decor,
       entries,
       cursor: Math.max(0, cursor),
       selected,

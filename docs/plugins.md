@@ -312,7 +312,9 @@ them:
 | `Copy-PcArchiveItem`, `Move-PcArchiveItem`, `Remove-PcArchiveItem`, `Rename-PcArchiveItem`, `New-PcArchiveFolder`, `Invoke-PcArchiveItem` | Work inside zip archives, with paths such as `C:\a.zip\dir\file.txt`. |
 | `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
 | `Show-PcDialog -Title -Fields [-Preview] -Command [-Items] [-Job] [-OkLabel]` | A form drawn by the app, with a live preview; on OK the command the plugin builds is typed: see Dialogs below. |
-| `Register-PcColumn [-Name] <string> -Provider <string[]> [-Path <string[]>] -Value <scriptblock> [-Width <1-60>] [-Align Left\|Right]` | Adds a column to the panels: see Columns below. |
+| `Register-PcColumn [-Name] <string> -Provider <string[]> [-Path <string[]>] [-Tag <string[]>] -Value <scriptblock> \| -Folder <scriptblock> [-Width <1-60>] [-Align Left\|Right]` | Adds a column to the panels: see Columns below (`-Folder`, `-Tag`: API 1.7). |
+| `Register-PcFolderInfo [-Name] <string> -Provider <string[]> [-Path <string[]>] [-Tag <string[]>] [-Test <scriptblock>] [-Folder <scriptblock>]` | Tags a folder (a repository, a project…) for `-Tag` scopes, and gives it a status text (API 1.7): see Decorations below. |
+| `Register-PcColor [-Name] <string> -Provider <string[]> [-Path <string[]>] [-Tag <string[]>] -Item <scriptblock> \| -Folder <scriptblock>` | Colours file names in the panels (API 1.7): see Decorations below. |
 | `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>] [-Tools Read] [-Vision]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
 | `Unregister-PcDescriber [-Name] <string>`, `Get-PcDescriber [[-Name] <wildcard>]`, `Get-PcDescriber -Path <path>` | Drops a describer; lists them, or tells which one a file gets and why. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
@@ -658,6 +660,41 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
 - A reload of the plugins replaces all columns; one of the same `-Name` replaces the earlier one.
 - Viewing a file (F3) can change it, as a cloud provider downloads it: after the viewer reads a file, and again
   when it closes, a file-system panel showing that folder with plugin columns lists again.
+- **`-Folder` (API 1.7)** instead of `-Value`: the column's cells for the whole folder at once, computed **after** the
+  listing, so the panel never waits for them. The scriptblock gets `param($Folder, $Names)` (the folder's path and
+  the names of its items) and returns a hashtable or objects of name → text; names it leaves out stay empty. It
+  runs in the listing runspaces, at most 2 folders at a time, and is stopped after 10 seconds. A reload of the same
+  folder keeps the last cells until the new ones arrive.
+- **`-Tag` (API 1.7)**: the column shows only in folders that have all of these tags (see Decorations), so a Git
+  column appears in repositories only.
+
+### Decorations: `Register-PcFolderInfo`, `Register-PcColor`, `-Tag` (API 1.7)
+
+```powershell
+Register-PcFolderInfo repo -Provider FileSystem -Tag git `
+    -Test { param($Folder) [bool](Get-RepoRoot $Folder) } `
+    -Folder { param($Folder) @{ Status = "main ↑1"; Title = 'Branch main, 1 commit ahead' } }
+Register-PcColor changed -Provider FileSystem -Tag git -Folder {
+    param($Folder, $Names) @{ 'a.txt' = 'yellow'; 'new.txt' = @{ Color = 'green'; Bold = $true } }
+}
+Set-PcKey Ctrl+Shift+G repo-changes -Tag git     # only in folders the -Test tagged
+```
+
+- **`Register-PcFolderInfo`**: `-Test {param($Folder)}` runs **with the listing** and must be cheap (all tests of a
+  folder share 200 ms): true (or any truthy value) gives the folder the info's `-Tag`s (default: its name in lower
+  case). `-Folder {param($Folder)}` runs after the listing and may return `Status` (text right in the panel's status
+  line), `Title` (its tooltip) and `Tags` (more tags). Without `-Test` the info applies wherever `-Provider`/`-Path` match.
+- **`-Tag <string[]>`** on `Set-PcKey`, `Remove-PcKey`, `Add-PcCommand`, `Remove-PcCommand`, `Add-PcPrompt`,
+  `Add-PcMenuItem`, `Remove-PcMenuItem`, `Register-PcColumn` and `Register-PcColor`: the entry applies only in folders
+  that have **all** of these tags, on top of `-Provider`/`-Path`. Tags compare case-insensitively and are part of the
+  scope (a same-chord key with another `-Tag` is another entry).
+- **`Register-PcColor`**: `-Item {param($Item)}` styles one item (in the listing runspaces, after the listing),
+  `-Folder {param($Folder, $Names)}` the folder's items at once (name → style). A style is a colour name (`yellow`,
+  `orange`, `red`, `pink`, `purple`, `green`, `blue`: the app's theme colours; `default`), a terminal colour
+  (`brightRed`, `cyan`…), `#rrggbb`, an ANSI escape (`$PSStyle.Foreground.Red + $PSStyle.Bold`), or a hashtable
+  `@{ Color; Bold; Italic; Dim; Strike }`. Several rules on one item merge per property, the later registered wins.
+  Only the name and extension are coloured; selected items keep the selection colour.
+- Errors (a failing `-Test`, `-Folder` or rule) flash once per message.
 
 ### Describers: `Register-PcDescriber` and `describers\*.md` (API 1.4)
 
@@ -1196,7 +1233,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Register-PcColumn -Folder` and `-Tag` scopes.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.
