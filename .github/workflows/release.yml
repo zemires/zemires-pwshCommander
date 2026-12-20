@@ -326,6 +326,8 @@ jobs:
       STORAGE_ACCOUNT: zmrsp1stcoreshare1
       STORAGE_CONTAINER: public
       TARGET: pwshCommander-releases/${{ inputs.staging && 'win-x64-staging' || 'win-x64' }}
+      # pwshCommander-Setup.exe follows stable tags only (none with '-'), and staging runs in their own folder.
+      FIXED_NAME: ${{ (startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')) || inputs.staging }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -344,7 +346,9 @@ jobs:
       # feeds hold its hash, and Electron's installers share the folder and the name pattern). A rerun with
       # the same file skips it; a different file of an existing version fails the job. The version's SBOMs
       # (#146) go next to it before the feeds announce the version; they are replaced on a rerun (each run
-      # writes its own document id and time) and cached for an hour.
+      # writes its own document id and time) and cached for an hour. A copy of the installer as
+      # pwshCommander-Setup.exe (no version, not cached) is the stable link to the latest stable version:
+      # prerelease tags leave it alone.
       - name: Upload to blob storage
         shell: bash
         run: |
@@ -363,6 +367,12 @@ jobs:
           done
           blob upload --name "$TARGET/pwshCommander-$VERSION.spdx.json" --file "feed/pwshCommander-$VERSION.spdx.json" --overwrite --content-type 'application/spdx+json' --content-cache-control 'public, max-age=3600'
           blob upload --name "$TARGET/pwshCommander-$VERSION.cdx.json" --file "feed/pwshCommander-$VERSION.cdx.json" --overwrite --content-type 'application/vnd.cyclonedx+json' --content-cache-control 'public, max-age=3600'
+          # The latest stable installer under a fixed name, for a download link that never changes.
+          if [ "$FIXED_NAME" = "true" ]; then
+            blob upload --name "$TARGET/pwshCommander-Setup.exe" --file "feed/pwshCommander-Setup-$VERSION.exe" --overwrite --content-type 'application/vnd.microsoft.portable-executable' --content-cache-control 'no-cache'
+          else
+            echo "prerelease: pwshCommander-Setup.exe is left as it is"
+          fi
           blob upload --name "$TARGET/latest.json" --file feed/latest.json --overwrite --content-type 'application/json' --content-cache-control 'no-cache'
           blob upload --name "$TARGET/latest.yml" --file feed/latest.yml --overwrite --content-type 'text/yaml' --content-cache-control 'no-cache'
 
@@ -383,6 +393,11 @@ jobs:
           got="$(curl -fsS "$FEED_URL/pwshCommander-Setup-$version.exe" | openssl dgst -sha512 -binary | base64 -w0)"
           [ "$got" = "$want" ] || { echo "::error::the served installer's SHA-512 is not latest.yml's"; exit 1; }
           echo "served installer matches latest.yml"
+          if [ "$FIXED_NAME" = "true" ]; then
+            got="$(curl -fsS "$FEED_URL/pwshCommander-Setup.exe" | openssl dgst -sha512 -binary | base64 -w0)"
+            [ "$got" = "$want" ] || { echo "::error::the served pwshCommander-Setup.exe is not $version's installer"; exit 1; }
+            echo "pwshCommander-Setup.exe is $version's installer"
+          fi
           [ "$(curl -fsS "$FEED_URL/pwshCommander-$version.spdx.json" | jq -r .spdxVersion)" = "SPDX-2.3" ] || { echo "::error::$FEED_URL serves no SPDX SBOM for $version"; exit 1; }
           [ "$(curl -fsS "$FEED_URL/pwshCommander-$version.cdx.json" | jq -r .bomFormat)" = "CycloneDX" ] || { echo "::error::$FEED_URL serves no CycloneDX SBOM for $version"; exit 1; }
           echo "SBOMs served for $version"
