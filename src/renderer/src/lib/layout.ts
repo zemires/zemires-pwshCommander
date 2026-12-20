@@ -12,7 +12,8 @@ export interface ListMetrics {
 /**
  * extra: plugin columns (Register-PcColumn), widths in characters, as tracks after Ext; a column is never
  * narrower than its name, so the header always shows whole. dateChars: the widest Date text of the regional
- * format (`dateWidth()`), so the column fits it. listWidth: the list's width in px, when known.
+ * format (`dateWidth()`), so the column fits it. listWidth: the list's width in px, when known. hide: the built-in
+ * columns left out (`emptyColumns`: e Ext, s Size, t Date, a Attr).
  *
  * The Name keeps a minimum next to plugin columns (12em, at most 40% of the list): where they do not fit, they give
  * way first, all by the same share of their width (their cells end in …), so a wide column stays the widest.
@@ -23,6 +24,7 @@ export function listMetrics(
   extra: readonly { width: number; name?: string }[] = [],
   dateChars = 16,
   listWidth?: number,
+  hide = '',
 ): ListMetrics {
   const row = Math.max(18, Math.round(fontSize * 1.65))
   const icon = Math.min(row - 4, Math.round(fontSize * 1.25))
@@ -32,6 +34,9 @@ export function listMetrics(
   const nameMin = Math.round(12 * fontSize)
   const nameTrack = extra.length ? `minmax(min(${nameMin}px, 40%), 1fr)` : 'minmax(0, 1fr)'
   const name = showIcons ? `${icon}px ${nameTrack}` : nameTrack
+  // The built-in columns after the name, in em, without the hidden ones.
+  const ext = hide.includes('e') ? 0 : 4.3
+  const after = [hide.includes('s') ? 0 : 5.2, hide.includes('t') ? 0 : date, hide.includes('a') ? 0 : 2.6].filter((w) => w > 0)
   // Characters by code point (an emoji header is one), the list font's 0.6em each.
   const chars = (c: { width: number; name?: string }): number => Math.max(c.width, [...(c.name ?? '')].length)
   const widths = extra.map((c) => (chars(c) + 1) * fontSize * 0.6)
@@ -39,15 +44,16 @@ export function listMetrics(
   if (listWidth && widths.length) {
     // Everything else on the row: the fixed tracks, the gaps (0.5rem) and the padding (0.75rem each side, and the
     // header's 10px gutter).
-    const tracks = (showIcons ? 1 : 0) + 6 + widths.length
-    const fixed = (showIcons ? icon : 0) + (4.3 + 5.2 + date + 2.6) * fontSize + (tracks - 1) * 8 + 34
+    const tracks = (showIcons ? 1 : 0) + 1 + (ext ? 1 : 0) + after.length + widths.length
+    const fixed = (showIcons ? icon : 0) + (ext + after.reduce((a, b) => a + b, 0)) * fontSize + (tracks - 1) * 8 + 34
     const room = listWidth - fixed - Math.min(nameMin, listWidth * 0.4)
     const want = widths.reduce((a, b) => a + b, 0)
     if (room < want) share = Math.max(0, room) / want
   }
   // minmax(0, …): should the estimate be off, the grid still shrinks them before the name.
   const plugin = widths.map((w) => ` minmax(0, ${Math.round(w * share)}px)`).join('')
-  return { fontSize, row, icon, columns: `${name} ${px(4.3)}${plugin} ${px(5.2)} ${px(date)} ${px(2.6)}` }
+  const tail = after.map((w) => ` ${px(w)}`).join('')
+  return { fontSize, row, icon, columns: `${name}${ext ? ` ${px(ext)}` : ''}${plugin}${tail}` }
 }
 
 /** grid-template-columns of the disk usage view (#33): name, bar, percent, size on disk, files. */

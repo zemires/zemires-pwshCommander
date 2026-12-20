@@ -4,6 +4,7 @@ import { buildUserKeys, isOldFullCopy, USER_KEYS_TEMPLATE } from '@shared/keysfi
 import { menuFor } from './menu'
 import {
   UP,
+  emptyColumns,
   exactSize,
   findMatch,
   folderOf,
@@ -1471,6 +1472,22 @@ describe('panel columns', () => {
     // A wider width stays; an emoji is one character.
     expect(track({ width: 4, name: 'CPU' })).toBe('minmax(0, 30px)')
     expect(track({ width: 2, name: '☁' })).toBe('minmax(0, 18px)')
+  })
+
+  it('leaves out the built-in columns nothing fills, outside the file system', () => {
+    const svc = (n: string): Entry => ({ n, d: false, s: -1, m: 0, a: '' })
+    // Services: no extension, size, date or attributes.
+    expect(emptyColumns([UP, svc('Spooler'), svc('RpcSs')], 'PcScript')).toBe('esta')
+    // One value is enough to keep a column; a folder fills Size (<DIR>).
+    expect(emptyColumns([svc('a.b'), { n: 'x', d: true, s: -1, m: 5, a: 'h' }], 'PcScript')).toBe('')
+    expect(emptyColumns([svc('a'), { ...svc('b'), s: 0 }], 'Registry')).toBe('eta')
+    // On disk nothing moves, and an empty folder hides nothing.
+    expect(emptyColumns([svc('Spooler')], 'FileSystem')).toBe('')
+    expect(emptyColumns([UP], 'PcScript')).toBe('')
+    // The tracks: name, plugin columns, and only the columns kept.
+    expect(listMetrics(10, false, [{ width: 4 }], 16, undefined, 'esta').columns).toBe('minmax(min(120px, 40%), 1fr) minmax(0, 30px)')
+    expect(listMetrics(10, false, [], 16, undefined, 'ea').columns).toBe('minmax(0, 1fr) 52px 93px')
+    expect(listMetrics(10, false, [{ width: 4 }], 16, undefined, '').columns).toBe(listMetrics(10, false, [{ width: 4 }]).columns)
   })
 
   it('shrinks plugin columns by one share in a narrow list, before the name', () => {

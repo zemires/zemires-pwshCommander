@@ -553,7 +553,8 @@ Paths reach the scriptblocks relative to the drive's root, without the drive: `'
 
 - **Items** are objects with a `Name` (no `\`) and `IsContainer` (or `PSIsContainer`) `$true` for folders.
   `Length` (bytes) and `LastWriteTime` (a DateTime) fill the Size and Date columns; a folder with a `Length` shows
-  it too (and sorts by it) instead of `<DIR>`. Any other properties are yours: `$cur`, `Get-Item` and `Show-PcList`
+  it too (and sorts by it) instead of `<DIR>`. Ext, Size, Date and Attr columns that no item of a folder fills are
+  left out there (a folder fills Size with `<DIR>`), so plugin columns get the room; on disk they always show. Any other properties are yours: `$cur`, `Get-Item` and `Show-PcList`
   hand the objects back as they are.
 - **F3** shows an item's properties, as `Format-List` writes them (your list view, if your format file has one),
   folders included. Give `-Item` when the listing does not carry everything worth showing.
