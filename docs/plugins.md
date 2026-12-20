@@ -331,6 +331,8 @@ them:
 | `Get-PcRenamePlan` (the same parameters, without `-PassThru`) | What `Rename-PcItems` would do, per item: `Name`, `NewName`, `Status`, `Message`, `Path` (API 1.5). |
 | `Undo-PcRename [-List]` | Renames the newest `Rename-PcItems` run back; `-List` shows the recorded runs (API 1.5). |
 | `Get-PcFolderUsage [[-LiteralPath] <folder>] [-Depth <1-64>] [-AsTree]` | Disk usage of a folder on disk: its items with size on disk, logical length, share of the folder and counts, largest first (API 1.6): see Disk usage below. |
+| `Get-PcGitRoot [[-LiteralPath] <folder>]` | The Git work tree a folder (or a file's folder) is in, without starting git: `Root`, `GitDir`, `StatusOff`; nothing outside one or inside `.git` (API 1.7): see Git below. |
+| `Get-PcGitStatus [[-LiteralPath] <folder>] [-MaxAge <ms>] [-Refresh] [-NoIgnored]` | `git status` of that work tree, parsed and cached for the process (API 1.7): see Git below. |
 | `Get-PcCloudRoot [-Refresh]` | The cloud folders of the user: OneDrive, Dropbox, Google Drive for desktop and other Cloud Files providers (API 1.6): see Cloud files below. |
 | `Get-PcCloudState [-LiteralPath] <string[]>`, `Get-PcCloudState -InputObject <FileSystemInfo[]>` | Whether files of a cloud folder are online only, on the device or always kept there (API 1.6). |
 | `Set-PcCloudState [-LiteralPath] <string[]> [-State] AlwaysKeep\|OnlineOnly\|Available [-WhatIf]` | "Always keep on this device", "Free up space", or neither, for files and folders with everything in them (API 1.6). |
@@ -441,6 +443,39 @@ Get-PcFileHash *.iso -Algorithm SHA1
   partly copied file is removed), and it writes a summary (`Copied`, `ToCopy`, `Deleted`, `ToDelete`, `Changed`).
 - **`Get-PcFileHash`** gives `Algorithm`, `Hash` (upper-case hex), `Path` and `Length`, with progress on files over
   64 MB; folders are an error.
+
+#### Git: `Get-PcGitRoot`, `Get-PcGitStatus` (API 1.7)
+
+```powershell
+Get-PcGitRoot -LiteralPath C:\src\app\lib          # Root C:\src\app, GitDir C:\src\app\.git, StatusOff False
+$s = Get-PcGitStatus -LiteralPath C:\src\app\lib
+$s.Branch, $s.Ahead, $s.Behind, $s.Items.Count
+$s.StatesFor('C:\src\app\lib', [string[]]('a.cs', 'new'))   # name → PcGitState {XY; Kind; Aggregate}
+```
+
+- **`Get-PcGitRoot`** walks up from the folder to the first `.git` folder or `.git` file (worktrees, submodules); no
+  process runs, and the answer is cached 5 seconds (misses too), so it is cheap enough for a folder info's `-Test`.
+  `StatusOff` is true when the repository's config says `git config pwshcommander.status false` (read from the
+  config file itself; includes are not followed).
+- **`Get-PcGitStatus`** runs `git --no-optional-locks status --porcelain=v2 -z --branch --untracked-files=normal
+  --ignored=traditional` in the work tree's root (hidden, `GIT_OPTIONAL_LOCKS=0`, so it never takes `index.lock` from
+  your own git commands; stopped after 10 s, `PWSHCMD_GIT_TIMEOUT` in ms), once per work tree at a time: callers of
+  the same work tree wait for that run, and a result younger than `-MaxAge` (default 1500 ms) is reused, in every
+  runspace of the session. `-Refresh` runs it again; `-NoIgnored` leaves ignored items out. git is the first
+  `git.exe` on PATH, or `PWSHCMD_GIT`.
+- It returns nothing outside a work tree, else a `PcGitStatus`: `Root`, `GitDir`, `Branch` (`(detached)` when
+  detached), `Head` (short id), `Upstream`, `Ahead`, `Behind`, `Operation` (None, Merge, Rebase, CherryPick, Revert,
+  Bisect), `Items`, `StatusOff`, `Error`, `Elapsed`, `At`. With `StatusOff` it does not run git and has no items.
+  A failure is not thrown: `Error` says why ("git was not found", the timeout, "Git refuses this repository (owned
+  by another user)" with the `safe.directory` command to trust it).
+- `Items` are `PcGitItem`s: `Path` (relative to the root), `FullPath`, `Index` and `WorkTree` (git's letters), `XY`
+  (both, as `git status --short` shows them: `M `, ` M`, `??`…; empty for ignored items), `Kind` (Modified, Added,
+  Deleted, Renamed, Copied, TypeChanged, Untracked, Ignored, Conflict), `OrigPath` (renames), `IsFolder` (an untracked
+  or ignored folder git reports once, `dir/`), `Submodule`.
+- `StatesFor($Folder, $Names)` and `StateOf($FullPath)` look names up without walking the items: a file's own state;
+  a folder's `Aggregate` state, the strongest kind under it (conflict, then a change, then something new) with `UU`,
+  ` M`, `A ` or `??`; inside an untracked or ignored folder every name is untracked or ignored. Ignored files do not
+  mark their folders.
 
 #### Cloud files: `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState` (API 1.6)
 
@@ -662,7 +697,8 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
   when it closes, a file-system panel showing that folder with plugin columns lists again.
 - **`-Folder` (API 1.7)** instead of `-Value`: the column's cells for the whole folder at once, computed **after** the
   listing, so the panel never waits for them. The scriptblock gets `param($Folder, $Names)` (the folder's path and
-  the names of its items) and returns a hashtable or objects of name → text; names it leaves out stay empty. It
+  the names of its items) and returns a hashtable or objects of name → text; names it leaves out stay empty, and
+  a cell keeps its leading and trailing spaces (git's ` M` is not `M `). It
   runs in the listing runspaces, at most 2 folders at a time, and is stopped after 10 seconds. A reload of the same
   folder keeps the last cells until the new ones arrive.
 - **`-Tag` (API 1.7)**: the column shows only in folders that have all of these tags (see Decorations), so a Git
@@ -693,7 +729,9 @@ Set-PcKey Ctrl+Shift+G repo-changes -Tag git     # only in folders the -Test tag
   `orange`, `red`, `pink`, `purple`, `green`, `blue`: the app's theme colours; `default`), a terminal colour
   (`brightRed`, `cyan`…), `#rrggbb`, an ANSI escape (`$PSStyle.Foreground.Red + $PSStyle.Bold`), or a hashtable
   `@{ Color; Bold; Italic; Dim; Strike }`. Several rules on one item merge per property, the later registered wins.
-  Only the name and extension are coloured; selected items keep the selection colour.
+  Only the name and extension are coloured; selected items keep the selection colour. A theme colour equal to the
+  user's selection colour is shown as a neighbour instead (yellow ↔ orange, red ↔ pink, purple → pink, green →
+  yellow, blue → purple), so an unselected file never looks selected.
 - Errors (a failing `-Test`, `-Folder` or rule) flash once per message.
 
 ### Describers: `Register-PcDescriber` and `describers\*.md` (API 1.4)
@@ -997,6 +1035,24 @@ the selection, or the cursor item, in the panel's order:
   problem remains, the dialog stays open and says why.
 - "Undo last rename" (palette, `multirename-undo`) types `Undo-PcRename`.
 
+#### Shipped: Git
+
+`resources/plugins/Git` is a script-only plugin (ApiVersion 1.7), registered only when git is on PATH. In every
+folder of a Git work tree:
+
+- a **Git** column with git's two letters (index, work tree: `M ` staged, ` M` changed, `MM` both, `A ` added,
+  `R ` renamed, `??` untracked, `UU` conflict); a folder shows ` M` when something under it changed, `??` / `A ` when
+  only new things are, `UU` when a conflict is;
+- **names coloured**: conflicts red and bold, changes orange (not VS Code's yellow, the default selection colour),
+  new and renamed files green, ignored ones dim;
+- the **branch** at the right of the panel's status line: `⎇ main ↑1 ↓2` (ahead of and behind its upstream),
+  `MERGING`, `REBASING`… during an operation, the commit when detached; its tooltip names the root and the upstream.
+
+The panel lists at once; the column and colours follow when `git status` has answered (one run per work tree for
+all of them, cached 1.5 s). Its folder infos tag folders `git` (every work tree folder) and `git-status` (not opted
+out), so your own keys and commands can be scoped with `-Tag git`. For a repository where `git status` is too slow,
+`git config pwshcommander.status false` turns the column, colours and branch off there.
+
 #### Shipped: DiskUsage
 
 `resources/plugins/DiskUsage` is a script-only plugin (ApiVersion 1.6): Ctrl+Shift+F2 and the toolbar's "Disk usage"
@@ -1169,7 +1225,8 @@ there stops following. It is one function, `Start-PcLogTail`, which quotes the p
 modified, `A` added, `D` deleted, `R` renamed, `U` conflict, `?` untracked, empty when unchanged or outside a
 repository; a folder shows `M` when something under it changed. Each folder costs one `git status`, cached for 2
 seconds in the plugin's `$script:` state, so a listing never runs git per item. Without git on PATH the cells
-stay empty.
+stay empty. It is a simple per-item column (`-Value`, the listing waits for it): the shipped Git plugin does this
+properly, without holding up the listing.
 
 ## Problems and troubleshooting
 
@@ -1233,7 +1290,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Register-PcColumn -Folder` and `-Tag` scopes.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot` and `Get-PcGitStatus`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

@@ -4131,6 +4131,166 @@ describe('plugins', () => {
       }, 60000)
     })
 
+    describe.skipIf(!hasGit)('Git (shipped)', () => {
+      let copy = ''
+      let repo = ''
+      const git = (...args: string[]): string =>
+        execFileSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+
+      /** Lists a folder and waits for the decorate event that answers it. */
+      const decorated = async (path: string): Promise<{ l: Listing; e: DecorateEvent }> => {
+        const events: DecorateEvent[] = []
+        const on = (e: BridgeEvent): void => void (e.t === 'decorate' && events.push(e))
+        s.on('event', on)
+        try {
+          const l = await s.request('list', { path })
+          expect(l.decorate).toBeTruthy()
+          const deadline = Date.now() + 15000
+          let e: DecorateEvent | undefined
+          while (!(e = events.find((x) => x.ids.includes(l.decorate!))) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+          expect(e).toBeTruthy()
+          return { l, e: e! }
+        } finally {
+          s.off('event', on)
+        }
+      }
+      const cells = (l: Listing, e: DecorateEvent): Record<string, string> =>
+        Object.fromEntries((e.columns.Git ?? []).map(([i, t]) => [l.items[i].n, t]))
+      const styles = (l: Listing, e: DecorateEvent): Record<string, unknown> =>
+        Object.fromEntries(e.styles.map(([i, k]) => [l.items[i].n, e.palette[k]]))
+
+      beforeAll(async () => {
+        repo = join(root, 'gitrepo')
+        mkdirSync(join(repo, 'sub'), { recursive: true })
+        git('init', '-q', '-b', 'main')
+        git('config', 'user.name', 'Test')
+        git('config', 'user.email', 'test@example.invalid')
+        git('config', 'commit.gpgsign', 'false')
+        writeFileSync(join(repo, '.gitignore'), 'bin/\n')
+        for (const f of ['a.txt', 'b.txt', 'gone.txt', join('sub', 'c.txt')]) writeFileSync(join(repo, f), 'one\n')
+        git('add', '-A')
+        git('commit', '-q', '-m', 'first')
+        writeFileSync(join(repo, 'a.txt'), 'two\n') // modified in the work tree
+        writeFileSync(join(repo, 'b.txt'), 'two\n')
+        git('add', 'b.txt') // staged
+        writeFileSync(join(repo, join('sub', 'c.txt')), 'two\n')
+        rmSync(join(repo, 'gone.txt'))
+        writeFileSync(join(repo, 'new ü.txt'), 'n\n') // untracked, a space and a non-ASCII name
+        mkdirSync(join(repo, 'newdir', 'deep'), { recursive: true })
+        writeFileSync(join(repo, 'newdir', 'deep', 'x.txt'), 'x\n') // an untracked folder: one entry, newdir/
+        mkdirSync(join(repo, 'bin'), { recursive: true })
+        writeFileSync(join(repo, 'bin', 'out.dll'), 'b') // ignored
+        copy = join(userDir, 'Git')
+        cpSync(resolve(__dirname, '../resources/plugins/Git'), copy, { recursive: true })
+        const { def, plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'Git')).toMatchObject({ status: 'ok', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('Git'))).toEqual([])
+        // The pool is replaced in the background: wait until its listings tag the repository.
+        for (let i = 0; i < 50; i++) {
+          const l = (await s.request('list', { path: repo }).catch(() => null)) as Listing | null
+          if (l?.tags?.includes('git-status')) break
+          await new Promise((r) => setTimeout(r, 200))
+        }
+      }, 60000)
+
+      afterAll(async () => {
+        await evaluate('Set-Location -LiteralPath $HOME')
+        rmSync(copy, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+        await reload()
+      }, 30000)
+
+      it('parses porcelain v2: branch, renames, conflicts, submodules, untracked and ignored folders', async () => {
+        const records = [
+          '# branch.oid 0123456789abcdef0123456789abcdef01234567',
+          '# branch.head feature/x',
+          '# branch.upstream origin/feature/x',
+          '# branch.ab +3 -1',
+          '1 .M N... 100644 100644 100644 aaaa bbbb src/a b.cs',
+          '1 M. S..U 160000 160000 160000 aaaa bbbb lib/mod',
+          '2 R. N... 100644 100644 100644 aaaa bbbb R100 docs/new.md',
+          'docs/old.md',
+          'u UU N... 100644 100644 100644 100644 aaaa bbbb cccc src/conflict.cs',
+          '? new dir/',
+          '! obj/',
+        ]
+        const s2 = `([PwshCommander.Bridge.GitStatusParser]::Parse((${records.map(q).join(', ')}) -join [char]0, 'C:\\r'))`
+        expect(await evaluate(`$p = ${s2}; '{0}|{1}|{2}|{3}|{4}' -f $p.Branch, $p.Head, $p.Upstream, $p.Ahead, $p.Behind`)).toBe('feature/x|0123456|origin/feature/x|3|1')
+        const items = JSON.parse(
+          await evaluate(`ConvertTo-Json -Compress -InputObject @(${s2}.Items | ForEach-Object { '{0}|{1}|{2}|{3}|{4}|{5}' -f $_.Path, $_.XY, $_.Kind, $_.OrigPath, $_.IsFolder, $_.Submodule })`),
+        ) as string[]
+        expect(items).toEqual([
+          'src\\a b.cs| M|Modified||False|False',
+          'lib\\mod|M |Modified||False|True',
+          'docs\\new.md|R |Renamed|docs\\old.md|False|False',
+          'src\\conflict.cs|UU|Conflict||False|False',
+          'new dir|??|Untracked||True|False',
+          'obj||Ignored||True|False',
+        ])
+        // Folders take the strongest kind under them; inside an untracked folder everything is untracked.
+        expect(await evaluate(`$p = ${s2}; $m = $p.StatesFor('C:\\r', [string[]]('src', 'docs', 'lib', 'obj', 'x')); ($m.Keys | Sort-Object | ForEach-Object { '{0}={1}/{2}' -f $_, $m[$_].XY, $m[$_].Kind }) -join ','`)).toBe(
+          'docs= M/Renamed,lib= M/Modified,obj=/Ignored,src=UU/Conflict',
+        )
+        expect(await evaluate(`(${s2}.StateOf('C:\\r\\new dir\\deep\\f.txt')).Kind`)).toBe('Untracked')
+        expect(await evaluate(`'{0}' -f ([PwshCommander.Bridge.GitStatusParser]::Parse(('# branch.oid (initial)', '# branch.head (detached)') -join [char]0, 'C:\\r')).Head`)).toBe('')
+      }, 30000)
+
+      it('Get-PcGitRoot finds the work tree without a process; Get-PcGitStatus reads it', async () => {
+        expect(await evaluate(`(Get-PcGitRoot -LiteralPath ${q(join(repo, 'sub'))}).Root`)).toBe(repo)
+        expect(await evaluate(`(Get-PcGitRoot -LiteralPath ${q(join(repo, 'a.txt'))}).GitDir`)).toBe(join(repo, '.git'))
+        expect(await evaluate(`[bool](Get-PcGitRoot -LiteralPath ${q(join(repo, '.git'))})`)).toBe('False')
+        expect(await evaluate(`[bool](Get-PcGitRoot -LiteralPath ${q(root)})`)).toBe('False')
+        const st = `(Get-PcGitStatus -LiteralPath ${q(repo)} -Refresh)`
+        expect(await evaluate(`$s = ${st}; '{0}|{1}|{2}|{3}' -f $s.Branch, [bool]$s.Head, $s.Error, $s.Operation`)).toBe('main|True||None')
+        const items = (await evaluate(`(${st}.Items | ForEach-Object { '{0}={1}' -f $_.Path, $_.Kind } | Sort-Object) -join ','`)).split(',')
+        expect(items).toEqual(['a.txt=Modified', 'b.txt=Modified', 'bin=Ignored', 'gone.txt=Deleted', 'new ü.txt=Untracked', 'newdir=Untracked', 'sub\\c.txt=Modified'])
+      }, 30000)
+
+      it('tags the work tree and fills the Git column, colours and branch after the listing', async () => {
+        const { l, e } = await decorated(repo)
+        expect(l.tags).toEqual(['git', 'git-status'])
+        expect(l.columns).toEqual([{ name: 'Git', width: 2, align: 'left', deferred: true }])
+        expect(cells(l, e)).toEqual({ 'a.txt': ' M', 'b.txt': 'M ', 'new ü.txt': '??', newdir: '??', sub: ' M' })
+        expect(styles(l, e)).toEqual({
+          'a.txt': { c: 'orange' },
+          'b.txt': { c: 'orange' },
+          'new ü.txt': { c: 'green' },
+          newdir: { c: 'green' },
+          sub: { c: 'orange' },
+          bin: { d: true },
+        })
+        expect(e.status).toBe('\u2387 main')
+        expect(e.title).toBe(repo)
+        expect(e.errors).toEqual({})
+        // Inside an untracked folder, everything is untracked.
+        const deep = await decorated(join(repo, 'newdir', 'deep'))
+        expect(cells(deep.l, deep.e)).toEqual({ 'x.txt': '??' })
+      }, 30000)
+
+      it('leaves folders outside a work tree and inside .git alone', async () => {
+        for (const path of [root, join(repo, '.git')]) {
+          const l = await s.request('list', { path })
+          expect(l.tags ?? null).toBeNull()
+          expect(l.columns ?? null).toBeNull()
+          expect(l.decorate ?? null).toBeNull()
+        }
+      }, 30000)
+
+      it('keeps the tag but no status where the repository opts out', async () => {
+        git('config', 'pwshcommander.status', 'false')
+        try {
+          await evaluate('[PwshCommander.Bridge.GitRepos]::Clear()')
+          expect(await evaluate(`(Get-PcGitRoot -LiteralPath ${q(repo)}).StatusOff`)).toBe('True')
+          const l = await s.request('list', { path: repo })
+          expect(l.tags).toEqual(['git'])
+          expect(l.columns ?? null).toBeNull()
+          expect(l.decorate ?? null).toBeNull()
+        } finally {
+          git('config', '--unset', 'pwshcommander.status')
+          await evaluate('[PwshCommander.Bridge.GitRepos]::Clear()')
+        }
+      }, 30000)
+    })
+
     describe('Processes (shipped)', () => {
       const started: number[] = []
       /** Starts a hidden process from the session (its parent); returns its id. */

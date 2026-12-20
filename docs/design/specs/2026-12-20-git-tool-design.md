@@ -191,7 +191,7 @@ first frame, cells and colours a moment later):
   the dim name). Folders: ` M` when something under them changed, `??` when all of it is new, `UU` when a conflict
   is under them.
 - Colours (`Register-PcColor Git -Folder`), VS Code's convention on design-system tags: conflict `red` bold,
-  modified/type-changed `yellow`, added/renamed/copied/untracked `green`, ignored `-Dim`; folders take the strongest
+  modified/type-changed `orange` (not VS Code's yellow: that is the default selection colour), added/renamed/copied/untracked `green`, ignored `-Dim`; folders take the strongest
   kind under them. Staged-only changes use the same colour as unstaged ones (the column tells them apart).
 - Folder info (`-Folder`): status `⎇ main ↑1 ↓2` (no arrows when even or no upstream;
   `MERGING`/`REBASING` appended during an operation; `Head` when detached), tooltip root and upstream.

@@ -116,12 +116,30 @@ export function fileColor(c: string | undefined): string | undefined {
   return /^#[0-9a-f]{6}$/i.test(c) ? c : undefined
 }
 
-/** Class names and the --fc variable for an entry's name. */
+/**
+ * The colour that replaces a tag colour equal to the selection colour (app.css `:root[data-sel=…] .fc-…`): a
+ * neighbour that is neither the selection colour nor the focus cyan. Kept here so a unit test checks it.
+ */
+export const SELECTION_SWAP: Readonly<Record<string, string>> = {
+  yellow: 'orange',
+  orange: 'yellow',
+  red: 'pink',
+  pink: 'red',
+  purple: 'pink',
+  green: 'yellow',
+  blue: 'purple',
+}
+
+/**
+ * Class names and style for an entry's name. A tag colour is a class (`fc-<tag>`, its value in app.css), so it can
+ * be swapped when it is the selection colour; ANSI and hex colours go in --fc.
+ */
 export function fileStyleProps(st: FileStyle | undefined): { className: string; style?: Record<string, string> } {
   if (!st) return { className: '' }
   const color = fileColor(st.c)
-  const cls = [color ? 'has-fc' : '', st.b ? 'fs-b' : '', st.i ? 'fs-i' : '', st.d ? 'fs-d' : '', st.s ? 'fs-s' : '']
+  const tag = st.c && TAG_COLORS.has(st.c) ? st.c : ''
+  const cls = [color ? 'has-fc' : '', tag ? `fc-${tag}` : '', st.b ? 'fs-b' : '', st.i ? 'fs-i' : '', st.d ? 'fs-d' : '', st.s ? 'fs-s' : '']
     .filter(Boolean)
     .join(' ')
-  return color ? { className: cls, style: { '--fc': color } } : { className: cls }
+  return color && !tag ? { className: cls, style: { '--fc': color } } : { className: cls }
 }

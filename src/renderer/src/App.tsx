@@ -93,11 +93,13 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     document.documentElement.dataset.syntax = syntaxTheme
   }, [syntaxTheme])
-  // Selected items' colour (app.css `--sel`, `--sel-soft`): a design-system tag colour.
+  // Selected items' colour (app.css `--sel`, `--sel-soft`): a design-system tag colour. `data-sel` lets app.css swap
+  // a plugin's file colour that is the same (`.fc-<tag>`), so an unselected file never looks selected.
   useEffect(() => {
     const s = document.documentElement.style
     s.setProperty('--sel', `var(--tag-${selectionColor})`)
     s.setProperty('--sel-soft', `var(--tag-${selectionColor}-soft)`)
+    document.documentElement.dataset.sel = selectionColor
   }, [selectionColor])
   useEffect(() => {
     for (const [k, v] of Object.entries(ansiVars(THEME))) document.documentElement.style.setProperty(k, v)
