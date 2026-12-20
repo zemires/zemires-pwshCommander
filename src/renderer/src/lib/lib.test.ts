@@ -1457,16 +1457,34 @@ describe('list actions', () => {
 
 describe('panel columns', () => {
   it('adds a track per plugin column after Ext', () => {
-    expect(listMetrics(10, false, [{ width: 4 }]).columns).toBe('minmax(0, 1fr) 43px 30px 52px 93px 26px')
+    // The name keeps a minimum; plugin columns shrink before it is cut.
+    expect(listMetrics(10, false, [{ width: 4 }]).columns).toBe('minmax(min(120px, 40%), 1fr) 43px minmax(0, 30px) 52px 93px 26px')
     expect(listMetrics(10, false, []).columns).toBe(listMetrics(10, false).columns)
+    expect(listMetrics(10, false).columns.startsWith('minmax(0, 1fr) ')).toBe(true)
   })
 
   it('makes a plugin column at least as wide as its name, so the header shows whole', () => {
+    const track = (c: { width: number; name: string }): string => listMetrics(10, false, [c]).columns.split(' 43px ')[1].split(') ')[0] + ')'
     // "Display name" is 12 characters: wider than the default width 10.
-    expect(listMetrics(10, false, [{ width: 10, name: 'Display name' }]).columns).toBe('minmax(0, 1fr) 43px 78px 52px 93px 26px')
-    expect(listMetrics(10, false, [{ width: 2, name: 'Git' }]).columns).toBe('minmax(0, 1fr) 43px 24px 52px 93px 26px')
+    expect(track({ width: 10, name: 'Display name' })).toBe('minmax(0, 78px)')
+    expect(track({ width: 2, name: 'Git' })).toBe('minmax(0, 24px)')
     // A wider width stays; an emoji is one character.
-    expect(listMetrics(10, false, [{ width: 4, name: 'CPU' }]).columns).toBe('minmax(0, 1fr) 43px 30px 52px 93px 26px')
-    expect(listMetrics(10, false, [{ width: 2, name: '☁' }]).columns).toBe('minmax(0, 1fr) 43px 18px 52px 93px 26px')
+    expect(track({ width: 4, name: 'CPU' })).toBe('minmax(0, 30px)')
+    expect(track({ width: 2, name: '☁' })).toBe('minmax(0, 18px)')
+  })
+
+  it('shrinks plugin columns by one share in a narrow list, before the name', () => {
+    const cols = [{ width: 36 }, { width: 18 }]
+    const plugin = (w?: number): number[] =>
+      [...listMetrics(10, false, cols, 16, w).columns.matchAll(/minmax\(0, (\d+)px\)/g)].map((m) => Number(m[1]))
+    // Wide enough (or unknown): their full widths.
+    expect(plugin()).toEqual([222, 114])
+    expect(plugin(2000)).toEqual([222, 114])
+    // Narrow: smaller, in the same proportion (36 : 18 + 1 each).
+    const [a, b] = plugin(500)
+    expect(a).toBeLessThan(222)
+    expect(Math.abs(a / b - 222 / 114)).toBeLessThan(0.05)
+    // No room at all: zero, never negative.
+    expect(plugin(100)).toEqual([0, 0])
   })
 })

@@ -12,23 +12,41 @@ export interface ListMetrics {
 /**
  * extra: plugin columns (Register-PcColumn), widths in characters, as tracks after Ext; a column is never
  * narrower than its name, so the header always shows whole. dateChars: the widest Date text of the regional
- * format (`dateWidth()`), so the column fits it.
+ * format (`dateWidth()`), so the column fits it. listWidth: the list's width in px, when known.
+ *
+ * The Name keeps a minimum next to plugin columns (12em, at most 40% of the list): where they do not fit, they give
+ * way first, all by the same share of their width (their cells end in …), so a wide column stays the widest.
  */
 export function listMetrics(
   fontSize: number,
   showIcons: boolean,
   extra: readonly { width: number; name?: string }[] = [],
   dateChars = 16,
+  listWidth?: number,
 ): ListMetrics {
   const row = Math.max(18, Math.round(fontSize * 1.65))
   const icon = Math.min(row - 4, Math.round(fontSize * 1.25))
   const px = (em: number): string => `${Math.round(em * fontSize)}px`
-  const name = showIcons ? `${icon}px minmax(0, 1fr)` : 'minmax(0, 1fr)'
-  // Characters by code point (an emoji header is one), the list font's 0.6em each.
-  const chars = (c: { width: number; name?: string }): number => Math.max(c.width, [...(c.name ?? '')].length)
-  const plugin = extra.map((c) => ` ${Math.round((chars(c) + 1) * fontSize * 0.6)}px`).join('')
   // Digits are tabular (about 0.55em in the UI font); separators and spaces are narrower.
   const date = Math.max(6, dateChars * 0.58)
+  const nameMin = Math.round(12 * fontSize)
+  const nameTrack = extra.length ? `minmax(min(${nameMin}px, 40%), 1fr)` : 'minmax(0, 1fr)'
+  const name = showIcons ? `${icon}px ${nameTrack}` : nameTrack
+  // Characters by code point (an emoji header is one), the list font's 0.6em each.
+  const chars = (c: { width: number; name?: string }): number => Math.max(c.width, [...(c.name ?? '')].length)
+  const widths = extra.map((c) => (chars(c) + 1) * fontSize * 0.6)
+  let share = 1
+  if (listWidth && widths.length) {
+    // Everything else on the row: the fixed tracks, the gaps (0.5rem) and the padding (0.75rem each side, and the
+    // header's 10px gutter).
+    const tracks = (showIcons ? 1 : 0) + 6 + widths.length
+    const fixed = (showIcons ? icon : 0) + (4.3 + 5.2 + date + 2.6) * fontSize + (tracks - 1) * 8 + 34
+    const room = listWidth - fixed - Math.min(nameMin, listWidth * 0.4)
+    const want = widths.reduce((a, b) => a + b, 0)
+    if (room < want) share = Math.max(0, room) / want
+  }
+  // minmax(0, …): should the estimate be off, the grid still shrinks them before the name.
+  const plugin = widths.map((w) => ` minmax(0, ${Math.round(w * share)}px)`).join('')
   return { fontSize, row, icon, columns: `${name} ${px(4.3)}${plugin} ${px(5.2)} ${px(date)} ${px(2.6)}` }
 }
 

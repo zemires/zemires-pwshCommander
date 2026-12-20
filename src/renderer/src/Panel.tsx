@@ -49,12 +49,14 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   // Colour rules (Set-PcColor) come with the key mappings: a reload of keys.ps1 restyles the rows.
   useStore((s) => s.keysDef)
   const styleCtx = { provider: p.provider, path: p.path, tags: p.tags }
-  const metrics = listMetrics(fontSize, showIcons, extra, dateWidth())
-  const ROW = metrics.row
-  const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
   const list = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [height, setHeight] = useState(400)
+  // The list's width: plugin columns give way to the name in a narrow panel (listMetrics).
+  const [width, setWidth] = useState(0)
+  const metrics = listMetrics(fontSize, showIcons, extra, dateWidth(), width || undefined)
+  const ROW = metrics.row
+  const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
   // Drag and drop: rows drag out of file-system panels; files drop on a folder row (dropRow) or the panel
   // (dropRow -1). null = no drag over this panel. The drag itself comes from the app's drop target
   // (store/drops.ts), which finds the panel and row under the pointer (data-side, the row's data-index).
@@ -75,6 +77,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     if (!el) return
     const ro = new ResizeObserver(() => {
       setHeight(el.clientHeight)
+      setWidth(el.clientWidth)
       store.pageSize[side] = Math.max(1, Math.floor(el.clientHeight / ROW) - 1)
     })
     ro.observe(el)

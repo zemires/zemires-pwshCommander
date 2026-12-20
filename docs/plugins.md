@@ -723,7 +723,8 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
   of the wildcards (`*`, `?`; `[` and `]` are plain characters).
 - `-Value` gets each item (a `FileInfo`/`DirectoryInfo` on disk, the provider's item elsewhere) and returns the
   cell's text: anything is turned into one line of at most 200 characters, a list is joined with `, `. `-Width` is
-  in characters (default 10; a column is never narrower than its name, so the header always shows), `-Align` `Left` (default) or `Right`. Columns are not sortable.
+  in characters (default 10; a column is never narrower than its name, so the header always shows; in a panel too narrow
+  for all of them, plugin columns shrink, each by the same share, before the Name column is cut), `-Align` `Left` (default) or `Right`. Columns are not sortable.
 - **It runs in the listing runspaces**, like a drive's scriptblocks: it sees the plugin's functions and its
   `$script:` state there, never the user's session. Registering in those runspaces is ignored: only the main
   session's registrations count.
