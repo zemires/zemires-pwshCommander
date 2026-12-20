@@ -333,6 +333,7 @@ them:
 | `Remove-ItemToRecycleBin [-LiteralPath] <string[]>` | Deletes to the Recycle Bin. |
 | `Invoke-PcAdmin { … }`, `Stop-PcAdmin` | Runs a script block in the elevated helper (one UAC prompt per session), and ends it. |
 | `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
+| `Get-PcService [[-Name] <wildcard[]>] [-DisplayName <wildcard[]>] [-Detail]` | The Windows services with state, startup type, account, process and dependencies, from one fast native snapshot (API 1.8): see Services below. |
 | `Show-PcProperties [-LiteralPath] <string[]>` | Opens the Windows Properties sheet of files and folders on disk, as Alt+Enter does in a panel (API 1.3). |
 | `Rename-PcItems [-LiteralPath] <string[]> [-NameMask <mask>] [-ExtMask <mask>] [-Search <s>] [-Replace <s>] [-Regex] [-Case Keep\|Lower\|Upper\|Title\|First] [-CounterStart <n>] [-CounterStep <n>] [-CounterDigits <1-18>] [-PassThru] [-WhatIf]` | Renames files and folders by masks, all or nothing, swaps included, with an undo log (API 1.5): see Multi-rename below. |
 | `Get-PcRenamePlan` (the same parameters, without `-PassThru`) | What `Rename-PcItems` would do, per item: `Name`, `NewName`, `Status`, `Message`, `Path` (API 1.5). |
@@ -382,6 +383,23 @@ cannot be read are skipped and counted. File-system folders only. The walk repor
   `-ChildOf <id>` the children of that process.
 - `Path` and `User` stay empty where Windows refuses to tell (other users' and protected processes, when not
   elevated).
+
+#### Services: `Get-PcService` (API 1.8)
+
+`Get-PcService` writes a `PwshCommander.Bridge.PcService` per service, sorted by name: `Name`, `DisplayName`,
+`Status` (`Stopped`, `StartPending`, `StopPending`, `Running`, `ContinuePending`, `PausePending`, `Paused`, as
+`Get-Service` names them), `StartType` (`Automatic`, `AutomaticDelayedStart`, `Manual`, `Disabled`, as
+`Set-Service -StartupType` names them, or `Boot`/`System`; `$null` where Windows refuses to tell), `UserName` (the
+account), `ProcessId` (0 when not running), `ServiceType`, `CanStop`, `CanPauseAndContinue`, `BinaryPathName`,
+`RequiredServices`, `DependentServices` (names) and, with `-Detail`, `Description`.
+
+- **One snapshot for all:** one enumeration of every service plus each one's configuration, shared by every
+  runspace of the pwsh process and reused for 0.3 s: about 50 ms for 330 services, where `Get-Service` with the
+  same properties takes 300 ms.
+- `-Name` takes wildcards; a name without wildcards that matches no service is an error
+  (`NoServiceFoundForGivenName`), as with `Get-Service`. `Get-PcService … | Stop-Service` works.
+- `DependentServices` are the services among these that name it in their `RequiredServices` (drivers and load
+  order groups are left out).
 
 #### Multi-rename: `Rename-PcItems` (API 1.5)
 
@@ -1072,6 +1090,26 @@ menu work there the same.
   `Show-ProcessFile`, `Show-ProcessKillDialog`, `Show-ProcessPriorityDialog`. A hotlist entry `Processes` opens the
   drive.
 
+#### Shipped: Services
+
+`resources/plugins/Services` is a script-only plugin (ApiVersion 1.8) built on `Get-PcService`: the drive `Svc:`
+lists the Windows services, one item per service named by its service name (`Svc:\Spooler`). It re-lists every
+3 s.
+
+- **Columns:** Display name, Status (with the startup type: `Running · Auto`, `Stopped · Manual`,
+  `Stopped · Disabled`, `Running · Delayed`) and Account; the format view has each in its own column, and the
+  process id. F3 shows a service's properties: description, binary, the services it needs and those that need it.
+- **Colours** (`Register-PcColor -Item`): running services are green, starting or stopping ones orange, disabled
+  ones dim.
+- **Keys and menu** (in `Svc:` only): the menu's "Start" types `Start-Service`; F8/Del "Stop…" and Shift+F8/Shift+Del
+  "Restart…" open a dialog listing the services and the running services that depend on them, with a checkbox
+  (on when there are any) that stops them too (`Stop-Service -Force`; restarting starts them again:
+  `Restart-Service -Force; Start-Service …`); Alt+Enter "Startup type…" (`Set-Service -StartupType`).
+- **Elevation:** changing a service needs administrator rights, so in a session that is not elevated every
+  command is typed inside `Invoke-PcAdmin { … }` (one UAC prompt per session; the helper loads the plugin too).
+- Its functions work in the terminal: `Get-ServiceName`, `Show-ServiceStopDialog [-Restart]`,
+  `Show-ServiceStartupDialog`. A hotlist entry `Services` opens the drive.
+
 #### Shipped: CloudDrives
 
 `resources/plugins/CloudDrives` is a script-only plugin (ApiVersion 1.6) on `Get-PcCloudRoot`, `Get-PcCloudState` and
@@ -1378,7 +1416,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.
