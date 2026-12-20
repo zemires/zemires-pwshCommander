@@ -1,5 +1,5 @@
 // Test fixture (not shipped): a tiny binary-module provider "PcMem" with an in-memory tree, drive Mem:, and its
-// content store (PcMemStore, registered in Start). Built with `dotnet build` of PcMem.csproj by session.int.test.ts
+// content store (PcMemStore, registered in Start). Built with `dotnet build` of PcMem.csproj by the integration tests (buildMemStore in tests/int/helpers.ts)
 // (buildMemStore). The tree is static: every runspace of the process shares it, like a provider in a module
 // imported in several runspaces. A folder has no bytes, a file its bytes; both have a time (UTC).
 using System;

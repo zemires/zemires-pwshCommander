@@ -1,4 +1,4 @@
-//! Real pwsh.exe under ConPTY with the built bridge (`pnpm bridge` first), like tests/session.int.test.ts.
+//! Real pwsh.exe under ConPTY with the built bridge (`pnpm bridge` first), like the integration tests in tests/int/.
 //! Run: cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored --test-threads 1
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

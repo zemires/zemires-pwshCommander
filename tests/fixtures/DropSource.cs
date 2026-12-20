@@ -1,6 +1,6 @@
 // A drag source's data object with virtual files, as classic Outlook offers attachments: FileGroupDescriptorW and
 // FileContents (an IStream, HGLOBAL or a compound file per item), for the Drop: drive's integration test
-// (session.int.test.ts, `describe('virtual file drops')`). Compiled with Add-Type in a pwsh of its own (dropSource.ps1),
+// (tests/int/drops.int.test.ts). Compiled with Add-Type in a pwsh of its own (dropSource.ps1),
 // which marshals it for another process, as the app does with a dropped data object, and prints the marshal data.
 using System;
 using System.Collections.Generic;
