@@ -12,7 +12,7 @@ import { DEFAULT_IN_TERMINAL, defaultKeymap, keymapFromDef } from '../src/render
 import * as ps from '../src/renderer/src/lib/ps'
 import { toolbarIconError } from '../src/renderer/src/lib/toolbar'
 import { q } from '../src/renderer/src/lib/ps'
-import { startFakeAzure, TEST_TOKEN } from './fixtures/fakeAzure'
+import { startFakeAzure, SUBSCRIPTION, TENANT, TEST_TOKEN } from './fixtures/fakeAzure'
 import { startFakeS3 } from './fixtures/fakeS3'
 
 const bridgeDir = resolve(__dirname, '../resources/bridge')
@@ -5553,6 +5553,9 @@ describe('azure', () => {
       ['same', true],
     ])
     expect((await s.request('list', { path: 'Az:\\contoso.com' })).parent).toBe('Az:\\')
+    // Tenant and subscription by id, with forward slashes.
+    const byId = `Az://${TENANT.tenantId}/${SUBSCRIPTION.subscriptionId}/acct`
+    expect(names(await s.request('list', { path: byId })).filter(([n]) => n === 'c1')).toEqual([['c1', true]])
     const l = await s.request('list', { path: c1 })
     expect(l).toMatchObject({ provider: 'Azure', path: c1, parent: acct })
     expect(names(l)).toEqual([

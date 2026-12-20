@@ -76,6 +76,20 @@ public class AzureCatalogTests
     }
 
     [Fact]
+    public void TenantsAndSubscriptionsAlsoResolveById()
+    {
+        var w = new World { Blobs = p => p == "" ? Blob("f.txt", 5) : "" };
+        Assert.Equal("contoso.com", w.Catalog.Find(AzurePath.Parse("T1"), default)?.Name);
+        Assert.Equal("Sub A", w.Catalog.Find(AzurePath.Parse(@"t1\S1"), default)?.Name);
+        Assert.Equal("Sub A", w.Catalog.Find(AzurePath.Parse(@"contoso.com\s1"), default)?.Name);
+        Assert.Equal(new[] { "acct" }, w.Catalog.List(AzurePath.Parse(@"t1\s1"), default).Select(i => i.Name));
+        Assert.Equal(new[] { "f.txt" }, w.Catalog.List(AzurePath.Parse(@"t1\s1\acct\c1"), default).Select(i => i.Name));
+        var (tenant, sub, acct) = w.Catalog.Resolve(AzurePath.Parse(@"t1\s1\acct\c1"), default);
+        Assert.Equal(("t1", "s1", "acct"), (tenant.Id, sub.Id, acct.Name));
+        Assert.Null(w.Catalog.Find(AzurePath.Parse(@"t1\s2"), default));
+    }
+
+    [Fact]
     public void DuplicateSubscriptionNamesGetIdPrefix()
     {
         var w = new World
