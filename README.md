@@ -182,7 +182,7 @@ Stop a running pwshCommander before `pnpm bridge` / `pnpm dev`: the app's pwsh h
 - **Page** (TypeScript and React, in `src/renderer`): draws the panels (a virtualised list) and the terminal (xterm.js with WebGL). It turns keys into PowerShell commands.
 - **Bridge**: a C# assembly loaded *inside* your pwsh session. It connects back to the pipe, lists folders on a background runspace pool so the prompt never blocks, and exposes the selection variables. Commands from the UI are injected through PSReadLine on the pipeline thread, exactly as if typed.
 
-See [CLAUDE.md](CLAUDE.md) for the architecture in detail.
+See [CLAUDE.md](CLAUDE.md) for the architecture, and [docs/architecture/](docs/architecture/) for each area in detail.
 
 ## License
 

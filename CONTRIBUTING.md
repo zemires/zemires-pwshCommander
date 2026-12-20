@@ -30,4 +30,4 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Please r
 
 4. Pull requests are squash-merged once CI is green.
 
-See [CLAUDE.md](CLAUDE.md) for the architecture and the conventions of this repository.
+See [CLAUDE.md](CLAUDE.md) for the architecture and the conventions of this repository, and [docs/architecture/](docs/architecture/) for each area in detail.
