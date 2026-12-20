@@ -211,12 +211,45 @@ pub async fn browse_path(window: WebviewWindow, folder: bool, start: String) -> 
     Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
+/// `new_window` (links clicked in the terminal): a web link opens in a new window of the default browser when
+/// that browser is one whose command line takes `--new-window`; otherwise as the shell opens it (a new tab).
 #[tauri::command]
-pub fn open_url(app: AppHandle, url: String) -> Result<(), String> {
+pub fn open_url(app: AppHandle, url: String, new_window: Option<bool>) -> Result<(), String> {
     if !may_open(&url) {
         return Err("Only http(s) links can be opened".into());
     }
+    if new_window == Some(true) && is_web_url(&url) && open_in_new_window(&url) {
+        return Ok(());
+    }
     app.opener().open_url(url, None::<&str>).map_err(err)
+}
+
+fn open_in_new_window(url: &str) -> bool {
+    let Some(exe) = default_browser() else { return false };
+    let Some(flag) = new_window_flag(&exe) else { return false };
+    std::process::Command::new(&exe).arg(flag).arg(url).spawn().is_ok()
+}
+
+/// The program of the default browser: what `https` links open with.
+fn default_browser() -> Option<PathBuf> {
+    use windows::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
+    use windows::core::{PWSTR, w};
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, w!("https"), w!("open"), Some(PWSTR(buf.as_mut_ptr())), &mut len) }
+        .ok()
+        .ok()?;
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let exe = PathBuf::from(String::from_utf16_lossy(&buf[..end]));
+    exe.is_absolute().then_some(exe)
+}
+
+/// The switch that opens a new window, for browsers known to take one (Chromium's and Firefox's families).
+fn new_window_flag(exe: &std::path::Path) -> Option<&'static str> {
+    let stem = exe.file_stem()?.to_str()?.to_ascii_lowercase();
+    const KNOWN: &[&str] =
+        &["msedge", "chrome", "chromium", "brave", "vivaldi", "thorium", "firefox", "librewolf", "waterfox", "floorp", "zen"];
+    KNOWN.contains(&stem.as_str()).then_some("--new-window")
 }
 
 /// config.json (written with the defaults when missing, as ensureConfigFile), the user's keys.ps1 (created
@@ -308,5 +341,14 @@ mod tests {
         assert!(!may_open("ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1"));
         assert!(!may_open("ms-windows-store://pdp/?ProductId=9NCTDW2W1BH8&x=1"));
         assert!(!may_open("file:///C:/x.exe"));
+    }
+
+    #[test]
+    fn known_browsers_open_a_new_window() {
+        use std::path::Path;
+        assert_eq!(new_window_flag(Path::new(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")), Some("--new-window"));
+        assert_eq!(new_window_flag(Path::new(r"C:\Program Files\Mozilla Firefox\FIREFOX.EXE")), Some("--new-window"));
+        assert_eq!(new_window_flag(Path::new(r"C:\Program Files\Opera\launcher.exe")), None);
+        assert_eq!(new_window_flag(Path::new(r"C:\Windows\explorer.exe")), None);
     }
 }
