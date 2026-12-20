@@ -4440,6 +4440,20 @@ describe('plugins', () => {
           expect(await typed(`Show-GitCommitFile ${q(newest)}`)).toBe(true)
           v = await view
           expect(v).toMatchObject({ text: 'three\n', language: 'txt' })
+          // From a panel ($selPaths are paths): the item's last commit.
+          view = waitFor(s, 'view')
+          expect(await typed(`Show-GitCommit ${q(join(work, 'f.txt'))}`)).toBe(true)
+          v = await view
+          if (!('text' in v)) throw new Error('a text view was expected')
+          expect(v.title).toBe(`${newest.slice(0, 9)} f.txt`)
+          expect(v.text).toContain("Fix it's quoting")
+          // A hash without a log: the whole commit, in the work tree of the current folder.
+          view = waitFor(s, 'view')
+          expect(await typed(`Remove-Variable GitLog -Scope Global; Set-Location -LiteralPath ${q(work)}; Show-GitCommit ${newest.slice(0, 7)}`)).toBe(true)
+          v = await view
+          if (!('text' in v)) throw new Error('a text view was expected')
+          expect(v.title).toBe(newest.slice(0, 7))
+          expect(v.text).toContain('+three')
 
           list = waitFor(s, 'list')
           expect(await typed(`Show-GitChanges ${q(work)}`)).toBe(true)

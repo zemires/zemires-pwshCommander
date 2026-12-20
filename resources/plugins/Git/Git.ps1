@@ -394,12 +394,41 @@ function Show-GitLog {
 What a commit of the log changed in the logged file or folder, in the viewer.
 #>
 function Show-GitCommit {
+    # The log list's items ($selPaths there) are hashes; a panel's are paths: for a path, its last commit.
     param([Parameter(Position = 0)][string[]]$Hash)
+    $arg = @($Hash | Where-Object { $_ })[0]
+    if (-not $arg) { $arg = @($global:selPaths)[0] }
+    if (-not $arg) { throw 'Show-GitCommit: give a commit hash or a path.' }
+    $format = '--format=commit %H%nAuthor: %an <%ae>%nDate:   %ad%n%n%B'
+    if ($arg -notmatch '^[0-9a-fA-F]{4,64}$' -and (Test-Path -LiteralPath $arg)) {
+        $groups = Group-GitPath @($arg)
+        if ($groups.Count -eq 0) { return }
+        $root = @($groups.Keys)[0]
+        $full = @($groups.Values)[0][0]
+        $rel = ConvertTo-GitRelative $root $full
+        $h = (Invoke-GitCapture $root @('log', '-1', '--format=%H', '--', $rel)).Trim()
+        if (-not $h) {
+            Write-Host "No commits for $rel"
+            return
+        }
+        $text = Invoke-GitCapture $root @('show', '--stat', '--patch', $format, $h, '--', $rel)
+        return Show-PcViewer -Text $text -Title "$($h.Substring(0, 9)) $(Split-Path -Leaf $full)" -Language diff
+    }
+    # A hash: of the open log (its file or folder only), else the whole commit in this folder's work tree.
     $l = $global:GitLog
-    if (-not $l) { throw 'Show-GitCommit: open a log first (Show-GitLog).' }
-    $h = @($Hash)[0]
-    $text = Invoke-GitCapture $l.Root @('show', '--stat', '--patch', '--format=commit %H%nAuthor: %an <%ae>%nDate:   %ad%n%n%B', $h, '--', $l.Path)
-    Show-PcViewer -Text $text -Title "$($h.Substring(0, 9)) $(Split-Path -Leaf $l.Path)" -Language diff
+    $inLog = $l -and (Test-Path -LiteralPath $l.Root) -and $(try { $null = Invoke-GitCapture $l.Root @('cat-file', '-e', "$arg^{commit}"); $true } catch { $false })
+    if ($inLog) {
+        $root = $l.Root
+        $limit = @('--', $l.Path)
+    } else {
+        $r = Get-PcGitRoot -LiteralPath (Get-Location).ProviderPath
+        if (-not $r) { throw "Not in a Git work tree: $((Get-Location).ProviderPath)" }
+        $root = $r.Root
+        $limit = @()
+    }
+    $text = Invoke-GitCapture $root (@('show', '--stat', '--patch', $format, $arg) + $limit)
+    $name = if ($limit) { " $(Split-Path -Leaf $l.Path)" } else { '' }
+    Show-PcViewer -Text $text -Title "$($arg.Substring(0, [Math]::Min(9, $arg.Length)))$name" -Language diff
 }
 
 <#

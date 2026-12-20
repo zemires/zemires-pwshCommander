@@ -1081,7 +1081,7 @@ in the terminal; paths of several work trees are grouped per tree.
 | `git-unstage` | Unstage | `Restore-GitItem -Staged $selPaths`: `git restore --staged` |
 | `git-discard` | Discard changes… | a dialog listing what is lost, with "Also unstage"; OK types `Undo-GitChange <paths> [-Staged]`: tracked files back to the staged version (with -Staged to the last commit), untracked ones, and with -Staged newly added ones, to the Recycle Bin |
 | `git-diff` | Diff | `Show-GitDiff $selPaths`: the work tree's and the staged changes, and untracked files in full, in the viewer |
-| `git-log` | Log… | `Show-GitLog $selPaths`: the newest 300 commits of the item (following renames) in a list; Enter or F3 shows a commit's changes to it, F4 the file as it was then, Ctrl+C copies the hash |
+| `git-log` | Log… | `Show-GitLog $selPaths`: the newest 300 commits of the item (following renames) in a list; Enter or F3 shows a commit's changes to it (`Show-GitCommit`), F4 the file as it was then, Ctrl+C copies the hash. Typed elsewhere, `Show-GitCommit <path>` shows the item's last commit and `Show-GitCommit <hash>` the whole commit in the current folder's work tree |
 | `git-blame` | Blame (files) | `Show-GitBlame $selPaths`: `git blame` in the viewer |
 | `git-changes` | Changes… (**Ctrl+Shift+G**) | `Show-GitChanges`: every change of the work tree in a list; Ctrl+S stage, Ctrl+U unstage, Ctrl+D or F3 diff, Ctrl+Del discard, Alt+C commit, Ctrl+R refresh; the list updates in place |
 | `git-commit` | Commit… | a dialog: the message (paragraphs become `-m` options), "Stage all tracked changes" (`-a`), "Amend"; its preview lists what the commit will contain, and OK types `git -C <root> commit …` |
