@@ -45,10 +45,10 @@ There are two processes (the app and its WebView2), plus the pwsh children:
    - `files.rs` reads and writes config.json, session.json and the user's keys.ps1 in `%APPDATA%\pwshCommander`. Writes are atomic (`write_atomic`: `<file>.tmp`, then renamed over the file; in place only if the rename is refused, e.g. a locked file). It writes a missing config.json with the defaults and creates the user's keys.ps1 (`ensure_keys`, the template read from `src/shared/keysfile.ts` at compile time); the page never sends file text.
    - Also: `shell.rs` (icons, Windows menu, drag out, browse, open URL/files, about, clipboard text), `media.rs` (`pcmedia:`), `viewer.rs`, `drop_target.rs` (drops into the window), `permissions.rs` (Local Font Access for the app's page), `updater.rs`, `agent/` (keys, HTTP, scripts, instructions).
 2. **Page** (`src/renderer`, in WebView2; `window.pc` from `platform/tauri.ts`):
-   - `store/` holds all state and every action (TC keymap → action id → PowerShell from `lib/ps.ts`). Components import `store` and the types from `./store` (`store/index.ts`), where `class Store extends StoreCore` binds the modules' functions as its methods:
+   - `store/` holds all state and every action (TC keymap → action id → PowerShell from `lib/ps.ts`). Components import `store` and the types from `./store` (`store/index.ts`), which puts the modules' functions on the store's prototype as its methods (`Store` is `StoreCore` plus the modules' types):
      - `core.ts` (`StoreCore`): the state, `set`/`setPanel`, `run`, `flash`, dialogs, focus, `syncShell`, `scheduleSelection` and the internal fields.
      - `sessions.ts` (startup, bridge events, session tabs, jobs, updates), `panels.ts` (load/reload, cursor and selection, quick filter/search, sort, rename, item menus), `listPopup.ts`, `operations.ts` (copy/move, delete, pack/unpack, find, drives and their dialogs), `viewer.ts`, `actions.ts` (`ACTION_TITLES`, the action table, `dispatch`), `types.ts`.
-     - Module functions are `export function name(this: Store, …)`, so their bodies read like methods; a new one is added to its module and bound in `index.ts`.
+     - Module functions are `export function name(this: Store, …)`, so their bodies read like methods; a new one only needs adding to its module (a new module is added to `MODULES` and the `Store` type in `index.ts`). An export that is not a method (a constant, a function taking the store as an argument) is listed in `NOT_METHODS`; `store/store.test.ts` checks both against the sources.
      - Panels and the list popup share `lib/cursor.ts`, a pure cursor and selection model (moves, toggle, ranges, select to, all, invert; `..` is not selectable).
    - `Panel.tsx` is a hand-rolled virtualized list (fixed-height rows, derived from the list font size).
    - `Terminal.tsx` is xterm.js with the WebGL renderer.
@@ -111,7 +111,7 @@ Several things are declared in more than one place; tests catch most mismatches,
 - A config value: `DEFAULT_CONFIG` in `src/shared/config.ts` and `src-tauri/config-defaults.json` (`platform/tauri.test.ts`).
 - A default key: the shipped `resources/keys.ps1` and `DEFAULT_KEYS` (and `DEFAULT_IN_TERMINAL`); an integration test compares them.
 - A public `*-Pc*` command or UI action id: its line in `docs/plugins.md` (integration tests); plugin API changes also update `docs/plugin-sample` and their tests.
-- A store function: exported from its `store/` module and bound in `store/index.ts`.
+- A store module export that is not a method: `NOT_METHODS` in `store/index.ts` (unit test).
 - A toolbar icon name: `TOOLBAR_ICONS` and the default keys.ps1 header (unit test).
 - A shipped dependency or font: `pnpm notices`, and `NOTICES` in `About.tsx`.
 
