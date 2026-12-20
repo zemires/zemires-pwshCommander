@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Terminal as XTerm } from '@xterm/xterm'
+import { Terminal as XTerm, type ILink } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
@@ -12,6 +12,7 @@ import { dropText } from './lib/terminalDrop'
 import { TOOLBAR_ICONS } from './lib/toolbar'
 import { THEME } from './lib/theme'
 import { COLS_DEBOUNCE_MS, planResize } from './lib/terminalResize'
+import { cellRange, findUrls } from './lib/terminalLinks'
 
 export { THEME }
 
@@ -193,6 +194,29 @@ function renderNow(term: XTerm): void {
   ;(term as unknown as XTermInternals)._core?._renderService?._renderDebouncer?._innerRefresh?.()
 }
 
+/** Ctrl+click on a link, as in Windows Terminal (a plain click selects): a new window of the default browser. */
+function openLink(e: MouseEvent, url: string): void {
+  if (e.ctrlKey && /^https?:\/\//i.test(url)) void window.pc.openUrl(url, true)
+}
+
+/** Longest wrapped line searched for links, in rows. */
+const MAX_LINK_ROWS = 32
+
+/** The web links of the logical (wrapped) line holding buffer row `y` (1-based), for xterm's link provider. */
+function urlLinks(term: XTerm, y: number): ILink[] | undefined {
+  const buf = term.buffer.active
+  let first = y - 1
+  while (first > 0 && buf.getLine(first)?.isWrapped && y - 1 - first < MAX_LINK_ROWS) first--
+  let last = y - 1
+  while (buf.getLine(last + 1)?.isWrapped && last - first < MAX_LINK_ROWS) last++
+  let text = ''
+  for (let row = first; row <= last; row++) text += buf.getLine(row)?.translateToString(row === last) ?? ''
+  const links = findUrls(text).map(
+    (m): ILink => ({ range: cellRange(m.start, m.end, first, term.cols), text: m.url, activate: openLink }),
+  )
+  return links.length > 0 ? links : undefined
+}
+
 /** One session's xterm. id 0: the first session, started here once the terminal knows its size. */
 function SessionTerminal({ id, active }: { id: number; active: boolean }): React.JSX.Element {
   const host = useRef<HTMLDivElement>(null)
@@ -232,7 +256,10 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
         scrollback: 10000,
         allowProposedApi: true,
         windowsPty: { backend: 'conpty' },
+        // OSC 8 hyperlinks: xterm's default asks with confirm() and calls window.open, a WebView window.
+        linkHandler: { activate: (e, url) => openLink(e, url), allowNonHttpProtocols: false },
       })
+      term.registerLinkProvider({ provideLinks: (y, done) => done(urlLinks(term, y)) })
       termRef.current = term
       const fit = new FitAddon()
       term.loadAddon(fit)

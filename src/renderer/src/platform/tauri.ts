@@ -189,7 +189,7 @@ export function createTauriApi(
     startDrag: (paths) => fire('start_drag', { paths }),
     windowControl: (action) => t.invoke<boolean>('window_control', { action }),
     browsePath: (folder, start) => t.invoke('browse_path', { folder: folder === true, start }),
-    openUrl: (url) => t.invoke('open_url', { url }),
+    openUrl: (url, newWindow) => t.invoke('open_url', newWindow === true ? { url, newWindow: true } : { url }),
     // F3 viewers in windows of their own (src-tauri/src/viewer.rs). A viewer window may only ask for its
     // content and read its own file again (`read`/`media` of that path); the new content is built here, with
     // the same loadViewer the store uses.
