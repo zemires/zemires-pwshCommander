@@ -1460,4 +1460,13 @@ describe('panel columns', () => {
     expect(listMetrics(10, false, [{ width: 4 }]).columns).toBe('minmax(0, 1fr) 43px 30px 52px 93px 26px')
     expect(listMetrics(10, false, []).columns).toBe(listMetrics(10, false).columns)
   })
+
+  it('makes a plugin column at least as wide as its name, so the header shows whole', () => {
+    // "Display name" is 12 characters: wider than the default width 10.
+    expect(listMetrics(10, false, [{ width: 10, name: 'Display name' }]).columns).toBe('minmax(0, 1fr) 43px 78px 52px 93px 26px')
+    expect(listMetrics(10, false, [{ width: 2, name: 'Git' }]).columns).toBe('minmax(0, 1fr) 43px 24px 52px 93px 26px')
+    // A wider width stays; an emoji is one character.
+    expect(listMetrics(10, false, [{ width: 4, name: 'CPU' }]).columns).toBe('minmax(0, 1fr) 43px 30px 52px 93px 26px')
+    expect(listMetrics(10, false, [{ width: 2, name: '☁' }]).columns).toBe('minmax(0, 1fr) 43px 18px 52px 93px 26px')
+  })
 })
