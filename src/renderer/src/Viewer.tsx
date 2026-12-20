@@ -599,8 +599,10 @@ export function Viewer({
   )
   const binary = d.head?.binary === true
   const binaryText = useBinaryText(request, d.title, mode === 'text' && binary, version)
+  // Text with no file behind it (Show-PcViewer, a detached explanation) is named by its head: its title is no path.
+  const docName = d.provider ? d.title : d.head?.path || d.title
   // Markdown and CSV/TSV show rendered (#169) unless the source was asked for (R), or a find's text came with them.
-  const doc = d.head && !binary && !d.head.truncated && d.head.size <= RENDER_MAX ? docKind(d.title) : null
+  const doc = d.head && !binary && !d.head.truncated && d.head.size <= RENDER_MAX ? docKind(docName) : null
   const [source, setSource] = useState(Boolean(d.find))
   const rendered = doc !== null && !source && mode === 'text'
   useEffect(() => ref.current?.focus(), [d.head, mode, rendered])
@@ -610,7 +612,7 @@ export function Viewer({
   const [hl, setHl] = useState<{ text: string; result: Highlighted | null } | null>(null)
   // A plugin drive's item has no extension: its -Read may name the language instead.
   const lang = d.head?.language
-  const name = lang && languageFor(`x.${lang}`) ? `x.${lang}` : d.title
+  const name = lang && languageFor(`x.${lang}`) ? `x.${lang}` : docName
   useEffect(() => {
     if (text === null || binary || !languageFor(name)) return
     let live = true
@@ -788,7 +790,7 @@ export function Viewer({
               {formatBytes(d.head.size)} B
               {d.head.binary ? (d.head.size > RANGE_MAX ? ' · the first 256 KB as text' : ' · as text') : d.head.truncated ? ' · showing the first 4 MB' : ''}
               {rendered ? (doc === 'markdown' ? ' · Markdown' : ` · ${Math.max(0, csv.rows.length - 1)} rows`) : shown ? ` · ${shown.language}` : ''}
-              {!doc && !binary && d.head.size > RENDER_MAX && docKind(d.title) ? ' · too large to render' : ''}
+              {!doc && !binary && d.head.size > RENDER_MAX && docKind(docName) ? ' · too large to render' : ''}
               {' · '}Esc to close
             </p>
             {text !== null && zoomControl}

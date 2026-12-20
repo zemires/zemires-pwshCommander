@@ -1,5 +1,6 @@
 import { viewerMedia } from '@shared/media'
 import type { GalleryContent, ViewerContent } from '@shared/ipc'
+import type { ViewEvent } from '@shared/protocol'
 import { loadViewer, mediaArgs, type ViewerRequest, type ViewMode } from '@shared/viewer'
 import { folderOf, joinPath, samePath, sortEntries, UP } from '../lib/entries'
 import { hasBytes } from '../lib/hex'
@@ -174,6 +175,18 @@ export function detachViewer(this: Store, find: string, mode: ViewMode = 'text')
   if (!media && !d.head) return
   this.openDialog(null)
   this.openViewerWindow({ title: d.title, provider: d.provider ?? '', content: d.content, head: media ? null : d.head, media, find, mode })
+}
+
+/**
+ * Show-PcViewer (#41): a file as F3 shows it, or text with no file behind it (`standalone`: no refresh, no hex, no
+ * previous/next file). The text's highlighting and rendering go by `head.path`: `view.<language>` when the command
+ * named one, else the title (its extension).
+ */
+export function onView(this: Store, e: ViewEvent): void {
+  if ('path' in e) return this.viewPath(e.path, e.provider, e.size, undefined, e.window)
+  const head = { path: e.language ? `view.${e.language}` : e.title, size: e.text.length, truncated: e.truncated, binary: false, text: e.text }
+  if (e.window) return this.openViewerWindow({ title: e.title, provider: '', head, media: null, find: '' })
+  this.openDialog({ kind: 'viewer', title: e.title, head, error: null, provider: '', standalone: true })
 }
 
 /** PgUp/PgDn in the viewer: the previous/next file of the panel (folders are skipped). */

@@ -735,6 +735,14 @@ export interface DateFormat {
 
 /** Unsolicited events from the bridge. */
 /** New-PcSession: open a terminal tab in cwd ('' = home) that types `command` once ready; title replaces its location. */
+/**
+ * Show-PcViewer (#41): text in the viewer (`text`, with a title and a language id or extension for highlighting), or
+ * a file as F3 shows it (`path`, `provider`, `size`). `window`: a viewer window of its own.
+ */
+export type ViewEvent =
+  | { t: 'view'; text: string; title: string; language: string | null; truncated: boolean; window: boolean }
+  | { t: 'view'; path: string; provider: string; size: number; window: boolean }
+
 export interface NewSessionEvent {
   t: 'newSession'
   command: string
@@ -826,6 +834,7 @@ export type BridgeEvent =
   | { t: 'network' }
   | DialogEvent
   | NewSessionEvent
+  | ViewEvent
   /** An operation waits for "overwrite this existing item?". */
   | OverwriteEvent
   /** The question was withdrawn (the command was stopped): close its dialog. */

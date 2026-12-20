@@ -172,6 +172,8 @@ Show-PcViewer -LiteralPath <file>                  # the F3 viewer on a file, as
   viewer window with `-Window`) with a `FileHead`-like content: no path, no refresh, no hex, find works. `-Language`
   is a `lib/languages.ts` id (`diff` for diffs; default by the title's extension, else plain).
 - Fire-and-forget like `Show-PcDialog`; typed commands that use it stay visible commands.
+- As built: the language may also be a file extension (`ps1`, `md`), `text` gives none; a `.md`/`.csv` name shows
+  rendered as F3 does.
 
 ### 4. Plugin `resources/plugins/Git`
 
@@ -216,6 +218,9 @@ repos are grouped per root by the helper functions):
 - Menu entries filter where the DSL can say it: `git-blame` is `-File` only; the others apply to files and folders
   (git ignores what has nothing to do).
 - No push, pull, fetch, branch or stash commands: the terminal is right there; the status text shows ahead/behind.
+- As built: the commands type `$selPaths` rather than inlining up to three paths (the dialogs' OK inlines them);
+  the Changes list also has Alt+C for the commit dialog; `-Tag`-only scopes needed `isScoped` in the renderer's
+  keymap and menu, which had looked at providers and paths only.
 
 **Replacing the sample.** `docs/plugin-sample/GitStatus` stays as the per-item column sample (renamed in its
 description: "a simple Git column; the shipped Git plugin does this properly"); docs/plugins.md's sample section

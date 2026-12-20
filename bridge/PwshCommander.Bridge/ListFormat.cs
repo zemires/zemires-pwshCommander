@@ -128,6 +128,22 @@ internal static class ListFormat
             }
             cols[k] = cols[k] with { align = any && numeric ? "right" : "left" };
         }
+
+        // Format-Table -AutoSize: a column without a width (the default display properties all are) gets its
+        // longest text, its label included, so a short date does not take as much room as a commit message. The
+        // last one keeps 0 and takes what is left (layout.formatColumns), as does any column still at 0.
+        for (var k = 0; k < cols.Count - 1; k++)
+        {
+            if (cols[k].width > 0) continue;
+            var longest = cols[k].label.Length;
+            var n = 0;
+            foreach (var row in cells)
+            {
+                if (++n > AutoSizeRows) break;
+                if (row is not null && k < row.Length && row[k].Length > longest) longest = row[k].Length;
+            }
+            cols[k] = cols[k] with { width = Math.Clamp(longest, 1, AutoSizeMax) };
+        }
         return new
         {
             view = result.Properties["View"].Value?.ToString() ?? "",
@@ -135,6 +151,10 @@ internal static class ListFormat
             columns = cols,
         };
     }
+
+    /// <summary>Rows read to size a column, and its widest size in characters.</summary>
+    private const int AutoSizeRows = 1000;
+    private const int AutoSizeMax = 40;
 
     private static readonly System.Text.RegularExpressions.Regex Ansi =
         new(@"\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\))", System.Text.RegularExpressions.RegexOptions.Compiled);

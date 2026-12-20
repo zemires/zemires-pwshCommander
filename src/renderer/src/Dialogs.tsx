@@ -42,7 +42,7 @@ export function DialogHost(): React.JSX.Element | null {
           <Viewer
             d={d}
             close={close}
-            step={(delta) => store.viewStep(delta)}
+            step={d.standalone ? undefined : (delta) => store.viewStep(delta)}
             detach={(find, mode) => store.detachViewer(find, mode)}
             reload={d.provider ? (find) => store.reloadViewer(find) : undefined}
             request={viewerRequest}

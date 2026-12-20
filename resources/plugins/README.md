@@ -37,9 +37,10 @@ drive menu, and where files can stay online only a Cloud column with "Always kee
 It is built on the bridge's `Get-PcCloudRoot`, `Get-PcCloudState` and `Set-PcCloudState` (plugin API 1.6).
 
 `Git` is script only and lives here as source: in folders of a Git work tree, a Git column (git's two letters),
-names coloured by their state and the branch in the panel's status line, filled in after the listing. It is built
-on the bridge's `Get-PcGitRoot`, `Get-PcGitStatus` and the deferred decorations (plugin API 1.7), and registers
-nothing without git.
+names coloured by their state and the branch in the panel's status line, filled in after the listing; commands to
+stage, unstage, discard, diff, log, blame and commit, and the Changes list (Ctrl+Shift+G). It is built on the
+bridge's `Get-PcGitRoot`, `Get-PcGitStatus`, `Show-PcViewer` and the deferred decorations (plugin API 1.7), and
+registers nothing without git.
 
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
