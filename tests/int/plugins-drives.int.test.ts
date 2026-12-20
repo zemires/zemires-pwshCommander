@@ -61,7 +61,8 @@ describe('plugins', () => {
 
     afterAll(async () => {
       await s.request('run', { kind: 'silent', script: "Set-Location -LiteralPath $HOME" })
-      rmSync(demoDir, { recursive: true, force: true })
+      // pwsh may still hold a file of the plugin open for a moment (EPERM on Windows).
+      rmSync(demoDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
       await reload()
     }, 30000)
 
