@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Svc: drive's items (Services.Item): the panel's format view (table) and F3 / Format-List (list). -->
+<Configuration>
+  <ViewDefinitions>
+    <View>
+      <Name>Services.Item</Name>
+      <ViewSelectedBy><TypeName>Services.Item</TypeName></ViewSelectedBy>
+      <TableControl>
+        <TableHeaders>
+          <TableColumnHeader><Label>Name</Label><Width>28</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Display name</Label><Width>40</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Status</Label><Width>12</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Startup</Label><Width>21</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Account</Label><Width>28</Width></TableColumnHeader>
+          <TableColumnHeader><Label>PID</Label><Width>7</Width><Alignment>Right</Alignment></TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem><PropertyName>Name</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>DisplayName</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>StartType</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>UserName</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.ProcessId) { $_.ProcessId }</ScriptBlock></TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
+    </View>
+    <View>
+      <Name>Services.Item</Name>
+      <ViewSelectedBy><TypeName>Services.Item</TypeName></ViewSelectedBy>
+      <ListControl>
+        <ListEntries>
+          <ListEntry>
+            <ListItems>
+              <ListItem><Label>Name</Label><PropertyName>Name</PropertyName></ListItem>
+              <ListItem><Label>Display name</Label><PropertyName>DisplayName</PropertyName></ListItem>
+              <ListItem><Label>Description</Label><PropertyName>Description</PropertyName></ListItem>
+              <ListItem><Label>Status</Label><PropertyName>Status</PropertyName></ListItem>
+              <ListItem><Label>Startup type</Label><PropertyName>StartType</PropertyName></ListItem>
+              <ListItem><Label>Account</Label><PropertyName>UserName</PropertyName></ListItem>
+              <ListItem><Label>Process id</Label><ScriptBlock>if ($_.ProcessId) { $_.ProcessId } else { '(not running)' }</ScriptBlock></ListItem>
+              <ListItem><Label>Type</Label><PropertyName>ServiceType</PropertyName></ListItem>
+              <ListItem><Label>Binary path</Label><PropertyName>BinaryPathName</PropertyName></ListItem>
+              <ListItem><Label>Needs</Label><ScriptBlock>$_.RequiredServices -join ', '</ScriptBlock></ListItem>
+              <ListItem><Label>Needed by</Label><ScriptBlock>$_.DependentServices -join ', '</ScriptBlock></ListItem>
+              <ListItem><Label>Accepts stop</Label><PropertyName>CanStop</PropertyName></ListItem>
+            </ListItems>
+          </ListEntry>
+        </ListEntries>
+      </ListControl>
+    </View>
+  </ViewDefinitions>
+</Configuration>

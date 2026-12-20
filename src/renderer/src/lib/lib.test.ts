@@ -4,6 +4,7 @@ import { buildUserKeys, isOldFullCopy, USER_KEYS_TEMPLATE } from '@shared/keysfi
 import { menuFor } from './menu'
 import {
   UP,
+  emptyColumns,
   exactSize,
   findMatch,
   folderOf,
@@ -1457,7 +1458,50 @@ describe('list actions', () => {
 
 describe('panel columns', () => {
   it('adds a track per plugin column after Ext', () => {
-    expect(listMetrics(10, false, [{ width: 4 }]).columns).toBe('minmax(0, 1fr) 43px 30px 52px 93px 26px')
+    // The name keeps a minimum; plugin columns shrink before it is cut.
+    expect(listMetrics(10, false, [{ width: 4 }]).columns).toBe('minmax(min(120px, 40%), 1fr) 43px minmax(0, 30px) 52px 93px 26px')
     expect(listMetrics(10, false, []).columns).toBe(listMetrics(10, false).columns)
+    expect(listMetrics(10, false).columns.startsWith('minmax(0, 1fr) ')).toBe(true)
+  })
+
+  it('makes a plugin column at least as wide as its name, so the header shows whole', () => {
+    const track = (c: { width: number; name: string }): string => listMetrics(10, false, [c]).columns.split(' 43px ')[1].split(') ')[0] + ')'
+    // "Display name" is 12 characters: wider than the default width 10.
+    expect(track({ width: 10, name: 'Display name' })).toBe('minmax(0, 78px)')
+    expect(track({ width: 2, name: 'Git' })).toBe('minmax(0, 24px)')
+    // A wider width stays; an emoji is one character.
+    expect(track({ width: 4, name: 'CPU' })).toBe('minmax(0, 30px)')
+    expect(track({ width: 2, name: '☁' })).toBe('minmax(0, 18px)')
+  })
+
+  it('leaves out the built-in columns nothing fills, outside the file system', () => {
+    const svc = (n: string): Entry => ({ n, d: false, s: -1, m: 0, a: '' })
+    // Services: no extension, size, date or attributes.
+    expect(emptyColumns([UP, svc('Spooler'), svc('RpcSs')], 'PcScript')).toBe('esta')
+    // One value is enough to keep a column; a folder fills Size (<DIR>).
+    expect(emptyColumns([svc('a.b'), { n: 'x', d: true, s: -1, m: 5, a: 'h' }], 'PcScript')).toBe('')
+    expect(emptyColumns([svc('a'), { ...svc('b'), s: 0 }], 'Registry')).toBe('eta')
+    // On disk nothing moves, and an empty folder hides nothing.
+    expect(emptyColumns([svc('Spooler')], 'FileSystem')).toBe('')
+    expect(emptyColumns([UP], 'PcScript')).toBe('')
+    // The tracks: name, plugin columns, and only the columns kept.
+    expect(listMetrics(10, false, [{ width: 4 }], 16, undefined, 'esta').columns).toBe('minmax(min(120px, 40%), 1fr) minmax(0, 30px)')
+    expect(listMetrics(10, false, [], 16, undefined, 'ea').columns).toBe('minmax(0, 1fr) 52px 93px')
+    expect(listMetrics(10, false, [{ width: 4 }], 16, undefined, '').columns).toBe(listMetrics(10, false, [{ width: 4 }]).columns)
+  })
+
+  it('shrinks plugin columns by one share in a narrow list, before the name', () => {
+    const cols = [{ width: 36 }, { width: 18 }]
+    const plugin = (w?: number): number[] =>
+      [...listMetrics(10, false, cols, 16, w).columns.matchAll(/minmax\(0, (\d+)px\)/g)].map((m) => Number(m[1]))
+    // Wide enough (or unknown): their full widths.
+    expect(plugin()).toEqual([222, 114])
+    expect(plugin(2000)).toEqual([222, 114])
+    // Narrow: smaller, in the same proportion (36 : 18 + 1 each).
+    const [a, b] = plugin(500)
+    expect(a).toBeLessThan(222)
+    expect(Math.abs(a / b - 222 / 114)).toBeLessThan(0.05)
+    // No room at all: zero, never negative.
+    expect(plugin(100)).toEqual([0, 0])
   })
 })

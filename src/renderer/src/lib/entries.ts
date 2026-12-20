@@ -64,6 +64,31 @@ export function splitExt(e: Entry): [string, string] {
   return [e.n.slice(0, i), e.n.slice(i + 1)]
 }
 
+/**
+ * The built-in columns of the normal view that nothing in this folder fills, as letters: e (Ext), s (Size),
+ * t (Date), a (Attr). Only outside the file system (a plugin drive's services, say), where whole columns stay
+ * empty; on disk the columns never move. Folders count as filling Size (<DIR>). An empty folder hides nothing.
+ */
+export function emptyColumns(entries: readonly Entry[], provider: string): string {
+  if (provider === 'FileSystem') return ''
+  let any = false
+  let ext = false
+  let size = false
+  let time = false
+  let attr = false
+  for (const e of entries) {
+    if (e === UP || e.n === '..') continue
+    any = true
+    if (!ext && splitExt(e)[1]) ext = true
+    if (!size && (e.d || e.s >= 0)) size = true
+    if (!time && e.m > 0) time = true
+    if (!attr && e.a.replace('a', '')) attr = true
+    if (ext && size && time && attr) return ''
+  }
+  if (!any) return ''
+  return (ext ? '' : 'e') + (size ? '' : 's') + (time ? '' : 't') + (attr ? '' : 'a')
+}
+
 /** Directories first (always by name ascending unless sorting by time/name desc), then files by the sort key. */
 export function sortEntries(items: Entry[], sort: SortSpec, showHidden: boolean): Entry[] {
   const list = showHidden ? items.slice() : items.filter((e) => !e.a.includes('h'))

@@ -93,7 +93,7 @@ The full developer reference is in `docs/architecture/`. Read the page for the a
 | [ui-behavior.md](docs/architecture/ui-behavior.md) | Window title, title bar, focus reload, mouse, drag and drop (OLE, virtual files), clipboard, `Select-PcItem`, drive space, shortcuts, keys in the terminal |
 | [operations.md](docs/architecture/operations.md) | Overwrite questions, command progress, run as administrator, background jobs, zip archives, Network drive, Find files |
 | [plugins.md](docs/architecture/plugins.md) | Plugin discovery and loading (main, pool, admin helper), drives, dialogs, list actions, columns, tabs, hotlist entries, content stores, decorations, colour rules, `Show-PcViewer`, `Test-PcPlugin`, API freeze |
-| [shipped-plugins.md](docs/architecture/shipped-plugins.md) | Azure, S3, Containers, Git, multi-rename, Processes, cloud drives, directory compare and sync |
+| [shipped-plugins.md](docs/architecture/shipped-plugins.md) | Azure, S3, Containers, Git, multi-rename, Processes, Services, cloud drives, directory compare and sync |
 | [configuration.md](docs/architecture/configuration.md) | config.json, licensing (usage, keys, company device), session.json, dates, fonts, syntax colours, Settings and About |
 | [viewer.md](docs/architecture/viewer.md) | F3 viewer: media, camera raws, highlighting, hex view, Markdown/CSV/fonts/PDF, zoom, find, viewer windows |
 | [explain.md](docs/architecture/explain.md) | Explain viewer: `describe` op, describers, model run, cache, consent, ask more, several files, vision |

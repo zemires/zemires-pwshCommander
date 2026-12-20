@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { THUMB_MAX, THUMB_MIN } from '@shared/ipc'
 import type { Entry, FileStyle, FormatColumn, PluginColumn } from '@shared/protocol'
 import { store, type Side } from './store'
@@ -11,6 +11,7 @@ import {
   formatSize,
   formatTime,
   quickPattern,
+  emptyColumns,
   splitExt,
   titleIfCut,
   type QuickMode,
@@ -49,12 +50,16 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   // Colour rules (Set-PcColor) come with the key mappings: a reload of keys.ps1 restyles the rows.
   useStore((s) => s.keysDef)
   const styleCtx = { provider: p.provider, path: p.path, tags: p.tags }
-  const metrics = listMetrics(fontSize, showIcons, extra, dateWidth())
-  const ROW = metrics.row
-  const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
   const list = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [height, setHeight] = useState(400)
+  // The list's width: plugin columns give way to the name in a narrow panel (listMetrics).
+  const [width, setWidth] = useState(0)
+  // Built-in columns nothing in this folder fills (outside the file system): left out, so the rest get the room.
+  const hide = useMemo(() => (fmt ? '' : emptyColumns(p.raw, p.provider)), [fmt, p.raw, p.provider])
+  const metrics = listMetrics(fontSize, showIcons, extra, dateWidth(), width || undefined, hide)
+  const ROW = metrics.row
+  const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
   // Drag and drop: rows drag out of file-system panels; files drop on a folder row (dropRow) or the panel
   // (dropRow -1). null = no drag over this panel. The drag itself comes from the app's drop target
   // (store/drops.ts), which finds the panel and row under the pointer (data-side, the row's data-index).
@@ -75,6 +80,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     if (!el) return
     const ro = new ResizeObserver(() => {
       setHeight(el.clientHeight)
+      setWidth(el.clientWidth)
       store.pageSize[side] = Math.max(1, Math.floor(el.clientHeight / ROW) - 1)
     })
     ro.observe(el)
@@ -120,6 +126,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         draggable={canDrag && e !== UP}
         isDropTarget={dropRow === i}
         columns={extra}
+        hide={hide}
         usage={usage ? usageRow(e, level, usageMax, usageTotal) : undefined}
         fileStyle={e === UP ? undefined : store.fileStyler.styleOf(e, styleCtx)}
       />,
@@ -246,7 +253,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           ? ({ '--cols': usageColumns(fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
           : fmt
           ? ({ '--cols': formatColumns(fmt.columns, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
-          : extra.length > 0
+          : extra.length > 0 || hide
             ? ({ '--cols': metrics.columns } as React.CSSProperties)
             : undefined
       }
@@ -401,7 +408,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         <div className="panel-cols">
           {showIcons && <span />}
           {col('name', 'Name')}
-          {col('ext', 'Ext')}
+          {!hide.includes('e') && col('ext', 'Ext')}
           {extra.map((c, i) => (
             <span
               key={i}
@@ -411,9 +418,9 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
               <span className="panel-col-label">{c.name}</span>
             </span>
           ))}
-          {col('size', 'Size')}
-          {col('time', 'Date')}
-          <span className="c-attr">Attr</span>
+          {!hide.includes('s') && col('size', 'Size')}
+          {!hide.includes('t') && col('time', 'Date')}
+          {!hide.includes('a') && <span className="c-attr">Attr</span>}
         </div>
       )}
       {!gallery && (
@@ -559,6 +566,8 @@ interface RowProps {
   draggable: boolean
   /** Files dragged over this folder row would drop into it. */
   isDropTarget: boolean
+  /** Built-in columns left out (emptyColumns: e Ext, s Size, t Date, a Attr). */
+  hide: string
   /** Plugin columns (normal view): the row shows the entry's cells (Entry.c) after Ext. */
   columns?: PluginColumn[]
   /** The item's style (Set-PcColor rules and Register-PcColor scripts, lib/fileColors.ts). */
@@ -637,6 +646,7 @@ const Row = memo(function Row({
   draggable,
   isDropTarget,
   columns,
+  hide,
   usage,
   fileStyle,
 }: RowProps) {
@@ -721,19 +731,23 @@ const Row = memo(function Row({
           >
             {e === UP ? '..' : e.d ? e.n : base}
           </span>
-          <span className={`c-ext ${fs.className}`} style={fs.style as React.CSSProperties | undefined} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
-            {ext}
-          </span>
+          {!hide.includes('e') && (
+            <span className={`c-ext ${fs.className}`} style={fs.style as React.CSSProperties | undefined} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
+              {ext}
+            </span>
+          )}
           {columns?.map((c, i) => (
             <span key={i} className={`c-plugin a-${c.align}`} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
               {e === UP ? '' : (e.c?.[i] ?? '')}
             </span>
           ))}
-          <span className="c-size" title={e === UP ? undefined : exactSize(e.d ? dirSize : e.s)}>
-            {sizeCell(e, dirSize)}
-          </span>
-          <span className="c-time">{formatTime(e.m)}</span>
-          <span className="c-attr">{e.a.replace('a', '')}</span>
+          {!hide.includes('s') && (
+            <span className="c-size" title={e === UP ? undefined : exactSize(e.d ? dirSize : e.s)}>
+              {sizeCell(e, dirSize)}
+            </span>
+          )}
+          {!hide.includes('t') && <span className="c-time">{formatTime(e.m)}</span>}
+          {!hide.includes('a') && <span className="c-attr">{e.a.replace('a', '')}</span>}
         </>
       )}
     </div>

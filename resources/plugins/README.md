@@ -20,6 +20,11 @@ in the item menu, "Pull image…" and "Prune…" in the palette.
 `Proc:\All`) with CPU, memory, user and path, and kill (F8), kill tree (Shift+F8), priority, open file location and properties. Its data
 comes from the bridge's `Get-PcProcess` (plugin API 1.3).
 
+`Services` is script only and lives here as source: the `Svc:` drive, the Windows services with display name,
+status, startup type and account, and start, stop (F8), restart (Shift+F8) and startup type (Alt+Enter), typed
+inside `Invoke-PcAdmin` when the session is not elevated. Its data comes from the bridge's `Get-PcService` (plugin
+API 1.8).
+
 `MultiRename` is script only and lives here as source: Total Commander's multi-rename tool (Ctrl+M) as a
 `Show-PcDialog` form with a live preview, built on the bridge's `Rename-PcItems`, `Get-PcRenamePlan` and
 `Undo-PcRename` (plugin API 1.5).
