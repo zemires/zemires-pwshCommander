@@ -20,6 +20,7 @@ function global:__pcResetKeys {
         menu     = [Collections.Generic.List[object]]::new()
         toolbar  = [Collections.Generic.List[object]]::new()
         hotlist  = [Collections.Generic.List[object]]::new()
+        colors   = [Collections.Generic.List[object]]::new()
         errors   = [Collections.Generic.List[string]]::new()
     }
 }
@@ -357,17 +358,226 @@ function global:Remove-PcHotlistItem {
     }
 }
 
+# ---------------------------------------------------------------- file colours (#197)
+# Set-PcColor rules are sent with the key mappings ($__pcKeys.colors) and matched in the app, per item, without a
+# round trip. Every matching rule adds to the style, property by property; a later rule wins, and a scoped rule
+# (-Provider / -Path / -Tag) wins over an unscoped one. Register-PcColor's script results come after them.
+
+# Attribute names or letters as the letters listings carry (r h s a l), each once; $null (with an error) if unknown.
+function global:__pcColorAttributes([string[]]$Attribute, [string]$What) {
+    $map = @{ readonly = 'r'; r = 'r'; hidden = 'h'; h = 'h'; system = 's'; s = 's'; archive = 'a'; a = 'a'; reparsepoint = 'l'; link = 'l'; l = 'l' }
+    $out = ''
+    foreach ($x in @($Attribute)) {
+        foreach ($part in "$x".Split(',', [StringSplitOptions]::RemoveEmptyEntries)) {
+            $l = $map[$part.Trim().ToLowerInvariant()]
+            if (-not $l) { $__pcKeys.errors.Add("${What}: '$($part.Trim())' is not an attribute (ReadOnly, Hidden, System, Archive, ReparsePoint)."); return $null }
+            if (-not $out.Contains($l)) { $out += $l }
+        }
+    }
+    $out
+}
+
+# An age as milliseconds: a [timespan], a number of days, or text like 30d, 12h, 90m, 2w, 1y (also 1.5d); $null
+# (with an error) if it is none of those.
+function global:__pcColorAge($Value, [string]$What, [string]$Name) {
+    $v = if ($Value -is [psobject]) { $Value.psobject.BaseObject } else { $Value }
+    if ($v -is [timespan]) { return [long]$v.TotalMilliseconds }
+    if ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal]) { return [long]([double]$v * 86400000) }
+    $t = "$v".Trim()
+    if ($t -match '^(\d+(?:\.\d+)?)\s*(s|m|h|d|w|y)?$') {
+        $unit = @{ s = 1000; m = 60000; h = 3600000; d = 86400000; w = 604800000; y = 31557600000 }[$(if ($Matches[2]) { $Matches[2] } else { 'd' })]
+        return [long]([double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * $unit)
+    }
+    $span = [timespan]::Zero
+    if ([timespan]::TryParse($t, [Globalization.CultureInfo]::InvariantCulture, [ref]$span)) { return [long]$span.TotalMilliseconds }
+    $__pcKeys.errors.Add("${What}: -$Name '$t' is not an age (30d, 12h, 90m, 2w, 1y, a number of days or a [timespan]).")
+    $null
+}
+
+# What a rule matches, as text: its patterns, else its conditions (Test-PcPlugin, Remove-PcColor's messages).
+function global:__pcColorLabel($Rule) {
+    $parts = [Collections.Generic.List[string]]::new()
+    if ($Rule.pattern.Count) { $parts.Add(($Rule.pattern -join ', ')) }
+    if ($Rule.target -eq 'dir') { $parts.Add('-Directory') } elseif ($Rule.target -eq 'file') { $parts.Add('-File') }
+    if ($Rule.attr) { $parts.Add("-Attribute $($Rule.attr)") }
+    foreach ($k in 'larger', 'smaller', 'older', 'newer') { if ($Rule.ContainsKey($k)) { $parts.Add("-$k") } }
+    if ($parts.Count -eq 0) { '*' } else { $parts -join ' ' }
+}
+
+<#
+.SYNOPSIS
+Colours files and folders in the panels, the gallery and the list popup. The items match by name wildcards
+('*.ps1', 'README*', several allowed; none = every item) and optionally -Directory / -File, -Attribute (Hidden,
+ReadOnly, System, Archive, ReparsePoint: all must be set), -LargerThan / -SmallerThan (bytes: 1GB) and
+-OlderThan / -NewerThan (last write: 30d, 12h, 2w, a [timespan]). The colour is a design-system name (yellow,
+orange, red, pink, purple, green, blue), an ANSI name (brightRed…), #rrggbb, an escape sequence
+("$($PSStyle.Foreground.Cyan)") or default (none); -Bold, -Italic, -Dim, -Strike add to it, -NoBold… take away.
+Every matching rule adds to an item's style, property by property: a later rule wins, a scoped one (-Provider,
+-Path, -Tag) wins over an unscoped one, and plugins' Register-PcColor scripts come last.
+#>
+function global:Set-PcColor {
+    param(
+        [Parameter(Position = 0)][string[]]$Pattern,
+        [Parameter(Position = 1)][string]$Color,
+        [switch]$Bold,
+        [switch]$Italic,
+        [switch]$Dim,
+        [switch]$Strike,
+        [switch]$NoBold,
+        [switch]$NoItalic,
+        [switch]$NoDim,
+        [switch]$NoStrike,
+        [switch]$Directory,
+        [switch]$File,
+        [string[]]$Attribute,
+        [Nullable[long]]$LargerThan,
+        [Nullable[long]]$SmallerThan,
+        $OlderThan,
+        $NewerThan,
+        [string[]]$Provider,
+        [string[]]$Path,
+        [string[]]$Tag
+    )
+    # Set-PcColor -Directory blue: without a -Color, a lone "pattern" that is a colour (no wildcard, no dot) is one.
+    if (-not $PSBoundParameters.ContainsKey('Color') -and @($Pattern).Count -eq 1 -and "$Pattern" -notmatch '[*?.]') {
+        $st = $null
+        if (-not [PwshCommander.Bridge.PcStyle]::TryParse("$Pattern", [ref]$st)) { $Color = "$Pattern"; $PSBoundParameters['Color'] = $Color; $Pattern = @() }
+    }
+    $what = "Set-PcColor $(if ($Pattern) { "'$($Pattern -join "', '")'" } else { '' })".TrimEnd()
+    if ($Directory -and $File) { $__pcKeys.errors.Add("${what}: give -Directory or -File, not both."); return }
+    $style = @{}
+    if ($PSBoundParameters.ContainsKey('Color') -and $Color) {
+        # TryParse, not a try/catch: the loader reports every new $Error entry, caught or not.
+        $st = $null
+        $err = [PwshCommander.Bridge.PcStyle]::TryParse($Color, [ref]$st)
+        if ($err) { $__pcKeys.errors.Add("${what}: $err"); return }
+        foreach ($k in 'c', 'b', 'i', 'd', 's') { if ($null -ne $st.$k) { $style[$k] = $st.$k } }
+    }
+    foreach ($p in @(@('b', $Bold, $NoBold, 'Bold'), @('i', $Italic, $NoItalic, 'Italic'), @('d', $Dim, $NoDim, 'Dim'), @('s', $Strike, $NoStrike, 'Strike'))) {
+        if ($p[1] -and $p[2]) { $__pcKeys.errors.Add("${what}: give -$($p[3]) or -No$($p[3]), not both."); return }
+        if ($p[1]) { $style[$p[0]] = $true } elseif ($p[2]) { $style[$p[0]] = $false }
+    }
+    if ($style.Count -eq 0) { $__pcKeys.errors.Add("${what}: give a colour or -Bold, -Italic, -Dim, -Strike."); return }
+    $r = @{
+        pattern = @(foreach ($x in @($Pattern)) { if ($x -and $x.Trim()) { $x.Trim() } })
+        target  = if ($Directory) { 'dir' } elseif ($File) { 'file' } else { 'all' }
+        style   = $style
+    }
+    if ($Attribute) {
+        $a = __pcColorAttributes $Attribute $what
+        if ($null -eq $a) { return }
+        $r.attr = $a
+    }
+    # A Nullable[long] variable holds the long itself (no .Value).
+    if ($null -ne $LargerThan) { $r.larger = [long]$LargerThan }
+    if ($null -ne $SmallerThan) { $r.smaller = [long]$SmallerThan }
+    foreach ($n in 'OlderThan', 'NewerThan') {
+        if (-not $PSBoundParameters.ContainsKey($n)) { continue }
+        $ms = __pcColorAge $PSBoundParameters[$n] $what $n
+        if ($null -eq $ms) { return }
+        $r[$n.Substring(0, 5).ToLowerInvariant()] = $ms
+    }
+    $s = __pcScope $Provider $Path $PSBoundParameters
+    if ($s) { $r.scope = $s }
+    $r.label = __pcColorLabel $r
+    $__pcKeys.colors.Add($r)
+}
+
+# A colour rule from the colour dialog or Add-PcColorRule: @{ Line (the Set-PcColor line for keys.ps1); Command
+# (the Add-PcColorRule command that adds it); Errors (Set-PcColor's, checked against a scratch set) }. Here, not in
+# init.ps1: the dialog's preview and OK run in the listing pool.
+function global:__pcColorRule([string[]]$Pattern, [string]$Color, [switch]$Bold, [switch]$Italic, [switch]$Dim, [switch]$Strike, [switch]$Directory, [switch]$File) {
+    $q = { param($s) [PwshCommander.Bridge.Engine]::Quote([string]$s) }
+    $pats = @(foreach ($x in @($Pattern)) { foreach ($p in "$x".Split(',')) { if ($p.Trim()) { $p.Trim() } } })
+    $Color = "$Color".Trim()
+    $set = @{}
+    $words = [Collections.Generic.List[string]]::new()
+    if ($pats.Count) { $set.Pattern = $pats; $words.Add((($pats | ForEach-Object { & $q $_ }) -join ', ')) }
+    if ($Color -and $Color -ne 'none') { $set.Color = $Color; $words.Add("-Color $(& $q $Color)") }
+    foreach ($n in 'Bold', 'Italic', 'Dim', 'Strike', 'Directory', 'File') {
+        if ((Get-Variable -Name $n -ValueOnly)) { $set[$n] = $true; $words.Add("-$n") }
+    }
+    $saved = $global:__pcKeys
+    __pcResetKeys
+    try {
+        Set-PcColor @set
+        $errors = @($global:__pcKeys.errors)
+    }
+    finally { $global:__pcKeys = $saved }
+    $tail = $words -join ' '
+    @{
+        Line    = "Set-PcColor $tail".TrimEnd()
+        Command = "Add-PcColorRule $tail".TrimEnd()
+        Errors  = $errors
+    }
+}
+
+# The colour dialog's values (Show-PcColorDialog) as a rule.
+function global:__pcColorRuleFromValues($Values) {
+    $color = if ("$($Values.Other)".Trim()) { "$($Values.Other)".Trim() } else { [string]$Values.Color }
+    __pcColorRule -Pattern ([string]$Values.Pattern) -Color $color -Bold:([bool]$Values.Bold) -Italic:([bool]$Values.Italic) `
+        -Dim:([bool]$Values.Dim) -Strike:([bool]$Values.Strike) -Directory:($Values.Kind -eq 'Folders') -File:($Values.Kind -eq 'Files')
+}
+
+<#
+.SYNOPSIS
+Removes colour rules, for example ones the default keys.ps1 or a plugin adds: Remove-PcColor '*.zip' takes the
+pattern out of every rule of that scope (-Provider / -Path / -Tag) and condition (-Directory / -File /
+-Attribute) that has it, and a rule left without patterns goes. Without patterns it removes the rules that have
+none, with the same scope and conditions (Remove-PcColor -Directory).
+#>
+function global:Remove-PcColor {
+    param(
+        [Parameter(Position = 0)][string[]]$Pattern,
+        [switch]$Directory,
+        [switch]$File,
+        [string[]]$Attribute,
+        [string[]]$Provider,
+        [string[]]$Path,
+        [string[]]$Tag
+    )
+    $what = "Remove-PcColor $(if ($Pattern) { "'$($Pattern -join "', '")'" } else { '' })".TrimEnd()
+    $k = __pcScopeKey (__pcScope $Provider $Path $PSBoundParameters)
+    # Not $target: that is a selection variable of the session (the other panel's folder).
+    $kind = if ($Directory) { 'dir' } elseif ($File) { 'file' } else { 'all' }
+    $attr = if ($Attribute) { __pcColorAttributes $Attribute $what } else { '' }
+    if ($null -eq $attr) { return }
+    $sorted = { param($t) (@($t.ToCharArray()) | Sort-Object) -join '' }
+    $want = @(foreach ($x in @($Pattern)) { if ($x -and $x.Trim()) { $x.Trim() } })
+    $removed = $false
+    for ($i = $__pcKeys.colors.Count - 1; $i -ge 0; $i--) {
+        $r = $__pcKeys.colors[$i]
+        if ($r.target -ne $kind -or (& $sorted "$($r.attr)") -ne (& $sorted $attr) -or (__pcScopeKey $r.scope) -ne $k) { continue }
+        if ($want.Count -eq 0) {
+            if ($r.pattern.Count -eq 0) { $__pcKeys.colors.RemoveAt($i); $removed = $true }
+            continue
+        }
+        $left = @($r.pattern | Where-Object { $p = $_; -not ($want | Where-Object { [string]::Equals($_, $p, [StringComparison]::OrdinalIgnoreCase) }) })
+        if ($left.Count -eq $r.pattern.Count) { continue }
+        $removed = $true
+        if ($left.Count -eq 0) { $__pcKeys.colors.RemoveAt($i) }
+        else {
+            $copy = @{} + $r
+            $copy.pattern = $left
+            $copy.label = __pcColorLabel $copy
+            $__pcKeys.colors[$i] = $copy
+        }
+    }
+    if (-not $removed) { $__pcKeys.errors.Add("${what}: no colour rule to remove.") }
+}
+
 <#
 .SYNOPSIS
 Drops everything defined so far (the defaults, when called from your keys.ps1): with -Keys, -Commands,
--Menu, -Toolbar or -Hotlist only that part.
+-Menu, -Toolbar, -Hotlist or -Colors only that part.
 #>
 function global:Clear-PcKeys {
-    param([switch]$Keys, [switch]$Commands, [switch]$Menu, [switch]$Toolbar, [switch]$Hotlist)
-    $all = -not ($Keys -or $Commands -or $Menu -or $Toolbar -or $Hotlist)
+    param([switch]$Keys, [switch]$Commands, [switch]$Menu, [switch]$Toolbar, [switch]$Hotlist, [switch]$Colors)
+    $all = -not ($Keys -or $Commands -or $Menu -or $Toolbar -or $Hotlist -or $Colors)
     if ($all -or $Keys) { $__pcKeys.keys.Clear() }
     if ($all -or $Commands) { $__pcKeys.commands.Clear() }
     if ($all -or $Menu) { $__pcKeys.menu.Clear() }
     if ($all -or $Toolbar) { $__pcKeys.toolbar.Clear() }
     if ($all -or $Hotlist) { $__pcKeys.hotlist.Clear() }
+    if ($all -or $Colors) { $__pcKeys.colors.Clear() }
 }

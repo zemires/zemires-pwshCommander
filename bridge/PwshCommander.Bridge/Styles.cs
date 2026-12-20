@@ -95,6 +95,24 @@ public sealed record PcStyle(
         throw new ArgumentException($"'{text}' is not a colour: use yellow, orange, red, pink, purple, green, blue, an ANSI name (brightRed…), #rrggbb or an escape sequence.");
     }
 
+    /// <summary>
+    /// <see cref="FromString"/> without throwing (Set-PcColor: an exception would reach $Error, which the loader
+    /// reports too): null and the style, or the reason the text is no colour.
+    /// </summary>
+    public static string? TryParse(string text, out PcStyle? style)
+    {
+        try
+        {
+            style = FromString(text);
+            return null;
+        }
+        catch (ArgumentException e)
+        {
+            style = null;
+            return e.Message;
+        }
+    }
+
     private static string Expand(string hex) => hex.Length == 3 ? string.Concat(hex.Select(ch => $"{ch}{ch}")) : hex;
 
     private static readonly Regex Sgr = new("\u001b\\[([0-9;:]*)m", RegexOptions.CultureInvariant);

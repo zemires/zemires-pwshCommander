@@ -165,6 +165,8 @@ Add-PcCommand zip -Title 'Compress selection to archive.zip' {
     # Added to archive.zip if it exists; entries of the same name are asked about (-Force replaces them).
     Compress-PcArchive -LiteralPath $selPaths -DestinationPath (Join-Path $target 'archive.zip')
 }
+# File colours: a dialog that adds a Set-PcColor rule to your keys.ps1 (the default file defines none).
+Add-PcCommand color-items -Title 'Colour files and folders…' -Silent { Show-PcColorDialog $selPaths }
 # "Open in new terminal" (Ctrl+T), "Open in Windows Explorer" (Ctrl+E) and "Open in VS Code" come from the shipped
 # ShellExtensions plugin (Settings → Plugins).
 
@@ -186,6 +188,7 @@ Add-PcMenuItem 'Extract here' -Extension zip {
 }
 Add-PcMenuItem 'Unpack…' -Extension zip unpack
 Add-PcMenuItem 'Pack…' pack
+Add-PcMenuItem 'Colour…' color-items
 Add-PcMenuItem 'Ask the agent…' -Prompt 'About the selected items: ' -Edit
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Path to command line' pathToCmd

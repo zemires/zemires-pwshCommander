@@ -487,5 +487,15 @@ if ($script:ContainerCliFound) {
     Register-PcColumn Image -Provider PcScript -Path $containers -Value { param($Item) $Item.Image } -Width 28
     Register-PcColumn Id -Provider PcScript -Path $images -Value { param($Item) $Item.Id } -Width 12
 
+    # Colours by state (API 1.7): running green, paused or restarting orange, stopped ones dim.
+    Register-PcColor ContainerState -Provider PcScript -Path $containers -Item {
+        param($Item)
+        switch ($Item.State) {
+            'running' { 'green' }
+            { $_ -in 'paused', 'restarting' } { 'orange' }
+            { $_ -in 'exited', 'dead', 'created' } { @{ Dim = $true } }
+        }
+    }
+
     Add-PcHotlistItem Containers 'Container:\' -Icon package
 }

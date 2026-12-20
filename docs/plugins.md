@@ -206,7 +206,9 @@ Add-PcToolbarItem [[-Title] <string>] [[-Do] <…>] [-Icon <string>] [-Tooltip <
 Remove-PcToolbarItem [-Title] <string[]>
 Add-PcHotlistItem [-Title] <string> [[-Path] <string>] [-Items <scriptblock>] [-Icon <string>] [-Before <title>] [-After <title>]
 Remove-PcHotlistItem [-Title] <string[]>
-Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist]
+Set-PcColor [[-Pattern] <string[]>] [[-Color] <string>] [-Bold] [-Italic] [-Dim] [-Strike] [-NoBold] [-NoItalic] [-NoDim] [-NoStrike] [-Directory] [-File] [-Attribute <string[]>] [-LargerThan <long>] [-SmallerThan <long>] [-OlderThan <age>] [-NewerThan <age>] [-Provider <string[]>] [-Path <string[]>] [-Tag <string[]>]
+Remove-PcColor [[-Pattern] <string[]>] [-Directory] [-File] [-Attribute <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Tag <string[]>]
+Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist] [-Colors]
 ```
 
 - **Commands** are listed in the command palette by their `-Title`, or else their name.
@@ -224,7 +226,7 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist]
 - **Menu entries** show for an item only if every target matches: `-Extension` takes extensions without the dot,
   `-File` and `-Directory` limit the entry to files or folders. `-Before`/`-After` place an entry next to another
   one by title. The default menu has Open, View, Edit, Copy, Move, Rename, Delete, Calculate size, Extract here,
-  Unpack…, Pack…, Ask the agent…, Path to command line, Windows menu… and Properties.
+  Unpack…, Pack…, Colour…, Ask the agent…, Path to command line, Windows menu… and Properties.
 - **Toolbar `-Icon`** takes an icon name or a character of at most two letters (an emoji works). The names:
   - app: back forward up home history refresh find filter pack unpack swap star eye table copy move folderPlus
     trash file edit paste sort info windows check drive terminal agent plus code settings
@@ -235,6 +237,8 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist]
     chat sun moon
 - **Hotlist entries** (`Add-PcHotlistItem`, API 1.1) show in the directory hotlist (Ctrl+D) after the user's folders.
   See [Hotlist entries](#hotlist-entries-add-pchotlistitem).
+- **File colours** (`Set-PcColor`, `Remove-PcColor`, API 1.7) colour names in the panels, the gallery and the list
+  popup. See [File colours](#file-colours-set-pccolor-api-17).
 
 #### Scope: `-Provider` and `-Path`
 
@@ -315,6 +319,8 @@ them:
 | `Register-PcColumn [-Name] <string> -Provider <string[]> [-Path <string[]>] [-Tag <string[]>] -Value <scriptblock> \| -Folder <scriptblock> [-Width <1-60>] [-Align Left\|Right]` | Adds a column to the panels: see Columns below (`-Folder`, `-Tag`: API 1.7). |
 | `Register-PcFolderInfo [-Name] <string> -Provider <string[]> [-Path <string[]>] [-Tag <string[]>] [-Test <scriptblock>] [-Folder <scriptblock>]` | Tags a folder (a repository, a project…) for `-Tag` scopes, and gives it a status text (API 1.7): see Decorations below. |
 | `Register-PcColor [-Name] <string> -Provider <string[]> [-Path <string[]>] [-Tag <string[]>] -Item <scriptblock> \| -Folder <scriptblock>` | Colours file names in the panels (API 1.7): see Decorations below. |
+| `Add-PcColorRule [[-Pattern] <string[]>] [-Color <string>] [-Bold] [-Italic] [-Dim] [-Strike] [-Directory] [-File]` | Appends the `Set-PcColor` line of these arguments to the user's keys.ps1 and reloads the key mappings (API 1.7): see File colours below. |
+| `Show-PcColorDialog [[-LiteralPath] <string[]>]` | The colour dialog (the item menu's "Colour…"): names, files or folders, colour and attributes, then `Add-PcColorRule` (API 1.7). |
 | `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>] [-Tools Read] [-Vision]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
 | `Unregister-PcDescriber [-Name] <string>`, `Get-PcDescriber [[-Name] <wildcard>]`, `Get-PcDescriber -Path <path>` | Drops a describer; lists them, or tells which one a file gets and why. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
@@ -751,6 +757,45 @@ Set-PcKey Ctrl+Shift+G repo-changes -Tag git     # only in folders the -Test tag
   user's selection colour is shown as a neighbour instead (yellow ↔ orange, red ↔ pink, purple → pink, green →
   yellow, blue → purple), so an unselected file never looks selected.
 - Errors (a failing `-Test`, `-Folder` or rule) flash once per message.
+- `Set-PcColor` rules (below) apply first; `Register-PcColor` results are laid over them, property by property.
+
+### File colours: `Set-PcColor` (API 1.7)
+
+```powershell
+Set-PcColor '*.ps1', '*.psm1', '*.psd1' blue
+Set-PcColor '*.zip', '*.7z', '*.rar' orange -Bold
+Set-PcColor -Directory -Bold
+Set-PcColor -Attribute Hidden -Dim
+Set-PcColor -Attribute ReparsePoint -Italic
+Set-PcColor '*.log' -OlderThan 30d -Dim
+Set-PcColor -File -LargerThan 1GB red
+Set-PcColor '*.bicep' '#c586c0' -Provider FileSystem -Path 'D:\infra\*'
+Remove-PcColor '*.zip'
+Clear-PcKeys -Colors
+```
+
+- Declarative rules for keys.ps1 and plugins, matched by the app itself, per item: no listing waits for them and no
+  script runs. They colour the name (and extension) in the panels, the gallery and the list popup (find results).
+- **Conditions**, all of which must hold: name wildcards (`*`, `?`, case-insensitive; several; none = every item),
+  `-Directory` / `-File`, `-Attribute` (`Hidden`, `ReadOnly`, `System`, `Archive`, `ReparsePoint`, or the letters
+  `h r s a l`: all must be set), `-LargerThan` / `-SmallerThan` (bytes, `1GB`; folders have no size and never match)
+  and `-OlderThan` / `-NewerThan` (the last write: `30d`, `12h`, `90m`, `2w`, `1y`, a number of days or a
+  `[timespan]`). `-Provider`, `-Path` and `-Tag` scope a rule as they scope keys: the panel's (or, in the list popup,
+  the item's) provider and folder.
+- **Style**: the colour takes the values of `Register-PcColor` (a theme colour, a terminal colour, `#rrggbb`, an escape
+  sequence such as `"$($PSStyle.Foreground.BrightCyan)"`, or `default` for none); `-Bold`, `-Italic`, `-Dim` and
+  `-Strike` add, `-NoBold`, `-NoItalic`, `-NoDim` and `-NoStrike` take away. With no names, the one argument can be
+  the colour itself (`Set-PcColor -File -LargerThan 1GB red`), unless it has a `*`, `?` or `.`.
+- **Rules stack**: every matching rule adds to an item's style, property by property, and a later rule wins (your
+  keys.ps1 loads after the default one and the plugins come after it). A scoped rule wins over an unscoped one, and
+  `Register-PcColor` results win over both. A hidden `.ps1` with the rules above is dim blue.
+- **`Remove-PcColor`** takes patterns out of the rules of the same scope and conditions (`-Directory`, `-File`,
+  `-Attribute`) that have them; a rule left without patterns goes. Without patterns it removes the rules that have
+  none (`Remove-PcColor -Attribute Hidden`). `Clear-PcKeys -Colors` drops every rule defined so far.
+- The default keys.ps1 defines no colours. Its item menu has **Colour…** (the command `color-items`): a dialog that
+  starts with the selected items' extensions (`*.ps1`) or names, lets you pick files or folders, a colour and
+  attributes, previews the line and types `Add-PcColorRule`, which appends that `Set-PcColor` line to your
+  keys.ps1 and reloads it. Settings → General → File colours lists the rules in effect and opens the dialog too.
 
 ### Describers: `Register-PcDescriber` and `describers\*.md` (API 1.4)
 
@@ -982,7 +1027,7 @@ keys.ps1, rebind Ctrl+T/Ctrl+E for something else in a plugin of your own, or tu
 
 #### Shipped: Containers
 
-`resources/plugins/Containers` (script only, ApiVersion 1.3) shows Docker or Podman as the drive `Container:`. It
+`resources/plugins/Containers` (script only, ApiVersion 1.7) shows Docker or Podman as the drive `Container:`. It
 uses `docker` when it is on PATH, else `podman`; `$env:PWSHCMD_CONTAINER_CLI` picks one (`docker`, `podman` or a
 full path). With neither it registers nothing: install one, then Reload plugins.
 
@@ -997,11 +1042,12 @@ or `docker <kind> prune` without `-f`, so the CLI asks before it deletes anythin
 background (stopped after 15 s, `$env:PWSHCMD_CONTAINER_TIMEOUT`); a stopped engine shows "Docker is not running…"
 in the panel. Everything else is typed in the terminal: the menu actions run `Invoke-ContainerAction <action>
 $selPaths`, which shows the `docker …` line and runs it; logs and shells open with `New-PcSession`. The panel
-re-lists every 5 s while it shows the drive.
+re-lists every 5 s while it shows the drive. Containers are coloured by state (`Register-PcColor -Item`): running
+green, paused or restarting orange, exited, dead or created dim.
 
 #### Shipped: Processes
 
-`resources/plugins/Processes` is a script-only plugin (ApiVersion 1.3) built on `Get-PcProcess`: the drive `Proc:`
+`resources/plugins/Processes` is a script-only plugin (ApiVersion 1.7) built on `Get-PcProcess`: the drive `Proc:`
 shows the processes as a tree by parent, a process with children being a folder. Items are named `<name> (<id>)`
 (`Proc:\explorer (4242)\cmd (5150)`), and a path is resolved by the process in its last part, so a panel inside a
 process keeps working when an ancestor exits; when the process itself exits, the panel goes up. It re-lists every
@@ -1011,6 +1057,8 @@ menu work there the same.
 - **Columns:** Size is the working set (memory), Date the start time; plugin columns CPU %, User and Path; the
   format view adds the id, private bytes, threads and the whole account. F3 shows a process's properties, its
   command line included. The plugin columns do not sort; Size (memory) and Date do.
+- **Colours** (`Register-PcColor -Item`): a process using 5 % of all cores or more is orange, 25 % or more red and
+  bold; processes of other accounts are dim.
 - **Keys and menu** (in `Proc:` only): F8/Del "Kill…" (a dialog listing what will be killed; it types
   `Stop-Process -Id … -Force`), Shift+F8/Shift+Del with the child processes (`Stop-ProcessTree -Id …`, children
   first), Alt+Enter the executable's Windows properties (`Show-PcProperties`), and the menu entries "Priority…"
@@ -1150,6 +1198,8 @@ Columns      : {}
 HotlistItems : {}
 Providers    : {}
 Describers   : {}
+Decorations  : {}
+Colors       : {}
 ```
 
 - It checks the folder as the app would load it, from anywhere: in the app's terminal or in a pwsh outside it that
@@ -1162,7 +1212,7 @@ Describers   : {}
   app's default key mappings, so `-Before`/`-After` can name a default entry (your own keys.ps1 is not loaded).
   Every problem the app would report is in `Problems`, with its file and line, and each is also written as a
   warning.
-- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives`, `Columns`, `HotlistItems`, `Providers` (the providers its `Modules` bring, API 1.2) and `Describers` (registered and `describers\*.md`, API 1.4) list what it adds or replaces (removals are
+- `Keys`, `Commands`, `MenuItems`, `ToolbarItems`, `Drives`, `Columns`, `HotlistItems`, `Providers` (the providers its `Modules` bring, API 1.2), `Describers` (registered and `describers\*.md`, API 1.4), `Decorations` (API 1.7) and `Colors` (its `Set-PcColor` rules, by what they match, API 1.7) list what it adds or replaces (removals are
   not listed). Its drives exist only in that runspace, its columns and describers are only listed, and an event its top level sends
   to the app (a `New-PcSession`, `Show-PcList` or `Show-PcDialog`; an overwrite question, which is then answered
   Skip) is a problem instead. Anything else the top level does happens for real: files it writes, an
@@ -1327,7 +1377,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

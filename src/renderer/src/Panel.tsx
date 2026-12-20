@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { THUMB_MAX, THUMB_MIN } from '@shared/ipc'
-import type { Entry, FormatColumn, PluginColumn } from '@shared/protocol'
+import type { Entry, FileStyle, FormatColumn, PluginColumn } from '@shared/protocol'
 import { store, type Side } from './store'
 import { useStore } from './useStore'
 import {
@@ -22,6 +22,7 @@ import { barShare, cellTitle, largest, percentText, progressText, usageCell } fr
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
 import { countText, panelCounts, sizeText, statusTitle } from './lib/panelStatus'
 import { fileStyleProps } from './lib/decorations'
+import { SgrText } from './SgrText'
 import { altSearchChar, keyHints } from './lib/keys'
 import { GalleryPanel } from './GalleryPanel'
 import { RenameInput } from './RenameInput'
@@ -45,6 +46,9 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   // Plugin columns (Register-PcColumn) show in the normal view only.
   const extra = fmt ? NO_COLUMNS : p.columns
   useStore((s) => s.dateFormat)
+  // Colour rules (Set-PcColor) come with the key mappings: a reload of keys.ps1 restyles the rows.
+  useStore((s) => s.keysDef)
+  const styleCtx = { provider: p.provider, path: p.path, tags: p.tags }
   const metrics = listMetrics(fontSize, showIcons, extra, dateWidth())
   const ROW = metrics.row
   const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
@@ -117,6 +121,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         isDropTarget={dropRow === i}
         columns={extra}
         usage={usage ? usageRow(e, level, usageMax, usageTotal) : undefined}
+        fileStyle={e === UP ? undefined : store.fileStyler.styleOf(e, styleCtx)}
       />,
     )
   }
@@ -556,6 +561,8 @@ interface RowProps {
   isDropTarget: boolean
   /** Plugin columns (normal view): the row shows the entry's cells (Entry.c) after Ext. */
   columns?: PluginColumn[]
+  /** The item's style (Set-PcColor rules and Register-PcColor scripts, lib/fileColors.ts). */
+  fileStyle?: FileStyle
   /** The disk usage view's cells (#33). */
   usage?: UsageRow
 }
@@ -631,10 +638,11 @@ const Row = memo(function Row({
   isDropTarget,
   columns,
   usage,
+  fileStyle,
 }: RowProps) {
   const [base, ext] = splitExt(e)
   // A colour rule's style (Register-PcColor) on the name and extension; selection keeps its own colour (app.css).
-  const fs = fileStyleProps(e.st)
+  const fs = fileStyleProps(fileStyle)
   const cls =
     'row' +
     (e.d ? ' is-dir' : '') +
@@ -686,11 +694,21 @@ const Row = memo(function Row({
       ) : format ? (
         <>
           {icon !== null && <RowIcon icon={icon} />}
-          {format.map((c, i) => (
-            <span key={i} className={`c-fmt a-${c.align}${i === nameCol ? ' c-name' : ''}`} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
-              {e === UP ? (i === nameCol ? '..' : '') : (e.f?.[i] ?? (i === nameCol ? e.n : ''))}
+          {format.map((c, i) => {
+            // $PSStyle's own styling (Entry.fa) shows as in the terminal; a name cell without any takes the colour rules.
+            const sgr = e === UP ? '' : (e.fa?.[i] ?? '')
+            const ruled = i === nameCol && !sgr && fs.className
+            return (
+            <span
+              key={i}
+              className={`c-fmt a-${c.align}${i === nameCol ? ' c-name' : ''}${ruled ? ` ${fs.className}` : ''}`}
+              style={ruled ? (fs.style as React.CSSProperties | undefined) : undefined}
+              onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}
+            >
+              {e === UP ? (i === nameCol ? '..' : '') : sgr ? <SgrText text={sgr} /> : (e.f?.[i] ?? (i === nameCol ? e.n : ''))}
             </span>
-          ))}
+            )
+          })}
         </>
       ) : (
         <>

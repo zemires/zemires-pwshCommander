@@ -3,6 +3,7 @@ import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
 import { shouldAskUpdate, updateText, type UpdateState } from '@shared/update'
 import { startDock } from '../lib/agent'
 import { samePath, setDateFormat } from '../lib/entries'
+import { compileColors, FileStyler } from '../lib/fileColors'
 import { isJobActive } from '../lib/jobs'
 import { defaultBaseKeymap, keymapFromDef, problemsFlash } from '../lib/keys'
 import * as ps from '../lib/ps'
@@ -257,6 +258,7 @@ export function onKeys(this: Store, def: PcKeysDef): void {
   if (km.map.size > 0) {
     this.baseKeymap = km
     this.keyScripts = km.scripts
+    this.fileStyler = new FileStyler(compileColors(def.colors))
     this.set({ keysDef: def })
   } else if (this.state.keysDef && this.state.keysDef.keys.length > 0) {
     // A reload of a broken file (syntax error): keep the keys that work until it is fixed.
@@ -264,6 +266,7 @@ export function onKeys(this: Store, def: PcKeysDef): void {
   } else {
     this.baseKeymap = defaultBaseKeymap()
     this.keyScripts = []
+    this.fileStyler = new FileStyler(compileColors(def.colors))
     this.set({ keysDef: def })
     errors.push('no keys defined, using the built-in ones')
   }

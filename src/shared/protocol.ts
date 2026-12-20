@@ -15,6 +15,11 @@ export interface Entry {
   a: string
   /** Cells in the PowerShell format view (only when the listing asked for `format`), one per FormatColumn. */
   f?: string[]
+  /**
+   * The same cells with their SGR escape sequences ($PSStyle, #197), '' for a cell without any; only on rows that
+   * have one. The panel draws these, and sorts and sizes by `f`.
+   */
+  fa?: string[]
   /** Plugin columns' cells (Register-PcColumn), one per `Listing.columns`; '' where none was computed. */
   c?: string[]
   /** Set by the page from a decorate event (Register-PcColor, #197): the name's style. Never from the bridge. */
@@ -428,7 +433,31 @@ export interface PcKeysDef {
   toolbar?: PcToolbarItem[]
   /** Add-PcHotlistItem entries; missing from a bridge older than them. */
   hotlist?: PcHotlistItem[]
+  /** Set-PcColor rules, in order; missing from a bridge older than them. */
+  colors?: PcColorRule[]
   errors: string[]
+}
+
+/**
+ * A Set-PcColor rule (#197), matched in the page (lib/fileColors.ts). Every condition given must hold; `style`
+ * sets what the rule sets (false and colour `default` take away what an earlier rule set).
+ */
+export interface PcColorRule {
+  /** Name wildcards (* and ?, case-insensitive); empty = every name. */
+  pattern: string[]
+  target: 'all' | 'file' | 'dir'
+  /** Attribute letters (r h s a l) that must all be set. */
+  attr?: string
+  /** Size in bytes: larger / smaller than (folders have no size and never match). */
+  larger?: number
+  smaller?: number
+  /** Last write older / newer than this many milliseconds. */
+  older?: number
+  newer?: number
+  style: FileStyle
+  scope?: PcScope
+  /** What the rule matches, as text (Test-PcPlugin). */
+  label?: string
 }
 
 /**

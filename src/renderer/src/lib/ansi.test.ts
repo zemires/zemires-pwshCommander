@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ansiVars, psSyntaxCss, sgrColor } from './ansi'
+import { ansiVars, psSyntaxCss, sgrColor, sgrRuns } from './ansi'
 
 const E = '\x1b'
 
@@ -42,6 +42,26 @@ describe('psSyntaxCss', () => {
   it('gives nothing when no colour is usable', () => {
     expect(psSyntaxCss({})).toBe('')
     expect(psSyntaxCss({ command: '}; body { display: none' })).toBe('')
+  })
+})
+
+describe('sgrRuns', () => {
+  it('splits text into styled runs', () => {
+    expect(sgrRuns('plain')).toEqual([{ text: 'plain' }])
+    expect(sgrRuns(`${E}[44;1msrc${E}[0m`)).toEqual([{ text: 'src', st: { b: true } }])
+    expect(sgrRuns(`a ${E}[32;3mb${E}[23mc${E}[39m d`)).toEqual([
+      { text: 'a ' },
+      { text: 'b', st: { c: 'ansi:2', i: true } },
+      { text: 'c', st: { c: 'ansi:2' } },
+      { text: ' d' },
+    ])
+    expect(sgrRuns(`${E}[38;5;208mx${E}[38;2;1;2;3my${E}[95;2;9mz`)).toEqual([
+      { text: 'x', st: { c: '#ff8700' } },
+      { text: 'y', st: { c: '#010203' } },
+      { text: 'z', st: { c: 'ansi:13', d: true, s: true } },
+    ])
+    // A sequence that changes nothing does not split the run.
+    expect(sgrRuns(`${E}[1mab${E}[1mcd${E}[m`)).toEqual([{ text: 'abcd', st: { b: true } }])
   })
 })
 

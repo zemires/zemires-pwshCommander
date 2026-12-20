@@ -107,11 +107,20 @@ internal static class ListFormat
                 Convert.ToInt32(c.Properties["width"].Value ?? 0, CultureInfo.InvariantCulture),
                 (c.Properties["align"].Value?.ToString() ?? "").ToLowerInvariant()));
         }
-        // $PSStyle decorates some values for the terminal (NameString colors file names): the panel shows plain text.
-        var cells = Enumerate(result.Properties["Cells"].Value)
-            .Select(o => ((o is PSObject p ? p.BaseObject : o) as string[])?.Select(StripAnsi).ToArray())
+        // $PSStyle decorates some values for the terminal (NameString colours file names by $PSStyle.FileInfo, which
+        // is one object per process, so the user's changes apply here too): f is the plain text (sorting, widths,
+        // alignment), fa keeps the SGR sequences of the cells that have any, which the panel draws (#197). Other
+        // escapes (OSC 8 links, cursor moves) go from both.
+        var raw = Enumerate(result.Properties["Cells"].Value)
+            .Select(o => (o is PSObject p ? p.BaseObject : o) as string[])
             .ToList();
-        for (var i = 0; i < entries.Count && i < cells.Count; i++) entries[i] = entries[i] with { f = cells[i] };
+        var cells = raw.Select(r => r?.Select(StripAnsi).ToArray()).ToList();
+        for (var i = 0; i < entries.Count && i < cells.Count; i++)
+        {
+            var styled = raw[i] is { } r && r.Any(x => x?.IndexOf('\x1b') >= 0) ? r.Select(KeepSgr).ToArray() : null;
+            if (styled is not null && styled.All(x => x.Length == 0)) styled = null;
+            entries[i] = entries[i] with { f = cells[i], fa = styled };
+        }
 
         // Format-Table aligns undefined columns by value: numbers right, the rest left.
         for (var k = 0; k < cols.Count; k++)
@@ -160,6 +169,17 @@ internal static class ListFormat
         new(@"\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\))", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     internal static string StripAnsi(string? s) => string.IsNullOrEmpty(s) || s.IndexOf('\x1b') < 0 ? s ?? "" : Ansi.Replace(s, "");
+
+    /// <summary>
+    /// A cell with its SGR sequences (ESC [ … m) and no other escape; '' when it has none, so plain cells cost
+    /// nothing on the wire.
+    /// </summary>
+    internal static string KeepSgr(string? s)
+    {
+        if (string.IsNullOrEmpty(s) || s.IndexOf('\x1b') < 0) return "";
+        var kept = Ansi.Replace(s, m => m.Value.EndsWith('m') && m.Value.StartsWith("\x1b[", StringComparison.Ordinal) ? m.Value : "");
+        return kept.IndexOf('\x1b') < 0 ? "" : kept;
+    }
 
     private static IEnumerable<object> Enumerate(object? v)
     {

@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { FormatColumn, ListItem } from '@shared/protocol'
+import type { FileStyle, FormatColumn, ListItem } from '@shared/protocol'
 import { store } from './store'
 import { useStore } from './useStore'
 import { exactSize, formatSize, formatTime, itemProvider, listShowsFolder, splitExt, splitPath, titleIfCut } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { formatColumns, listMetrics } from './lib/layout'
 import { chord, keyHints } from './lib/keys'
+import { fileStyleProps } from './lib/decorations'
+import { SgrText } from './SgrText'
 
 const OVERSCAN = 6
 
@@ -53,6 +55,8 @@ export function ListPopup(): React.JSX.Element | null {
   const covered = useStore((s) => s.dialog !== null || s.contextMenu !== null)
   const fontSize = useStore((s) => s.config.listFontSize)
   const showIcons = useStore((s) => s.config.showIcons)
+  // Colour rules (Set-PcColor) come with the key mappings.
+  useStore((s) => s.keysDef)
   useIconVersion()
   const m = listMetrics(fontSize, showIcons)
   const ROW = m.row
@@ -128,6 +132,9 @@ export function ListPopup(): React.JSX.Element | null {
   const rows: React.JSX.Element[] = []
   for (let i = first; i < last; i++) {
     const it = l.items[i]
+    // Each item's colour rules resolve in its own folder and provider, as they would in a panel showing it.
+    const [itemDir] = it.p ? splitPath(it.p) : ['']
+    const fileStyle = store.fileStyler.styleOf(it, { provider: (it.p && itemProvider(it.p, l.provider)) || l.provider, path: itemDir })
     rows.push(
       <Row
         key={i}
@@ -141,6 +148,7 @@ export function ListPopup(): React.JSX.Element | null {
         top={i * ROW}
         isCursor={i === l.cursor}
         isSelected={l.selected.has(i)}
+        fileStyle={fileStyle}
       />,
     )
   }
@@ -217,9 +225,11 @@ interface RowProps {
   top: number
   isCursor: boolean
   isSelected: boolean
+  /** The item's style (Set-PcColor rules, lib/fileColors.ts) on its name (and extension). */
+  fileStyle?: FileStyle
 }
 
-function Row({ index, item: it, provider, format, folder, columns, icons, top, isCursor, isSelected }: RowProps): React.JSX.Element {
+function Row({ index, item: it, provider, format, folder, columns, icons, top, isCursor, isSelected, fileStyle }: RowProps): React.JSX.Element {
   const [dir, leaf] = it.p ? splitPath(it.p) : ['', it.n]
   let icon: string | null = null
   if (icons) {
@@ -237,6 +247,12 @@ function Row({ index, item: it, provider, format, folder, columns, icons, top, i
     const nameCol = columns.findIndex((c) => /name/i.test(c.label))
     if (nameCol >= 0 && !cells[nameCol]) cells[nameCol] = leaf || it.n
   }
+  // The name (and in the plain view the extension) takes the item's style.
+  const fs = fileStyleProps(fileStyle)
+  const nameCell = format ? columns.findIndex((c) => /name/i.test(c.label)) : 0
+  // $PSStyle's own styling of a format cell (Entry.fa) shows as in the terminal, and wins over the rules.
+  const sgr = (i: number): string => (format && columns[i] !== FOLDER ? (it.fa?.[i] ?? '') : '')
+  const styled = (i: number): boolean => !!fileStyle && !sgr(i) && (i === nameCell || (!format && i === 1))
   const cls = 'row' + (it.d ? ' is-dir' : '') + (isCursor ? ' is-cursor' : '') + (isSelected ? ' is-selected' : '')
   // The plain view's Size column has the exact size as its tooltip; other cells show their text when cut.
   const sizeTitle = !format && !it.d ? exactSize(it.s) : undefined
@@ -262,11 +278,12 @@ function Row({ index, item: it, provider, format, folder, columns, icons, top, i
       {cells.map((text, i) => (
         <span
           key={i}
-          className={`c-fmt a-${columns[i]?.align ?? 'left'}${/name/i.test(columns[i]?.label ?? '') ? ' c-name' : ''}${columns[i] === FOLDER ? ' c-folder' : ''}`}
+          className={`c-fmt a-${columns[i]?.align ?? 'left'}${/name/i.test(columns[i]?.label ?? '') ? ' c-name' : ''}${columns[i] === FOLDER ? ' c-folder' : ''}${styled(i) && fs.className ? ` ${fs.className}` : ''}`}
+          style={styled(i) ? (fs.style as React.CSSProperties | undefined) : undefined}
           title={columns[i] === PLAIN[2] ? sizeTitle : undefined}
           onMouseEnter={columns[i] === PLAIN[2] ? undefined : (ev) => titleIfCut(ev.currentTarget, !format && i === 0 ? leaf || it.n : undefined)}
         >
-          {text}
+          {sgr(i) ? <SgrText text={sgr(i)} /> : text}
         </span>
       ))}
     </div>

@@ -4,6 +4,7 @@ import { type LastPaths, THUMB_DEFAULT } from '@shared/ipc'
 import { joinPath, samePath, selectedInOrder, UP } from '../lib/entries'
 import { emptyAgentView, type Focus } from '../lib/agent'
 import { defaultBaseKeymap, type Keymap, keymapFor } from '../lib/keys'
+import { FileStyler } from '../lib/fileColors'
 import { contextKey, type KeyContext, keyContextOf } from '../lib/scope'
 import type { FindOptions } from '../lib/ps'
 import * as ps from '../lib/ps'
@@ -61,6 +62,8 @@ export class StoreCore {
   /** All keys keys.ps1 and plugins defined, scoped ones included; `keymap` is the view for the current context. */
   baseKeymap: Keymap = defaultBaseKeymap()
   keyScripts: PcBinding[] = []
+  /** Set-PcColor rules (keys.ps1, plugins) with Register-PcColor's script styles: an item's style (Panel, Gallery, list popup). */
+  fileStyler = new FileStyler(null)
   private resolved: { km: Keymap; ctx: string; map: Map<string, string>; titles: Map<string, string>; inTerminal: Set<string> } | null = null
 
   /** Where keys, commands and menu entries resolve: the list popup, else the active panel. */
