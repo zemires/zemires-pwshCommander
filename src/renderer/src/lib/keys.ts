@@ -1,6 +1,6 @@
 // Key chords, the Total Commander default keymap, and the keymap keys.ps1 defines.
 import type { PcBinding, PcKey, PcScope } from '@shared/protocol'
-import { type KeyContext, sameScope, scopeMatches } from './scope'
+import { isScoped, type KeyContext, sameScope, scopeMatches } from './scope'
 
 export interface KeyLike {
   key: string
@@ -268,7 +268,7 @@ export function keymapFromDef(keys: PcKey[]): Keymap {
       km.errors.push(`'${k.chord}' is not a key chord`)
       continue
     }
-    const scope = k.scope && (k.scope.provider.length > 0 || k.scope.path.length > 0) ? k.scope : null
+    const scope = isScoped(k.scope) ? k.scope! : null
     if (scope) km.scoped = km.scoped.filter((s) => !(s.chord === chord && sameScope(s.scope, scope)))
     if (k.remove) {
       if (!scope) {

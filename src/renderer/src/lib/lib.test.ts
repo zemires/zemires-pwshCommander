@@ -1154,6 +1154,25 @@ describe('scoped keys, commands and menu entries', () => {
     expect(ctx.tags).toEqual(['git'])
   })
 
+  it('treats a -Tag alone as a scope: keys and menu entries (with their separator) only in tagged folders', () => {
+    const git: PcScope = { provider: [], path: [], tag: ['git'] }
+    const km = keymapFromDef([{ chord: 'Ctrl+Shift+G', action: 'git-changes', scope: git }])
+    expect(km.map.has('Ctrl+Shift+G')).toBe(false)
+    const inRepo: KeyContext = { provider: 'FileSystem', path: 'C:\\repo', tags: ['git'] }
+    expect(keymapFor(km, inRepo).map.get('Ctrl+Shift+G')).toBe('git-changes')
+    expect(keymapFor(km, { provider: 'FileSystem', path: 'C:\\' }).map.has('Ctrl+Shift+G')).toBe(false)
+    const defs: PcMenuItem[] = [
+      { title: 'Open', action: 'open', target: 'all' },
+      { separator: true, scope: git },
+      { title: 'Stage', action: 'git-stage', target: 'all', scope: git },
+      { separator: true },
+      { title: 'Delete', action: 'delete', target: 'all' },
+    ]
+    const file = { n: 'a.txt', d: false, s: 1, m: 0 } as Entry
+    expect(menuFor(defs, [file], inRepo).map((d) => d.title ?? '-')).toEqual(['Open', '-', 'Stage', '-', 'Delete'])
+    expect(menuFor(defs, [file], { provider: 'FileSystem', path: 'C:\\' }).map((d) => d.title ?? '-')).toEqual(['Open', '-', 'Delete'])
+  })
+
   it("takes the context from the active panel, or from the list popup's cursor item", () => {
     const left = { provider: 'FileSystem', path: 'C:\\a' }
     const right = { provider: 'Registry', path: 'HKCU:\\Software' }

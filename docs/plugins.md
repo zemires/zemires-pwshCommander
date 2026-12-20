@@ -318,6 +318,7 @@ them:
 | `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>] [-Tools Read] [-Vision]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
 | `Unregister-PcDescriber [-Name] <string>`, `Get-PcDescriber [[-Name] <wildcard>]`, `Get-PcDescriber -Path <path>` | Drops a describer; lists them, or tells which one a file gets and why. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
+| `Show-PcViewer [-Text] <string[]> [-Title <string>] [-Language <id>] [-Window]`, `Show-PcViewer -LiteralPath <file> [-Window]` | Shows text (a diff, a report) or a file in the F3 viewer (API 1.7): see Viewer below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
 | `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]`, `Start-PcJob Sync -InputObject <items> [-Delete] [-Force]` | Runs an operation as a background job in the jobs dropdown. `Sync` (API 1.5) runs `Sync-PcFolder` on `Compare-PcFolder`'s items. |
 | `Get-PcFileHash [-Path] <wildcards> \| -LiteralPath <string[]> [[-Algorithm] SHA256\|SHA1\|SHA384\|SHA512\|MD5]` | The hash of files on disk, streamed and stoppable, shaped like `Get-FileHash` (API 1.5). |
@@ -665,6 +666,23 @@ New-PcSession -Command "ssh $server" -Path C:\work
 - Call it from a command, key or dialog. In the listing runspaces (a plugin's top level loads there too, and so do
   columns and drives) it is an error, since each would open a tab.
 - Quote values you put in the command text with `[PwshCommander.Bridge.Engine]::Quote()`, as in dialogs.
+
+### Viewer: `Show-PcViewer` (API 1.7)
+
+```powershell
+git diff | Show-PcViewer -Title 'diff' -Language diff
+Get-Content report.json -Raw | Show-PcViewer -Title 'report.json' -Window
+Show-PcViewer -LiteralPath $selPaths[0]
+```
+
+- **Text** (`-Text`, or the pipeline: each string a line, as a native command gives them) opens in the F3 viewer with
+  `-Title` as its title: find, zoom and Alt+F3 (its own window) work; there is no file behind it, so no refresh, no
+  hex view and no previous/next file. `-Language` names the highlighting by a language or a file extension (`diff`,
+  `json`, `ps1`, `md`, `csv`; `text` for none); without it the title's extension decides, and a `.md` or `.csv`
+  title shows rendered as F3 shows those files. Over 4 MB of text is cut, with a note at its end.
+- **A file** (`-LiteralPath`: on disk, inside a zip, or another provider's item) opens as F3 opens it, media
+  included. `-Window` opens either in a viewer window of its own instead of the dialog.
+- It returns at once. Call it from a command, key or dialog: in the listing runspaces it is an error.
 
 ### Columns: `Register-PcColumn`
 
@@ -1053,6 +1071,25 @@ all of them, cached 1.5 s). Its folder infos tag folders `git` (every work tree 
 out), so your own keys and commands can be scoped with `-Tag git`. For a repository where `git status` is too slow,
 `git config pwshcommander.status false` turns the column, colours and branch off there.
 
+Its commands work on the selection (or the cursor item), are in the palette and in the item menu after "Calculate
+size", and show only in work tree folders (`-Tag git`, so also where the status is off). Each types a command you see
+in the terminal; paths of several work trees are grouped per tree.
+
+| Command | Menu | Types |
+|---|---|---|
+| `git-stage` | Stage | `Add-GitItem $selPaths`: `git add -A` (changes, new files and deletions) |
+| `git-unstage` | Unstage | `Restore-GitItem -Staged $selPaths`: `git restore --staged` |
+| `git-discard` | Discard changes… | a dialog listing what is lost, with "Also unstage"; OK types `Undo-GitChange <paths> [-Staged]`: tracked files back to the staged version (with -Staged to the last commit), untracked ones, and with -Staged newly added ones, to the Recycle Bin |
+| `git-diff` | Diff | `Show-GitDiff $selPaths`: the work tree's and the staged changes, and untracked files in full, in the viewer |
+| `git-log` | Log… | `Show-GitLog $selPaths`: the newest 300 commits of the item (following renames) in a list; Enter or F3 shows a commit's changes to it (`Show-GitCommit`), F4 the file as it was then, Ctrl+C copies the hash. Typed elsewhere, `Show-GitCommit <path>` shows the item's last commit and `Show-GitCommit <hash>` the whole commit in the current folder's work tree |
+| `git-blame` | Blame (files) | `Show-GitBlame $selPaths`: `git blame` in the viewer |
+| `git-changes` | Changes… (**Ctrl+Shift+G**) | `Show-GitChanges`: every change of the work tree in a list; Ctrl+S stage, Ctrl+U unstage, Ctrl+D or F3 diff, Ctrl+Del discard, Alt+C commit, Ctrl+R refresh; the list updates in place |
+| `git-commit` | Commit… | a dialog: the message (paragraphs become `-m` options), "Stage all tracked changes" (`-a`), "Amend"; its preview lists what the commit will contain, and OK types `git -C <root> commit …` |
+
+There is no push, pull, fetch, branch or stash command: the terminal is right there, and the status line shows how
+far the branch is ahead or behind. Bind your own keys to the commands in keys.ps1 (`Set-PcKey Ctrl+Alt+S git-stage
+-Tag git`).
+
 #### Shipped: DiskUsage
 
 `resources/plugins/DiskUsage` is a script-only plugin (ApiVersion 1.6): Ctrl+Shift+F2 and the toolbar's "Disk usage"
@@ -1290,7 +1327,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot` and `Get-PcGitStatus`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

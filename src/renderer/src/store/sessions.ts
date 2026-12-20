@@ -225,6 +225,11 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'dialog':
       this.showForm({ session: id, e })
       break
+    case 'view':
+      // Show-PcViewer, from any session (like a list): text or a file in the viewer.
+      this.closeContextMenu()
+      this.onView(e)
+      break
   }
 }
 

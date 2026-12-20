@@ -118,7 +118,8 @@ export function sameScope(a: PcScope | null | undefined, b: PcScope | null | und
   return key(a) === key(b)
 }
 
-const isScoped = (s: PcScope | null | undefined): boolean => key(s) !== ''
+/** Whether an entry has a scope at all: a provider, a path or a tag (-Tag alone scopes it too). */
+export const isScoped = (s: PcScope | null | undefined): boolean => key(s) !== ''
 
 /** The command a name runs in the context: the last matching scoped one, else the last unscoped one. */
 export function commandFor(commands: readonly PcCommand[], name: string, ctx: KeyContext): PcCommand | undefined {

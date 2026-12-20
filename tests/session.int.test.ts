@@ -2978,6 +2978,25 @@ describe('plugins', () => {
       expect(await evaluate("try { New-PcSession -Command ' ' } catch { $_.Exception.Message }")).toMatch(/Command/)
     }, 30000)
 
+    it('Show-PcViewer sends text (pipeline lines joined) or a file to the viewer', async () => {
+      let ev = waitFor(s, 'view')
+      await s.request('run', { kind: 'silent', script: "\"a`r`nb\", 'c' | Show-PcViewer -Title 'x.json' -Window" })
+      expect(await ev).toEqual({ t: 'view', text: 'a\nb\nc', title: 'x.json', language: null, truncated: false, window: true })
+      ev = waitFor(s, 'view')
+      await s.request('run', { kind: 'silent', script: "Show-PcViewer -Text 'd' -Language Diff" })
+      expect(await ev).toEqual({ t: 'view', text: 'd', title: 'Text', language: 'diff', truncated: false, window: false })
+      const file = join(root, 'view [1].txt')
+      writeFileSync(file, 'hello')
+      ev = waitFor(s, 'view')
+      await s.request('run', { kind: 'silent', script: `Show-PcViewer -LiteralPath ${q(file)}` })
+      expect(await ev).toEqual({ t: 'view', path: file, provider: 'FileSystem', size: 5, window: false })
+      ev = waitFor(s, 'view')
+      await s.request('run', { kind: 'silent', script: 'Show-PcViewer -LiteralPath HKCU:\\Software' })
+      expect(await ev).toEqual({ t: 'view', path: 'HKCU:\\Software', provider: 'Registry', size: 0, window: false })
+      expect(await evaluate("try { Show-PcViewer 'x' -Language 'no good' } catch { $_.FullyQualifiedErrorId }")).toMatch(/^PcViewerLanguage/)
+      expect(await evaluate(`try { Show-PcViewer -LiteralPath ${q(root)} } catch { $_.Exception.Message }`)).toMatch(/is a folder/)
+    }, 30000)
+
     it('types the start command after hello', async () => {
       const out = join(root, 'start-command.txt')
       const command = `Set-Content -LiteralPath ${q(out)} -Value 'it''s'; 'two' | Add-Content -LiteralPath ${q(out)}`
@@ -4289,6 +4308,166 @@ describe('plugins', () => {
           await evaluate('[PwshCommander.Bridge.GitRepos]::Clear()')
         }
       }, 30000)
+
+      it('registers its commands, Ctrl+Shift+G and menu entries for work trees only (-Tag git)', async () => {
+        const { def } = await reload()
+        const names = def.commands.filter((c) => c.name.startsWith('git-')).map((c) => c.name)
+        expect(names).toEqual(['git-stage', 'git-unstage', 'git-discard', 'git-diff', 'git-log', 'git-blame', 'git-changes', 'git-commit'])
+        for (const c of def.commands.filter((x) => x.name.startsWith('git-'))) expect(c.scope).toEqual({ provider: [], path: [], tag: ['git'] })
+        expect(def.keys.find((k) => k.chord === 'Ctrl+Shift+G')).toMatchObject({ action: 'git-changes', scope: { tag: ['git'] } })
+        const at = def.menu.findIndex((m) => m.title === 'Stage')
+        expect(def.menu[at - 1]).toMatchObject({ separator: true, scope: { tag: ['git'] } })
+        expect(def.menu.slice(at, at + 8).map((m) => m.title)).toEqual(['Stage', 'Unstage', 'Discard changes…', 'Diff', 'Log…', 'Blame', 'Changes…', 'Commit…'])
+        expect(def.menu.find((m) => m.title === 'Blame')?.target).toBe('file')
+      }, 60000)
+
+      describe('commands', () => {
+        let work = ''
+        const wgit = (...args: string[]): string =>
+          execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.quotepath=off', ...args], { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+        // git quotes a name with a space here: the quotes are left out.
+        const short = (): string[] => wgit('status', '--porcelain=v1', '-uall').replace(/"/g, '').split('\n').filter(Boolean).sort()
+        const typed = async (script: string): Promise<boolean | undefined> => (await s.request('run', { kind: 'typed', script }))?.success
+
+        beforeAll(() => {
+          work = join(root, 'gitwork')
+          mkdirSync(work, { recursive: true })
+          wgit('init', '-q', '-b', 'main')
+          // The plugin's git runs with the user's config: no line-end conversion here, whatever theirs says.
+          wgit('config', 'core.autocrlf', 'false')
+          wgit('config', 'user.name', 'Test')
+          wgit('config', 'user.email', 'test@example.invalid')
+          wgit('config', 'commit.gpgsign', 'false')
+          for (const f of ['f.txt', 'g.txt', 'h [1].txt']) writeFileSync(join(work, f), 'one\n')
+          wgit('add', '-A')
+          wgit('commit', '-q', '-m', 'first')
+          writeFileSync(join(work, 'f.txt'), 'two\n')
+        })
+
+        it('stages and unstages, also names with brackets (literal pathspecs) and deleted files', async () => {
+          writeFileSync(join(work, 'h [1].txt'), 'two\n')
+          rmSync(join(work, 'g.txt'))
+          expect(await typed(`Add-GitItem ${q(join(work, 'f.txt'))}, ${q(join(work, 'h [1].txt'))}, ${q(join(work, 'g.txt'))}`)).toBe(true)
+          expect(short()).toEqual(['D  g.txt', 'M  f.txt', 'M  h [1].txt'])
+          // The cached status is read again: the panel's next listing shows the change at once.
+          expect(await evaluate(`((Get-PcGitStatus -LiteralPath ${q(work)}).Items | ForEach-Object { "[$($_.XY)]" } | Sort-Object) -join ','`)).toBe('[D ],[M ],[M ]')
+          expect(await typed(`Restore-GitItem -Staged ${q(join(work, 'g.txt'))}, ${q(join(work, 'h [1].txt'))}`)).toBe(true)
+          expect(short()).toEqual([' D g.txt', ' M h [1].txt', 'M  f.txt'])
+          // Outside a work tree: a warning, nothing fails.
+          expect(await typed(`Add-GitItem ${q(root)} 3>$null`)).toBe(true)
+          expect(await typed(`Restore-GitItem ${q(join(work, 'f.txt'))} 2>$null`)).toBe(false)
+        }, 30000)
+
+        it('discards after a preview of what is lost; untracked and newly added files go to the Recycle Bin', async () => {
+          writeFileSync(join(work, 'n.txt'), 'new\n')
+          writeFileSync(join(work, 'added.txt'), 'added\n')
+          wgit('add', 'added.txt')
+          const ev = waitFor(s, 'dialog')
+          await s.request('run', { kind: 'silent', script: `Show-GitDiscardDialog ${q(work)}` })
+          const d = await ev
+          expect(d).toMatchObject({ ok: 'Discard', preview: true })
+          expect(d.fields[0]).toMatchObject({ name: 'Staged', type: 'bool' })
+          const rows = async (staged: boolean): Promise<string[]> => {
+            const p = (await s.request('dialogPreview', { dialog: d.id, values: { Staged: staged } })) as DialogPreview
+            expect(p.columns).toEqual(['Status', 'Path', 'What happens'])
+            return p.rows.map((r, i) => `${r[1]}:${p.states?.[i] ?? ''}`).sort()
+          }
+          // Without "Also unstage" only work tree changes go: staged ones (f.txt's, the new added.txt) stay.
+          expect(await rows(false)).toEqual(['added.txt:muted', 'f.txt:muted', 'g.txt:warning', 'h [1].txt:warning', 'n.txt:error'])
+          expect(await rows(true)).toEqual(['added.txt:error', 'f.txt:warning', 'g.txt:warning', 'h [1].txt:warning', 'n.txt:error'])
+          // OK types Undo-GitChange with the paths; without "Also unstage" the staged change of f.txt stays.
+          expect((await s.request('dialogOk', { dialog: d.id, values: { Staged: false } }))?.success).toBe(true)
+          expect(short()).toEqual(['A  added.txt', 'M  f.txt'])
+          expect(existsSync(join(work, 'n.txt'))).toBe(false)
+          expect(readFileSync(join(work, 'h [1].txt'), 'utf8')).toBe('one\n')
+          expect(await typed(`Undo-GitChange ${q(join(work, 'added.txt'))}, ${q(join(work, 'f.txt'))} -Staged`)).toBe(true)
+          expect(short()).toEqual([])
+          expect(existsSync(join(work, 'added.txt'))).toBe(false)
+          expect(readFileSync(join(work, 'f.txt'), 'utf8')).toBe('one\n')
+        }, 60000)
+
+        it('commits from the dialog: a message as -m paragraphs, nothing to commit blocks OK', async () => {
+          const cmd = (values: string): Promise<string> => evaluate(`try { Get-GitCommitCommand ${q(work)} ${values} } catch { "error: $($_.Exception.Message)" }`)
+          expect(await cmd("@{ Message = 'x'; All = $false; Amend = $false }")).toMatch(/^error: Nothing to commit/)
+          expect(await cmd("@{ Message = ' '; All = $false; Amend = $true }")).toBe('error: Write a commit message.')
+          writeFileSync(join(work, 'f.txt'), 'three\n')
+          expect(await cmd("@{ Message = 'x'; All = $true; Amend = $false }")).toBe(`git -C ${q(work)} commit -a -m 'x'`)
+          const ev = waitFor(s, 'dialog')
+          await s.request('run', { kind: 'silent', script: `Show-GitCommitDialog ${q(work)}` })
+          const d = await ev
+          expect(d.fields.map((f) => `${f.name}:${f.type}`)).toEqual(['Message:multiline', 'All:bool', 'Amend:bool'])
+          const p = (await s.request('dialogPreview', { dialog: d.id, values: { Message: '', All: true, Amend: false } })) as DialogPreview
+          expect(p.rows).toEqual([['M', 'f.txt', 'work tree (-a)']])
+          const message = "Fix it's quoting\n\nThe body,\ntwo lines."
+          expect((await s.request('dialogOk', { dialog: d.id, values: { Message: message, All: true, Amend: false } }))?.success).toBe(true)
+          expect(wgit('log', '-1', '--format=%B').trim()).toBe("Fix it's quoting\n\nThe body,\ntwo lines.")
+          expect(short()).toEqual([])
+        }, 60000)
+
+        it('shows diffs, blame and a commit in the viewer, a log and the changes in the list popup', async () => {
+          writeFileSync(join(work, 'f.txt'), 'four\n')
+          writeFileSync(join(work, 'new ü.txt'), 'neu\n')
+          let view = waitFor(s, 'view')
+          expect(await typed(`Show-GitDiff ${q(join(work, 'f.txt'))}, ${q(join(work, 'new ü.txt'))}`)).toBe(true)
+          let v = await view
+          if (!('text' in v)) throw new Error('a text view was expected')
+          expect(v).toMatchObject({ title: 'diff (2 items)', language: 'diff', window: false, truncated: false })
+          expect(v.text).toContain('-three\n+four')
+          expect(v.text).toContain('+++ b/new ü.txt')
+
+          view = waitFor(s, 'view')
+          // A list, as $selPaths is: the first item counts.
+          expect(await typed(`Show-GitBlame ${q(join(work, 'f.txt'))}, ${q(join(work, 'new ü.txt'))}`)).toBe(true)
+          v = await view
+          expect(v).toMatchObject({ title: 'blame f.txt', language: 'text' })
+
+          let list = waitFor(s, 'list')
+          expect(await typed(`Show-GitLog ${q(join(work, 'f.txt'))}, ${q(join(work, 'new ü.txt'))}`)).toBe(true)
+          const log = await list
+          expect(log.id).toBe('git-log')
+          expect(log.items).toHaveLength(2)
+          expect(log.actions?.map((a) => a.chord)).toEqual(['Enter', 'F3', 'F4', 'Ctrl+C'])
+          // Columns sized by their text (Format-Table -AutoSize); the subject, last, takes the rest.
+          expect(log.format?.columns.map((c) => `${c.label}:${c.width}`)).toEqual(['Date:10', 'Author:6', 'Hash:9', 'Subject:0'])
+          const newest = log.items[0].p
+          view = waitFor(s, 'view')
+          expect(await typed(`Show-GitCommit ${q(newest)}`)).toBe(true)
+          v = await view
+          if (!('text' in v)) throw new Error('a text view was expected')
+          expect(v.text).toContain("Fix it's quoting")
+          expect(v.text).toContain('+three')
+          view = waitFor(s, 'view')
+          expect(await typed(`Show-GitCommitFile ${q(newest)}`)).toBe(true)
+          v = await view
+          expect(v).toMatchObject({ text: 'three\n', language: 'txt' })
+          // From a panel ($selPaths are paths): the item's last commit.
+          view = waitFor(s, 'view')
+          expect(await typed(`Show-GitCommit ${q(join(work, 'f.txt'))}`)).toBe(true)
+          v = await view
+          if (!('text' in v)) throw new Error('a text view was expected')
+          expect(v.title).toBe(`${newest.slice(0, 9)} f.txt`)
+          expect(v.text).toContain("Fix it's quoting")
+          // A hash without a log: the whole commit, in the work tree of the current folder.
+          view = waitFor(s, 'view')
+          expect(await typed(`Remove-Variable GitLog -Scope Global; Set-Location -LiteralPath ${q(work)}; Show-GitCommit ${newest.slice(0, 7)}`)).toBe(true)
+          v = await view
+          if (!('text' in v)) throw new Error('a text view was expected')
+          expect(v.title).toBe(newest.slice(0, 7))
+          expect(v.text).toContain('+three')
+
+          list = waitFor(s, 'list')
+          expect(await typed(`Show-GitChanges ${q(work)}`)).toBe(true)
+          const changes = await list
+          expect(changes.id).toBe('git-changes')
+          expect(changes.items.map((i) => `${i.n}=${i.p}`).sort()).toEqual([`f.txt=${join(work, 'f.txt')}`, `new ü.txt=${join(work, 'new ü.txt')}`])
+          expect(changes.actions?.map((a) => a.chord)).toEqual(['Ctrl+S', 'Ctrl+U', 'Ctrl+D', 'F3', 'Ctrl+Del', 'Alt+C', 'Ctrl+R'])
+          // An action refreshes it in place.
+          list = waitFor(s, 'list')
+          expect(await typed(`Add-GitItem ${q(join(work, 'f.txt'))}; Update-GitChanges`)).toBe(true)
+          expect((await list).items.length).toBe(2)
+          expect(short()).toEqual(['?? new ü.txt', 'M  f.txt'])
+        }, 60000)
+      })
     })
 
     describe('Processes (shipped)', () => {
