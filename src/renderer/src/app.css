@@ -391,7 +391,8 @@ html, body, #root {
 .panel-col.fmt-col:hover, .panel-col.plugin-col:hover { color: inherit; }
 .panel-col.fmt-col.a-right { justify-content: flex-end; }
 /* Plugin columns (Register-PcColumn), after Ext. A column whose value failed has a muted header (its title says why). */
-.c-plugin { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* pre: a -Folder column's spaces carry meaning (git's " M" changed, "M " staged). */
+.c-plugin { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: pre; }
 .c-plugin.a-right { text-align: right; }
 .panel-col.plugin-col.a-right { justify-content: flex-end; }
 .panel-col.plugin-col.has-error { color: var(--text-faint); text-decoration: line-through; }
@@ -630,6 +631,22 @@ html, body, #root {
 /* File styles (Register-PcColor, #197): the name's colour and attributes. Selected rows and tiles keep the
    selection colour (their rules are more specific). */
 .row .c-name.has-fc, .row .c-ext.has-fc, .tile .tile-name.has-fc { color: var(--fc); }
+.fc-yellow { --fc: var(--tag-yellow); }
+.fc-orange { --fc: var(--tag-orange); }
+.fc-red { --fc: var(--tag-red); }
+.fc-pink { --fc: var(--tag-pink); }
+.fc-purple { --fc: var(--tag-purple); }
+.fc-green { --fc: var(--tag-green); }
+.fc-blue { --fc: var(--tag-blue); }
+/* A file colour equal to the selection colour would make an unselected file look selected: a neighbour instead
+   (lib/decorations.ts SELECTION_SWAP; App.tsx sets data-sel). */
+:root[data-sel='yellow'] .fc-yellow { --fc: var(--tag-orange); }
+:root[data-sel='orange'] .fc-orange { --fc: var(--tag-yellow); }
+:root[data-sel='red'] .fc-red { --fc: var(--tag-pink); }
+:root[data-sel='pink'] .fc-pink { --fc: var(--tag-red); }
+:root[data-sel='purple'] .fc-purple { --fc: var(--tag-pink); }
+:root[data-sel='green'] .fc-green { --fc: var(--tag-yellow); }
+:root[data-sel='blue'] .fc-blue { --fc: var(--tag-purple); }
 .fs-b { font-weight: var(--fw-semibold); }
 .fs-i { font-style: italic; }
 .fs-d { opacity: 0.55; }

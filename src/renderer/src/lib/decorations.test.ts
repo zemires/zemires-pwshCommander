@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { SELECTION_COLORS } from '@shared/config'
 import type { DecorateEvent, Entry, PluginColumn } from '@shared/protocol'
-import { applyDecorate, carryOver, fileColor, fileStyleProps, remapEntries, unionTags } from './decorations'
+import { applyDecorate, carryOver, fileColor, fileStyleProps, remapEntries, SELECTION_SWAP, unionTags } from './decorations'
 
 const entry = (n: string, c?: string[]): Entry => ({ n, d: false, s: 1, m: 0, a: '', ...(c ? { c } : {}) })
 
@@ -83,10 +84,22 @@ describe('styles', () => {
     expect(fileColor('url(x)')).toBeUndefined()
   })
 
-  it('gives classes and the colour variable', () => {
-    expect(fileStyleProps({ c: 'red', b: true, d: true })).toEqual({ className: 'has-fc fs-b fs-d', style: { '--fc': 'var(--tag-red)' } })
+  it('gives tag colours as classes, other colours in --fc', () => {
+    expect(fileStyleProps({ c: 'red', b: true, d: true })).toEqual({ className: 'has-fc fc-red fs-b fs-d' })
+    expect(fileStyleProps({ c: '#112233' })).toEqual({ className: 'has-fc', style: { '--fc': '#112233' } })
+    expect(fileStyleProps({ c: 'ansi:9' })).toEqual({ className: 'has-fc', style: { '--fc': 'var(--ansi-9)' } })
     expect(fileStyleProps({ i: true })).toEqual({ className: 'fs-i' })
     expect(fileStyleProps(undefined)).toEqual({ className: '' })
+  })
+
+  it('swaps a file colour equal to the selection colour for a neighbour (app.css: tests/fileColors.test.ts)', () => {
+    for (const c of SELECTION_COLORS) {
+      const to = SELECTION_SWAP[c]
+      expect(to, c).toBeTruthy()
+      // Never the selection colour itself, never the focus cyan.
+      expect(to).not.toBe(c)
+      expect(to).not.toBe('blue')
+    }
   })
 
   it('unites tags in lower case', () => {

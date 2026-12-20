@@ -275,7 +275,7 @@ internal sealed class DecorationQueue(Func<string, object[], TimeSpan, (List<PSO
                     case "col":
                         var list = new List<object[]>();
                         foreach (var (key, value) in Pairs(v))
-                            if (IndexOf(key) is var i && i >= 0) list.Add([i, PcColumns.Cell(value)]);
+                            if (IndexOf(key) is var i && i >= 0) list.Add([i, PcColumns.Cell(value, trim: false)]);
                         cells[name] = list;
                         break;
                     case "color":

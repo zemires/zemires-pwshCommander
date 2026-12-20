@@ -118,7 +118,11 @@ public static class PcColumns
         new(pattern.TrimEnd('\\', '/').Replace("[", "`[").Replace("]", "`]"), WildcardOptions.IgnoreCase);
 
     /// <summary>A value as one cell: single-line text of at most <see cref="MaxCell"/> characters.</summary>
-    public static string Cell(object? v)
+    /// <summary>
+    /// A value as one line of at most MaxCell characters. trim false (-Folder columns) keeps leading and trailing
+    /// spaces, which can carry meaning (git's " M" and "M "); a value of spaces only is still empty.
+    /// </summary>
+    public static string Cell(object? v, bool trim = true)
     {
         v = v is PSObject p ? p.BaseObject : v;
         string s = v switch
@@ -130,7 +134,8 @@ public static class PcColumns
         };
         var sb = new StringBuilder(s.Length);
         foreach (var ch in s) sb.Append(char.IsControl(ch) ? ' ' : ch);
-        s = sb.ToString().Trim();
+        s = sb.ToString();
+        s = trim || s.Trim().Length == 0 ? s.Trim() : s;
         return s.Length > MaxCell ? s[..(MaxCell - 1)] + "…" : s;
     }
 
