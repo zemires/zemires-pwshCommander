@@ -18,6 +18,7 @@ import { Mn, handleAccel } from './Accel'
 import { Combo } from './Combo'
 import { AgentSettings } from './SettingsAgent'
 import { PluginSettings } from './SettingsPlugins'
+import { FileColorSettings } from './SettingsColors'
 
 const TABS = ['general', 'agent', 'plugins'] as const
 type Tab = (typeof TABS)[number]
@@ -405,6 +406,13 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                 <Mn>Common folders in the hot&list</Mn>
               </label>
             </fieldset>
+
+            <FileColorSettings
+              leave={(run) => {
+                cancel()
+                run()
+              }}
+            />
 
             <fieldset className="settings-group">
               <legend>Window</legend>

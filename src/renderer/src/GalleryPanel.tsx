@@ -7,6 +7,7 @@ import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { ThumbLoader, useThumbVersion } from './lib/thumbs'
 import { isVideo, laidOut, thumbFor, Tile, tileAt, tileTitle, useGrid, useWantThumbs } from './Gallery'
 import { RenameInput } from './RenameInput'
+import { useStore } from './useStore'
 
 /** The panels' (and the gallery dialog's) thumbnails, from the active session's bridge. */
 export const panelThumbs = new ThumbLoader((items, size) => window.pc.request('thumbs', { items, size }))
@@ -22,6 +23,9 @@ export function GalleryPanel({ side, p, dropRow }: { side: Side; p: Panel; dropR
   }, [side, g.cols, g.pageRows])
   const bucket = useWantThumbs(panelThumbs, p.entries, p.path, p.provider, p.thumbSize, g, (i) => p.entries[i] === UP)
   const canDrag = p.provider === 'FileSystem'
+  // Set-PcColor rules and Register-PcColor styles (lib/fileColors.ts); keysDef: a reload of keys.ps1 restyles.
+  useStore((s) => s.keysDef)
+  const styleCtx = { provider: p.provider, path: p.path, tags: p.tags }
   const tiles = laidOut(g).map((i) => {
     const e = p.entries[i]
     const up = e === UP
@@ -38,7 +42,7 @@ export function GalleryPanel({ side, p, dropRow }: { side: Side; p: Panel; dropR
         video={!e.d && isVideo(e.n)}
         dir={e.d}
         hidden={e.a.includes('h') || e.a.includes('s')}
-        fileStyle={e.st}
+        fileStyle={up ? undefined : store.fileStyler.styleOf(e, styleCtx)}
         x={x}
         y={y}
         w={g.tileW}

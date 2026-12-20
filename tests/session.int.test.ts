@@ -158,6 +158,10 @@ describe('PwshSession + bridge', () => {
     expect(a?.f?.[3]).toBe('a.txt') // plain, without $PSStyle's colors
     expect(a?.f?.[0]).toMatch(/^-a/)
     expect(l.items.find((i) => i.n === 'sub')?.f?.[0]).toMatch(/^d/)
+    // $PSStyle's styling stays beside the plain text, SGR sequences only (#197): $PSStyle.FileInfo.Directory.
+    // eslint-disable-next-line no-control-regex -- an escape sequence starts with ESC
+    expect(l.items.find((i) => i.n === 'sub')?.fa?.[3]).toMatch(/^\x1b\[[\d;]*msub\x1b\[0m$/)
+    expect(a?.fa).toBeUndefined()
     expect(l.items.find((i) => i.n === 'sub')?.f?.[3]).toBe('sub') // folders are colored in the terminal
 
     // Another provider and type: environment variables (DictionaryEntry → "Dictionary": Name, Value).
@@ -1024,7 +1028,7 @@ describe('PwshSession + bridge', () => {
       expect(Object.fromEntries(km.map)).toEqual(Object.fromEntries(defaultKeymap()))
       expect([...km.inTerminal].sort()).toEqual([...DEFAULT_IN_TERMINAL].sort())
       // The folder commands (Ctrl+T, Ctrl+E) come from the shipped ShellExtensions plugin, not the default keys.
-      expect(def.commands.map((c) => c.name)).toEqual(['zip'])
+      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'color-items'])
       expect(def.menu.map((m) => m.title)).not.toContain('Open in new terminal')
       const extract = def.menu.find((m) => m.title === 'Extract here')
       expect(extract).toMatchObject({ target: 'file', ext: ['zip'] })
@@ -1117,6 +1121,88 @@ describe('PwshSession + bridge', () => {
       }
     }, 20000)
 
+    it('defines, stacks and removes Set-PcColor rules (#197)', async () => {
+      const file = join(dir, 'keys-colors.ps1')
+      writeFileSync(
+        file,
+        [
+          "Set-PcColor '*.ps1', '*.psm1' brightCyan",
+          "Set-PcColor '*.zip', '*.7z' orange -Bold",
+          'Set-PcColor -Directory -Attribute Hidden, l -Dim -NoBold',
+          "Set-PcColor '*.log' -OlderThan 30d -Dim",
+          // A colour without a pattern is the colour, not a name.
+          "Set-PcColor -File -LargerThan 1GB -NewerThan '1.5h' \"$([char]27)[38;5;208m\"",
+          "Set-PcColor '*.bicep' '#C0F' -Provider FileSystem -Path 'D:\\infra\\*' -Tag git",
+          "Set-PcColor '*.x' nope",
+          "Set-PcColor '*.y'",
+          "Set-PcColor -Attribute Odd -Dim",
+          "Set-PcColor '*.z' -OlderThan soon -Dim",
+          "Remove-PcColor '*.zip'",
+          "Remove-PcColor '*.none'",
+        ].join('\n'),
+      )
+      try {
+        const def = await loadKeys(file)
+        expect(def.errors).toEqual([
+          "keys.ps1: Set-PcColor '*.x': 'nope' is not a colour: use yellow, orange, red, pink, purple, green, blue, an ANSI name (brightRed…), #rrggbb or an escape sequence. (line 7)",
+          "keys.ps1: Set-PcColor '*.y': give a colour or -Bold, -Italic, -Dim, -Strike. (line 8)",
+          "keys.ps1: Set-PcColor: 'Odd' is not an attribute (ReadOnly, Hidden, System, Archive, ReparsePoint). (line 9)",
+          "keys.ps1: Set-PcColor '*.z': -OlderThan 'soon' is not an age (30d, 12h, 90m, 2w, 1y, a number of days or a [timespan]). (line 10)",
+          "keys.ps1: Remove-PcColor '*.none': no colour rule to remove. (line 12)",
+        ])
+        const c = def.colors!
+        expect(c).toHaveLength(6)
+        expect(c[0]).toMatchObject({ pattern: ['*.ps1', '*.psm1'], target: 'all', style: { c: 'ansi:14' }, label: '*.ps1, *.psm1' })
+        expect(c[1]).toMatchObject({ pattern: ['*.7z'], style: { c: 'orange', b: true } })
+        expect(c[2]).toMatchObject({ pattern: [], target: 'dir', attr: 'hl', style: { d: true, b: false } })
+        expect(c[3]).toMatchObject({ pattern: ['*.log'], older: 30 * 86_400_000, style: { d: true } })
+        expect(c[4]).toMatchObject({ target: 'file', larger: 1024 ** 3, newer: 1.5 * 3_600_000, style: { c: '#ff8700' } })
+        expect(c[5]).toMatchObject({ style: { c: '#cc00ff' }, scope: { provider: ['FileSystem'], path: ['D:\\infra\\*'], tag: ['git'] } })
+
+        const cleared = join(dir, 'keys-colors-clear.ps1')
+        writeFileSync(cleared, ["Set-PcColor '*' red", 'Clear-PcKeys -Colors', "Set-PcColor '*.md' -Italic"].join('\n'))
+        expect((await loadKeys(cleared)).colors!.map((r) => r.pattern)).toEqual([['*.md']])
+      } finally {
+        await loadKeys('')
+      }
+    }, 20000)
+
+    it('adds colour rules to the user keys.ps1 through the colour dialog (#197)', async () => {
+      const file = join(dir, 'keys-colors-add.ps1')
+      writeFileSync(file, "Set-PcKey F12 view") // no line end: the rule goes on a line of its own
+      try {
+        await loadKeys(file)
+        const dlg = waitFor(s, 'dialog')
+        await s.request('run', { kind: 'silent', script: `Show-PcColorDialog ${q(join(dir, 'Notes.TXT'))}, ${q(join(dir, 'Makefile'))}` })
+        const d = await dlg
+        expect(d.title).toBe('Colour files and folders')
+        const values = (over: Record<string, unknown>) => ({ Pattern: '*.txt, Makefile', Kind: 'Files', Color: 'blue', Other: '', Bold: false, Italic: false, Dim: false, Strike: false, ...over })
+        expect(d.fields.find((f) => f.name === 'Pattern')?.default).toBe('*.txt, Makefile')
+        expect(d.fields.find((f) => f.name === 'Kind')?.default).toBe('Files')
+        expect(await s.request('dialogPreview', { dialog: d.id, values: values({ Bold: true }) })).toMatchObject({
+          rows: [["Set-PcColor '*.txt', 'Makefile' -Color 'blue' -Bold -File"]],
+          states: ['changed'],
+        })
+        const bad = await s.request('dialogPreview', { dialog: d.id, values: values({ Other: '#12' }) })
+        expect(bad.states).toEqual(['error'])
+        expect(bad.rows[0][0]).toContain('#12')
+
+        const keys = waitFor(s, 'keys')
+        const reply = await s.request('dialogOk', { dialog: d.id, values: values({ Color: 'none', Other: '#ff8800', Dim: true }) })
+        expect(reply?.success).toBe(true)
+        const def = (await keys).def
+        expect(readFileSync(file, 'utf8')).toBe("Set-PcKey F12 view\r\nSet-PcColor '*.txt', 'Makefile' -Color '#ff8800' -Dim -File\r\n")
+        expect(def.colors).toEqual([expect.objectContaining({ pattern: ['*.txt', 'Makefile'], target: 'file', style: { c: '#ff8800', d: true } })])
+
+        // Typed with nothing to set: an error, and the file stays as it is.
+        const failed = await s.request('run', { kind: 'typed', script: "Add-PcColorRule '*.md'" })
+        expect(failed?.success).toBe(false)
+        expect(readFileSync(file, 'utf8').split('\r\n')).toHaveLength(3)
+      } finally {
+        await loadKeys('')
+      }
+    }, 30000)
+
     it('lists the common folders that exist', async () => {
       const folders = await s.request('hotlistFolders', { scriptsPath: '' })
       const home = folders.find((f) => f.group === 'Folders' && f.name === 'Home')
@@ -1194,7 +1280,7 @@ describe('PwshSession + bridge', () => {
       const copyAt = titles.indexOf('Copy')
       expect(def.menu[copyAt]).toMatchObject({ title: 'copy', script: "'mine'" })
       expect(def.menu.map((m) => m.title)).not.toContain('Delete')
-      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'extra'])
+      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'color-items', 'extra'])
       expect(def.commands[0].title).toBe('Mine')
 
       const placed = join(dir, 'keys-placed.ps1')
@@ -1225,7 +1311,7 @@ describe('PwshSession + bridge', () => {
       const c = await loadKeys(cleared)
       expect(c.keys.map((k) => k.chord)).toEqual(['F5'])
       expect(c.menu).toEqual([])
-      expect(c.commands.map((x) => x.name)).toEqual(['zip'])
+      expect(c.commands.map((x) => x.name)).toEqual(['zip', 'color-items'])
       await loadKeys('')
     }, 20000)
 
@@ -2841,6 +2927,7 @@ describe('plugins', () => {
         "Register-PcDrive TpDrive -List { param($Path) }",
         "Register-PcColumn -Name TpCol -Provider FileSystem -Value { '' }",
         "Add-PcHotlistItem 'Tp folder' 'C:\\'",
+        "Set-PcColor '*.tp', '*.tq' green",
       ])
       expect(await test(d)).toEqual({
         Name: 'Good',
@@ -2858,6 +2945,7 @@ describe('plugins', () => {
         Providers: [],
         Describers: [],
         Decorations: [],
+        Colors: ['*.tp, *.tq'],
       })
     }, 30000)
 

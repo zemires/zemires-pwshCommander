@@ -630,7 +630,7 @@ html, body, #root {
 
 /* File styles (Register-PcColor, #197): the name's colour and attributes. Selected rows and tiles keep the
    selection colour (their rules are more specific). */
-.row .c-name.has-fc, .row .c-ext.has-fc, .tile .tile-name.has-fc { color: var(--fc); }
+.row .c-name.has-fc, .row .c-ext.has-fc, .row .c-fmt.has-fc, .tile .tile-name.has-fc { color: var(--fc); }
 .fc-yellow { --fc: var(--tag-yellow); }
 .fc-orange { --fc: var(--tag-orange); }
 .fc-red { --fc: var(--tag-red); }
@@ -651,7 +651,10 @@ html, body, #root {
 .fs-i { font-style: italic; }
 .fs-d { opacity: 0.55; }
 .fs-s { text-decoration: line-through; }
-.row.is-selected .c-name.has-fc, .row.is-selected .c-ext.has-fc, .tile.is-selected .tile-name.has-fc { color: var(--sel); }
+.row.is-selected .c-name.has-fc, .row.is-selected .c-ext.has-fc, .row.is-selected .c-fmt.has-fc, .tile.is-selected .tile-name.has-fc { color: var(--sel); }
+/* $PSStyle runs in the PowerShell format view (SgrText.tsx): the same colours, inside a cell. */
+.sgr-run.has-fc { color: var(--fc); }
+.row.is-selected .sgr-run.has-fc { color: var(--sel); }
 
 /* ---------------------------------------------------------------- terminal */
 .splitter {
@@ -1477,6 +1480,13 @@ select.input[multiple] { appearance: auto; }
 .settings-row-top { align-items: start; }
 .settings-row .explain-exclude { resize: vertical; font-family: var(--font-mono, monospace); font-size: var(--fs-caption); }
 .settings-hint.is-error { color: var(--status-crit); }
+/* File colours (SettingsColors.tsx): each rule in its own style, what it sets, where it applies. */
+.settings-colors { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 160px; overflow: auto; }
+.settings-color { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-3); align-items: baseline; font-size: var(--fs-caption); }
+.settings-color-sample { font-family: var(--font-mono); font-size: var(--fs-body); color: var(--text-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-color-sample.has-fc { color: var(--fc); }
+.settings-color-style, .settings-color-scope { color: var(--text-muted); white-space: nowrap; }
+.settings-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 .settings-licence { align-items: start; }
 .settings-licence > span, .settings-licence > label { padding-top: 4px; }
 .settings-licence > div { grid-column: 2 / -1; display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }

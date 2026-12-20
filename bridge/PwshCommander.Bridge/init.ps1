@@ -277,9 +277,82 @@ function global:__pcPublishKeys {
         menu     = @($__pcKeys.menu)
         toolbar  = @($__pcKeys.toolbar)
         hotlist  = @($__pcKeys.hotlist)
-        errors   = @($__pcKeys.errors)
+        colors   = @($__pcKeys.colors)
+        errors  = @($__pcKeys.errors)
     }
     [PwshCommander.Bridge.Engine]::SendKeys((ConvertTo-Json $data -Depth 5 -Compress))
+}
+
+<#
+.SYNOPSIS
+Adds a file colour rule to your keys.ps1 and reloads the key mappings: the line it appends is the Set-PcColor of
+the same arguments (Add-PcColorRule '*.log' -Color orange -Dim → Set-PcColor '*.log' -Color 'orange' -Dim). Edit
+or remove it there later ("Edit key mappings" in the palette).
+#>
+function global:Add-PcColorRule {
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0)][string[]]$Pattern,
+        [string]$Color,
+        [switch]$Bold,
+        [switch]$Italic,
+        [switch]$Dim,
+        [switch]$Strike,
+        [switch]$Directory,
+        [switch]$File
+    )
+    $r = __pcColorRule @PSBoundParameters
+    # $PSCmdlet.WriteError, not Write-Error: only that makes $? false for the caller.
+    $fail = { param($m, $c) $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new([ArgumentException]::new($m), 'AddPcColorRule', $c, $null)) }
+    if ($r.Errors.Count) { & $fail ($r.Errors -join ' ') InvalidArgument; return }
+    if (-not $__pcKeysPath) { & $fail 'Add-PcColorRule: there is no keys.ps1 of yours to add to.' ObjectNotFound; return }
+    $text = if (Test-Path -LiteralPath $__pcKeysPath) { [IO.File]::ReadAllText($__pcKeysPath) } else { '' }
+    $lead = if ($text -and -not $text.EndsWith("`n")) { "`r`n" } else { '' }
+    [IO.File]::AppendAllText($__pcKeysPath, "$lead$($r.Line)`r`n", [Text.UTF8Encoding]::new($false))
+    . $__pcLoadKeys
+    Write-Host "Added to ${__pcKeysPath}: $($r.Line)"
+}
+
+<#
+.SYNOPSIS
+Opens the file colour dialog: names (wildcards), files or folders, a colour and text attributes, previewed as the
+Set-PcColor line it adds to your keys.ps1 (Add-PcColorRule). The names start as the given items' extensions
+(*.ps1), or their names when they have none. The item menu's "Colour…" opens it for the selection.
+#>
+function global:Show-PcColorDialog {
+    param([Parameter(Position = 0)][string[]]$LiteralPath)
+    $names = [Collections.Generic.List[string]]::new()
+    $dirs = 0
+    foreach ($p in @($LiteralPath)) {
+        if (-not $p) { continue }
+        $leaf = Split-Path -Leaf $p
+        $isDir = Test-Path -LiteralPath $p -PathType Container
+        if ($isDir) { $dirs++ }
+        $ext = [IO.Path]::GetExtension($leaf)
+        $n = if (-not $isDir -and $ext -and $ext.Length -lt $leaf.Length) { "*$ext".ToLowerInvariant() } else { $leaf }
+        if (-not ($names | Where-Object { $_ -eq $n })) { $names.Add($n) }
+    }
+    $kind = if ($dirs -and $dirs -eq @($LiteralPath | Where-Object { $_ }).Count) { 'Folders' } elseif ($names.Count) { 'Files' } else { 'Files and folders' }
+    Show-PcDialog -Title 'Colour files and folders' -OkLabel 'Add' -Fields @(
+        @{ Name = 'Pattern'; Label = '&Names (wildcards, separated by commas; empty: all)'; Type = 'Text'; Default = ($names -join ', ') }
+        @{ Name = 'Kind'; Label = '&Apply to'; Type = 'Choice'; Options = @('Files and folders', 'Files', 'Folders'); Default = $kind }
+        @{ Name = 'Color'; Label = '&Colour'; Type = 'Choice'; Options = @('none', 'yellow', 'orange', 'red', 'pink', 'purple', 'green', 'blue', 'darkGray', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'white'); Default = 'blue' }
+        @{ Name = 'Other'; Label = '&Or #rrggbb'; Type = 'Text'; Default = ''; Inline = $true }
+        @{ Name = 'Bold'; Label = '&Bold'; Type = 'Bool'; Default = $false }
+        @{ Name = 'Italic'; Label = '&Italic'; Type = 'Bool'; Default = $false; Inline = $true }
+        @{ Name = 'Dim'; Label = '&Dim'; Type = 'Bool'; Default = $false; Inline = $true }
+        @{ Name = 'Strike'; Label = '&Strike'; Type = 'Bool'; Default = $false; Inline = $true }
+    ) -Preview {
+        param($Values)
+        $r = __pcColorRuleFromValues $Values
+        if ($r.Errors.Count) { foreach ($e in $r.Errors) { [pscustomobject]@{ 'Added to keys.ps1' = $e; PcState = 'error' } } }
+        else { [pscustomobject]@{ 'Added to keys.ps1' = $r.Line; PcState = 'changed' } }
+    } -Command {
+        param($Values)
+        $r = __pcColorRuleFromValues $Values
+        if ($r.Errors.Count) { throw ($r.Errors -join ' ') }
+        $r.Command
+    }
 }
 
 # PSReadLine's token colours (escape sequences, e.g. "`e[93m"), so the app highlights code (F3 viewer, agent) in

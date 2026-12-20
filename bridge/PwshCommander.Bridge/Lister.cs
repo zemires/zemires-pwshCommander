@@ -891,9 +891,15 @@ internal sealed class Lister : IDisposable
     }
 }
 
-/// <summary>A panel item. <c>f</c>: its cells in the PowerShell format view, only when that view was asked for.</summary>
+/// <summary>
+/// A panel item. <c>f</c>: its cells in the PowerShell format view, only when that view was asked for, as plain text;
+/// <c>fa</c>: the same cells with their SGR escape sequences ($PSStyle), '' for a cell without any, only on rows that
+/// have one (#197).
+/// </summary>
 internal sealed record Entry(string n, bool d, long s, long m, string a,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string[]? f = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string[]? c = null);
+    string[]? c = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string[]? fa = null);

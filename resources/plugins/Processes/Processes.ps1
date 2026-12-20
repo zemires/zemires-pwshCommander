@@ -283,6 +283,18 @@ Register-PcColumn -Name User @procScope -Width 14 -Value {
 }
 Register-PcColumn -Name Path @procScope -Width 40 -Value { param($Item) $Item.Path }
 
+# Colours (API 1.7): busy processes stand out, other users' processes step back. CPU % is of all cores, so 25 %
+# is a whole core on a 4-core machine.
+Register-PcColor Processes @procScope -Item {
+    param($Item)
+    if ($null -eq $Item.Id) { return }
+    $st = @{}
+    if ($Item.Cpu -ge 25) { $st.Color = 'red'; $st.Bold = $true }
+    elseif ($Item.Cpu -ge 5) { $st.Color = 'orange' }
+    if ($Item.User -and $Item.User -ne "$env:USERDOMAIN\$env:USERNAME") { $st.Dim = $true }
+    if ($st.Count) { $st }
+}
+
 Add-PcCommand proc-kill { Show-ProcessKillDialog $selPaths } -Title 'Kill process…' -Silent @procScope
 Add-PcCommand proc-kill-tree { Show-ProcessKillDialog $selPaths -Tree } -Title 'Kill process tree…' -Silent @procScope
 Add-PcCommand proc-priority { Show-ProcessPriorityDialog $selPaths } -Title 'Process priority…' -Silent @procScope
