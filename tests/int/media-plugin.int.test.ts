@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { q } from '../../src/renderer/src/lib/ps'
 import { testsDir, waitFor } from './helpers'
 import { evaluate, reload, root, s, userDir, usePluginSession } from './pluginSession'
-import type { BridgeEvent, DialogEvent, DialogPreview, OverwriteAnswer, PcDialogValues, ProgressBar } from '../../src/shared/protocol'
+import type { BridgeEvent, DecorateEvent, DialogEvent, DialogPreview, Listing, OverwriteAnswer, PcDialogValues, ProgressBar } from '../../src/shared/protocol'
 
 const hasFfmpeg = ((): boolean => {
   try {
@@ -1054,6 +1054,121 @@ describe('plugins', () => {
           { File: '', 'New name': '', Note: "Saves the preset 'Tiny GIF' (media-presets.psd1)", PcState: 'muted' },
         ])
         expect(readdirSync(dst)).toEqual([])
+      }, 60000)
+    })
+
+    describe.skipIf(!hasFfmpeg)('columns and explain (#240)', () => {
+      let av = ''
+      const ff = (cwd: string, ...args: string[]): void => void execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { cwd })
+      const folder = (name: string): string => {
+        const d = join(root, name)
+        mkdirSync(d, { recursive: true })
+        return d
+      }
+      const MEDIA = ['Resolution', 'Duration', 'Codec', 'FPS']
+
+      /** Lists a folder and waits for the decorate event that answers it; the media columns' cells by file name. */
+      const mediaCells = async (path: string): Promise<{ l: Listing; cells: Record<string, Record<string, string>> }> => {
+        const events: DecorateEvent[] = []
+        const on = (e: BridgeEvent): void => void (e.t === 'decorate' && events.push(e))
+        s.on('event', on)
+        try {
+          const l = await s.request('list', { path })
+          const cells: Record<string, Record<string, string>> = {}
+          if (!l.decorate) return { l, cells }
+          const deadline = Date.now() + 20000
+          let e: DecorateEvent | undefined
+          while (!(e = events.find((x) => x.ids.includes(l.decorate!))) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+          expect(e).toBeTruthy()
+          for (const name of MEDIA) {
+            if (e!.columns[name]) cells[name] = Object.fromEntries(e!.columns[name].map(([i, t]) => [l.items[i].n, t]))
+          }
+          return { l, cells }
+        } finally {
+          s.off('event', on)
+        }
+      }
+      const shown = (l: Listing): string[] => (l.columns ?? []).map((c) => c.name).filter((n) => MEDIA.includes(n))
+
+      beforeAll(() => {
+        av = folder('cols-av')
+        ff(av, '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '3', '-c:v', 'libx264', '-c:a', 'aac', '-metadata', 'location=+46.9480+007.4474/', 'clip.mp4')
+        ff(av, '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '3', '-c:a', 'libmp3lame', 'tone.mp3')
+        ff(av, '-f', 'lavfi', '-i', 'testsrc2=size=64x48', '-frames:v', '1', 'photo.png')
+        writeFileSync(join(av, 'notes.txt'), 'x')
+        ff(folder('cols-img'), '-f', 'lavfi', '-i', 'testsrc2=size=64x48', '-frames:v', '1', 'only.png')
+        ff(folder('cols-music'), '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '2', '-c:a', 'libmp3lame', 'song.mp3')
+        writeFileSync(join(folder('cols-none'), 'readme.txt'), 'x')
+      }, 60000)
+
+      it('shows Resolution, Duration, Codec and FPS where the folder holds such media, filled after the listing', async () => {
+        const { l, cells } = await mediaCells(av)
+        expect(l.tags).toEqual(expect.arrayContaining(['media-visual', 'media-av', 'media-video']))
+        expect((l.columns ?? []).filter((c) => MEDIA.includes(c.name))).toEqual([
+          { name: 'Resolution', width: 9, align: 'left', deferred: true },
+          { name: 'Duration', width: 7, align: 'right', deferred: true },
+          { name: 'Codec', width: 9, align: 'left', deferred: true },
+          { name: 'FPS', width: 6, align: 'right', deferred: true },
+        ])
+        expect(cells).toEqual({
+          Resolution: { 'clip.mp4': '320×240', 'photo.png': '64×48' },
+          Duration: { 'clip.mp4': '0:03', 'tone.mp3': '0:03' },
+          Codec: { 'clip.mp4': 'h264/aac', 'tone.mp3': 'mp3' },
+          FPS: { 'clip.mp4': '25' },
+        })
+
+        // Only the columns a folder's media need; none in a folder without media.
+        expect(shown((await mediaCells(join(root, 'cols-img'))).l)).toEqual(['Resolution'])
+        const music = await mediaCells(join(root, 'cols-music'))
+        expect(shown(music.l)).toEqual(['Duration', 'Codec'])
+        expect(music.cells).toEqual({ Duration: { 'song.mp3': '0:02' }, Codec: { 'song.mp3': 'mp3' } })
+        const none = await s.request('list', { path: join(root, 'cols-none') })
+        expect(shown(none)).toEqual([])
+        expect(none.tags ?? []).not.toContain('media-av')
+      }, 60000)
+
+      it('keeps the facts by path, size and time: a changed file is read again', async () => {
+        await mediaCells(av)
+        expect(await evaluate(`[bool]((Get-MediaColumnCache).Keys | Where-Object { $_ -like ${q(join(av, 'tone.mp3') + '|*')} })`)).toBe('True')
+        ff(av, '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '5', '-c:a', 'libmp3lame', 'tone.mp3')
+        const { cells } = await mediaCells(av)
+        expect(cells.Duration['tone.mp3']).toBe('0:05')
+        expect(cells.Duration['clip.mp4']).toBe('0:03')
+      }, 60000)
+
+      it('Format-MediaCell: upright sizes, clock, codecs and frame rates', async () => {
+        const cell = (info: string, column: string): Promise<string> => evaluate(`"$(Format-MediaCell ([pscustomobject]@{ ${info} }) ${column})"`)
+        expect(await cell("Kind = 'video'; Width = 1920; Height = 1080; Rotation = 90", 'Resolution')).toBe('1080×1920')
+        expect(await cell("Kind = 'video'; Duration = [TimeSpan]::new(1, 2, 3)", 'Duration')).toBe('1:02:03')
+        expect(await cell("Kind = 'audio'; Duration = [TimeSpan]::FromSeconds(754.9)", 'Duration')).toBe('12:34')
+        expect(await cell("Kind = 'image'; Duration = [TimeSpan]::FromSeconds(3)", 'Duration')).toBe('')
+        expect(await cell("Kind = 'video'; VideoCodec = 'hevc'; AudioCodec = $null", 'Codec')).toBe('hevc')
+        expect(await cell("Kind = 'video'; FrameRate = 29.97", 'FPS')).toBe('29.97')
+      }, 30000)
+
+      it('explains video and audio with ffprobe facts and its own instructions (Ctrl+Shift+F3)', async () => {
+        const clip = join(av, 'clip.mp4')
+        const d = await s.request('describe', { path: clip, maxBytes: 65536 })
+        expect(d.describer).toBe('media-ffprobe')
+        expect(d.instructions).toMatch(/^This is a video or audio file/)
+        expect(d.instructions).toContain('Where it plays')
+        expect(d.facts.summary).toMatch(/^Video, 320×240, h264\/aac, 0:03, /)
+        const row = (label: string): string | undefined => d.facts.rows.find((r) => r.label === label)?.value
+        expect(row('Video')).toMatch(/^h264 \(.+\), 320×240, 25 fps, yuv420p/)
+        expect(row('Audio')).toMatch(/^aac \(LC\), mono, 48 kHz/)
+        expect(row('Duration')).toBe('0:03')
+        expect(Number(row('Bits per pixel'))).toBeGreaterThan(0)
+        expect(row('Location')).toBe('in the metadata (left out here)')
+        expect(d.facts.markdown).toContain('| 0 | video | h264')
+        // The model's material is ffprobe's JSON, without the location.
+        expect(d.text).toContain('"codec_name": "h264"')
+        expect(d.text).not.toContain('46.9480')
+
+        const tone = await s.request('describe', { path: join(av, 'tone.mp3'), maxBytes: 65536 })
+        expect(tone.describer).toBe('media-ffprobe')
+        expect(tone.facts.summary).toMatch(/^Audio, mp3, 0:0\d, /)
+        // Images keep the app's own describer.
+        expect((await s.request('describe', { path: join(av, 'photo.png'), maxBytes: 65536 })).describer).toBe('image')
       }, 60000)
     })
   })

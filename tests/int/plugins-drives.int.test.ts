@@ -373,6 +373,23 @@ describe('plugins', () => {
       expect(l.decorate ?? null).toBeNull()
     }, 30000)
 
+    it('shows up to 6 -Folder columns, apart from the 3 per-item ones (API 1.14)', async () => {
+      const scope = `-Provider FileSystem -Path ${q(plain)}`
+      // Typed outside a plugin load, so they join the current set (the afterAll's reload drops them).
+      await evaluate(
+        [
+          ...[1, 2, 3, 4].map((i) => `Register-PcColumn V${i} ${scope} -Value { param($I) 'v' }`),
+          ...[1, 2, 3, 4, 5, 6, 7].map((i) => `Register-PcColumn F${i} ${scope} -Folder { param($F, $Names) @{} }`),
+        ].join('; '),
+      )
+      try {
+        const l = await s.request('list', { path: plain })
+        expect(l.columns?.map((c) => c.name)).toEqual(['V1', 'V2', 'V3', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6'])
+      } finally {
+        await reload()
+      }
+    }, 30000)
+
     it('reports the rules in Test-PcPlugin', async () => {
       expect(await evaluate(`((Test-PcPlugin ${q(plugin)} 3>$null).Decorations | Sort-Object) -join ','`)).toBe('BadTest,DecoRepo,DFolder,DItem,DLater')
     }, 30000)

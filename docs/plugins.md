@@ -818,7 +818,7 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
 - **It runs in the listing runspaces**, like a drive's scriptblocks: it sees the plugin's functions and its
   `$script:` state there, never the user's session. Registering in those runspaces is ignored: only the main
   session's registrations count.
-- **It must be cheap.** A listing computes at most 3 plugin columns (the first registered), for at most 2000 items,
+- **It must be cheap.** A listing computes at most 3 `-Value` columns (the first registered), for at most 2000 items,
   and stops them after 2 seconds; the rest of the cells stay empty and the header's tooltip says so. A value that
   cannot be stopped (a .NET call waiting on a slow share) keeps its runspace until it returns, and that folder gets
   no new column values meanwhile. The listing
@@ -833,7 +833,8 @@ Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Ali
   the names of its items) and returns a hashtable or objects of name → text; names it leaves out stay empty, and
   a cell keeps its leading and trailing spaces (git's ` M` is not `M `). It
   runs in the listing runspaces, at most 2 folders at a time, and is stopped after 10 seconds. A reload of the same
-  folder keeps the last cells until the new ones arrive.
+  folder keeps the last cells until the new ones arrive. A folder shows at most 6 `-Folder` columns (the first
+  registered; API 1.14, before that 3), apart from the 3 `-Value` ones.
 - **`-Tag` (API 1.7)**: the column shows only in folders that have all of these tags (see Decorations), so a Git
   column appears in repositories only.
 
@@ -1332,9 +1333,9 @@ palette of file-system panels:
 
 #### Shipped: Media
 
-`resources/plugins/Media` is a script-only plugin (ApiVersion 1.13) for images, video and audio. So far it reads
+`resources/plugins/Media` is a script-only plugin (ApiVersion 1.14) for images, video and audio. So far it reads
 media files, finds ffmpeg, converts images, video and audio, and resizes and reduces images and videos, from the
-terminal or its dialogs (epic #243).
+terminal or its dialogs, shows their facts in columns and explains them (epic #243).
 
 - **`Resize-MediaItem [-LiteralPath] <paths>`** with one of `-Scale 50` (or `'50%'`), `-MaxSide 1920`, or
   `-Width`/`-Height` with `-Fit Contain|Cover|Stretch` resizes images and keeps each one's format (JPEG at
@@ -1451,6 +1452,17 @@ terminal or its dialogs (epic #243).
   the running session needs no restart. `Get-MediaTool [-Refresh]` shows whether it is there, its version, paths
   and encoders.
 - **Media info** (palette, file-system panels) types `Get-MediaInfo $selPaths | Format-List`.
+- **Columns** (#240): in file-system folders that hold media, the panels get **Resolution** (as shown, upright;
+  images and video), **Duration** and **Codec** (`h264/aac`; video and audio) and **FPS** (video), each only where
+  the folder has files it applies to (the folder tests `media-visual`, `media-av` and `media-video` look at its
+  first 2000 files). They are `-Folder` columns, so the listing never waits: images are read by Windows, the rest
+  by ffprobe, 6 at a time, for at most 6 seconds per folder; files not read by then fill in on a later listing. The
+  facts are kept for the session by path, size and time, so a reload costs nothing and a changed file is read again.
+- **Explain** (#240): Ctrl+Shift+F3 on a video or audio file uses the plugin's describer `media-ffprobe`: ffprobe's
+  facts (container, duration, bit rate, each stream, bits per pixel, HDR, rotation, subtitles, encoder; a location
+  in the metadata only as "in the metadata") and ffprobe's JSON without location tags as the model's material,
+  with instructions (`explain-media.md`) that ask where it plays, why it is the size it is, and which
+  `Convert-MediaItem`, `Resize-MediaItem` or `Compress-MediaItem` line would help. Without ffmpeg the facts say so.
 
 ### Checking a plugin: `Test-PcPlugin`
 
@@ -1654,7 +1666,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

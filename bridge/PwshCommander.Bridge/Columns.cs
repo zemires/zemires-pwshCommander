@@ -19,8 +19,13 @@ public sealed record PcColumnDef(string Name, string[] Providers, string[] Paths
 /// </summary>
 public static class PcColumns
 {
-    /// <summary>At most this many columns per listing (in registration order).</summary>
+    /// <summary>At most this many per-item (-Value) columns per listing (in registration order).</summary>
     public const int MaxColumns = 3;
+    /// <summary>
+    /// At most this many -Folder columns per listing (in registration order): they run after the listing, so the
+    /// panel never waits for them, and get their own share (API 1.14).
+    /// </summary>
+    public const int MaxFolderColumns = 6;
     /// <summary>Values for at most this many items per listing.</summary>
     public const int MaxItems = 2000;
     /// <summary>All columns of one listing together stop after this long.</summary>
@@ -82,7 +87,7 @@ public static class PcColumns
         if (all.Count == 0) return [];
         var folders = Folders(path);
         return all.Where(c => c.Deferred == deferred && Applies(c.Providers, c.Paths, c.Tags, provider, folders, tags))
-            .Take(MaxColumns).ToList();
+            .Take(deferred ? MaxFolderColumns : MaxColumns).ToList();
     }
 
     /// <summary>
