@@ -31,6 +31,11 @@
 #   explain-media.md).
 #   The agent (#241): agent.md (plugin API 1.15) gives it these commands and how to choose; "Ask the agent to convert…"
 #   (item menu, palette media-ask-agent) puts "Convert the selected media to " in its input.
+#   Extras (#242): Remove-MediaMetadata (JPEG, PNG, WebP through the bridge's Edit-PcImageMetadata, API 1.16: no
+#   re-encode; video and audio: streams copied without tags and data tracks), Set-MediaOrientation (JPEG by its EXIF
+#   orientation flag, video by its rotation flag, other images through Convert-PcImage -Rotate -Flip; mirrored video
+#   encoded again), Export-MediaAudio (a video's first audio track into the format that takes it as it is). Item menu:
+#   Rotate ▸ (in place), Remove metadata, Extract audio.
 #
 #   "Media info" (media-info; palette, FileSystem) types `Get-MediaInfo $selPaths | Format-List`.
 #   Resize ▸ and Reduce size ▸ in the item menu of images (Add-PcMenuItem -Menu, API 1.11), and the same in the
@@ -591,8 +596,13 @@ function New-MediaPlan([string]$Path, [string]$Format, [hashtable]$Options, $Too
     if ($container.Kind -eq 'video') {
         if (-not $video) { throw 'No video (an audio format takes it: mp3, m4a, opus, flac, wav).' }
         $out.AddRange([string[]]@('-map', "0:$($video['index'])"))
-        # Size, frame rate and HDR as filters, on the upright picture (ffmpeg turns it while decoding).
+        # Size, frame rate and HDR as filters, on the upright picture (ffmpeg turns it while decoding); first a turn or
+        # mirror (Set-MediaOrientation, #242).
         $filters = [Collections.Generic.List[string]]::new()
+        if ($Options.Transform) {
+            $filters.Add($Options.Transform)
+            $notes.Add('encoded again to turn or mirror it')
+        }
         $sourceWidth, $sourceHeight = [int]$video['width'], [int]$video['height']
         if ($info.Rotation -in 90, 270) { $sourceWidth, $sourceHeight = $sourceHeight, $sourceWidth }
         $size = $null
@@ -864,6 +874,7 @@ function Convert-MediaStream($Files, [string]$Format, [string]$Folder, [double]$
         Scale = $Percent; MaxSide = $Bound.MaxSide; Width = $Bound.Width; Height = $Bound.Height
         Fit = if ($Bound.Fit) { $Bound.Fit } else { 'Contain' }; Upscale = [bool]$Bound.Upscale
         KeepCodec = [bool]$Bound.KeepCodec; CrfLevel = $Bound.CrfLevel; TargetSize = $Bound.TargetSize; MaxBitrate = $Bound.MaxBitrate
+        Transform = $Bound.Transform
     }
     $pattern = if ($Bound.NamePattern) { $Bound.NamePattern } else { '[N]' }
     $plans = foreach ($file in $Files) {
@@ -886,9 +897,9 @@ function Convert-MediaStream($Files, [string]$Format, [string]$Folder, [double]$
     }
     if (-not $plans) { return }
     $replace = [bool]$Bound.ReplaceOriginal
-    $activity = if ($Format) { "Converting to $($Format.ToUpperInvariant())" } else { "$(@{ Resized = 'Resizing'; Reduced = 'Reducing' }[$Bound.Verb]) video" }
+    $activity = if ($Format) { "Converting to $($Format.ToUpperInvariant())" } else { "$(@{ Resized = 'Resizing'; Reduced = 'Reducing'; Turned = 'Turning' }[$Bound.Verb]) video" }
     try {
-        $results = @($plans | Invoke-PcFfmpeg -FfmpegPath $tool.FfmpegPath -Activity $activity -Force:([bool]$Bound.Force) -ReplaceOriginal:$replace -SkipLarger:([bool]$Bound.SkipLarger))
+        $results = @($plans | Invoke-PcFfmpeg -FfmpegPath $tool.FfmpegPath -Activity $activity -Force:([bool]$Bound.Force) -ReplaceOriginal:$replace -SkipLarger:([bool]$Bound.SkipLarger) -AllowLarger:([bool]$Bound.AllowLarger))
     } finally {
         # Two-pass logs (x264: <log>-0.log and .mbtree).
         foreach ($plan in $plans | Where-Object PassLog) {
@@ -1722,6 +1733,426 @@ function Write-MediaPresetFile([string]$File, $Presets) {
     Move-Item -LiteralPath $temporary -Destination $File -Force
 }
 
+# ---------------------------------------------------------------- extras (#242)
+
+# The media files a command works on: the paths given (folders: their media files, -Recurse also below), else the
+# selection. A path it cannot use is an error; the rest go on.
+function Get-MediaInput([string[]]$Paths, [bool]$Given, [switch]$Recurse, [string]$Command) {
+    if (-not $Given) {
+        # -ValueOnly writes the array as one object: unrolled through a variable.
+        $chosen = Get-Variable -Name selPaths -Scope Global -ValueOnly -ErrorAction Ignore
+        $Paths = @(foreach ($p in $chosen) { "$p" })
+        if (-not $Paths) { throw "${Command}: give the files (or select them in the panel)." }
+    }
+    foreach ($path in $Paths) {
+        try { Get-MediaFile $path -Recurse:$Recurse }
+        catch { Write-Error -Message $_.Exception.Message -TargetObject $path }
+    }
+}
+
+# "photo.jpg" or "3 files", for a job's name.
+function Format-MediaJobNoun([string[]]$Files) { if ($Files.Count -eq 1) { [IO.Path]::GetFileName($Files[0]) } else { "$($Files.Count) files" } }
+
+# The summary of Remove-MediaMetadata, Set-MediaOrientation and Export-MediaAudio: what was done and where, what was
+# left alone, and each file's note. $Extra: lines after the summary.
+function Write-MediaEditSummary($Results, [string]$Did, [string]$Folder, [bool]$Replace, [string[]]$Extra) {
+    $done = @($Results | Where-Object Status -in 'Converted', 'Replaced')
+    $unchanged = @($Results | Where-Object Status -eq 'Unchanged')
+    $skipped = @($Results | Where-Object Status -eq 'Skipped')
+    if ($done) {
+        $noun = if ($done.Count -eq 1) { 'file' } else { 'files' }
+        if ($Replace) { Write-Host "$Did $($done.Count) $noun in place; originals in the Recycle Bin." }
+        else { Write-Host "$Did $($done.Count) $noun$(if ($Folder) { " in $Folder" })." }
+    }
+    if ($unchanged) { Write-Host "Left alone: $($unchanged.Count) (nothing to change): $(($unchanged | ForEach-Object { [IO.Path]::GetFileName($_.Source) }) -join ', ')." }
+    if ($skipped) { Write-Host "Skipped $($skipped.Count) (already there)." }
+    foreach ($row in $done | Where-Object Note) { Write-Host "  $($row.Name): $($row.Note)" }
+    foreach ($line in $Extra) { Write-Host "  $line" }
+}
+
+# Tags that say nothing about the person or the camera (the container's brand, a track's language and handler,
+# Matroska's statistics); they are not listed as removed.
+$script:MediaPlainTags = @('major_brand', 'minor_version', 'compatible_brands', 'encoder', 'language', 'handler_name', 'vendor_id')
+
+# How Remove-MediaMetadata copies a video or audio file: every stream copied (no re-encode) but data tracks (GPS,
+# telemetry), no global or track tags but each track's language, and bit-exact (no encoder tag). Empty: nothing to
+# remove.
+function New-MediaStripPlan([string]$Path, $Tool) {
+    $json = Get-MediaProbe $Path $Tool
+    $info = Read-MediaProbe $Path (Get-MediaKind $Path) $Tool $json
+    $out = [Collections.Generic.List[string]]::new()
+    $out.AddRange([string[]]@('-map', '0', '-map', '-0:d?', '-c', 'copy', '-map_metadata', '-1', '-fflags', '+bitexact'))
+    $tags = [Collections.Generic.List[string]]::new()
+    $format = $json['format']
+    if ($format -and $format['tags']) {
+        foreach ($key in $format['tags'].Keys) { if ($key -notin $script:MediaPlainTags) { $tags.Add($key) } }
+    }
+    $n = 0
+    $data = 0
+    foreach ($stream in @($json['streams'])) {
+        if ($stream['codec_type'] -eq 'data') { $data++; continue }
+        $streamTags = $stream['tags']
+        if ($streamTags) {
+            foreach ($key in $streamTags.Keys) {
+                if ($key -notin $script:MediaPlainTags -and $key -notmatch '^(DURATION|BPS|NUMBER_OF_|_STATISTICS_)') { $tags.Add($key) }
+            }
+            $language = $streamTags['language']
+            if ($language -and $language -ne 'und') { $out.AddRange([string[]]@("-metadata:s:$n", "language=$language")) }
+        }
+        $n++
+    }
+    $names = @($tags | ForEach-Object { $_ -replace '^com\.apple\.quicktime\.', '' } | Sort-Object -Unique)
+    if ($names.Count -gt 6) { $names = @($names[0..5]) + '…' }
+    $removed = @()
+    if ($names) { $removed += $names -join ', ' }
+    if ($data) { $removed += "$data data track$(if ($data -gt 1) { 's' }) (GPS, telemetry)" }
+    [pscustomobject]@{
+        Source = $Path
+        Arguments = $out.ToArray()
+        InputArguments = @()
+        Duration = $info.Duration
+        Note = if ($removed) { "removed $($removed -join '; '); streams copied" } else { 'nothing to change' }
+        Empty = -not $removed
+    }
+}
+
+# Whether this ffmpeg sets a video's rotation without re-encoding (-display_rotation, ffmpeg 7 and later); read once.
+function Test-MediaDisplayRotation($Tool) {
+    if ($script:MediaDisplayRotationOf -ne $Tool.FfmpegPath) {
+        $help = Invoke-MediaProcess $Tool.FfmpegPath @('-hide_banner', '-h', 'full')
+        $script:MediaDisplayRotation = $help.Output -match '(?m)^-display_rotation'
+        $script:MediaDisplayRotationOf = $Tool.FfmpegPath
+    }
+    $script:MediaDisplayRotation
+}
+
+# Whether a video stream's display matrix mirrors it (a negative determinant): its rotation alone does not say how
+# it is shown.
+function Test-MediaMirrored($Video) {
+    $matrix = @($Video['side_data_list']) | Where-Object { $_ -and $_['displaymatrix'] } | Select-Object -First 1
+    if (-not $matrix) { return $false }
+    $rows = @([regex]::Matches("$($matrix['displaymatrix'])", '(?m)^\s*[0-9a-f]+:\s+(-?\d+)\s+(-?\d+)'))
+    if ($rows.Count -lt 2) { return $false }
+    $a, $b = [double]$rows[0].Groups[1].Value, [double]$rows[0].Groups[2].Value
+    $c, $d = [double]$rows[1].Groups[1].Value, [double]$rows[1].Groups[2].Value
+    ($a * $d - $b * $c) -lt 0
+}
+
+# ffmpeg's filters for a mirror, then a clockwise turn, of the picture as shown.
+function Get-MediaTransform([int]$Rotate, [string]$Flip) {
+    $parts = @()
+    if ($Flip -eq 'Horizontal') { $parts += 'hflip' } elseif ($Flip -eq 'Vertical') { $parts += 'vflip' }
+    switch ((($Rotate % 360) + 360) % 360) {
+        90 { $parts += 'transpose=clock' }
+        180 { $parts += 'hflip,vflip' }
+        270 { $parts += 'transpose=cclock' }
+    }
+    $parts -join ','
+}
+
+# How Set-MediaOrientation turns a video without re-encoding: its rotation set (the turn added to the one it has),
+# streams copied. $null when it must be encoded again (a mirror, an ffmpeg before 7, a mirrored display matrix).
+function New-MediaTurnPlan([string]$Path, $Tool, [int]$Rotate, [string]$Flip) {
+    $json = Get-MediaProbe $Path $Tool
+    $info = Read-MediaProbe $Path (Get-MediaKind $Path) $Tool $json
+    $video = Get-MediaVideoStream $json
+    if (-not $video) { throw 'No video to turn.' }
+    $extension = [IO.Path]::GetExtension($Path).TrimStart('.').ToLowerInvariant()
+    if (-not $script:MediaKeepContainer[$extension]) { throw "$($extension.ToUpperInvariant()) is not turned here (Convert-MediaItem -Format mp4 or mkv first)." }
+    if ($Flip -or -not (Test-MediaDisplayRotation $Tool) -or (Test-MediaMirrored $video)) { return }
+    $turn = (([int]$info.Rotation + $Rotate) % 360 + 360) % 360
+    [pscustomobject]@{
+        Source = $Path
+        # ffmpeg's display rotation is counter-clockwise.
+        InputArguments = @("-display_rotation:$($video['index'])", "$(-$turn)")
+        Arguments = @('-map', '0', '-c', 'copy', '-map_metadata', '0')
+        Duration = $info.Duration
+        Note = "shown turned $turn° (rotation flag, no re-encode)"
+        Empty = $false
+    }
+}
+
+# Remove-MediaMetadata and Set-MediaOrientation for video and audio: the streams copied by Invoke-PcFfmpeg without
+# their tags or with the rotation set; a turn the file cannot hold as a flag is encoded again (Convert-MediaStream:
+# the source's codec, light). Returns the rows; with -ReplaceOriginal, a file with nothing to remove is left alone.
+function Invoke-MediaStreamEdit([string[]]$Files, [string]$Mode, [string]$Folder, [string]$Pattern, [bool]$Replace, [bool]$Force, [int]$Rotate, [string]$Flip) {
+    $tool = Confirm-MediaTool
+    $rows = [Collections.Generic.List[object]]::new()
+    $plans = [Collections.Generic.List[object]]::new()
+    $encode = [Collections.Generic.List[string]]::new()
+    foreach ($file in $Files) {
+        try {
+            $plan = if ($Mode -eq 'Strip') { New-MediaStripPlan $file $tool } else { New-MediaTurnPlan $file $tool $Rotate $Flip }
+            if (-not $plan) { $encode.Add($file); continue }
+            $base = $Pattern -replace '\[N\]', ([IO.Path]::GetFileNameWithoutExtension($file) -replace '\$', '$$$$')
+            $dir = if ($Folder -and -not $Replace) { $Folder } else { [IO.Path]::GetDirectoryName($file) }
+            # (Not $target: the selection variables are AllScope.)
+            $written = Join-Path $dir "$base$([IO.Path]::GetExtension($file))"
+            if ($Replace -and $plan.Empty) {
+                $rows.Add([pscustomobject]@{ Status = 'Unchanged'; Source = $file; Path = $written; Name = [IO.Path]::GetFileName($written); Note = $plan.Note })
+                continue
+            }
+            $plans.Add(($plan | Add-Member -NotePropertyName Target -NotePropertyValue $written -PassThru))
+        } catch {
+            Write-Error -Message "$([IO.Path]::GetFileName($file)): $($_.Exception.Message)" -TargetObject $file
+        }
+    }
+    if ($plans.Count) {
+        $activity = if ($Mode -eq 'Strip') { 'Removing metadata' } else { 'Turning' }
+        foreach ($row in @($plans | Invoke-PcFfmpeg -FfmpegPath $tool.FfmpegPath -Activity $activity -Force:$Force -ReplaceOriginal:$Replace -AllowLarger:$Replace)) { $rows.Add($row) }
+    }
+    if ($encode.Count) {
+        $bound = @{
+            Transform = Get-MediaTransform $Rotate $Flip; KeepCodec = $true; CrfLevel = 'Light'; NamePattern = $Pattern
+            ReplaceOriginal = $Replace; AllowLarger = $Replace; Force = $Force; PassThru = $true; Verb = 'Turned'
+        }
+        foreach ($row in @(Convert-MediaStream $encode.ToArray() '' $Folder 0 $bound)) { $rows.Add($row) }
+    }
+    $rows
+}
+
+<#
+.SYNOPSIS
+Removes metadata from images, video and audio: location, camera, dates, titles, comments.
+.DESCRIPTION
+JPEG, PNG and WebP lose their EXIF (with GPS), XMP, IPTC, comments and text without being encoded again (the bridge's
+Edit-PcImageMetadata): the picture's bytes stay as they are, and so do the colour profile and the orientation. TIFF
+is written again by Windows without metadata (losing nothing), HEIC and AVIF are encoded again (quality 90). Video and
+audio are copied stream by stream (no re-encode) without their tags (title, location, dates, camera) and without
+data tracks (GPS, telemetry); each track's language and the chapters stay. Other images are errors. New files: by
+default into the other panel's folder (else next to each file) as name_clean.jpg (-NamePattern; [N] is the name).
+-ReplaceOriginal cleans each file in place (the original to the Recycle Bin; a file with nothing to remove is left
+alone). -WhatIf lists the plan; -PassThru returns the rows. Without paths, the selection; folders give their media
+files (-Recurse: also below). -AsJob runs it as a background job.
+#>
+function Remove-MediaMetadata {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Position = 0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('PSPath', 'FullName', 'Path')]
+        [string[]]$LiteralPath,
+        [string]$Destination,
+        [string]$NamePattern,
+        [switch]$ReplaceOriginal,
+        [switch]$Recurse,
+        [switch]$Force,
+        [switch]$PassThru,
+        [switch]$AsJob
+    )
+    begin { $paths = [Collections.Generic.List[string]]::new(); $given = $false }
+    process { if ($null -ne $LiteralPath) { $given = $true; $paths.AddRange([string[]]$LiteralPath) } }
+    end {
+        $folder = Get-MediaFolder $Destination $ReplaceOriginal
+        $files = @(Get-MediaInput $paths $given -Recurse:$Recurse 'Remove-MediaMetadata')
+        if (-not $files) { return }
+        if ($AsJob) {
+            Start-MediaJob 'Remove-MediaMetadata' $PSBoundParameters $files $folder "Remove metadata: $(Format-MediaJobNoun $files)"
+            return
+        }
+        $pattern = if ($NamePattern) { $NamePattern } elseif ($ReplaceOriginal) { '[N]' } else { '[N]_clean' }
+        $lossless = [Collections.Generic.List[string]]::new()
+        $encoded = [ordered]@{}
+        $streams = [Collections.Generic.List[string]]::new()
+        foreach ($file in $files) {
+            if ((Get-MediaKind $file) -ne 'image') { $streams.Add($file); continue }
+            $extension = [IO.Path]::GetExtension($file).TrimStart('.').ToLowerInvariant()
+            if ($extension -in 'jpg', 'jpeg', 'jfif', 'png', 'webp') { $lossless.Add($file); continue }
+            $format = @{ tif = 'Tiff'; tiff = 'Tiff'; heic = 'Heic'; heif = 'Heic'; hif = 'Heic'; avif = 'Avif' }[$extension]
+            if (-not $format) {
+                Write-Error -Message "$($extension.ToUpperInvariant()) is not cleaned here: $([IO.Path]::GetFileName($file)) (Convert-MediaItem -Format png -StripMetadata writes a copy without metadata)." -TargetObject $file
+                continue
+            }
+            if (-not $encoded.Contains($format)) { $encoded[$format] = [Collections.Generic.List[string]]::new() }
+            $encoded[$format].Add($file)
+        }
+        $common = @{ NamePattern = $pattern }
+        if ($ReplaceOriginal) { $common.ReplaceOriginal = $true }
+        if ($Force) { $common.Force = $true }
+        if ($folder) { $common.Destination = $folder }
+        $results = [Collections.Generic.List[object]]::new()
+        $extra = @()
+        if ($lossless.Count) { foreach ($row in @(Edit-PcImageMetadata $lossless.ToArray() -Strip @common)) { $results.Add($row) } }
+        foreach ($format in $encoded.Keys) {
+            $arguments = @{ LiteralPath = $encoded[$format].ToArray(); Format = $format; StripMetadata = $true } + $common
+            if ($ReplaceOriginal) { $arguments.AllowLarger = $true }
+            if ($format -eq 'Avif') { $arguments.Quality = 90; $arguments.FfmpegPath = (Confirm-MediaTool).FfmpegPath }
+            foreach ($row in @(Convert-PcImage @arguments)) { $results.Add($row) }
+            if ($format -ne 'Tiff') { $extra += "$($format.ToUpperInvariant()) is encoded again to leave its metadata out." }
+        }
+        if ($streams.Count) { foreach ($row in @(Invoke-MediaStreamEdit $streams.ToArray() 'Strip' $folder $pattern $ReplaceOriginal $Force)) { $results.Add($row) } }
+        if ($PassThru -or $WhatIfPreference) { return $results.ToArray() }
+        Write-MediaEditSummary $results 'Removed metadata from' $folder $ReplaceOriginal $extra
+    }
+}
+
+<#
+.SYNOPSIS
+Turns and mirrors images and videos.
+.DESCRIPTION
+-Rotate 90, 180 or 270 (clockwise; -90 is 270) and/or -Flip Horizontal|Vertical (mirrored first, then turned), of
+the picture as it is shown. JPEG turns without losing anything: its EXIF orientation flag is set (the bridge's
+Edit-PcImageMetadata). Other images are written again (PNG, TIFF, BMP and GIF lose nothing; WebP, AVIF and HEIC are
+encoded again at quality 92). Videos (mp4, m4v, mov, mkv, webm) turn without re-encoding: their rotation flag is set
+(ffmpeg 7 and later); a mirror is encoded again (the source's codec, light compression), audio copied. Audio is an
+error. New files: by default into the other panel's folder (else next to each file) as name_r90.jpg, name_flipH.mp4
+(-NamePattern). -ReplaceOriginal turns each file in place (the original to the Recycle Bin), as the item menu's
+Rotate ▸ does. -WhatIf lists the plan; -PassThru returns the rows. Without paths, the selection. -AsJob runs it as a
+background job.
+#>
+function Set-MediaOrientation {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Position = 0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('PSPath', 'FullName', 'Path')]
+        [string[]]$LiteralPath,
+        # Clockwise degrees: 90, 180, 270 (-90 is 270).
+        [ValidateSet(90, 180, 270, -90)]
+        [int]$Rotate,
+        # A mirror, before the turn: Horizontal (left and right) or Vertical (top and bottom).
+        [ValidateSet('Horizontal', 'Vertical')]
+        [string]$Flip,
+        [string]$Destination,
+        [string]$NamePattern,
+        [switch]$ReplaceOriginal,
+        [switch]$Recurse,
+        [switch]$Force,
+        [switch]$PassThru,
+        [switch]$AsJob
+    )
+    begin { $paths = [Collections.Generic.List[string]]::new(); $given = $false }
+    process { if ($null -ne $LiteralPath) { $given = $true; $paths.AddRange([string[]]$LiteralPath) } }
+    end {
+        if (-not $Rotate -and -not $Flip) { throw 'Give -Rotate 90|180|270 and/or -Flip Horizontal|Vertical.' }
+        $turn = (($Rotate % 360) + 360) % 360
+        $folder = Get-MediaFolder $Destination $ReplaceOriginal
+        $files = @(Get-MediaInput $paths $given -Recurse:$Recurse 'Set-MediaOrientation')
+        if (-not $files) { return }
+        if ($AsJob) {
+            Start-MediaJob 'Set-MediaOrientation' $PSBoundParameters $files $folder "Turn $(Format-MediaJobNoun $files)"
+            return
+        }
+        $suffix = @($(if ($Flip) { "flip$($Flip.Substring(0, 1))" }), $(if ($turn) { "r$turn" })) -join '_' -replace '^_|_$', ''
+        $pattern = if ($NamePattern) { $NamePattern } elseif ($ReplaceOriginal) { '[N]' } else { "[N]_$suffix" }
+        $lossless = [Collections.Generic.List[string]]::new()
+        $encoded = [ordered]@{}
+        $videos = [Collections.Generic.List[string]]::new()
+        foreach ($file in $files) {
+            $name = [IO.Path]::GetFileName($file)
+            $kind = Get-MediaKind $file
+            if ($kind -eq 'audio') { Write-Error -Message "Audio has no picture to turn: $name." -TargetObject $file; continue }
+            if ($kind -eq 'video') { $videos.Add($file); continue }
+            $extension = [IO.Path]::GetExtension($file).TrimStart('.').ToLowerInvariant()
+            if ($extension -in 'jpg', 'jpeg', 'jfif') { $lossless.Add($file); continue }
+            $format = $script:MediaKeepFormat[$extension]
+            if (-not $format) { Write-Error -Message "$($extension.ToUpperInvariant()) is not turned here: $name (Convert-MediaItem -Format png first)." -TargetObject $file; continue }
+            if (-not $encoded.Contains($format)) { $encoded[$format] = [Collections.Generic.List[string]]::new() }
+            $encoded[$format].Add($file)
+        }
+        $common = @{ NamePattern = $pattern }
+        if ($ReplaceOriginal) { $common.ReplaceOriginal = $true }
+        if ($Force) { $common.Force = $true }
+        if ($folder) { $common.Destination = $folder }
+        $how = @{}
+        if ($turn) { $how.Rotate = $turn }
+        if ($Flip) { $how.Flip = $Flip }
+        $results = [Collections.Generic.List[object]]::new()
+        $extra = @()
+        if ($lossless.Count) { foreach ($row in @(Edit-PcImageMetadata $lossless.ToArray() @how @common)) { $results.Add($row) } }
+        foreach ($format in $encoded.Keys) {
+            $arguments = @{ LiteralPath = $encoded[$format].ToArray(); Format = $format } + $how + $common
+            if ($ReplaceOriginal) { $arguments.AllowLarger = $true }
+            if ($format -in 'Webp', 'Avif') { $arguments.Quality = 92; $arguments.FfmpegPath = (Confirm-MediaTool).FfmpegPath }
+            foreach ($row in @(Convert-PcImage @arguments)) { $results.Add($row) }
+            if ($format -in 'Webp', 'Avif', 'Heic') { $extra += "$($format.ToUpperInvariant()) has no orientation flag: encoded again (quality 92)." }
+        }
+        if ($videos.Count) { foreach ($row in @(Invoke-MediaStreamEdit $videos.ToArray() 'Turn' $folder $pattern $ReplaceOriginal $Force $turn $Flip)) { $results.Add($row) } }
+        if ($PassThru -or $WhatIfPreference) { return $results.ToArray() }
+        Write-MediaEditSummary $results 'Turned' $folder $ReplaceOriginal $extra
+    }
+}
+
+# The audio format that takes a codec as it is (no re-encode); others are encoded as AAC into m4a.
+$script:MediaAudioHome = @{ aac = 'm4a'; alac = 'm4a'; mp3 = 'mp3'; opus = 'opus'; flac = 'flac'; pcm_s16le = 'wav'; pcm_s24le = 'wav'; pcm_s32le = 'wav'; pcm_f32le = 'wav'; pcm_u8 = 'wav' }
+
+<#
+.SYNOPSIS
+Extracts the audio of videos into audio files.
+.DESCRIPTION
+The first audio track of each video, by default into the format that takes it as it is (copied, no re-encode): AAC
+and ALAC into m4a, MP3 into mp3, Opus into opus, FLAC into flac, PCM into wav; any other codec is encoded as AAC into
+m4a. -Format m4a|mp3|opus|flac|wav chooses (encoded when the track does not fit; -AudioCodec, -AudioBitrate 192k).
+-Start and -End cut (seconds, m:ss, h:mm:ss). Cover art and tags are kept (-StripMetadata: none). New files: by
+default into the other panel's folder (else next to each video) as name.m4a (-NamePattern); the video stays. -WhatIf
+lists the plan; -PassThru returns the rows. Without paths, the selection. -AsJob runs it as a background job.
+#>
+function Export-MediaAudio {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Position = 0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('PSPath', 'FullName', 'Path')]
+        [string[]]$LiteralPath,
+        [ValidateSet('auto', 'm4a', 'mp3', 'opus', 'flac', 'wav')]
+        [string]$Format = 'auto',
+        [ValidateSet('aac', 'opus', 'mp3', 'flac', 'copy')]
+        [string]$AudioCodec,
+        [string]$AudioBitrate,
+        [string]$Start,
+        [string]$End,
+        [switch]$StripMetadata,
+        [string]$Destination,
+        [string]$NamePattern,
+        [switch]$Recurse,
+        [switch]$Force,
+        [switch]$PassThru,
+        [switch]$AsJob
+    )
+    begin { $paths = [Collections.Generic.List[string]]::new(); $given = $false }
+    process { if ($null -ne $LiteralPath) { $given = $true; $paths.AddRange([string[]]$LiteralPath) } }
+    end {
+        $folder = Get-MediaFolder $Destination $false
+        $videos = @(foreach ($file in @(Get-MediaInput $paths $given -Recurse:$Recurse 'Export-MediaAudio')) {
+                $name = [IO.Path]::GetFileName($file)
+                switch (Get-MediaKind $file) {
+                    'video' { $file }
+                    'audio' { Write-Error -Message "Already audio: $name (Convert-MediaItem -Format mp3 changes its format)." -TargetObject $file }
+                    default { Write-Error -Message "Not a video: $name." -TargetObject $file }
+                }
+            })
+        if (-not $videos) { return }
+        if ($AsJob) {
+            Start-MediaJob 'Export-MediaAudio' $PSBoundParameters $videos $folder "Extract audio: $(Format-MediaJobNoun $videos)"
+            return
+        }
+        $tool = Confirm-MediaTool
+        $groups = [ordered]@{}
+        foreach ($file in $videos) {
+            # (Not $target: the selection variables are AllScope.)
+            $into = $Format
+            if ($into -eq 'auto') {
+                if ($AudioCodec -and $AudioCodec -ne 'copy') { $into = @{ aac = 'm4a'; opus = 'opus'; mp3 = 'mp3'; flac = 'flac' }[$AudioCodec] }
+                else {
+                    try { $json = Get-MediaProbe $file $tool }
+                    catch { Write-Error -Message "$([IO.Path]::GetFileName($file)): $($_.Exception.Message)" -TargetObject $file; continue }
+                    $audio = @($json['streams']) | Where-Object { $_['codec_type'] -eq 'audio' } | Select-Object -First 1
+                    if (-not $audio) { Write-Error -Message "$([IO.Path]::GetFileName($file)): No audio." -TargetObject $file; continue }
+                    $into = $script:MediaAudioHome["$($audio['codec_name'])"]
+                    if (-not $into) { $into = 'm4a' }
+                }
+            }
+            if (-not $groups.Contains($into)) { $groups[$into] = [Collections.Generic.List[string]]::new() }
+            $groups[$into].Add($file)
+        }
+        $bound = @{
+            AudioCodec = $AudioCodec; AudioBitrate = $AudioBitrate; Start = $Start; End = $End; StripMetadata = $StripMetadata.IsPresent
+            NamePattern = $(if ($NamePattern) { $NamePattern } else { '[N]' }); Force = $Force.IsPresent; PassThru = $true
+        }
+        $results = [Collections.Generic.List[object]]::new()
+        foreach ($into in $groups.Keys) { foreach ($row in @(Convert-MediaStream $groups[$into].ToArray() $into $folder 0 $bound)) { $results.Add($row) } }
+        if ($PassThru -or $WhatIfPreference) { return $results.ToArray() }
+        Write-MediaEditSummary $results 'Extracted the audio of' $folder $false
+    }
+}
+
 # ---------------------------------------------------------------- jobs (#236)
 
 # -AsJob: the command again in a thread job (the jobs dropdown shows its progress), on the files and the folder
@@ -1941,8 +2372,9 @@ function Get-MediaDialogPreview([string]$Dialog, $Values, $Items, [string]$Panel
         $rows.Add([pscustomobject]@{ File = $name; 'New name' = $r.Name; Size = $dims; Bytes = $bytes; Note = $note; PcState = $state })
     }
     foreach ($e in $errors) {
-        $target = if ($e.TargetObject -is [string]) { [IO.Path]::GetFileName($e.TargetObject) } else { '' }
-        $rows.Add([pscustomobject]@{ File = $target; 'New name' = ''; Size = ''; Bytes = ''; Note = $e.Exception.Message; PcState = 'error' })
+        # (Not $target: the selection variables are AllScope.)
+        $failed = if ($e.TargetObject -is [string]) { [IO.Path]::GetFileName($e.TargetObject) } else { '' }
+        $rows.Add([pscustomobject]@{ File = $failed; 'New name' = ''; Size = ''; Bytes = ''; Note = $e.Exception.Message; PcState = 'error' })
     }
     $name = "$($Values.SaveAs)".Trim()
     if ($name) {
@@ -2413,6 +2845,27 @@ foreach ($entry in $mediaReduce) {
     Add-PcMenuItem $entry[0] $entry[1] -Menu 'Reduce size' -Extension $(if ($entry[1] -in $mediaForVideo) { $mediaImages + $mediaVideos } else { $mediaImages }) -Provider FileSystem @anchor
     $anchor = @{}
 }
+
+# Extras (#242): Rotate ▸ turns in place (lossless for JPEG and video; the original to the Recycle Bin), Remove
+# metadata writes clean copies into the other panel (privacy before sharing), Extract audio the videos' sound.
+$mediaRotate = @(
+    @('90° right', 'media-rotate-right', 'Rotate: 90° clockwise', { Set-MediaOrientation $selPaths -Rotate 90 -ReplaceOriginal }),
+    @('90° left', 'media-rotate-left', 'Rotate: 90° counter-clockwise', { Set-MediaOrientation $selPaths -Rotate 270 -ReplaceOriginal }),
+    @('180°', 'media-rotate-180', 'Rotate: 180°', { Set-MediaOrientation $selPaths -Rotate 180 -ReplaceOriginal }),
+    @('Flip horizontal', 'media-flip-horizontal', 'Flip horizontally', { Set-MediaOrientation $selPaths -Flip Horizontal -ReplaceOriginal }),
+    @('Flip vertical', 'media-flip-vertical', 'Flip vertically', { Set-MediaOrientation $selPaths -Flip Vertical -ReplaceOriginal })
+)
+$anchor = @{ After = 'Reduce size' }
+foreach ($entry in $mediaRotate) {
+    Add-PcCommand $entry[1] $entry[3] -Title $entry[2] -Provider FileSystem
+    Add-PcMenuItem $entry[0] $entry[1] -Menu 'Rotate' -Extension ($mediaImages + $mediaVideos) -Provider FileSystem @anchor
+    $anchor = @{}
+}
+$mediaClean = @('jpg', 'jpeg', 'jfif', 'png', 'webp', 'tif', 'tiff', 'heic', 'heif', 'hif', 'avif') + $script:MediaVideoExtensions + $script:MediaAudioExtensions
+Add-PcCommand media-strip { Remove-MediaMetadata $selPaths } -Title 'Remove metadata' -Provider FileSystem
+Add-PcMenuItem 'Remove metadata' media-strip -Extension $mediaClean -Provider FileSystem -After 'Rotate'
+Add-PcCommand media-extract-audio { Export-MediaAudio $selPaths } -Title 'Extract audio' -Provider FileSystem
+Add-PcMenuItem 'Extract audio' media-extract-audio -Extension $script:MediaVideoExtensions -Provider FileSystem -After 'Remove metadata'
 
 Add-PcCommand media-info { Get-MediaInfo $selPaths | Format-List } -Title 'Media info' -Provider FileSystem
 Add-PcCommand media-install-ffmpeg { winget install --id Gyan.FFmpeg --exact --source winget; Get-MediaTool -Refresh } -Title 'Install ffmpeg (winget)'

@@ -117,6 +117,10 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
     [Parameter]
     public SwitchParameter SkipLarger { get; set; }
 
+    /// <summary>With -ReplaceOriginal: replace even when the result is not smaller (turning, removing metadata; API 1.16).</summary>
+    [Parameter]
+    public SwitchParameter AllowLarger { get; set; }
+
     [Parameter]
     public SwitchParameter Force { get; set; }
 
@@ -155,6 +159,8 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
 
     protected override void EndProcessing()
     {
+        if (AllowLarger && SkipLarger)
+            ThrowTerminatingError(new ErrorRecord(new ArgumentException("Give -SkipLarger or -AllowLarger, not both."), "PcFfmpegLarger", ErrorCategory.InvalidArgument, null));
         if (!File.Exists(FfmpegPath))
             ThrowTerminatingError(new ErrorRecord(new FileNotFoundException("ffmpeg not found: " + FfmpegPath), "PcFfmpegMissing", ErrorCategory.NotInstalled, FfmpegPath));
         var policy = Policy ?? new OverwritePolicy();
@@ -292,7 +298,7 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
             if (done is null) return (null, null, "", null);
             if (!File.Exists(part) || new FileInfo(part).Length == 0) throw new IOException($"ffmpeg wrote nothing for {name}.");
             var source = new FileInfo(job.Source);
-            if (ReplaceOriginal || SkipLarger)
+            if ((ReplaceOriginal || SkipLarger) && !AllowLarger)
             {
                 var written = new FileInfo(part).Length;
                 if (written >= source.Length)

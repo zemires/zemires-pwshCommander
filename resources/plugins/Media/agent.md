@@ -22,8 +22,15 @@ notes; nothing written), `-PassThru` (rows instead of the summary line) and `-As
 - `-Preset '<name>'` on the three commands starts from a named preset; parameters given win. `Get-MediaPreset`
   lists them. Shipped: 'Web image' (WebP q80, 1920, no metadata), 'Messenger < 25 MB' (H.264/AAC MP4, 1280, 24 MB),
   'Plays everywhere (H.264/AAC MP4)', 'Archive (HEVC CRF 22)', 'GIF from clip', 'WebP from clip'.
-- `-ReplaceOriginal`: each result takes its original's place and the original goes to the Recycle Bin (only when
-  the result is smaller and reads back). Not with `-Destination`.
+- `Remove-MediaMetadata <paths>`: copies without location (GPS), camera, dates, titles and comments (name_clean.jpg),
+  for sharing. JPEG, PNG and WebP keep every pixel (no re-encode); video and audio keep their streams and languages.
+- `Set-MediaOrientation <paths> -Rotate 90|180|270 | -Flip Horizontal|Vertical`: turns (clockwise) or mirrors the
+  picture as shown. JPEG and video turn without re-encoding (by their orientation or rotation flag); other images
+  are written again.
+- `Export-MediaAudio <paths> [-Format m4a|mp3|opus|flac|wav]`: the sound of videos as audio files, copied when the
+  format takes the track (the default picks one that does), else encoded (`-AudioBitrate 192k`); `-Start`/`-End` cut.
+- `-ReplaceOriginal`: each result takes its original's place and the original goes to the Recycle Bin (only when it
+  reads back; for converting, resizing and compressing also only when it is smaller). Not with `-Destination`.
 - ffmpeg is needed for video, audio, WebP and AVIF. If `Get-MediaTool` says it is not available, suggest
   `winget install --id Gyan.FFmpeg --exact --source winget` instead of trying.
 
@@ -34,7 +41,9 @@ How to handle requests:
   messengers: under 25 MB, or the 'Messenger < 25 MB' preset, which also makes the video play everywhere);
   "1080p", "half the size", "max 1920" → `Resize-MediaItem`; another format or codec, "plays on my TV/iPhone" →
   `Convert-MediaItem` (H.264/AAC in MP4 plays everywhere); a clip as GIF/WebP → `Convert-MediaItem -Format gif|webp`
-  with `-Start`/`-End`.
+  with `-Start`/`-End`; "remove the location", "before I share it" → `Remove-MediaMetadata`; "it's sideways",
+  "upside down" → `Set-MediaOrientation` (`Get-MediaInfo` first: a Rotation other than 0 means it is already shown
+  turned by its flag); "just the sound", "the audio as mp3" → `Export-MediaAudio`.
 - Propose one line as a run card, with the files written out or `$selPaths`. For more than 10 files, or a long video
   job, run it with `-WhatIf` first and show what it would write.
 - Add `-ReplaceOriginal` only when the user asks to replace or overwrite the originals, and say so; otherwise new

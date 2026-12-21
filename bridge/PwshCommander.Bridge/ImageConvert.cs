@@ -178,6 +178,19 @@ public sealed class ConvertPcImageCommand : PSCmdlet
     [Parameter]
     public SwitchParameter ReplaceOriginal { get; set; }
 
+    /// <summary>With -ReplaceOriginal: replace even when the result is not smaller (turning, removing metadata; API 1.16).</summary>
+    [Parameter]
+    public SwitchParameter AllowLarger { get; set; }
+
+    /// <summary>Turn the (upright) picture clockwise by 90, 180 or 270 degrees (-90 is 270), after -Flip (API 1.16).</summary>
+    [Parameter]
+    public int Rotate { get; set; }
+
+    /// <summary>Mirror the (upright) picture: Horizontal (left and right) or Vertical (top and bottom), before -Rotate (API 1.16).</summary>
+    [Parameter]
+    [ValidateSet("Horizontal", "Vertical", IgnoreCase = true)]
+    public string? Flip { get; set; }
+
     [Parameter]
     public SwitchParameter Force { get; set; }
 
@@ -197,6 +210,10 @@ public sealed class ConvertPcImageCommand : PSCmdlet
     {
         var sizes = (Scale > 0 ? 1 : 0) + (MaxSide > 0 ? 1 : 0) + (Width > 0 || Height > 0 ? 1 : 0);
         if (sizes > 1) ThrowTerminatingError(new ErrorRecord(new ArgumentException("Give one of -Scale, -MaxSide, or -Width/-Height."), "PcImageSize", ErrorCategory.InvalidArgument, null));
+        if (Rotate % 90 != 0 || Math.Abs(Rotate) > 270)
+            ThrowTerminatingError(new ErrorRecord(new ArgumentException($"-Rotate turns by 90, 180 or 270 degrees, not {Rotate}."), "PcImageRotate", ErrorCategory.InvalidArgument, Rotate));
+        if (AllowLarger && SkipLarger)
+            ThrowTerminatingError(new ErrorRecord(new ArgumentException("Give -SkipLarger or -AllowLarger, not both."), "PcImageLarger", ErrorCategory.InvalidArgument, null));
         try { _background = (Color)ColorConverter.ConvertFromString(Background); }
         catch (Exception ex) when (ex is FormatException or NotSupportedException)
         {
@@ -324,7 +341,8 @@ public sealed class ConvertPcImageCommand : PSCmdlet
     internal sealed record Options(
         string Format, int Quality, double Scale, int MaxSide, int Width, int Height, string Fit, bool Upscale,
         Color Background, string BackgroundName, bool Strip, string? Ffmpeg,
-        long TargetSize = 0, bool SkipLarger = false, bool Optimize = false, int Palette = 0, bool Replace = false);
+        long TargetSize = 0, bool SkipLarger = false, bool Optimize = false, int Palette = 0, bool Replace = false,
+        int Rotate = 0, string? Flip = null);
 
     /// <summary>
     /// Converts on STA threads (WIC through WPF wants them) and reports here, on the pipeline thread, in the order
@@ -333,7 +351,7 @@ public sealed class ConvertPcImageCommand : PSCmdlet
     private void Run(List<ImageJob> jobs)
     {
         var options = new Options(Format, Quality, Scale, MaxSide, Width, Height, Fit, Upscale, _background, Background, StripMetadata, FfmpegPath,
-            TargetSize, SkipLarger || ReplaceOriginal, Optimize, Palette, ReplaceOriginal);
+            TargetSize, (SkipLarger || ReplaceOriginal) && !AllowLarger, Optimize, Palette, ReplaceOriginal, ImageOrientation.Normal(Rotate), Flip);
         var queue = new BlockingCollection<(int Index, ImageJob Job)>();
         for (var i = 0; i < jobs.Count; i++) queue.Add((i, jobs[i]));
         queue.CompleteAdding();
@@ -429,7 +447,8 @@ public sealed class ConvertPcImageCommand : PSCmdlet
                     notes.Add("read by ffmpeg, without metadata");
                 }
                 if (frames > 1) notes.Add($"first of {frames} frames");
-                var orientation = decoded is null ? Orientation(frame.Metadata as BitmapMetadata) : 1;
+                // Upright by its EXIF orientation, then mirrored and turned as asked (-Flip, -Rotate).
+                var orientation = ImageOrientation.Compose(decoded is null ? Orientation(frame.Metadata as BitmapMetadata) : 1, o.Flip, o.Rotate);
                 var turned = orientation >= 5;
                 int sw = turned ? frame.PixelHeight : frame.PixelWidth, sh = turned ? frame.PixelWidth : frame.PixelHeight;
                 var (scaledW, scaledH, w, h) = ImageGeometry.Plan(sw, sh, o.Scale, o.MaxSide, o.Width, o.Height, o.Fit, o.Upscale);

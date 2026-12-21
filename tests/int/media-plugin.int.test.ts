@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { crc32 } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { q } from '../../src/renderer/src/lib/ps'
 import { testsDir, waitFor } from './helpers'
@@ -333,12 +334,12 @@ describe('plugins', () => {
         expect(first).toMatchObject({ scope: { provider: ['FileSystem'] } })
         expect(first?.ext).toEqual(expect.arrayContaining(['jpg', 'png', 'webp', 'heic']))
         expect(first?.ext).not.toContain('mp4')
-        // Convert… (#236), Ask the agent to convert… (#241), then Resize, then Reduce size, before Colour….
+        // Convert… (#236), Ask the agent to convert… (#241), then Resize, then Reduce size, then Rotate (#242).
         const titles = def.menu.map((m) => `${m.menu ?? ''}:${m.title ?? '-'}`)
         expect(titles.indexOf(':Ask the agent to convert…')).toBe(titles.indexOf(':Convert…') + 1)
         expect(titles.indexOf('Resize:50 %')).toBe(titles.indexOf(':Ask the agent to convert…') + 1)
         expect(titles.indexOf('Reduce size:Light (q85)')).toBe(titles.indexOf('Resize:Custom…') + 1)
-        expect(titles.indexOf('Reduce size:Custom…') + 1).toBe(titles.indexOf(':Colour…'))
+        expect(titles.indexOf('Reduce size:Custom…') + 1).toBe(titles.indexOf('Rotate:90° right'))
         expect(def.commands.find((c) => c.name === 'media-resize-1920')).toMatchObject({ title: 'Resize: longest side 1920', script: 'Resize-MediaItem $selPaths -MaxSide 1920' })
         expect(def.commands.find((c) => c.name === 'media-reduce-medium')).toMatchObject({ script: 'Compress-MediaItem $selPaths -Quality 75' })
       }, 30000)
@@ -1176,6 +1177,276 @@ describe('plugins', () => {
       }, 60000)
     })
 
+    describe('extras (#242)', () => {
+      let src = ''
+      let k = 0
+      /** A fresh, empty output folder. */
+      const out = (): string => {
+        const d = join(root, `extras-${++k}`)
+        mkdirSync(d, { recursive: true })
+        return d
+      }
+      const rows = async (command: string): Promise<Record<string, unknown>[]> =>
+        JSON.parse(await evaluate(`${command} | Select-Object Status, Name, Format, Engine, Note | ConvertTo-Json -Compress -AsArray`))
+      /** An image's decoded pixels (as stored, not turned) as a hash, its size, and its EXIF orientation, GPS and software. */
+      const look = async (file: string): Promise<{ pixels: string; size: string; orientation: number | null; gps: boolean; software: string | null }> =>
+        JSON.parse(
+          await evaluate(
+            [
+              `$s = [IO.File]::OpenRead(${q(file)})`,
+              "try { $dec = [Windows.Media.Imaging.BitmapDecoder]::Create($s, [Windows.Media.Imaging.BitmapCreateOptions]'PreservePixelFormat, IgnoreColorProfile', [Windows.Media.Imaging.BitmapCacheOption]::OnLoad); $f = $dec.Frames[0]",
+              '$c = [Windows.Media.Imaging.FormatConvertedBitmap]::new($f, [Windows.Media.PixelFormats]::Bgra32, $null, 0); $b = [byte[]]::new($f.PixelWidth * $f.PixelHeight * 4); $c.CopyPixels($b, $f.PixelWidth * 4, 0)',
+              '$m = $f.Metadata; $get = { param($k) try { $m.GetQuery($k) } catch { $null } }',
+              "[pscustomobject]@{ pixels = [Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($b)); size = \"$($f.PixelWidth)x$($f.PixelHeight)\"; orientation = & $get '/app1/ifd/{ushort=274}'; gps = $null -ne (& $get '/app1/ifd/gps'); software = & $get '/app1/ifd/{ushort=305}' } | ConvertTo-Json -Compress",
+              '} finally { $s.Dispose() }',
+            ].join('; '),
+          ),
+        )
+      const probe = (file: string, entries: string): string =>
+        execFileSync('ffprobe', ['-v', 'error', '-show_entries', entries, '-of', 'csv=p=0', file], { encoding: 'utf8' }).trim()
+      const pctmp = (dir: string): string[] => readdirSync(dir).filter((n) => n.includes('.pctmp'))
+
+      beforeAll(async () => {
+        // JPEGs of noise: gps.jpg (EXIF orientation 6 and GPS), soft.jpg (EXIF without an orientation: a software
+        // tag), plain.jpg (none); a PNG with a text chunk (author) added by hand.
+        src = join(root, 'extras-src')
+        mkdirSync(src, { recursive: true })
+        const script = [
+          'Add-Type -AssemblyName PresentationCore, WindowsBase',
+          '$r = [Random]::new(5); $px = [byte[]]::new(64 * 48 * 3); $r.NextBytes($px)',
+          '$bmp = [Windows.Media.Imaging.BitmapSource]::Create(64, 48, 96, 96, [Windows.Media.PixelFormats]::Bgr24, $null, $px, 192)',
+          'function Save-Jpeg($path, $md) { $e = [Windows.Media.Imaging.JpegBitmapEncoder]::new(); $e.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp, $null, $md, $null)); $f = [IO.File]::Create($path); $e.Save($f); $f.Dispose() }',
+          "$md = [Windows.Media.Imaging.BitmapMetadata]::new('jpg'); $md.SetQuery('/app1/ifd/{ushort=274}', [uint16]6); $md.SetQuery('/app1/ifd/gps/{ushort=1}', 'N')",
+          `Save-Jpeg ${q(join(src, 'gps.jpg'))} $md`,
+          "$md = [Windows.Media.Imaging.BitmapMetadata]::new('jpg'); $md.SetQuery('/app1/ifd/{ushort=305}', 'MyApp')",
+          `Save-Jpeg ${q(join(src, 'soft.jpg'))} $md`,
+          `Save-Jpeg ${q(join(src, 'plain.jpg'))} $null`,
+          '$png = [Windows.Media.Imaging.PngBitmapEncoder]::new(); $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))',
+          `$f = [IO.File]::Create(${q(join(src, 'text.png'))}); $png.Save($f); $f.Dispose()`,
+        ].join('; ')
+        expect(await evaluate(`try { ${script}; 'ok' } catch { $_.Exception.Message }`)).toBe('ok')
+        // A tEXt chunk before IEND (the last 12 bytes).
+        const png = readFileSync(join(src, 'text.png'))
+        const body = Buffer.concat([Buffer.from('tEXt'), Buffer.from('Author\0Someone', 'latin1')])
+        const chunk = Buffer.alloc(12 + body.length - 4)
+        chunk.writeUInt32BE(body.length - 4, 0)
+        body.copy(chunk, 4)
+        chunk.writeUInt32BE(crc32(body), 4 + body.length)
+        writeFileSync(join(src, 'text.png'), Buffer.concat([png.subarray(0, png.length - 12), chunk, png.subarray(png.length - 12)]))
+      }, 30000)
+
+      it('ImageOrientation.Compose: a mirror and a clockwise turn of the picture as shown, as EXIF orientations', async () => {
+        const compose = (o: number, flip: string | null, rotate: number): Promise<string> =>
+          evaluate(`[PwshCommander.Bridge.ImageOrientation]::Compose(${o}, ${flip ? q(flip) : '$null'}, ${rotate})`)
+        expect(await compose(1, null, 90)).toBe('6')
+        expect(await compose(6, null, 90)).toBe('3')
+        expect(await compose(6, null, 270)).toBe('1')
+        expect(await compose(8, null, -90)).toBe('3')
+        expect(await compose(1, 'Horizontal', 0)).toBe('2')
+        expect(await compose(1, 'Vertical', 0)).toBe('4')
+        expect(await compose(6, 'Horizontal', 90)).toBe('2')
+        expect(await compose(2, 'Horizontal', 0)).toBe('1')
+      })
+
+      it('Edit-PcImageMetadata -Strip: EXIF and GPS out of a JPEG, the picture untouched, its orientation kept; dates kept', async () => {
+        const dst = out()
+        await evaluate(`(Get-Item ${q(join(src, 'gps.jpg'))}).LastWriteTime = [datetime]'2020-01-02T03:04:05'`)
+        const result = await rows(`Edit-PcImageMetadata ${q(join(src, 'gps.jpg'))}, ${q(join(src, 'soft.jpg'))}, ${q(join(src, 'plain.jpg'))} -Strip -Destination ${q(dst)}`)
+        expect(result).toEqual([
+          { Status: 'Converted', Name: 'gps.jpg', Format: 'Jpeg', Engine: 'lossless', Note: 'removed EXIF; orientation kept' },
+          { Status: 'Converted', Name: 'soft.jpg', Format: 'Jpeg', Engine: 'lossless', Note: 'removed EXIF' },
+          { Status: 'Converted', Name: 'plain.jpg', Format: 'Jpeg', Engine: 'lossless', Note: 'nothing to change' },
+        ])
+        const [before, after] = [await look(join(src, 'gps.jpg')), await look(join(dst, 'gps.jpg'))]
+        expect(after).toMatchObject({ pixels: before.pixels, orientation: 6, gps: false })
+        expect(before).toMatchObject({ orientation: 6, gps: true })
+        expect((await look(join(dst, 'soft.jpg'))).software).toBeNull()
+        expect(await evaluate(`(Get-Item ${q(join(dst, 'gps.jpg'))}).LastWriteTime.ToString('s')`)).toBe('2020-01-02T03:04:05')
+        expect(pctmp(dst)).toEqual([])
+      })
+
+      it('Edit-PcImageMetadata -Rotate/-Flip turns a JPEG by its flag: the value changed, added to EXIF, or a new EXIF block', async () => {
+        const dst = out()
+        const result = await rows(`Edit-PcImageMetadata ${q(join(src, 'gps.jpg'))}, ${q(join(src, 'soft.jpg'))}, ${q(join(src, 'plain.jpg'))} -Rotate 90 -Destination ${q(dst)}`)
+        expect(result.map((r) => r.Note)).toEqual(['orientation 6 → 3', 'orientation 1 → 6', 'orientation 1 → 6'])
+        for (const name of ['gps.jpg', 'soft.jpg', 'plain.jpg']) expect((await look(join(dst, name))).pixels).toBe((await look(join(src, name))).pixels)
+        expect(await look(join(dst, 'gps.jpg'))).toMatchObject({ orientation: 3, gps: true })
+        expect(await look(join(dst, 'soft.jpg'))).toMatchObject({ orientation: 6, software: 'MyApp' })
+        expect(await look(join(dst, 'plain.jpg'))).toMatchObject({ orientation: 6 })
+        const [mirrored] = await rows(`Edit-PcImageMetadata ${q(join(src, 'gps.jpg'))} -Flip Horizontal -Rotate 90 -Strip -Destination ${q(dst)} -NamePattern '[N]_m'`)
+        expect(mirrored).toMatchObject({ Name: 'gps_m.jpg', Note: 'removed EXIF; orientation 6 → 2' })
+        expect(await look(join(dst, 'gps_m.jpg'))).toMatchObject({ orientation: 2, gps: false })
+      })
+
+      it('Edit-PcImageMetadata: PNG text chunks out; only JPEG turns; what it cannot do is an error per file', async () => {
+        const dst = out()
+        const [png] = await rows(`Edit-PcImageMetadata ${q(join(src, 'text.png'))} -Strip -Destination ${q(dst)}`)
+        expect(png).toMatchObject({ Status: 'Converted', Format: 'Png', Note: 'removed text' })
+        expect(readFileSync(join(dst, 'text.png')).includes('Someone')).toBe(false)
+        expect((await look(join(dst, 'text.png'))).pixels).toBe((await look(join(src, 'text.png'))).pixels)
+        const error = async (command: string): Promise<string> => evaluate(`"$(${command} 2>&1)"`)
+        expect(await error(`Edit-PcImageMetadata ${q(join(src, 'text.png'))} -Rotate 90 -Destination ${q(dst)}`)).toBe(
+          'text.png: Only JPEG turns without re-encoding (by its orientation flag); PNG is re-encoded (Convert-PcImage -Rotate -Flip).',
+        )
+        expect(await error(`Edit-PcImageMetadata ${q(join(base, 'notes.txt'))} -Strip -Destination ${q(dst)}`)).toBe('notes.txt: Only JPEG, PNG and WebP are edited without re-encoding.')
+        expect(await error(`Edit-PcImageMetadata ${q(join(src, 'plain.jpg'))} -Strip`)).toMatch(/^Would replace the image itself: .*plain\.jpg \(choose another folder or name, or -ReplaceOriginal\)\.$/)
+        expect(await evaluate(`try { Edit-PcImageMetadata ${q(join(src, 'plain.jpg'))} -Rotate 45 } catch { $_.Exception.Message }`)).toBe('-Rotate turns by 90, 180 or 270 degrees, not 45.')
+        expect(await evaluate(`try { Edit-PcImageMetadata ${q(join(src, 'plain.jpg'))} } catch { $_.Exception.Message }`)).toBe('Give -Strip, -Rotate or -Flip.')
+      })
+
+      it.skipIf(!hasFfmpeg)('Edit-PcImageMetadata: WebP loses its EXIF chunk and flag, and still decodes', async () => {
+        const dst = out()
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=64x48', '-frames:v', '1', join(dst, 'simple.webp')])
+        // An extended WebP: VP8X (EXIF flag, canvas 64×48), the picture, an EXIF chunk.
+        const simple = readFileSync(join(dst, 'simple.webp'))
+        const vp8x = Buffer.alloc(18)
+        vp8x.write('VP8X', 0, 'latin1')
+        vp8x.writeUInt32LE(10, 4)
+        vp8x.writeUInt8(0x08, 8)
+        vp8x.writeUIntLE(63, 12, 3)
+        vp8x.writeUIntLE(47, 15, 3)
+        const exif = Buffer.concat([Buffer.from('EXIF', 'latin1'), Buffer.from([14, 0, 0, 0]), Buffer.from('MM\0*\0\0\0\x08\0\0\0\0\0\0', 'latin1')])
+        const body = Buffer.concat([Buffer.from('WEBP', 'latin1'), vp8x, simple.subarray(12), exif])
+        const riff = Buffer.alloc(8)
+        riff.write('RIFF', 0, 'latin1')
+        riff.writeUInt32LE(body.length, 4)
+        writeFileSync(join(dst, 'tagged.webp'), Buffer.concat([riff, body]))
+        const [webp] = await rows(`Edit-PcImageMetadata ${q(join(dst, 'tagged.webp'))} -Strip -NamePattern '[N]_clean'`)
+        expect(webp).toMatchObject({ Status: 'Converted', Format: 'Webp', Note: 'removed EXIF' })
+        const clean = readFileSync(join(dst, 'tagged_clean.webp'))
+        expect(clean.includes('EXIF')).toBe(false)
+        expect(clean.readUInt8(20) & 0x08).toBe(0)
+        expect(clean.readUInt32LE(4)).toBe(clean.length - 8)
+        expect(probe(join(dst, 'tagged_clean.webp'), 'stream=width,height')).toBe('64,48')
+      }, 30000)
+
+      it('Convert-PcImage -Rotate -Flip: the upright picture turned and mirrored; -AllowLarger with -SkipLarger is refused', async () => {
+        const dst = out()
+        const [turned] = JSON.parse(
+          await evaluate(`Convert-PcImage ${q(join(base, 'alpha.png'))} -Format Png -Rotate 90 -Flip Horizontal -Destination ${q(dst)} | Select-Object Width, Height | ConvertTo-Json -Compress -AsArray`),
+        )
+        expect(turned).toEqual({ Width: 3, Height: 4 })
+        // photo.jpg is shown turned 90° (orientation 6): 3×4 upright, 4×3 after another 90°.
+        const [photo] = JSON.parse(await evaluate(`Convert-PcImage ${q(join(base, 'photo.jpg'))} -Format Png -Rotate 90 -Destination ${q(dst)} | Select-Object Width, Height | ConvertTo-Json -Compress -AsArray`))
+        expect(photo).toEqual({ Width: 4, Height: 3 })
+        expect(await evaluate(`try { Convert-PcImage ${q(join(base, 'alpha.png'))} -Format Png -Rotate 30 } catch { $_.Exception.Message }`)).toBe('-Rotate turns by 90, 180 or 270 degrees, not 30.')
+        expect(await evaluate(`try { Convert-PcImage ${q(join(base, 'alpha.png'))} -Format Png -SkipLarger -AllowLarger } catch { $_.Exception.Message }`)).toBe('Give -SkipLarger or -AllowLarger, not both.')
+      })
+
+      it('Set-MediaOrientation: JPEG by its flag, PNG written again turned, named by the turn; audio is an error', async () => {
+        const dst = out()
+        cpSync(join(base, 'alpha.png'), join(dst, 'alpha.png'))
+        const said = await evaluate(`Set-MediaOrientation ${q(join(src, 'gps.jpg'))}, ${q(join(dst, 'alpha.png'))} -Rotate 90 -Destination ${q(dst)} *>&1`)
+        expect(said).toBe(`Turned 2 files in ${dst}.\r\n  gps_r90.jpg: orientation 6 → 3`)
+        expect(await info([join(dst, 'gps_r90.jpg'), join(dst, 'alpha_r90.png')])).toMatchObject([
+          { Width: 64, Height: 48, Orientation: 3, Rotation: 180 },
+          { Width: 3, Height: 4 },
+        ])
+        const [flipped] = await rows(`Set-MediaOrientation ${q(join(src, 'plain.jpg'))} -Flip Vertical -Destination ${q(dst)} -PassThru`)
+        expect(flipped).toMatchObject({ Name: 'plain_flipV.jpg', Engine: 'lossless', Note: 'orientation 1 → 4' })
+        expect(await evaluate(`try { Set-MediaOrientation ${q(join(src, 'plain.jpg'))} } catch { $_.Exception.Message }`)).toBe('Give -Rotate 90|180|270 and/or -Flip Horizontal|Vertical.')
+      })
+
+      it('-ReplaceOriginal: a JPEG turned in place (the original to the Recycle Bin), a clean file left alone', async () => {
+        const dst = out()
+        cpSync(join(src, 'gps.jpg'), join(dst, 'photo.jpg'))
+        const pixels = (await look(join(dst, 'photo.jpg'))).pixels
+        expect(await evaluate(`Set-MediaOrientation ${q(join(dst, 'photo.jpg'))} -Rotate 270 -ReplaceOriginal *>&1`)).toBe(
+          'Turned 1 file in place; originals in the Recycle Bin.\r\n  photo.jpg: orientation 6 → 1',
+        )
+        expect(await look(join(dst, 'photo.jpg'))).toMatchObject({ pixels, orientation: 1, gps: true })
+        expect(await evaluate(`Remove-MediaMetadata ${q(join(dst, 'photo.jpg'))} -ReplaceOriginal *>&1`)).toBe('Removed metadata from 1 file in place; originals in the Recycle Bin.\r\n  photo.jpg: removed EXIF')
+        expect(await evaluate(`Remove-MediaMetadata ${q(join(dst, 'photo.jpg'))} -ReplaceOriginal *>&1`)).toBe('Left alone: 1 (nothing to change): photo.jpg.')
+        expect(readdirSync(dst)).toEqual(['photo.jpg'])
+      }, 30000)
+
+      it('Remove-MediaMetadata: clean copies named _clean; GIF is an error with a way out', async () => {
+        const dst = out()
+        const said = await evaluate(`Remove-MediaMetadata ${q(join(src, 'gps.jpg'))}, ${q(join(src, 'text.png'))} -Destination ${q(dst)} *>&1`)
+        expect(said).toBe(`Removed metadata from 2 files in ${dst}.\r\n  gps_clean.jpg: removed EXIF; orientation kept\r\n  text_clean.png: removed text`)
+        writeFileSync(join(dst, 'anim.gif'), 'GIF89a')
+        expect(await evaluate(`"$(Remove-MediaMetadata ${q(join(dst, 'anim.gif'))} 2>&1)"`)).toBe(
+          'GIF is not cleaned here: anim.gif (Convert-MediaItem -Format png -StripMetadata writes a copy without metadata).',
+        )
+      })
+
+      describe.skipIf(!hasFfmpeg)('video and audio', () => {
+        let av = ''
+        beforeAll(() => {
+          av = join(root, 'extras-av')
+          mkdirSync(av, { recursive: true })
+          const ff = (...args: string[]): void => void execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { cwd: av })
+          ff(
+            '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '2',
+            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-metadata', 'title=Secret', '-metadata', 'location=+46.9+007.4/', '-metadata:s:a:0', 'language=fre', 'clip.mp4',
+          )
+          ff('-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', 'mute.mp4')
+          ff('-f', 'lavfi', '-i', 'sine=frequency=300', '-t', '2', '-c:a', 'libmp3lame', '-metadata', 'artist=Someone', 'tone.mp3')
+        }, 60000)
+
+        it('Remove-MediaMetadata copies the streams without tags; the language stays', async () => {
+          const dst = out()
+          const said = await evaluate(`Remove-MediaMetadata ${q(join(av, 'clip.mp4'))}, ${q(join(av, 'tone.mp3'))} -Destination ${q(dst)} *>&1`)
+          expect(said).toMatch(/^Removed metadata from 2 files in .*extras-\d+\.$/m)
+          expect(said).toMatch(/^ {2}clip_clean\.mp4: removed location, .*title; streams copied$/m)
+          expect(said).toMatch(/^ {2}tone_clean\.mp3: removed artist; streams copied$/m)
+          expect(probe(join(dst, 'clip_clean.mp4'), 'format_tags=title,location')).toBe('')
+          expect(probe(join(dst, 'clip_clean.mp4'), 'stream=codec_name:stream_tags=language').split(/\r?\n/)).toEqual(['h264,und', 'aac,fre'])
+          expect(probe(join(dst, 'tone_clean.mp3'), 'format_tags=artist')).toBe('')
+        }, 60000)
+
+        it('Set-MediaOrientation turns a video by its rotation flag (added to the one it has); a mirror is encoded again', async () => {
+          const dst = out()
+          const [turned] = await rows(`Set-MediaOrientation ${q(join(av, 'clip.mp4'))} -Rotate 90 -Destination ${q(dst)} -PassThru`)
+          expect(turned).toMatchObject({ Status: 'Converted', Name: 'clip_r90.mp4', Note: 'shown turned 90° (rotation flag, no re-encode)' })
+          expect(probe(join(dst, 'clip_r90.mp4'), 'stream_side_data=rotation')).toBe('-90')
+          expect(await evaluate(`Set-MediaOrientation ${q(join(dst, 'clip_r90.mp4'))} -Rotate 90 -ReplaceOriginal *>&1`)).toMatch(/^Turned 1 file in place; originals in the Recycle Bin\.\r\n {2}clip_r90\.mp4: shown turned 180°/)
+          expect(probe(join(dst, 'clip_r90.mp4'), 'stream_side_data=rotation')).toBe('-180')
+          const [mirrored] = await rows(`Set-MediaOrientation ${q(join(av, 'clip.mp4'))} -Flip Horizontal -Destination ${q(dst)} -PassThru`)
+          expect(mirrored).toMatchObject({ Name: 'clip_flipH.mp4', Note: 'video h264 (libx264 crf 24), audio copied; encoded again to turn or mirror it' })
+          expect(await evaluate(`"$(Set-MediaOrientation ${q(join(av, 'tone.mp3'))} -Rotate 90 -Destination ${q(dst)} 2>&1)"`)).toBe('Audio has no picture to turn: tone.mp3.')
+          expect(pctmp(dst)).toEqual([])
+        }, 90000)
+
+        it('Export-MediaAudio: the track copied into the format that takes it, or encoded; errors for audio and silent video', async () => {
+          const dst = out()
+          const said = await evaluate(`Export-MediaAudio ${q(join(av, 'clip.mp4'))} -Destination ${q(dst)} *>&1`)
+          expect(said).toBe(`Extracted the audio of 1 file in ${dst}.\r\n  clip.m4a: remux, no re-encode`)
+          expect(probe(join(dst, 'clip.m4a'), 'stream=codec_name')).toBe('aac')
+          const [mp3] = await rows(`Export-MediaAudio ${q(join(av, 'clip.mp4'))} -Format mp3 -AudioBitrate 96k -Destination ${q(dst)} -PassThru`)
+          expect(mp3).toMatchObject({ Status: 'Converted', Name: 'clip.mp3', Note: 'audio mp3 96k' })
+          const errors = await evaluate(`Export-MediaAudio ${q(join(av, 'tone.mp3'))}, ${q(join(av, 'mute.mp4'))} -Destination ${q(dst)} 2>&1 | ForEach-Object { "$_" }`)
+          expect(errors.split(/\r?\n/)).toEqual(['Already audio: tone.mp3 (Convert-MediaItem -Format mp3 changes its format).', 'mute.mp4: No audio.'])
+        }, 60000)
+      })
+
+      it('puts Rotate ▸, Remove metadata and Extract audio in the item menu, after Reduce size, and in the palette', async () => {
+        const { def } = loaded
+        expect(def.menu.filter((m) => m.menu === 'Rotate').map((m) => [m.title, m.action])).toEqual([
+          ['90° right', 'media-rotate-right'],
+          ['90° left', 'media-rotate-left'],
+          ['180°', 'media-rotate-180'],
+          ['Flip horizontal', 'media-flip-horizontal'],
+          ['Flip vertical', 'media-flip-vertical'],
+        ])
+        expect(def.commands.find((c) => c.name === 'media-rotate-right')).toMatchObject({ title: 'Rotate: 90° clockwise', script: 'Set-MediaOrientation $selPaths -Rotate 90 -ReplaceOriginal' })
+        expect(def.commands.find((c) => c.name === 'media-strip')).toMatchObject({ title: 'Remove metadata', script: 'Remove-MediaMetadata $selPaths' })
+        expect(def.commands.find((c) => c.name === 'media-extract-audio')).toMatchObject({ title: 'Extract audio', script: 'Export-MediaAudio $selPaths' })
+        const rotate = def.menu.find((m) => m.menu === 'Rotate')
+        expect(rotate?.ext).toEqual(expect.arrayContaining(['jpg', 'png', 'mp4', 'webm']))
+        expect(rotate?.ext).not.toContain('mp3')
+        expect(def.menu.find((m) => m.title === 'Remove metadata')?.ext).toEqual(expect.arrayContaining(['jpg', 'png', 'webp', 'mp4', 'mp3']))
+        expect(def.menu.find((m) => m.title === 'Remove metadata')?.ext).not.toContain('gif')
+        expect(def.menu.find((m) => m.title === 'Extract audio')?.ext).toEqual(expect.arrayContaining(['mp4', 'mkv']))
+        expect(def.menu.find((m) => m.title === 'Extract audio')?.ext).not.toContain('jpg')
+        const titles = def.menu.map((m) => `${m.menu ?? ''}:${m.title ?? '-'}`)
+        expect(titles.indexOf('Rotate:90° right')).toBe(titles.indexOf('Reduce size:Custom…') + 1)
+        expect(titles.indexOf(':Remove metadata')).toBe(titles.indexOf('Rotate:Flip vertical') + 1)
+        expect(titles.indexOf(':Extract audio')).toBe(titles.indexOf(':Remove metadata') + 1)
+        expect(titles.indexOf(':Colour…')).toBe(titles.indexOf(':Extract audio') + 1)
+      })
+    })
+
     describe('agent (#241)', () => {
       const agentMd = (): string => readFileSync(join(copy, 'agent.md'), 'utf8').replace(/\r\n/g, '\n').trim()
 
@@ -1196,7 +1467,7 @@ describe('plugins', () => {
         for (const bullet of agentMd().split(/\n(?=- )/)) {
           let cmd: string | null = null
           for (const [, span] of bullet.matchAll(/`([^`]+)`/g)) {
-            const named = /^((?:Get|Convert|Resize|Compress)-Media\w+)/.exec(span)
+            const named = /^((?:Get|Convert|Resize|Compress|Remove|Set|Export)-Media\w+)/.exec(span)
             if (named) {
               cmd = named[1]
               wanted.set(cmd, wanted.get(cmd) ?? new Set<string>())
@@ -1204,7 +1475,7 @@ describe('plugins', () => {
             for (const [, p] of span.matchAll(/(?:^|[\s|/[])-([A-Za-z]\w*)/g)) for (const c of cmd ? [cmd] : all) want(c, p)
           }
         }
-        expect([...wanted.keys()]).toEqual(expect.arrayContaining(['Get-MediaInfo', ...all]))
+        expect([...wanted.keys()]).toEqual(expect.arrayContaining(['Get-MediaInfo', ...all, 'Remove-MediaMetadata', 'Set-MediaOrientation', 'Export-MediaAudio']))
         const missing = JSON.parse(
           await evaluate(
             `$w = ConvertFrom-Json ${q(JSON.stringify(Object.fromEntries([...wanted].map(([c, p]) => [c, [...p]]))))} -AsHashtable; ` +
