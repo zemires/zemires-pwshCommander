@@ -335,6 +335,7 @@ them:
 | `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
 | `Get-PcService [[-Name] <wildcard[]>] [-DisplayName <wildcard[]>] [-Detail]` | The Windows services with state, startup type, account, process and dependencies, from one fast native snapshot (API 1.8): see Services below. |
 | `Convert-PcImage [-LiteralPath] <string[]> [-Format] Jpeg\|Png\|Tiff\|Bmp\|Gif\|Heic\|Webp\|Avif [-Destination] [-NamePattern] [-Quality] [-Scale\|-MaxSide\|-Width -Height] [-Fit] [-Upscale] [-Background] [-StripMetadata] [-FfmpegPath] [-Force] [-WhatIf]` | Converts and resizes images with Windows (WIC), upright, metadata kept where the format holds it; WebP and AVIF through ffmpeg (API 1.9): see Images below. |
+| `Invoke-PcFfmpeg [-LiteralPath] <string> [-Destination] <string> [-Arguments <string[]>] [-InputArguments <string[]>] [-Duration] [-Note] -FfmpegPath <string> [-Activity] [-Force] [-WhatIf]` | Runs ffmpeg per file, one after another, into a temporary file moved over the target, with the app's overwrite questions, progress (percent, speed, time left) and Ctrl+C (API 1.10): see Video and audio below. |
 | `Show-PcProperties [-LiteralPath] <string[]>` | Opens the Windows Properties sheet of files and folders on disk, as Alt+Enter does in a panel (API 1.3). |
 | `Rename-PcItems [-LiteralPath] <string[]> [-NameMask <mask>] [-ExtMask <mask>] [-Search <s>] [-Replace <s>] [-Regex] [-Case Keep\|Lower\|Upper\|Title\|First] [-CounterStart <n>] [-CounterStep <n>] [-CounterDigits <1-18>] [-PassThru] [-WhatIf]` | Renames files and folders by masks, all or nothing, swaps included, with an undo log (API 1.5): see Multi-rename below. |
 | `Get-PcRenamePlan` (the same parameters, without `-PassThru`) | What `Rename-PcItems` would do, per item: `Name`, `NewName`, `Status`, `Message`, `Path` (API 1.5). |
@@ -499,6 +500,27 @@ Convert-PcImage photo.heic -Format Webp -FfmpegPath (Get-Command ffmpeg).Source 
   (`WIC` or `ffmpeg`) and `Note` (transparency drawn, metadata left out, first of N frames…). `-WhatIf` gives the
   rows with the planned size and writes nothing. Images are converted in parallel (`-ThrottleLimit`, default the
   processor count up to 8), with progress; Ctrl+C stops it and leaves no partial file.
+
+#### Video and audio: `Invoke-PcFfmpeg` (API 1.10)
+
+```powershell
+Invoke-PcFfmpeg clip.mov D:\out\clip.mp4 -Arguments '-c:v','libx264','-crf','23','-c:a','aac' -Duration 00:01:30 -FfmpegPath $ff
+[pscustomobject]@{ Source = 'a.mkv'; Target = 'a.mp4'; Arguments = '-c','copy'; Note = 'remux' } | Invoke-PcFfmpeg -FfmpegPath $ff -WhatIf
+```
+
+- **Runs ffmpeg** for each source, one after another (an encoder uses every core), as
+  `ffmpeg <-InputArguments> -i <source> <-Arguments> <temporary file>`; the plugin chooses the options. The output
+  goes to a temporary file next to the target (same extension, so ffmpeg picks the container by it) and is moved
+  over the target when ffmpeg succeeds, with the source's dates. A failure is an error with ffmpeg's last message.
+- **Progress** from ffmpeg's `-progress`: with `-Duration` (the length written) the percent, speed and time left
+  (`clip.mp4: 42%, 3.1× speed, 1:20 left`), else the time written; several files also get an overall bar ("2 of 5",
+  by duration). `-Activity` names the bar. **Ctrl+C** (or Stop-Job) ends ffmpeg and removes the partial file.
+- **Never the source**: a target that is the source is an error, as are two sources on one target. Existing
+  targets are asked about in the app before anything runs (`-Force`: overwritten); Skip gives a `Skipped` row.
+- Takes parameters or objects with `Source`, `Target`, `Arguments`, `InputArguments`, `Duration` and `Note`. One
+  `PcMediaResult` per file: `Status` (`Converted`, `Skipped`, `WhatIf`), `Source`, `Path`, `Name`,
+  `SourceLength`, `Length`, `Duration`, `Elapsed`, `Note` (passed through) and `Command` (the ffmpeg command line,
+  writing to the real target, to read or run by hand).
 
 #### Git: `Get-PcGitRoot`, `Get-PcGitStatus` (API 1.7)
 
@@ -1274,8 +1296,8 @@ palette of file-system panels:
 
 #### Shipped: Media
 
-`resources/plugins/Media` is a script-only plugin (ApiVersion 1.9) for images, video and audio. So far it reads
-media files, finds ffmpeg and converts images; video, compressing and the dialogs are coming (epic #243).
+`resources/plugins/Media` is a script-only plugin (ApiVersion 1.10) for images, video and audio. So far it reads
+media files, finds ffmpeg and converts images, video and audio; compressing and the dialogs are coming (epic #243).
 
 - **`Convert-MediaItem [-LiteralPath] <paths> -Format jpg|png|tif|bmp|gif|heic|webp|avif`** converts images, with
   `-Quality`, `-Scale 50%`, `-MaxSide`, `-Width`/`-Height` with `-Fit Contain|Cover|Stretch`, `-Upscale`,
@@ -1283,8 +1305,27 @@ media files, finds ffmpeg and converts images; video, compressing and the dialog
   (see Images above). It writes to the **other panel's folder** unless `-Destination` says otherwise (outside a
   panel: next to each image), never over the image itself, and prints one summary line (`Converted 3 images to
   WEBP in D:\web (4.1 MB -> 690 KB).`) with the notes; `-PassThru` returns the rows instead. Without paths it takes
-  the selection; folders give their images (`-Recurse`). WebP and AVIF need ffmpeg. Video and audio are an error
-  for now.
+  the selection; folders give their images (`-Recurse`). WebP and AVIF need ffmpeg.
+- **`Convert-MediaItem … -Format mp4|mkv|webm|mov|mp3|m4a|opus|flac|wav`** converts video and audio with ffmpeg,
+  through `Invoke-PcFfmpeg` (see Video and audio above): one file after another, with progress, Ctrl+C, the same
+  destination, names, overwrite questions, `-WhatIf` (rows with the plan and the ffmpeg command) and summary.
+  - **Copied when it fits**: a stream the container takes is copied unless an option asks for a change, so
+    mp4 → mkv is a remux (seconds, lossless; the note says `remux, no re-encode`). Containers: mp4 (h264, hevc,
+    av1, mpeg4; aac, mp3, ac3, eac3, alac), mov (h264, hevc, mpeg4, prores, mjpeg; aac, alac, mp3, pcm), mkv
+    (anything), webm (vp8, vp9, av1; opus, vorbis); mp3, m4a (aac, alac), opus, flac, wav (pcm).
+  - **Video**: `-VideoCodec h264|hevc|av1|vp9|copy` (default h264, vp9 for webm, hevc for HDR sources), `-Crf`
+    (the encoder's scale; h264 23, hevc 28, av1 35, vp9 32), `-Preset slow|medium|fast`, a size as for images
+    (on the upright picture, even sizes), `-Fps` (a warning when the ratio is uneven), `-Hardware
+    auto|nvenc|qsv|amf|none` (default none; a family counts when ffmpeg has its encoder and a short test encode
+    works, once per session; auto falls back to software). HDR stays (10 bit, colour tags) with hevc, av1 and vp9
+    and is tone-mapped for h264 (zscale; a warning without it). `copy` fails when the codec does not fit.
+  - **Audio**: `-AudioCodec aac|opus|mp3|flac|copy`, `-AudioBitrate 160k` (defaults aac 160k, opus 128k, mp3 VBR
+    ~190k); every audio track of a video, the first for an audio format; cover art kept in mp3, m4a and flac.
+  - **Cut**: `-Start` and `-End` (seconds, m:ss, h:mm:ss). Copied video is cut at key frames.
+  - Subtitles: copied into mkv, text ones converted for mp4/mov (mov_text) and webm (WebVTT), picture ones
+    dropped (noted). Chapters and metadata are kept (`-StripMetadata`: dropped), mkv attachments too; mp4, mov
+    and m4a get `+faststart`. Images given with a video or audio format, or an audio file for a video format, are
+    errors.
 
 - **`Get-MediaInfo [-LiteralPath] <paths> [-Recurse]`** returns one object per media file: Kind (`image`, `video`,
   `audio`), Format, Width, Height, Duration, FrameRate, VideoCodec, AudioCodec, Bitrate (bits/s), Length (bytes),
@@ -1504,7 +1545,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.
