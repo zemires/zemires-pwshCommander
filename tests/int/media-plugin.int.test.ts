@@ -1472,6 +1472,11 @@ describe('plugins', () => {
         expect(readdirSync(dir).sort()).toEqual([name, 'gps.jpg', 'plain.jpg', 'text.png'])
         // Again with -Force: written over without a question.
         expect(await evaluate(`(New-MediaContactSheet ${q(join(dir, 'plain.jpg'))} -Force -PassThru).Status`)).toBe('Converted')
+        // One new file in the active panel's folder: the cursor goes to it (Select-PcItem -Cursor).
+        s.setSelection({ dir, provider: 'FileSystem', selected: [], cursor: null }, { dir: root, provider: 'FileSystem', selected: [], cursor: null })
+        const moved = waitFor(s, 'select')
+        await evaluate(`New-MediaContactSheet ${q(join(dir, 'plain.jpg'))} -Force *>&1`)
+        expect(await moved).toMatchObject({ side: 'active', names: [name], dir: null, cursor: true })
       }, 60000)
 
       it('puts Rotate ▸, Remove metadata and Extract audio in the item menu, after Reduce size, and in the palette', async () => {

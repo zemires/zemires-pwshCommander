@@ -327,7 +327,7 @@ them:
 | Command | What it does |
 | --- | --- |
 | `Show-PcList [-InputObject] <items> [-Title <string>] [-Actions <hashtable[]>] [-Id <string>]` | Shows files, folders, zip entries or other items in the list popup, where the panel keys work on them. Also from the pipeline. `-Actions`: keys for that list only; `-Id` (API 1.5): shows them in place of the open list of that id (see List actions below). |
-| `Select-PcItem [-InputObject] <items or names> [-Other] [-Add]` | Sets the active (or `-Other`) panel's selection: `gci \| ? Length -gt 100MB \| Select-PcItem`. |
+| `Select-PcItem [-InputObject] <items or names> [-Other] [-Add] [-Cursor]` | Sets the active (or `-Other`) panel's selection: `gci \| ? Length -gt 100MB \| Select-PcItem`. `-Cursor` (API 1.17) puts the cursor on the first item in the panel's folder instead, the selection unchanged; a file not listed yet (one your command just wrote) gets it at the next prompt's listing; an item elsewhere does nothing. |
 | `Find-PcItem [-Path] [-Name] [-Exclude] [-Regex] [-Depth] [-Text] [-CaseSensitive] [-WholeWord] [-TextRegex] [-NotContaining] [-SearchArchive] [-File] [-Directory]` | Searches like Alt+F7, results as FileInfo/DirectoryInfo. |
 | `Copy-PcItem`, `Move-PcItem` `[-LiteralPath] <string[]> [-Destination] <string> [-Force]` | Copy and move files with the app's overwrite questions. Without `-Force`, an existing target is asked about in the app. |
 | `Compress-PcArchive [-LiteralPath] [-DestinationPath] [-Force]`, `Expand-PcArchive [-LiteralPath] [-DestinationPath] [-Subfolder] [-Force]` | Zip and unzip. `-Subfolder` unpacks each archive into a folder named after it (`backup.zip` → `backup\`). |
@@ -1404,7 +1404,7 @@ palette of file-system panels:
 
 #### Shipped: Media
 
-`resources/plugins/Media` is a script-only plugin (ApiVersion 1.16) for images, video and audio. It reads media
+`resources/plugins/Media` is a script-only plugin (ApiVersion 1.17) for images, video and audio. It reads media
 files, finds ffmpeg, converts images, video and audio, resizes and reduces images and videos, removes their
 metadata, turns them and extracts the audio of videos, from the terminal, its dialogs or the agent, shows their
 facts in columns and explains them (epic #243).
@@ -1448,7 +1448,8 @@ facts in columns and explains them (epic #243).
   **Convert…** (images, video and audio; **Ctrl+Shift+M** in file-system panels), **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p · 720p · Custom… and
   **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) · Custom… (images; videos get 1080p, 720p and the three
   levels), then Rotate ▸, Remove metadata, Extract audio and Contact sheet (see Extras); the F3 viewer's "⋯" button (Shift+F10)
-  shows them for the viewed file. Each quick entry types its command
+  shows them for the viewed file. A command that writes exactly one file (not with `-AsJob`) puts the panel's
+  cursor on it when the panel shows its folder (`Select-PcItem -Cursor`). Each quick entry types its command
   (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes new files next to the originals. The command palette has the same as
   `media-resize-50` … `media-reduce-strong` ("Resize: 50 %", "Reduce size: medium (quality 75)"), `media-convert`,
   `media-resize-custom` and `media-reduce-custom`. Ctrl+Shift+M (`Set-PcKey … -Provider FileSystem`) opens Convert… for the selection; with no media selected it says to select images, video or audio.
@@ -1787,7 +1788,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

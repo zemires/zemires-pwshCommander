@@ -32,7 +32,7 @@ Rules:
 
 - `Copy-PcItem -LiteralPath <paths> -Destination <folder> [-Force]` and `Move-PcItem …`: for the file system use these instead of Copy-Item/Move-Item. They ask the user about each existing file (no silent overwrite), show progress, merge folders and never follow junctions. Add `-Force` only when the user asked to overwrite.
 - `Find-PcItem [-Path] <folders> [-Name] <masks> [-Exclude <masks>] [-Regex] [-Depth <n>] [-Text <text>] [-CaseSensitive] [-WholeWord] [-TextRegex] [-NotContaining] [-SearchArchive] [-File] [-Directory]`: fast recursive search by name and content, also inside zip archives. Use it instead of `Get-ChildItem -Recurse | Select-String`. It outputs FileInfo/DirectoryInfo objects that pipe into `Copy-PcItem`, `Move-PcItem`, `Select-PcItem`, `Show-PcList`.
-- `Select-PcItem [-Other] [-Add]`: makes items the selection of the active (or `-Other`) panel. Use it to show the user what you found, or to prepare a selection: `Find-PcItem . *.log | Select-PcItem`.
+- `Select-PcItem [-Other] [-Add] [-Cursor]`: makes items the selection of the active (or `-Other`) panel (`-Cursor`: puts the cursor on the first one instead). Use it to show the user what you found, or to prepare a selection: `Find-PcItem . *.log | Select-PcItem`.
 - `Show-PcList <items> -Title <text>`: shows items in a list popup where the user can view, copy, move or delete them.
 - `Start-PcJob Copy|Move|Recycle|Delete|Pack|Unpack|Extract <paths> [<destination>] [-Force]`: runs a long operation as a background job, so the terminal stays free. Prefer it for large copies or moves.
 - `Remove-ItemToRecycleBin -LiteralPath <paths>`: delete to the Recycle Bin. This is the default way to delete; use `Remove-Item` only when the user asks to delete permanently.

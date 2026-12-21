@@ -861,7 +861,8 @@ export type BridgeEvent =
    * Select-PcItem: select these names in the active or inactive panel (replacing its selection unless add);
    * with dir, the panel first goes to that folder (none of the items was in the panel's folder).
    */
-  | { t: 'select'; side: 'active' | 'other'; names: string[]; dir: string | null; add: boolean }
+  /** Select-PcItem; cursor (-Cursor, API 1.17): the cursor goes to names[0], now or when a listing shows it. */
+  | { t: 'select'; side: 'active' | 'other'; names: string[]; dir: string | null; add: boolean; cursor?: boolean }
   | { t: 'log'; level: string; message: string }
   /** A network scan (NetworkProvider) found other computers than before: panels on Network:\ reload. */
   | { t: 'network' }

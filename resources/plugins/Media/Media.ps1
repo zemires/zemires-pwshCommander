@@ -908,6 +908,7 @@ function Convert-MediaStream($Files, [string]$Format, [string]$Folder, [double]$
         }
     }
     if ($Bound.PassThru -or $WhatIfPreference) { return $results }
+    Set-MediaCursor $results
     $converted = @($results | Where-Object Status -in 'Converted', 'Replaced')
     $skipped = @($results | Where-Object Status -eq 'Skipped')
     $larger = @($results | Where-Object Status -eq 'Larger')
@@ -1118,10 +1119,20 @@ function Convert-MediaItem {
         Write-MediaSummary $results 'Converted' " to $($format.ToUpperInvariant())" $folder $ReplaceOriginal
     }
 }
+# One new file (and not in a background job): the active panel's cursor goes to it when the panel shows its folder,
+# once the listing at the prompt has it (Select-PcItem -Cursor, API 1.17). Several files leave the cursor alone.
+function Set-MediaCursor($Results) {
+    if ($global:PcMediaJob) { return }
+    $written = @($Results | Where-Object { $_.Status -in 'Converted', 'Replaced' -and $_.Path })
+    if ($written.Count -ne 1) { return }
+    try { Select-PcItem -Cursor -InputObject "$($written[0].Path)" -ErrorAction Ignore } catch { }
+}
+
 # The summary of Convert-PcImage's rows: "<Verb> 3 images<Target> in <folder> (4.1 MB -> 690 KB).", or with
 # -ReplaceOriginal "Replaced 3 images (…); originals in the Recycle Bin.", what was skipped or not written (-SkipLarger),
 # and the notes, each once with how many images it is about.
 function Write-MediaSummary($Results, [string]$Verb, [string]$To, [string]$Folder, [bool]$Replace) {
+    Set-MediaCursor $Results
     $done = @($Results | Where-Object Status -in 'Converted', 'Replaced')
     $skipped = @($Results | Where-Object Status -eq 'Skipped')
     $larger = @($Results | Where-Object Status -eq 'Larger')
@@ -1756,6 +1767,7 @@ function Format-MediaJobNoun([string[]]$Files) { if ($Files.Count -eq 1) { [IO.P
 # The summary of Remove-MediaMetadata, Set-MediaOrientation and Export-MediaAudio: what was done and where, what was
 # left alone, and each file's note. $Extra: lines after the summary.
 function Write-MediaEditSummary($Results, [string]$Did, [string]$Folder, [bool]$Replace, [string[]]$Extra) {
+    Set-MediaCursor $Results
     $done = @($Results | Where-Object Status -in 'Converted', 'Replaced')
     $unchanged = @($Results | Where-Object Status -eq 'Unchanged')
     $skipped = @($Results | Where-Object Status -eq 'Skipped')
@@ -2368,6 +2380,7 @@ function New-MediaContactSheet {
             if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction Ignore }
         }
         if ($PassThru -or $WhatIfPreference) { return $results.ToArray() }
+        Set-MediaCursor $results
         foreach ($row in $results) {
             if ($row.Status -eq 'Converted') { Write-Host "Contact sheet: $($row.Path) ($($row.Note), $($row.Width) × $($row.Height))." }
             else { Write-Host "Skipped $($row.Name) (already there)." }
@@ -2392,6 +2405,8 @@ function Start-MediaJob([string]$Command, $Bound, [string[]]$Files, [string]$Fol
     Start-ThreadJob -Name $Name -ArgumentList $module, $entry, $Command, $parameters -ScriptBlock {
         param([string]$Module, [string]$Entry, [string]$Command, [hashtable]$Parameters)
         $ProgressPreference = 'Continue'
+        # No cursor moves from a job: it ends while you are elsewhere (Set-MediaCursor).
+        $global:PcMediaJob = $true
         Import-Module $Module
         function Add-PcCommand { }
         function Add-PcMenuItem { }

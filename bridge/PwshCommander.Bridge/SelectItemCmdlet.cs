@@ -7,6 +7,8 @@ namespace PwshCommander.Bridge;
 /// Sets a panel's selection from PowerShell: files, folders, zip entries, provider items (registry keys…),
 /// paths or plain names. Items of the panel's folder get selected; when none is there and all share one
 /// folder, the panel goes to that folder first. Without input (or <c>@()</c>) it clears the selection.
+/// -Cursor (API 1.17) puts the cursor on the first item of the panel's folder instead, the selection unchanged,
+/// also on a file the panel has not listed yet (a command's new file: on the listing at the next prompt).
 /// <code>Get-ChildItem | Where-Object Length -gt 100MB | Select-PcItem</code>
 /// <code>$found | Select-PcItem -Other -Add</code>
 /// </summary>
@@ -26,6 +28,13 @@ public sealed class SelectPcItemCommand : PSCmdlet
     /// <summary>Add to the panel's selection instead of replacing it.</summary>
     [Parameter]
     public SwitchParameter Add { get; set; }
+
+    /// <summary>
+    /// Put the cursor on the first item that is in the panel's folder (no other folder is opened, nothing is
+    /// selected); one the panel does not list yet gets the cursor when its next listing shows it (API 1.17).
+    /// </summary>
+    [Parameter]
+    public SwitchParameter Cursor { get; set; }
 
     /// <summary>An item: its folder as a provider path (null = a bare name, of the panel's folder) and its name.</summary>
     private readonly record struct Target(string? Dir, string Name, string? OpenDir);
@@ -135,6 +144,13 @@ public sealed class SelectPcItemCommand : PSCmdlet
         bool Here(Target t) => t.Dir is null || t.Dir.TrimEnd('\\', '/').Equals(here, StringComparison.OrdinalIgnoreCase);
 
         var inPanel = _items.Where(Here).ToList();
+        if (Cursor)
+        {
+            // Quietly nothing when the item is elsewhere: the panel shows another folder.
+            if (inPanel.Count == 0) return;
+            Engine.Send(new { t = "select", side = Other ? "other" : "active", names = new[] { inPanel[0].Name }, dir = (string?)null, add = false, cursor = true });
+            return;
+        }
         string? dir = null;
         var chosen = inPanel;
         if (inPanel.Count == 0 && _items.Count > 0)

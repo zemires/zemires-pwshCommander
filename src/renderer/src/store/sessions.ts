@@ -217,7 +217,7 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       this.scheduleSelection()
       break
     case 'select':
-      if (isActive) this.onSelect(e.side === 'other' ? other(this.state.active) : this.state.active, e.names, e.dir, e.add)
+      if (isActive) this.onSelect(e.side === 'other' ? other(this.state.active) : this.state.active, e.names, e.dir, e.add, e.cursor)
       break
     case 'overwrite':
       this.askOverwrite({ session: id, e })
