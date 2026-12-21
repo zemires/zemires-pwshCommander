@@ -346,8 +346,9 @@ them:
 | `Invoke-PcAdmin { … }`, `Stop-PcAdmin` | Runs a script block in the elevated helper (one UAC prompt per session), and ends it. |
 | `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
 | `Get-PcService [[-Name] <wildcard[]>] [-DisplayName <wildcard[]>] [-Detail]` | The Windows services with state, startup type, account, process and dependencies, from one fast native snapshot (API 1.8): see Services below. |
-| `Convert-PcImage [-LiteralPath] <string[]> [-Format] Jpeg\|Png\|Tiff\|Bmp\|Gif\|Heic\|Webp\|Avif [-Destination] [-NamePattern] [-Quality] [-Scale\|-MaxSide\|-Width -Height] [-Fit] [-Upscale] [-Background] [-StripMetadata] [-TargetSize] [-SkipLarger] [-Optimize] [-Palette] [-ReplaceOriginal] [-FfmpegPath] [-Force] [-WhatIf]` | Converts and resizes images with Windows (WIC), upright, metadata kept where the format holds it; WebP and AVIF through ffmpeg (API 1.9); a target size, lossless PNG, palettes and not writing what is not smaller (API 1.11); replacing the originals, which go to the Recycle Bin (API 1.12): see Images below. |
-| `Invoke-PcFfmpeg [-LiteralPath] <string> [-Destination] <string> [-Arguments <string[]>] [-InputArguments <string[]>] [-Duration] [-Note] [-FirstPass <string[]>] -FfmpegPath <string> [-Activity] [-ReplaceOriginal] [-SkipLarger] [-Force] [-WhatIf]` | Runs ffmpeg per file, one after another, into a temporary file moved over the target, with the app's overwrite questions, progress (percent, speed, time left) and Ctrl+C (API 1.10); `-ReplaceOriginal` (API 1.12): see Video and audio below. |
+| `Convert-PcImage [-LiteralPath] <string[]> [-Format] Jpeg\|Png\|Tiff\|Bmp\|Gif\|Heic\|Webp\|Avif [-Destination] [-NamePattern] [-Quality] [-Scale\|-MaxSide\|-Width -Height] [-Fit] [-Upscale] [-Background] [-StripMetadata] [-TargetSize] [-SkipLarger] [-Optimize] [-Palette] [-ReplaceOriginal] [-AllowLarger] [-Rotate 90\|180\|270] [-Flip Horizontal\|Vertical] [-FfmpegPath] [-Force] [-WhatIf]` | Converts and resizes images with Windows (WIC), upright, metadata kept where the format holds it; WebP and AVIF through ffmpeg (API 1.9); a target size, lossless PNG, palettes and not writing what is not smaller (API 1.11); replacing the originals, which go to the Recycle Bin (API 1.12); turning, mirroring and replacing whatever the size (API 1.16): see Images below. |
+| `Invoke-PcFfmpeg [-LiteralPath] <string> [-Destination] <string> [-Arguments <string[]>] [-InputArguments <string[]>] [-Duration] [-Note] [-FirstPass <string[]>] -FfmpegPath <string> [-Activity] [-ReplaceOriginal] [-SkipLarger] [-AllowLarger] [-Force] [-WhatIf]` | Runs ffmpeg per file, one after another, into a temporary file moved over the target, with the app's overwrite questions, progress (percent, speed, time left) and Ctrl+C (API 1.10); `-ReplaceOriginal` (API 1.12), `-AllowLarger` (API 1.16): see Video and audio below. |
+| `Edit-PcImageMetadata [-LiteralPath] <string[]> [-Strip] [-Rotate 90\|180\|270] [-Flip Horizontal\|Vertical] [-Destination] [-NamePattern] [-ReplaceOriginal] [-Force] [-WhatIf]` | Removes metadata from JPEG, PNG and WebP and turns JPEGs by their EXIF orientation flag, without decoding the picture (API 1.16): see Image metadata below. |
 | `Show-PcProperties [-LiteralPath] <string[]>` | Opens the Windows Properties sheet of files and folders on disk, as Alt+Enter does in a panel (API 1.3). |
 | `Rename-PcItems [-LiteralPath] <string[]> [-NameMask <mask>] [-ExtMask <mask>] [-Search <s>] [-Replace <s>] [-Regex] [-Case Keep\|Lower\|Upper\|Title\|First] [-CounterStart <n>] [-CounterStep <n>] [-CounterDigits <1-18>] [-PassThru] [-WhatIf]` | Renames files and folders by masks, all or nothing, swaps included, with an undo log (API 1.5): see Multi-rename below. |
 | `Get-PcRenamePlan` (the same parameters, without `-PassThru`) | What `Rename-PcItems` would do, per item: `Name`, `NewName`, `Status`, `Message`, `Path` (API 1.5). |
@@ -520,11 +521,43 @@ Convert-PcImage photo.heic -Format Webp -FfmpegPath (Get-Command ffmpeg).Source 
   removable drives: `[PwshCommander.Bridge.MediaReplace]::NoRecycleBin($path)` says why) the image is an error, never
   deleted for good. Any failure, or Ctrl+C, keeps the image and removes the temporary file; images already done stay
   replaced. A target that is another image being replaced is an error.
+- **Turning** (API 1.16): `-Rotate 90|180|270` (clockwise; -90 is 270) and `-Flip Horizontal|Vertical` turn and
+  mirror the upright picture (mirrored first); the orientation written is 1. `-AllowLarger` lets `-ReplaceOriginal`
+  replace with a result that is not smaller (a turned or cleaned image need not be); not with `-SkipLarger`.
+  `[PwshCommander.Bridge.ImageOrientation]::Compose($orientation, $flip, $rotate)` is the EXIF orientation (1–8)
+  after such a mirror and turn.
 - One `PcImageResult` per image, in the order given: `Status` (`Converted`, `Replaced`, `Skipped`, `Larger`, `WhatIf`), `Source`,
   `Path`, `Name`, `Format`, `SourceWidth`, `SourceHeight`, `SourceLength`, `Width`, `Height`, `Length`, `Engine`
   (`WIC` or `ffmpeg`) and `Note` (transparency drawn, metadata left out, first of N frames…). `-WhatIf` gives the
   rows with the planned size and writes nothing. Images are converted in parallel (`-ThrottleLimit`, default the
   processor count up to 8), with progress; Ctrl+C stops it and leaves no partial file.
+
+#### Image metadata: `Edit-PcImageMetadata` (API 1.16)
+
+```powershell
+Edit-PcImageMetadata *.jpg -Strip -Destination D:\share          # copies without EXIF, GPS, XMP, comments
+Edit-PcImageMetadata IMG_0042.jpg -Rotate 90 -ReplaceOriginal    # turned by its orientation flag, in place
+```
+
+- **Edits the file's bytes**, never the picture: nothing is decoded or encoded, so nothing is lost. JPEG, PNG and
+  WebP (by their first bytes); anything else is an error per file (`Convert-PcImage` re-encodes it).
+- **`-Strip`** removes JPEG's EXIF (with GPS), XMP, IPTC, comments, JFXX thumbnails, MPF and other APPn blocks and
+  what follows the picture (a phone's motion clip); JFIF, the colour profile (ICC) and Adobe's colour block stay, and
+  an orientation other than 1 is written again in a new EXIF block that holds only it. PNG keeps the chunks a
+  picture needs (colour, transparency, animation) and loses text, XMP, EXIF and time; WebP loses its EXIF and XMP
+  chunks and their flags.
+- **`-Rotate 90|180|270` and `-Flip Horizontal|Vertical`** (JPEG only; mirrored first, then turned, as shown) set the
+  EXIF orientation: in place where it is, added to the EXIF block where it is not (its first directory written
+  again at the block's end, so no offset moves), or a new EXIF block; XMP's `tiff:Orientation` follows. PNG and WebP
+  are errors (`Convert-PcImage -Rotate -Flip`).
+- Writes next to each image, or into `-Destination`, as `-NamePattern` (`[N]`: its name) with its own extension; the
+  file's dates are kept. A target that is the image itself is an error; an existing one is asked about (`-Force`:
+  overwritten). **`-ReplaceOriginal`** edits in place (no `-Destination`, no other name): the result must read back,
+  then the original goes to the Recycle Bin, as for `Convert-PcImage`; an image with nothing to change is left alone
+  (an `Unchanged` row).
+- One `PcImageResult` per image: `Status` (`Converted`, `Replaced`, `Unchanged`, `Skipped`, `WhatIf`), `Source`,
+  `Path`, `Name`, `Format` (`Jpeg`, `Png`, `Webp`), `SourceLength`, `Length`, `Engine` (`lossless`) and `Note`
+  (`removed EXIF, XMP; orientation kept`, `orientation 6 → 3`, `nothing to change`).
 
 #### Video and audio: `Invoke-PcFfmpeg` (API 1.10)
 
@@ -549,7 +582,8 @@ Invoke-PcFfmpeg clip.mov D:\out\clip.mp4 -Arguments '-c:v','libx264','-crf','23'
   `Replaced` row). No Recycle Bin, a failed check, an error or Ctrl+C: the source is kept and the temporary file
   removed.
 - **Not bigger** (`-SkipLarger`, API 1.13): a result that is not smaller than its source is not written: a `Larger`
-  row with the size it had.
+  row with the size it had. **`-AllowLarger`** (API 1.16) lets `-ReplaceOriginal` replace with a result that is not
+  smaller (a remux without tags, a rotation flag); not with `-SkipLarger`.
 - **Two passes** (`-FirstPass`, API 1.13): ffmpeg runs first with these output options and the output `NUL` (give
   `-f null`, and the same `-pass 1 -passlogfile <prefix>` your `-Arguments` have as `-pass 2`), then as usual. Each
   pass is half of the file's progress (`clip.mp4 (pass 1 of 2): 20%, …`); a failing first pass says so. The log
@@ -1362,9 +1396,10 @@ palette of file-system panels:
 
 #### Shipped: Media
 
-`resources/plugins/Media` is a script-only plugin (ApiVersion 1.15) for images, video and audio. So far it reads
-media files, finds ffmpeg, converts images, video and audio, and resizes and reduces images and videos, from the
-terminal, its dialogs or the agent, shows their facts in columns and explains them (epic #243).
+`resources/plugins/Media` is a script-only plugin (ApiVersion 1.16) for images, video and audio. It reads media
+files, finds ffmpeg, converts images, video and audio, resizes and reduces images and videos, removes their
+metadata, turns them and extracts the audio of videos, from the terminal, its dialogs or the agent, shows their
+facts in columns and explains them (epic #243).
 
 - **`Resize-MediaItem [-LiteralPath] <paths>`** with one of `-Scale 50` (or `'50%'`), `-MaxSide 1920`, or
   `-Width`/`-Height` with `-Fit Contain|Cover|Stretch` resizes images and keeps each one's format (JPEG at
@@ -1396,7 +1431,8 @@ terminal, its dialogs or the agent, shows their facts in columns and explains th
   expected length) and is smaller. A result that would be bigger is not written and the original is untouched; on a
   network share or removable drive (no Recycle Bin) the file is not replaced, an error says why. The summary:
   `Replaced 12 images (40 MB -> 9.1 MB); originals in the Recycle Bin.` and `Skipped 3 (would be bigger, original
-  kept): …`. Not with `-Destination`. The quick menu entries never replace; the dialogs have a checkbox for it.
+  kept): …`. Not with `-Destination`. The quick menu entries never replace (but Rotate ▸, see Extras); the dialogs
+  have a checkbox for it.
 - **`-AsJob`** on the same three runs the command as a background job: the files, the selection and the other
   panel's folder are resolved first, the job loads the plugin again, the jobs dropdown shows its progress and
   `Receive-Job` its summary.
@@ -1497,6 +1533,36 @@ terminal, its dialogs or the agent, shows their facts in columns and explains th
   preset; "1080p" → `Resize-MediaItem`; another format or "plays on my TV" → `Convert-MediaItem`; `-WhatIf` first
   for more than 10 files; `-ReplaceOriginal` only when asked). **Ask the agent to convert…** (item menu of media
   files, after Convert…; palette `media-ask-agent`) puts "Convert the selected media to " in the agent's input.
+  It knows the extras below too ("remove the location", "it's sideways", "just the sound").
+- **Extras** (#242): same paths, selection, destination (the other panel), `-NamePattern`, `-Recurse`, `-Force`,
+  `-WhatIf`, `-PassThru`, `-AsJob` and summary as the others.
+  - **`Remove-MediaMetadata [-LiteralPath] <paths>`** writes copies without location, camera, dates, titles and
+    comments (`name_clean.jpg`), for sharing: JPEG, PNG and WebP through `Edit-PcImageMetadata -Strip` (the picture's
+    bytes untouched; colour profile and orientation kept), TIFF written again by Windows without metadata, HEIC and
+    AVIF encoded again (quality 90; said so). Video and audio are copied stream by stream (`-map_metadata -1`,
+    bit-exact) without data tracks (GPS, telemetry); each track's language and the chapters stay; the note lists the
+    tags removed (`removed location, title; streams copied`). Other images (GIF, BMP…) are errors that name
+    `Convert-MediaItem -StripMetadata`. `-ReplaceOriginal` cleans in place (originals to the Recycle Bin, whatever the
+    size); a file with nothing to remove is left alone (`Left alone: 1 (nothing to change): …`).
+  - **`Set-MediaOrientation [-LiteralPath] <paths> -Rotate 90|180|270 | -Flip Horizontal|Vertical`** turns
+    (clockwise) and mirrors the picture as shown (`name_r90.jpg`, `name_flipH.mp4`, `name_flipH_r90.png`): JPEG by
+    its EXIF orientation flag (`Edit-PcImageMetadata`, lossless); PNG, TIFF, BMP and GIF written again turned
+    (`Convert-PcImage -Rotate -Flip`, nothing lost), WebP, AVIF and HEIC encoded again at quality 92 (said so).
+    Videos (mp4, m4v, mov, mkv, webm) get their rotation flag set, the turn added to the one they have, streams
+    copied (`-display_rotation`, ffmpeg 7 and later); a mirror, an older ffmpeg or an already mirrored video is
+    encoded again with its own codec at the light CRF, audio copied. Audio is an error. `-ReplaceOriginal` turns in
+    place, whatever the size.
+  - **`Export-MediaAudio [-LiteralPath] <paths> [-Format auto|m4a|mp3|opus|flac|wav]`** writes the first audio track
+    of each video (`name.m4a`): `auto` (the default) picks the format that takes the track as it is (AAC, ALAC → m4a,
+    MP3 → mp3, Opus → opus, FLAC → flac, PCM → wav; others encoded as AAC into m4a); `-AudioCodec`, `-AudioBitrate`,
+    `-Start`/`-End` and `-StripMetadata` as for Convert. The video stays; audio files and videos without sound are
+    errors.
+  - **Item menu and palette**: **Rotate ▸** 90° right · 90° left · 180° · Flip horizontal · Flip vertical (images and
+    videos in a container they keep, after Reduce size; palette `media-rotate-right`, `media-rotate-left`,
+    `media-rotate-180`, `media-flip-horizontal`, `media-flip-vertical`) turns **in place** (`-ReplaceOriginal`: the
+    original to the Recycle Bin; lossless for JPEG and video). **Remove metadata** (`media-strip`; JPEG, PNG, WebP,
+    TIFF, HEIC, AVIF, video and audio) writes clean copies into the other panel. **Extract audio**
+    (`media-extract-audio`; videos) writes the sound into the other panel.
 
 ### Checking a plugin: `Test-PcPlugin`
 
@@ -1700,7 +1766,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.
