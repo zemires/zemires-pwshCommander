@@ -51,6 +51,10 @@ registers nothing without git.
 `.md5`, `.sha1` or `.sha512`; one per file or one for all), "Verify checksums" with the result in a list, and
 "Compare files by checksum" for two files. It is built on the bridge's `Get-PcFileHash` (plugin API 1.5).
 
+`Media` is script only and lives here as source: `Get-MediaInfo` (size, codecs, frame rate, duration, rotation,
+HDR, alpha, EXIF and GPS of images, video and audio; images read by Windows, the rest by ffprobe), `Get-MediaTool`
+and "Install ffmpeg (winget)". ffmpeg is not shipped. Converting, resizing and compressing follow (epic #243).
+
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
 checks this folder and the samples.
