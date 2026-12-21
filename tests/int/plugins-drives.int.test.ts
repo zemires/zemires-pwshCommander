@@ -460,9 +460,18 @@ describe('plugins', () => {
 
     it('returns at the budget even when a value blocks, without tying up the pool', async () => {
       // The value blocks for 8 s and the column budget is 2 s: under 6 s means the listing did not wait for the
-      // value, with room for a slow CI runner (four parallel listings took 4.4 s there).
+      // value, with room for a slow CI runner.
       const limit = 6000
       const block = join(root, 'block')
+      // The reload in beforeAll left a fresh pool with one runspace, and the pool opens the others (each loading
+      // the plugins) only when parallel requests need them. On a CI runner, opening them took longer than the limit,
+      // which the step below then measured instead of the blocking value. So open all four first: parallel rounds
+      // until one comes back quickly (5 ms per listing here once warm, 200-600 ms while runspaces open).
+      for (let round = 0; round < 6; round++) {
+        const t = Date.now()
+        await Promise.all([1, 2, 3, 4].map(() => s.request('list', { path: root })))
+        if (Date.now() - t < 100) break
+      }
       let started = Date.now()
       const l = await s.request('list', { path: block })
       expect(Date.now() - started).toBeLessThan(limit)
