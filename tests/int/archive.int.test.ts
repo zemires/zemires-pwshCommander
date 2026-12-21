@@ -114,5 +114,27 @@ describe('PwshSession + bridge', () => {
       expect(existsSync(join(dir, 'zevil', 'escape2.txt'))).toBe(false)
       await expect(s.request('media', { path: `${evil}\\ok\\..\\..\\escape2.txt`, decode: false })).rejects.toThrow(/Unsafe path/)
     }, 30000)
+
+    it('refuses to unpack a zip that is not named .zip, so a ".." entry cannot copy the folder it sits in', async () => {
+      // A zip under another extension: "C:\…\evil.jar\.." is not read as an entry, it is the jar's folder.
+      const base = join(dir, 'zjar')
+      const jar = join(base, 'evil.jar')
+      mkdirSync(base, { recursive: true })
+      writeFileSync(join(base, 'secret.txt'), 'local')
+      const make =
+        `$f = [IO.File]::Create(${q(jar)}); $z = [IO.Compression.ZipArchive]::new($f, 'Create'); ` +
+        `foreach ($n in ${['../x.txt', 'good.txt'].map(q).join(',')}) { $w = [IO.StreamWriter]::new($z.CreateEntry($n).Open()); $w.Write('x'); $w.Dispose() }; ` +
+        `$z.Dispose()`
+      expect((await typed(make))?.success).toBe(true)
+
+      for (const sub of [false, true]) {
+        // Outside the jar's folder: inside it, "cannot copy a folder into itself" would hide the bug.
+        const out = join(dir, sub ? 'zjaroutsub' : 'zjarout')
+        expect((await typed(ps.unpackCmd(q(jar), out, false, sub)))?.success).toBe(false)
+        expect(existsSync(join(out, 'secret.txt'))).toBe(false)
+        expect(existsSync(join(out, 'evil', 'secret.txt'))).toBe(false)
+        expect(existsSync(join(out, 'zjar'))).toBe(false)
+      }
+    }, 30000)
   })
 })

@@ -555,10 +555,20 @@ internal sealed class ArchiveOps : IDisposable
         h.Create(inner + "/", DateTimeOffset.Now);
     }
 
-    /// <summary>The children of an archive's root as sources, for unpacking a whole archive.</summary>
+    /// <summary>
+    /// The children of an archive's root as sources, for unpacking a whole archive. Only a file that
+    /// <see cref="ArchivePath.TrySplit"/> takes for an archive: the sources are paths into it, and Transfer must
+    /// read them back as entries. Otherwise a hostile entry such as "../x" would read as the archive's own
+    /// folder (C:\dir\foo.jar\.. is C:\dir), which would then be copied. Such entries ("." and ".." first)
+    /// stay in the list, so Transfer reports them as unsafe (<see cref="ArchivePath.SafeJoin"/>).
+    /// </summary>
     public List<string> RootItems(string zip)
     {
-        var h = Zip(zip);
+        var full = System.IO.Path.GetFullPath(zip);
+        if (!ArchivePath.TrySplit(full, out var z, out var inner) || inner.Length > 0
+            || !string.Equals(z, full, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Not a zip archive: " + zip);
+        var h = Zip(full);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in h.Za.Entries)
         {
@@ -567,7 +577,7 @@ internal sealed class ArchiveOps : IDisposable
             var first = i < 0 ? n : n[..i];
             if (first.Length > 0) names.Add(first);
         }
-        return names.Select(n => ArchivePath.Virtual(System.IO.Path.GetFullPath(zip), n)).ToList();
+        return names.Select(n => ArchivePath.Virtual(full, n)).ToList();
     }
 
     public void Dispose()
