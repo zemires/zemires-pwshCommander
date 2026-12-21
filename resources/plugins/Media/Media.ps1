@@ -29,6 +29,8 @@
 #   folders that folder tests tag media-visual, media-av or media-video; facts cached for the process (Get-MediaColumnInfo,
 #   ffprobe 6 at a time). The describer media-ffprobe gives the explain viewer ffprobe's facts (Get-MediaExplainFacts,
 #   explain-media.md).
+#   The agent (#241): agent.md (plugin API 1.15) gives it these commands and how to choose; "Ask the agent to convert…"
+#   (item menu, palette media-ask-agent) puts "Convert the selected media to " in its input.
 #
 #   "Media info" (media-info; palette, FileSystem) types `Get-MediaInfo $selPaths | Format-List`.
 #   Resize ▸ and Reduce size ▸ in the item menu of images (Add-PcMenuItem -Menu, API 1.11), and the same in the
@@ -1740,6 +1742,7 @@ function Start-MediaJob([string]$Command, $Bound, [string[]]$Files, [string]$Fol
         Import-Module $Module
         function Add-PcCommand { }
         function Add-PcMenuItem { }
+        function Add-PcPrompt { }
         function Register-PcFolderInfo { }
         function Register-PcColumn { }
         function Register-PcDescriber { }
@@ -2397,6 +2400,9 @@ foreach ($entry in $mediaResize + $mediaReduce) {
 }
 Add-PcCommand media-convert { Show-MediaDialog Convert } -Title 'Convert…' -Silent -Provider FileSystem
 Add-PcMenuItem 'Convert…' media-convert -Extension ($script:MediaImageExtensions + $script:MediaVideoExtensions + $script:MediaAudioExtensions) -Provider FileSystem -Before 'Colour…'
+# The agent (#241): the item menu and the palette put a request in its input, to finish ("… to WebP and replace them").
+Add-PcPrompt media-ask-agent 'Convert the selected media to ' -Title 'Ask the agent to convert…' -Edit -Provider FileSystem
+Add-PcMenuItem 'Ask the agent to convert…' -Prompt 'Convert the selected media to ' -Edit -Extension ($script:MediaImageExtensions + $script:MediaVideoExtensions + $script:MediaAudioExtensions) -Provider FileSystem -After 'Convert…'
 $anchor = @{ Before = 'Colour…' }
 foreach ($entry in $mediaResize) {
     Add-PcMenuItem $entry[0] $entry[1] -Menu 'Resize' -Extension $(if ($entry[1] -in $mediaForVideo) { $mediaImages + $mediaVideos } else { $mediaImages }) -Provider FileSystem @anchor

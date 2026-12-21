@@ -364,6 +364,8 @@ describe('plugins', () => {
       try {
         const { def, plugins } = await reload()
         expect(plugins.find((p) => p.name === 'Hashes')).toMatchObject({ status: 'ok', version: '1.0.0', source: 'user' })
+        // Its agent.md, for the agent's system prompt (API 1.15).
+        expect(plugins.find((p) => p.name === 'Hashes')?.agent).toMatch(/^Checksums of files \(the Hashes sample plugin\)\.\n\n- `Get-PcChecksum/)
         expect(def.errors.filter((e) => e.includes('Hashes'))).toEqual([])
         expect(def.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['hashes-show', 'hashes-copy', 'hashes-verify']))
         expect(def.keys).toEqual(expect.arrayContaining([expect.objectContaining({ chord: 'Ctrl+Shift+H', action: 'hashes-show' })]))

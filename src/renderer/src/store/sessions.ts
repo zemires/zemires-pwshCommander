@@ -189,6 +189,8 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       break
     case 'plugins':
       this.updateSession(id, { plugins: e.plugins })
+      // Their agent.md goes into the agent's list of commands (plugin API 1.15).
+      if (isActive) void this.sendAgentCaps()
       break
     case 'colors':
       // Every session sends them with its keys; the active one's count (they share the profile anyway).

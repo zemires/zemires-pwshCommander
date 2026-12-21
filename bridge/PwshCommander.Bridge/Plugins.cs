@@ -95,6 +95,28 @@ public static class Plugins
         Engine.SendPlugins(list);
     }
 
+    /// <summary>The most of a plugin's agent.md the agent gets (API 1.15).</summary>
+    public const int MaxAgentChars = 8000;
+
+    /// <summary>
+    /// A loaded plugin's instructions for the agent: its folder's agent.md (API 1.15), cut at
+    /// <see cref="MaxAgentChars"/>; null for a plugin that does not load or has none.
+    /// </summary>
+    public static string? AgentText(PluginInfo p)
+    {
+        if (p.Status != "ok") return null;
+        var file = Path.Combine(p.Dir, "agent.md");
+        try
+        {
+            if (!File.Exists(file)) return null;
+            var text = File.ReadAllText(file).Replace("\r\n", "\n").Trim();
+            if (text.Length == 0) return null;
+            return text.Length <= MaxAgentChars ? text : text[..MaxAgentChars] + $"\n… [agent.md cut at {MaxAgentChars} characters]";
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
     /// <summary>The main session's plugin drives after the last import (name, description, icon).</summary>
     private static string _drives = "";
     /// <summary>The last Publish replaced the listing pool.</summary>

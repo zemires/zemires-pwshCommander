@@ -2,13 +2,13 @@
 // Get-MediaTool and the hint when ffmpeg is missing (#232); Convert-MediaItem on the bridge's Convert-PcImage (#233).
 // The ffprobe and ffmpeg cases need ffmpeg on PATH and are skipped without.
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { q } from '../../src/renderer/src/lib/ps'
 import { testsDir, waitFor } from './helpers'
 import { evaluate, reload, root, s, userDir, usePluginSession } from './pluginSession'
-import type { BridgeEvent, DecorateEvent, DialogEvent, DialogPreview, Listing, OverwriteAnswer, PcDialogValues, ProgressBar } from '../../src/shared/protocol'
+import type { BridgeEvent, DecorateEvent, DialogEvent, DialogPreview, Listing, OverwriteAnswer, PcDialogValues, PcKeysDef, PluginInfo, ProgressBar } from '../../src/shared/protocol'
 
 const hasFfmpeg = ((): boolean => {
   try {
@@ -35,6 +35,8 @@ describe('plugins', () => {
   describe('Media (shipped)', () => {
     let copy = ''
     let base = ''
+    /** What the first reload gave: the keys and the plugins (for the agent tests, #241). */
+    let loaded: { def: PcKeysDef; plugins: PluginInfo[] }
     const none = { dir: root, provider: 'FileSystem', selected: [], cursor: null }
     const info = async (paths: string[]): Promise<Record<string, unknown>[]> =>
       JSON.parse(await evaluate(`Get-MediaInfo ${paths.map(q).join(', ')} | Select-Object ${FIELDS} | ConvertTo-Json -Compress -AsArray`))
@@ -46,7 +48,8 @@ describe('plugins', () => {
       cpSync(resolve(testsDir, '../resources/plugins/Media'), copy, { recursive: true })
       // Presets of the user's own: a file of the test's, not %APPDATA%'s (#239).
       await evaluate(`Set-Variable -Name MediaPresetFile -Scope Global -Value ${q(join(root, 'media-presets.psd1'))}`)
-      const { def, plugins } = await reload()
+      loaded = await reload()
+      const { def, plugins } = loaded
       expect(plugins.find((p) => p.name === 'Media')).toMatchObject({ status: 'ok', source: 'user' })
       expect(def.errors.filter((e) => e.includes('Media'))).toEqual([])
       expect(def.commands.find((c) => c.name === 'media-info')).toMatchObject({ title: 'Media info', scope: { provider: ['FileSystem'] } })
@@ -330,9 +333,10 @@ describe('plugins', () => {
         expect(first).toMatchObject({ scope: { provider: ['FileSystem'] } })
         expect(first?.ext).toEqual(expect.arrayContaining(['jpg', 'png', 'webp', 'heic']))
         expect(first?.ext).not.toContain('mp4')
-        // Convert… (#236), then Resize, then Reduce size, before Colour….
+        // Convert… (#236), Ask the agent to convert… (#241), then Resize, then Reduce size, before Colour….
         const titles = def.menu.map((m) => `${m.menu ?? ''}:${m.title ?? '-'}`)
-        expect(titles.indexOf('Resize:50 %')).toBe(titles.indexOf(':Convert…') + 1)
+        expect(titles.indexOf(':Ask the agent to convert…')).toBe(titles.indexOf(':Convert…') + 1)
+        expect(titles.indexOf('Resize:50 %')).toBe(titles.indexOf(':Ask the agent to convert…') + 1)
         expect(titles.indexOf('Reduce size:Light (q85)')).toBe(titles.indexOf('Resize:Custom…') + 1)
         expect(titles.indexOf('Reduce size:Custom…') + 1).toBe(titles.indexOf(':Colour…'))
         expect(def.commands.find((c) => c.name === 'media-resize-1920')).toMatchObject({ title: 'Resize: longest side 1920', script: 'Resize-MediaItem $selPaths -MaxSide 1920' })
@@ -1170,6 +1174,64 @@ describe('plugins', () => {
         // Images keep the app's own describer.
         expect((await s.request('describe', { path: join(av, 'photo.png'), maxBytes: 65536 })).describer).toBe('image')
       }, 60000)
+    })
+
+    describe('agent (#241)', () => {
+      const agentMd = (): string => readFileSync(join(copy, 'agent.md'), 'utf8').replace(/\r\n/g, '\n').trim()
+
+      it("sends its agent.md with the plugins, for the agent's list of commands", () => {
+        const media = loaded.plugins.find((p) => p.name === 'Media')
+        expect(media?.agent).toBe(agentMd())
+        expect(media?.agent?.length).toBeLessThanOrEqual(8000)
+        for (const s of ['Get-MediaInfo', 'Convert-MediaItem', 'Resize-MediaItem', 'Compress-MediaItem', '-ReplaceOriginal', '-WhatIf', '-TargetSize', 'Messenger < 25 MB']) {
+          expect(media?.agent, s).toContain(s)
+        }
+      })
+
+      it('names only commands, parameters and presets that exist', async () => {
+        // Each -Param in a bullet belongs to the nearest command named before it there; before any, to all three.
+        const all = ['Convert-MediaItem', 'Resize-MediaItem', 'Compress-MediaItem']
+        const wanted = new Map<string, Set<string>>()
+        const want = (c: string, p: string): void => void wanted.set(c, (wanted.get(c) ?? new Set<string>()).add(p))
+        for (const bullet of agentMd().split(/\n(?=- )/)) {
+          let cmd: string | null = null
+          for (const [, span] of bullet.matchAll(/`([^`]+)`/g)) {
+            const named = /^((?:Get|Convert|Resize|Compress)-Media\w+)/.exec(span)
+            if (named) {
+              cmd = named[1]
+              wanted.set(cmd, wanted.get(cmd) ?? new Set<string>())
+            }
+            for (const [, p] of span.matchAll(/(?:^|[\s|/[])-([A-Za-z]\w*)/g)) for (const c of cmd ? [cmd] : all) want(c, p)
+          }
+        }
+        expect([...wanted.keys()]).toEqual(expect.arrayContaining(['Get-MediaInfo', ...all]))
+        const missing = JSON.parse(
+          await evaluate(
+            `$w = ConvertFrom-Json ${q(JSON.stringify(Object.fromEntries([...wanted].map(([c, p]) => [c, [...p]]))))} -AsHashtable; ` +
+              '$out = @(foreach ($c in $w.Keys) { $cmd = Get-Command $c -ErrorAction Ignore; if (-not $cmd) { $c; continue }; foreach ($p in $w[$c]) { if (-not $cmd.Parameters.ContainsKey($p)) { "$c -$p" } } }); ConvertTo-Json -Compress -InputObject $out',
+          ),
+        )
+        expect(missing).toEqual([])
+        // Preset names: quoted on one line, after a space or a bracket (not an apostrophe), starting with a capital.
+        const presets = [...agentMd().matchAll(/(?:^|[\s(])'([A-Z][^'\n]*)'/g)].map(([, n]) => n)
+        expect(presets).toEqual(expect.arrayContaining(['Web image', 'Messenger < 25 MB']))
+        const shipped: string[] = JSON.parse(await evaluate('ConvertTo-Json -Compress -InputObject @(Get-MediaPreset | ForEach-Object Name)'))
+        expect(presets.filter((p) => !shipped.includes(p))).toEqual([])
+      }, 30000)
+
+      it('"Ask the agent to convert…": a prompt to finish, in the item menu of media files and the palette', () => {
+        expect(loaded.def.commands.find((c) => c.name === 'media-ask-agent')).toMatchObject({
+          title: 'Ask the agent to convert…',
+          prompt: 'Convert the selected media to ',
+          edit: true,
+          scope: { provider: ['FileSystem'] },
+        })
+        const menu = loaded.def.menu.find((m) => m.title === 'Ask the agent to convert…')
+        expect(menu).toMatchObject({ prompt: 'Convert the selected media to ', edit: true })
+        expect(menu?.ext).toEqual(expect.arrayContaining(['jpg', 'mp4', 'mp3']))
+        const titles = loaded.def.menu.filter((m) => !m.menu).map((m) => m.title)
+        expect(titles.indexOf('Ask the agent to convert…')).toBe(titles.indexOf('Convert…') + 1)
+      })
     })
   })
 })

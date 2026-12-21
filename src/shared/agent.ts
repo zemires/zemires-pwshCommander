@@ -219,6 +219,8 @@ export interface Capabilities {
   cmdlets: string
   commands: string
   actions: string
+  /** The loaded plugins' agent.md (plugin API 1.15), each under its plugin's name; empty or absent: none. */
+  plugins?: string
 }
 
 export interface ToolSpec {
