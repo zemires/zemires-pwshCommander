@@ -359,8 +359,9 @@ describe('plugins', () => {
           'Give the new size: one of -Scale, -MaxSide, or -Width/-Height.',
         )
         expect(await evaluate(`try { Resize-MediaItem ${q(join(src, 'noisy.jpg'))} -Scale half } catch { $_.Exception.Message }`)).toBe('Not a scale: half (a percent such as 50 or 50%).')
-        writeFileSync(join(dst, 'clip.mp4'), 'x')
-        expect(await evaluate(`"$(Resize-MediaItem ${q(join(dst, 'clip.mp4'))} -Scale 50 -Destination ${q(dst)} 2>&1)"`)).toBe('Not an image: clip.mp4 (video and audio come later).')
+        // Audio is not resized (video is, #238).
+        writeFileSync(join(dst, 'song.mp3'), 'x')
+        expect(await evaluate(`"$(Resize-MediaItem ${q(join(dst, 'song.mp3'))} -Scale 50 -Destination ${q(dst)} 2>&1)"`)).toBe('Not an image or a video: song.mp3.')
       }, 60000)
 
       it('Compress-MediaItem: JPEG at a quality, BMP and GIF are errors with a way out', async () => {
@@ -375,7 +376,7 @@ describe('plugins', () => {
         expect(await evaluate(`"$(Compress-MediaItem ${q(join(src, 'plain.bmp'))} -Destination ${q(dst)} 2>&1)"`)).toBe(
           'plain.bmp: BMP is uncompressed: Convert-MediaItem -Format png makes it far smaller, losslessly.',
         )
-        expect(await evaluate(`try { Compress-MediaItem ${q(join(src, 'noisy.jpg'))} -Quality 50 -TargetSize 1MB } catch { $_.Exception.Message }`)).toBe('Give -Quality or -TargetSize, not both.')
+        expect(await evaluate(`try { Compress-MediaItem ${q(join(src, 'noisy.jpg'))} -Quality 50 -TargetSize 1MB } catch { $_.Exception.Message }`)).toBe('Give one of -Quality, -TargetSize or -Crf.')
         expect(await evaluate(`try { Convert-PcImage ${q(join(src, 'flat.png'))} -Format Png -TargetSize 1000 } catch { $_.Exception.Message }`)).toBe('-TargetSize works for JPEG, WebP and AVIF.')
       }, 60000)
 
@@ -769,6 +770,125 @@ describe('plugins', () => {
         expect(await typed()).toBe(`Resize-MediaItem $selPaths -Scale 50 -NamePattern '[N]-half' -Destination ${q(d)}`)
         expect(readdirSync(d).filter((n) => n.includes('-half'))).toHaveLength(13)
       }, 90000)
+    })
+
+    describe.skipIf(!hasFfmpeg)('video: Resize-MediaItem and Compress-MediaItem (#238)', () => {
+      let src = ''
+      let k = 0
+      const out = (): string => {
+        const d = join(root, `video-${++k}`)
+        mkdirSync(d, { recursive: true })
+        return d
+      }
+      const ff = (...args: string[]): void => void execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { cwd: src })
+      const probe = (file: string, entries: string): string =>
+        execFileSync('ffprobe', ['-v', 'error', '-show_entries', entries, '-of', 'default=nw=1:nk=1', file], { encoding: 'utf8' }).trim().replace(/\r/g, '')
+      const rows = async (command: string): Promise<Record<string, unknown>[]> =>
+        JSON.parse(await evaluate(`${command} | Select-Object Status, Name, SourceLength, Length, Note, Command | ConvertTo-Json -Compress -AsArray`))
+      const passLogs = (): string[] => readdirSync(process.env.TEMP ?? '').filter((n) => n.startsWith('pc-ffmpeg-'))
+
+      beforeAll(() => {
+        src = join(root, 'video-src')
+        mkdirSync(src, { recursive: true })
+        // 4 s of 320×240 at 25 fps, nearly lossless (big): with AAC audio, without audio, as VP9 in WebM; a tiny one at
+        // the worst quality (anything else is bigger).
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '4', '-c:v', 'libx264', '-crf', '5', '-c:a', 'aac', '-b:a', '96k', 'clip.mp4')
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25', '-t', '4', '-c:v', 'libx264', '-crf', '5', 'silent.mp4')
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25', '-t', '2', '-c:v', 'libvpx-vp9', '-crf', '10', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '8', 'clip.webm')
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25', '-t', '2', '-c:v', 'libx264', '-crf', '51', 'tiny.mp4')
+        writeFileSync(join(src, 'old.avi'), '')
+      }, 60000)
+
+      it('puts 1080p, 720p and the Reduce size levels in the menu of videos', async () => {
+        const { def } = await reload()
+        const ext = (action: string): string[] => def.menu.find((m) => m.action === action)?.ext ?? []
+        for (const action of ['media-resize-1080p', 'media-resize-720p', 'media-reduce-light', 'media-reduce-medium', 'media-reduce-strong']) {
+          expect(ext(action)).toEqual(expect.arrayContaining(['mp4', 'm4v', 'mov', 'mkv', 'webm', 'jpg']))
+        }
+        expect(ext('media-resize-50')).not.toContain('mp4')
+        expect(ext('media-resize-custom')).not.toContain('mp4')
+        expect(ext('media-resize-720p')).not.toContain('avi')
+      }, 30000)
+
+      it('Resize-MediaItem: the same container and codec, the new size, audio copied; other containers refused', async () => {
+        const dst = out()
+        const said = await evaluate(`Resize-MediaItem ${q(join(src, 'clip.mp4'))}, ${q(join(src, 'clip.webm'))} -Width 160 -Destination ${q(dst)} *>&1`)
+        expect(said).toMatch(/^Resized 2 videos in .*video-\d+ \(.* -> .*\) in \d+:\d\d\.$/m)
+        expect(said).toMatch(/^ {2}clip_w160\.mp4: video h264 \(libx264 crf 23\), 160x120, audio copied$/m)
+        expect(said).toMatch(/^ {2}clip_w160\.webm: video vp9 \(libvpx-vp9 crf 32\), 160x120$/m)
+        expect(probe(join(dst, 'clip_w160.mp4'), 'stream=codec_name,width,height')).toBe('h264\n160\n120\naac')
+        expect(probe(join(dst, 'clip_w160.webm'), 'stream=codec_name')).toBe('vp9')
+        expect(await evaluate(`"$(Resize-MediaItem ${q(join(src, 'old.avi'))} -MaxSide 100 -Destination ${q(dst)} 2>&1)"`)).toBe(
+          'old.avi: AVI is not written here (Convert-MediaItem -Format mp4 or mkv first).',
+        )
+        // 720p of a 320×240 clip: no upscaling, so the size stays and nothing needs encoding: the streams are copied.
+        const [same] = await rows(`Resize-MediaItem ${q(join(src, 'silent.mp4'))} -Width 1280 -Height 720 -Destination ${q(dst)} -WhatIf`)
+        expect(same).toMatchObject({ Status: 'WhatIf', Name: 'silent_1280x720.mp4', Note: 'remux, no re-encode' })
+      }, 120000)
+
+      it('Compress-MediaItem: a CRF level per codec, -Fps and -MaxBitrate; a result that is not smaller is not written', async () => {
+        const dst = out()
+        const [medium] = await rows(`Compress-MediaItem ${q(join(src, 'clip.mp4'))} -Destination ${q(dst)} -PassThru`)
+        expect(medium).toMatchObject({ Status: 'Converted', Name: 'clip_q75.mp4', Note: 'video h264 (libx264 crf 27), audio copied' })
+        expect(medium.Length as number).toBeLessThan(medium.SourceLength as number)
+        const [strong] = await rows(`Compress-MediaItem ${q(join(src, 'clip.webm'))} -Quality 60 -Destination ${q(dst)} -WhatIf`)
+        expect(strong).toMatchObject({ Name: 'clip_q60.webm', Note: 'video vp9 (libvpx-vp9 crf 41)' })
+        const [capped] = await rows(`Compress-MediaItem ${q(join(src, 'clip.mp4'))} -Quality 90 -Fps 10 -MaxBitrate 200k -Destination ${q(dst)} -WhatIf`)
+        expect(capped.Note).toBe('video h264 (libx264 crf 24, max 200k), 10 fps, audio copied')
+        expect(capped.Command).toMatch(/-crf 24 -preset medium -maxrate 200k -bufsize 400k .*-vf fps=10 /)
+        const said = await evaluate(`Compress-MediaItem ${q(join(src, 'tiny.mp4'))} -Quality 90 -Destination ${q(dst)} *>&1`)
+        expect(said).toBe('Not written: 1 (not smaller than the original: tiny.mp4).')
+        expect(readdirSync(dst).sort()).toEqual(['clip_q75.mp4'])
+        expect(await evaluate(`try { Compress-MediaItem ${q(join(src, 'clip.mp4'))} -Quality 60 -Crf 30 } catch { $_.Exception.Message }`)).toBe('Give one of -Quality, -TargetSize or -Crf.')
+      }, 120000)
+
+      it('-TargetSize: two passes for h264 (progress counts both), near the size, no logs left; a warning when the picture gets too few bits', async () => {
+        const dst = out()
+        const before = passLogs()
+        const bars: ProgressBar[] = []
+        const on = (e: BridgeEvent): void => {
+          if (e.t === 'progress') bars.push(...e.bars.filter((b) => b.activity === 'Reducing video'))
+        }
+        s.on('event', on)
+        let said = ''
+        try {
+          said = await evaluate(`Compress-MediaItem ${q(join(src, 'silent.mp4'))} -TargetSize 100KB -Destination ${q(dst)} *>&1`)
+        } finally {
+          s.off('event', on)
+        }
+        expect(said).toMatch(/^Reduced 1 video in .*\(.* -> .*\) in \d+:\d\d\.$/m)
+        expect(said).toMatch(/^ {2}silent_100KB\.mp4: video h264 \(libx264 \d+k, two-pass\)$/m)
+        const size = statSync(join(dst, 'silent_100KB.mp4')).size
+        expect(size).toBeGreaterThan(70 * 1024)
+        expect(size).toBeLessThan(125 * 1024)
+        // The clip is short, so few progress events arrive; pass 2 starts at half the file's progress.
+        expect(bars.length).toBeGreaterThan(0)
+        expect(bars.every((b) => /^silent\.mp4 \(pass [12] of 2\)/.test(b.status))).toBe(true)
+        expect(bars.filter((b) => b.status.includes('pass 2 of 2')).every((b) => b.percent >= 50)).toBe(true)
+        // The pass logs are gone.
+        expect(passLogs()).toEqual(before)
+
+        // Too few bits per pixel: a warning, done anyway; too small for the audio alone: an error.
+        const warned = await evaluate(`Compress-MediaItem ${q(join(src, 'silent.mp4'))} -TargetSize 28KB -Destination ${q(dst)} -WhatIf 3>&1 | ForEach-Object { "$_" }`)
+        expect(warned).toMatch(/^silent\.mp4: 28 KB for 0:04 leaves 56 kb\/s for the picture, too little for its size: expect blocks\. A smaller size \(-MaxSide 1280, or 720p\) looks better\.$/m)
+        expect(await evaluate(`"$(Compress-MediaItem ${q(join(src, 'clip.mp4'))} -TargetSize 20KB -Destination ${q(dst)} 2>&1)"`)).toMatch(
+          /^clip\.mp4: 20 KB is too small for 0:04 \(the audio alone needs \d+ kb\/s\): give a larger -TargetSize\.$/,
+        )
+      }, 180000)
+
+      it('Invoke-PcFfmpeg -SkipLarger and -FirstPass directly', async () => {
+        const dst = out()
+        const ffmpeg = await evaluate('(Get-MediaTool).FfmpegPath')
+        const [larger] = await rows(`Invoke-PcFfmpeg ${q(join(src, 'tiny.mp4'))} ${q(join(dst, 'big.mp4'))} -Arguments '-c:v','libx264','-crf','5' -FfmpegPath ${q(ffmpeg)} -SkipLarger`)
+        expect(larger).toMatchObject({ Status: 'Larger', Name: 'big.mp4' })
+        expect(String(larger.Note)).toMatch(/^not written: .*, not smaller than the original$/)
+        expect(readdirSync(dst)).toEqual([])
+        // A first pass that fails is reported as pass 1; nothing is written.
+        expect(await evaluate(`"$(Invoke-PcFfmpeg ${q(join(src, 'tiny.mp4'))} ${q(join(dst, 'x.mp4'))} -FirstPass '-c:v','nope','-f','null' -FfmpegPath ${q(ffmpeg)} 2>&1)"`)).toMatch(
+          /^ffmpeg failed \(-?\d+\) on tiny\.mp4 \(pass 1 of 2\): /,
+        )
+        expect(readdirSync(dst)).toEqual([])
+      }, 60000)
     })
   })
 })

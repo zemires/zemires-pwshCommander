@@ -19,6 +19,9 @@
 #   -ReplaceOriginal on all three (#235): the result takes the original's place, the original goes to the Recycle
 #   Bin (the bridge's -ReplaceOriginal, API 1.12: verified, smaller, never on drives without a Recycle Bin).
 #   -AsJob on all three (#236): the same command in a thread job, which loads this file again (Start-MediaJob).
+#   Resize-MediaItem and Compress-MediaItem take videos too (#238): the same container and codec, Light/Medium/Strong as a
+#   CRF per codec, -Fps, -MaxBitrate, -TargetSize (Get-MediaTargetKbps; two passes for h264 and vp9 through the
+#   bridge's Invoke-PcFfmpeg -FirstPass, API 1.13), nothing written that is not smaller (-SkipLarger).
 #
 #   "Media info" (media-info; palette, FileSystem) types `Get-MediaInfo $selPaths | Format-List`.
 #   Resize ▸ and Reduce size ▸ in the item menu of images (Add-PcMenuItem -Menu, API 1.11), and the same in the
@@ -440,31 +443,75 @@ function Find-MediaHardware($Tool, [string]$Codec, [string]$Hardware) {
 }
 
 # The output options and a label for encoding video stream 0 as $Codec. $TenBit keeps 10 bits (HDR).
-function Get-MediaVideoEncoder($Tool, [string]$Codec, [string]$Family, [int]$Crf, [string]$Preset, [bool]$TenBit) {
+# -Kbps encodes to that average bitrate instead of a quality (-TargetSize); with -Pass 1|2 and -PassLog as one of two
+# passes (libx264, libvpx-vp9). -MaxKbps caps the bitrate of a quality encode (-MaxBitrate).
+function Get-MediaVideoEncoder($Tool, [string]$Codec, [string]$Family, [int]$Crf, [string]$Preset, [bool]$TenBit, [int]$Kbps, [int]$Pass, [string]$PassLog, [int]$MaxKbps) {
     if (-not $Preset) { $Preset = 'medium' }
     $quality = if ($Crf) { $Crf } else { @{ h264 = 23; hevc = 28; av1 = 35; vp9 = 32 }[$Codec] }
+    $rate = "${Kbps}k"
+    $cap = @(if ($MaxKbps) { '-maxrate', "${MaxKbps}k", '-bufsize', "$(2 * $MaxKbps)k" })
     if ($Family) {
         $encoder = "${Codec}_$Family"
         $pixels = if ($TenBit -and $Codec -ne 'h264') { 'p010le' } elseif ($Family -eq 'nvenc') { 'yuv420p' } else { 'nv12' }
-        $options = switch ($Family) {
-            'nvenc' { '-preset', @{ slow = 'p7'; medium = 'p5'; fast = 'p2' }[$Preset], '-rc', 'vbr', '-cq', "$quality", '-b:v', '0' }
-            'qsv' { '-preset', $Preset, '-global_quality', "$quality" }
-            'amf' { '-quality', @{ slow = 'quality'; medium = 'balanced'; fast = 'speed' }[$Preset], '-rc', 'cqp', '-qp_i', "$quality", '-qp_p', "$quality" }
+        $speed = @{ nvenc = @{ slow = 'p7'; medium = 'p5'; fast = 'p2' }[$Preset]; amf = @{ slow = 'quality'; medium = 'balanced'; fast = 'speed' }[$Preset] }
+        $options = if ($Kbps) {
+            switch ($Family) {
+                'nvenc' { '-preset', $speed.nvenc, '-rc', 'vbr', '-b:v', $rate }
+                'qsv' { '-preset', $Preset, '-b:v', $rate }
+                'amf' { '-quality', $speed.amf, '-rc', 'vbr_peak', '-b:v', $rate }
+            }
+        } else {
+            switch ($Family) {
+                'nvenc' { '-preset', $speed.nvenc, '-rc', 'vbr', '-cq', "$quality", '-b:v', '0' }
+                'qsv' { '-preset', $Preset, '-global_quality', "$quality" }
+                'amf' { '-quality', $speed.amf, '-rc', 'cqp', '-qp_i', "$quality", '-qp_p', "$quality" }
+            }
         }
-        return @{ Arguments = @('-c:v', $encoder) + $options + @('-pix_fmt', $pixels); Label = "$Codec ($encoder q $quality)" }
+        $label = if ($Kbps) { "$Codec ($encoder $rate)" } else { "$Codec ($encoder q $quality)" }
+        return @{ Arguments = @('-c:v', $encoder) + @($options) + $cap + @('-pix_fmt', $pixels); Label = $label }
     }
     $pixels = if ($TenBit -and $Codec -ne 'h264') { 'yuv420p10le' } else { 'yuv420p' }
+    $passes = @(if ($Kbps -and $Pass) { '-pass', "$Pass", '-passlogfile', $PassLog })
+    # The bitrate of a quality encode: none (0), or -MaxBitrate as the ceiling (libvpx and libaom take it as -b:v).
+    $ceiling = if ($MaxKbps) { "${MaxKbps}k" } else { '0' }
+    $svt = 'libsvtav1' -in $Tool.Encoders
     $encoder, $options = switch ($Codec) {
-        'h264' { 'libx264', @('-crf', "$quality", '-preset', $Preset) }
-        'hevc' { 'libx265', @('-crf', "$quality", '-preset', $Preset, '-x265-params', 'log-level=error') }
-        'vp9' { 'libvpx-vp9', @('-crf', "$quality", '-b:v', '0', '-row-mt', '1', '-deadline', 'good', '-cpu-used', @{ slow = '1'; medium = '4'; fast = '6' }[$Preset]) }
+        'h264' { 'libx264', $(if ($Kbps) { @('-b:v', $rate, '-preset', $Preset) + $passes } else { @('-crf', "$quality", '-preset', $Preset) + $cap }) }
+        'hevc' { 'libx265', $(if ($Kbps) { @('-b:v', $rate, '-preset', $Preset, '-x265-params', 'log-level=error') } else { @('-crf', "$quality", '-preset', $Preset, '-x265-params', 'log-level=error') + $cap }) }
+        'vp9' {
+            $common = @('-row-mt', '1', '-deadline', 'good', '-cpu-used', @{ slow = '1'; medium = '4'; fast = '6' }[$Preset])
+            'libvpx-vp9', $(if ($Kbps) { @('-b:v', $rate) + $common + $passes } else { @('-crf', "$quality", '-b:v', $ceiling) + $common })
+        }
         'av1' {
-            if ('libsvtav1' -in $Tool.Encoders) { 'libsvtav1', @('-crf', "$quality", '-preset', @{ slow = '4'; medium = '8'; fast = '10' }[$Preset]) }
-            else { 'libaom-av1', @('-crf', "$quality", '-b:v', '0', '-row-mt', '1', '-cpu-used', @{ slow = '3'; medium = '6'; fast = '8' }[$Preset]) }
+            if ($svt) { 'libsvtav1', (@(if ($Kbps) { @('-b:v', $rate) } else { @('-crf', "$quality") + $cap }) + @('-preset', @{ slow = '4'; medium = '8'; fast = '10' }[$Preset])) }
+            else { 'libaom-av1', (@(if ($Kbps) { @('-b:v', $rate) } else { @('-crf', "$quality", '-b:v', $ceiling) }) + @('-row-mt', '1', '-cpu-used', @{ slow = '3'; medium = '6'; fast = '8' }[$Preset])) }
         }
     }
     if ($encoder -notin $Tool.Encoders) { throw "This ffmpeg has no $Codec encoder ($encoder)." }
-    @{ Arguments = @('-c:v', $encoder) + $options + @('-pix_fmt', $pixels); Label = "$Codec ($encoder crf $quality)" }
+    $label = if ($Kbps -and $passes) { "$Codec ($encoder $rate, two-pass)" } elseif ($Kbps) { "$Codec ($encoder $rate)" } else { "$Codec ($encoder crf $quality)" }
+    if ($MaxKbps -and -not $Kbps) { $label = $label.TrimEnd(')') + ", max ${MaxKbps}k)" }
+    @{ Arguments = @('-c:v', $encoder) + @($options) + @('-pix_fmt', $pixels); Label = $label }
+}
+
+# Codecs that encode with two passes for -TargetSize (the others: one pass at the average bitrate).
+$script:MediaTwoPass = @('h264', 'vp9')
+# The CRF of -Quality's levels for video (Compress-MediaItem): light (85 and up), medium (65 to 84), strong (below).
+$script:MediaCrfLevels = @{
+    h264 = @{ Light = 24; Medium = 27; Strong = 30 }
+    hevc = @{ Light = 27; Medium = 30; Strong = 33 }
+    av1  = @{ Light = 34; Medium = 38; Strong = 42 }
+    vp9  = @{ Light = 34; Medium = 37; Strong = 41 }
+}
+# The container a video keeps when resized or reduced, by extension (others: Convert-MediaItem first).
+$script:MediaKeepContainer = @{ mp4 = 'mp4'; m4v = 'mp4'; mov = 'mov'; mkv = 'mkv'; webm = 'webm' }
+# What audio adds when nothing says (kb/s), for -TargetSize.
+$script:MediaAudioKbps = @{ aac = 160; opus = 128; mp3 = 190; flac = 800; pcm = 1411 }
+
+# A bitrate as typed: 4M, 2500k, 800000 (bits per second): kb/s.
+function ConvertFrom-MediaBitrate([string]$Text) {
+    if ("$Text".Trim() -notmatch '^(\d+(?:\.\d+)?)\s*([km])?$') { throw "Not a bitrate: $Text (4M, 2500k)." }
+    $value = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture)
+    [int][math]::Round($(switch ($Matches[2]) { 'm' { $value * 1000 } 'k' { $value } default { $value / 1000 } }))
 }
 
 # The output options and a label for encoding audio stream $N as $Codec (aac, opus, mp3, flac, pcm).
@@ -512,6 +559,8 @@ function New-MediaPlan([string]$Path, [string]$Format, [hashtable]$Options, $Too
     if ($end) { $out.AddRange([string[]]@('-t', (Format-MediaSeconds ($end - $start)))) }
     $length = if ($end) { $end - $start } elseif ($info.Duration) { $info.Duration - $start }
     $cut = $start -gt [TimeSpan]::Zero -or $end
+    $cutArguments = $out.ToArray()
+    $firstPass = @()
 
     $copied = $true
     $audioWanted = $Options.AudioCodec -or $Options.AudioBitrate
@@ -551,7 +600,7 @@ function New-MediaPlan([string]$Path, [string]$Format, [hashtable]$Options, $Too
         if ($codec -eq 'copy') {
             if ($filters.Count) { throw '-VideoCodec copy cannot resize or change the frame rate.' }
             if (-not $fits) { throw "$($video['codec_name']) video does not go into $Format (choose a -VideoCodec, or mkv)." }
-        } elseif (-not $codec -and -not $Options.Crf -and -not $Options.Preset -and -not $filters.Count -and $fits -and $Options.Hardware -in $null, '', 'none') {
+        } elseif (-not $codec -and -not $Options.Crf -and -not $Options.CrfLevel -and -not $Options.TargetSize -and -not $Options.MaxBitrate -and -not $Options.Preset -and -not $filters.Count -and $fits -and $Options.Hardware -in $null, '', 'none') {
             $codec = 'copy'
         }
         if ($codec -eq 'copy') {
@@ -560,6 +609,9 @@ function New-MediaPlan([string]$Path, [string]$Format, [hashtable]$Options, $Too
             $videoLabel = $null
         } else {
             $copied = $false
+            # Resize and reduce keep the source's codec where the container takes it.
+            $own = "$($video['codec_name'])"
+            if (-not $codec -and $Options.KeepCodec -and $own -in 'h264', 'hevc', 'av1', 'vp9' -and ($container.Video -eq '*' -or $own -in $container.Video)) { $codec = $own }
             if (-not $codec) { $codec = if ($info.Hdr -and $Format -ne 'webm') { 'hevc' } else { $container.VideoCodec } }
             if ($container.Video -ne '*' -and $codec -notin $container.Video) { throw "$codec video does not go into $Format (mkv takes any)." }
             $tenBit = $false
@@ -581,9 +633,27 @@ function New-MediaPlan([string]$Path, [string]$Format, [hashtable]$Options, $Too
             }
             $family = Find-MediaHardware $Tool $codec $Options.Hardware
             if ($Options.Hardware -eq 'auto' -and -not $family) { $notes.Add('no hardware encoder: software') }
-            $encoder = Get-MediaVideoEncoder $Tool $codec $family $Options.Crf $Options.Preset $tenBit
+            $crf = if ($Options.Crf) { [int]$Options.Crf } elseif ($Options.CrfLevel) { $script:MediaCrfLevels[$codec][$Options.CrfLevel] } else { 0 }
+            $maxKbps = if ($Options.MaxBitrate) { ConvertFrom-MediaBitrate $Options.MaxBitrate } else { 0 }
+            $kbps = 0
+            if ($Options.TargetSize) {
+                if (-not $length -or $length.TotalSeconds -le 0) { throw 'Its length is not known, so no bitrate fits -TargetSize.' }
+                $kbps = Get-MediaTargetKbps $name ([long]$Options.TargetSize) $length $audio $Options $container `
+                    $(if ($size) { $finalWidth * $finalHeight } else { $sourceWidth * $sourceHeight }) `
+                    $(if ($Options.Fps) { [double]$Options.Fps } else { $info.FrameRate })
+                if ($maxKbps -and $maxKbps -lt $kbps) { $kbps = $maxKbps }
+            }
+            $vf = @(if ($filters.Count) { '-vf'; $filters -join ',' })
+            if ($kbps -and -not $family -and $codec -in $script:MediaTwoPass) {
+                $log = Join-Path ([IO.Path]::GetTempPath()) "pc-ffmpeg-$([guid]::NewGuid().ToString('N'))"
+                $first = Get-MediaVideoEncoder $Tool $codec $family 0 $Options.Preset $tenBit -Kbps $kbps -Pass 1 -PassLog $log
+                $firstPass = @($cutArguments) + @('-map', "0:$($video['index'])") + @($first.Arguments) + $vf + @('-an', '-sn', '-dn', '-f', 'null')
+                $encoder = Get-MediaVideoEncoder $Tool $codec $family 0 $Options.Preset $tenBit -Kbps $kbps -Pass 2 -PassLog $log
+            } else {
+                $encoder = Get-MediaVideoEncoder $Tool $codec $family $crf $Options.Preset $tenBit -Kbps $kbps -MaxKbps $maxKbps
+            }
             $out.AddRange([string[]]$encoder.Arguments)
-            if ($filters.Count) { $out.AddRange([string[]]@('-vf', ($filters -join ','))) }
+            $out.AddRange([string[]]$vf)
             $videoLabel = $encoder.Label
             if ($size) { $videoLabel += ", $size" }
             if ($Options.Fps) { $videoLabel += ", $($Options.Fps) fps" }
@@ -662,11 +732,40 @@ function New-MediaPlan([string]$Path, [string]$Format, [hashtable]$Options, $Too
         InputArguments = $in.ToArray()
         Duration = $length
         Note = $notes -join '; '
+        FirstPass = @($firstPass)
+        # The prefix of the two-pass log files, removed after the run.
+        PassLog = $(if ($firstPass) { $log } else { '' })
     }
 }
 
-# Convert-MediaItem for video and audio formats: a plan per file, then Invoke-PcFfmpeg (one after another, with
-# progress), then a summary or the rows. $Bound are Convert-MediaItem's bound parameters, $Percent its -Scale.
+# The video bitrate (kb/s) that makes a file of $Bytes for $Length: minus the audio (copied: its bitrate, else the
+# encoder's) and 2 % for the container. Throws when nothing is left; warns when the picture would get too few bits.
+function Get-MediaTargetKbps([string]$Name, [long]$Bytes, [TimeSpan]$Length, $Audio, $Options, $Container, [long]$Pixels, [double]$Fps) {
+    $audioKbps = 0
+    foreach ($stream in $Audio) {
+        $copied = $Options.AudioCodec -eq 'copy' -or (-not ($Options.AudioCodec -or $Options.AudioBitrate) -and ($Container.Audio -eq '*' -or $stream['codec_name'] -in $Container.Audio))
+        $audioKbps += if ($Options.AudioBitrate) { ConvertFrom-MediaBitrate $Options.AudioBitrate }
+        elseif ($copied -and "$($stream['bit_rate'])" -match '^\d+$') { [int]([long]$stream['bit_rate'] / 1000) }
+        elseif ($copied) { 128 }
+        else { $script:MediaAudioKbps[$(if ($Options.AudioCodec) { $Options.AudioCodec } else { $Container.AudioCodec })] }
+    }
+    $total = $Bytes * 8 / 1000 * 0.98 / $Length.TotalSeconds
+    $kbps = [int][math]::Floor($total - $audioKbps)
+    $clock = if ($Length.TotalHours -ge 1) { $Length.ToString('h\:mm\:ss') } else { $Length.ToString('m\:ss') }
+    if ($kbps -lt 50) {
+        throw "$(Format-MediaSize $Bytes) is too small for $clock$(if ($audioKbps) { " (the audio alone needs $audioKbps kb/s)" }): give a larger -TargetSize."
+    }
+    # Below about 0.03 bits per pixel and frame, h264 falls apart into blocks.
+    if ($Pixels -and $Fps -and $kbps * 1000 / ($Pixels * $Fps) -lt 0.03) {
+        Write-Warning "${Name}: $(Format-MediaSize $Bytes) for $clock leaves $kbps kb/s for the picture, too little for its size: expect blocks. A smaller size (-MaxSide 1280, or 720p) looks better."
+    }
+    $kbps
+}
+
+# Video and audio for Convert-MediaItem, Resize-MediaItem and Compress-MediaItem: a plan per file, then Invoke-PcFfmpeg
+# (one after another, with progress), then a summary or the rows. $Format '' keeps each file's container and extension
+# ($MediaKeepContainer). $Bound are the command's parameters (and KeepCodec, CrfLevel, TargetSize, MaxBitrate,
+# SkipLarger, Verb from Resize and Compress); $Percent is -Scale.
 function Convert-MediaStream($Files, [string]$Format, [string]$Folder, [double]$Percent, $Bound) {
     $tool = Confirm-MediaTool
     $options = @{
@@ -675,6 +774,7 @@ function Convert-MediaStream($Files, [string]$Format, [string]$Folder, [double]$
         Start = $Bound.Start; End = $Bound.End; StripMetadata = [bool]$Bound.StripMetadata
         Scale = $Percent; MaxSide = $Bound.MaxSide; Width = $Bound.Width; Height = $Bound.Height
         Fit = if ($Bound.Fit) { $Bound.Fit } else { 'Contain' }; Upscale = [bool]$Bound.Upscale
+        KeepCodec = [bool]$Bound.KeepCodec; CrfLevel = $Bound.CrfLevel; TargetSize = $Bound.TargetSize; MaxBitrate = $Bound.MaxBitrate
     }
     $pattern = if ($Bound.NamePattern) { $Bound.NamePattern } else { '[N]' }
     $plans = foreach ($file in $Files) {
@@ -684,17 +784,28 @@ function Convert-MediaStream($Files, [string]$Format, [string]$Folder, [double]$
             continue
         }
         try {
-            $plan = New-MediaPlan $file $Format $options $tool
+            $extension = [IO.Path]::GetExtension($file).TrimStart('.').ToLowerInvariant()
+            $own = if ($Format) { $Format } else { $script:MediaKeepContainer[$extension] }
+            if (-not $own) { throw "$($extension.ToUpperInvariant()) is not written here (Convert-MediaItem -Format mp4 or mkv first)." }
+            $plan = New-MediaPlan $file $own $options $tool
             $base = $pattern -replace '\[N\]', ([IO.Path]::GetFileNameWithoutExtension($file) -replace '\$', '$$$$')
             $dir = if ($Folder -and -not $Bound.ReplaceOriginal) { $Folder } else { [IO.Path]::GetDirectoryName($file) }
-            $plan | Add-Member -NotePropertyName Target -NotePropertyValue (Join-Path $dir "$base.$Format") -PassThru
+            $plan | Add-Member -NotePropertyName Target -NotePropertyValue (Join-Path $dir "$base.$(if ($Format) { $Format } else { $extension })") -PassThru
         } catch {
             Write-Error -Message "${name}: $($_.Exception.Message)" -TargetObject $file
         }
     }
     if (-not $plans) { return }
     $replace = [bool]$Bound.ReplaceOriginal
-    $results = @($plans | Invoke-PcFfmpeg -FfmpegPath $tool.FfmpegPath -Activity "Converting to $($Format.ToUpperInvariant())" -Force:([bool]$Bound.Force) -ReplaceOriginal:$replace)
+    $activity = if ($Format) { "Converting to $($Format.ToUpperInvariant())" } else { "$(@{ Resized = 'Resizing'; Reduced = 'Reducing' }[$Bound.Verb]) video" }
+    try {
+        $results = @($plans | Invoke-PcFfmpeg -FfmpegPath $tool.FfmpegPath -Activity $activity -Force:([bool]$Bound.Force) -ReplaceOriginal:$replace -SkipLarger:([bool]$Bound.SkipLarger))
+    } finally {
+        # Two-pass logs (x264: <log>-0.log and .mbtree).
+        foreach ($plan in $plans | Where-Object PassLog) {
+            Get-ChildItem -Path "$($plan.PassLog)*" -File -ErrorAction Ignore | Remove-Item -Force -ErrorAction Ignore
+        }
+    }
     if ($Bound.PassThru -or $WhatIfPreference) { return $results }
     $converted = @($results | Where-Object Status -in 'Converted', 'Replaced')
     $skipped = @($results | Where-Object Status -eq 'Skipped')
@@ -704,16 +815,20 @@ function Convert-MediaStream($Files, [string]$Format, [string]$Folder, [double]$
         $after = ($converted | Measure-Object Length -Sum).Sum
         $took = [TimeSpan]::FromSeconds([math]::Round(($converted | ForEach-Object { $_.Elapsed.TotalSeconds } | Measure-Object -Sum).Sum))
         $where = if ($Folder) { " in $Folder" } else { '' }
-        $noun = if ($converted.Count -eq 1) { 'file' } else { 'files' }
-        $what = if ($replace) { "Replaced $($converted.Count) $noun with $($Format.ToUpperInvariant())" } else { "Converted $($converted.Count) $noun to $($Format.ToUpperInvariant())$where" }
+        $noun = if ($Format) { if ($converted.Count -eq 1) { 'file' } else { 'files' } } elseif ($converted.Count -eq 1) { 'video' } else { 'videos' }
+        $what = if ($replace -and $Format) { "Replaced $($converted.Count) $noun with $($Format.ToUpperInvariant())" }
+        elseif ($replace) { "Replaced $($converted.Count) $noun" }
+        elseif ($Format) { "Converted $($converted.Count) $noun to $($Format.ToUpperInvariant())$where" }
+        else { "$($Bound.Verb) $($converted.Count) $noun$where" }
         $bin = if ($replace) { '; originals in the Recycle Bin' } else { '' }
         Write-Host "$what ($(Format-MediaSize $before) -> $(Format-MediaSize $after)) in $(if ($took.TotalHours -ge 1) { $took.ToString('h\:mm\:ss') } else { $took.ToString('m\:ss') })$bin."
     }
     if ($skipped) { Write-Host "Skipped $($skipped.Count) (already there)." }
-    if ($larger) { Write-Host "Skipped $($larger.Count) (would be bigger, original kept): $(($larger | ForEach-Object { [IO.Path]::GetFileName($_.Source) }) -join ', ')." }
+    $names = ($larger | ForEach-Object { [IO.Path]::GetFileName($_.Source) }) -join ', '
+    if ($larger -and $replace) { Write-Host "Skipped $($larger.Count) (would be bigger, original kept): $names." }
+    elseif ($larger) { Write-Host "Not written: $($larger.Count) (not smaller than the original: $names)." }
     foreach ($row in $converted | Where-Object Note) { Write-Host "  $($row.Name): $($row.Note)" }
 }
-
 <#
 .SYNOPSIS
 Converts images, video and audio to another format, resized or not.
@@ -898,8 +1013,8 @@ $script:MediaKeepFormat = @{
 }
 
 # The images among paths (folders: their images, -Recurse below too; none: the selection) grouped by the format they
-# keep: @{ Jpeg = [paths]; … }. Others are errors (video: #238).
-function Group-MediaImage([string[]]$Paths, [bool]$Given, [switch]$Recurse, [string]$Command) {
+# keep: @{ Jpeg = [paths]; … }. Videos go to $Videos when it is given; others are errors.
+function Group-MediaImage([string[]]$Paths, [bool]$Given, [switch]$Recurse, [string]$Command, [Collections.Generic.List[string]]$Videos) {
     if (-not $Given) {
         # -ValueOnly writes the array as one object: unrolled through a variable.
         $chosen = Get-Variable -Name selPaths -Scope Global -ValueOnly -ErrorAction Ignore
@@ -913,7 +1028,9 @@ function Group-MediaImage([string[]]$Paths, [bool]$Given, [switch]$Recurse, [str
         foreach ($file in $files) {
             $name = [IO.Path]::GetFileName($file)
             $ext = [IO.Path]::GetExtension($file).TrimStart('.').ToLowerInvariant()
-            if ((Get-MediaKind $file) -ne 'image') { Write-Error -Message "Not an image: $name (video and audio come later)." -TargetObject $file; continue }
+            $kind = Get-MediaKind $file
+            if ($kind -eq 'video' -and $null -ne $Videos) { $Videos.Add($file); continue }
+            if ($kind -ne 'image') { Write-Error -Message "Not an image or a video: $name." -TargetObject $file; continue }
             $format = $script:MediaKeepFormat[$ext]
             if (-not $format) { Write-Error -Message "$($ext.ToUpperInvariant()) is not written here: $name (Convert-MediaItem -Format png or jpg)." -TargetObject $file; continue }
             if (-not $groups.Contains($format)) { $groups[$format] = [Collections.Generic.List[string]]::new() }
@@ -928,15 +1045,17 @@ function Format-MediaSuffix([long]$Bytes) { (Format-MediaSize $Bytes) -replace '
 
 <#
 .SYNOPSIS
-Resizes images, keeping their format.
+Resizes images and videos, keeping their format.
 .DESCRIPTION
 The new size is one of -Scale (50 or '50%'), -MaxSide (the longest side), or -Width and/or -Height with -Fit
-Contain|Cover|Stretch; images do not grow unless -Upscale. They are turned upright; JPEG keeps quality 90 (-Quality)
-and, as TIFF, its metadata (-StripMetadata: none). New files are written: by default into the other panel's folder
-(else next to each image) as name_1920.jpg, name_50pct.png, name_1280x720.webp (-NamePattern; [N] is the name). A
-source is never overwritten; an existing file is asked about (-Force: overwritten). -WhatIf lists the planned sizes;
--PassThru returns the rows. Without paths, the selection. -ReplaceOriginal puts each result in its image's place (the image to the Recycle Bin; not when the result would be bigger, nor on drives without a Recycle Bin). Video comes later (#238).
--AsJob runs it as a background job.
+Contain|Cover|Stretch; nothing grows unless -Upscale. Images are turned upright; JPEG keeps quality 90 (-Quality)
+and, as TIFF, its metadata (-StripMetadata: none). Videos (mp4, m4v, mov, mkv, webm) are encoded again with their own
+codec where the container takes it (-VideoCodec, -Crf, -Preset, -Hardware), in even sizes; audio, subtitles and
+metadata are copied. New files are written: by default into the other panel's folder (else next to each file) as
+name_1920.jpg, name_50pct.png, name_1280x720.mp4 (-NamePattern; [N] is the name). A source is never overwritten; an
+existing file is asked about (-Force: overwritten). -WhatIf lists the plan; -PassThru returns the rows. Without
+paths, the selection. -ReplaceOriginal puts each result in its file's place (the original to the Recycle Bin; not when
+the result would be bigger, nor on drives without a Recycle Bin). -AsJob runs it as a background job.
 #>
 function Resize-MediaItem {
     [CmdletBinding(SupportsShouldProcess)]
@@ -957,6 +1076,15 @@ function Resize-MediaItem {
         [switch]$Upscale,
         [ValidateRange(1, 100)]
         [int]$Quality,
+        # Video: the codec (default: the file's own), its quality scale, speed and the GPU's encoder.
+        [ValidateSet('h264', 'hevc', 'av1', 'vp9')]
+        [string]$VideoCodec,
+        [ValidateRange(0, 63)]
+        [int]$Crf,
+        [ValidateSet('slow', 'medium', 'fast')]
+        [string]$Preset,
+        [ValidateSet('auto', 'nvenc', 'qsv', 'amf', 'none')]
+        [string]$Hardware = 'none',
         [switch]$StripMetadata,
         [string]$Destination,
         [string]$NamePattern,
@@ -980,47 +1108,65 @@ function Resize-MediaItem {
         elseif ($Width -and $Height) { "${Width}x$Height" }
         elseif ($Width) { "w$Width" } else { "h$Height" }
         $folder = Get-MediaFolder $Destination $ReplaceOriginal
-        $groups = Group-MediaImage $paths $given -Recurse:$Recurse 'Resize-MediaItem'
-        if (-not $groups.Count) { return }
+        $videos = [Collections.Generic.List[string]]::new()
+        $groups = Group-MediaImage $paths $given -Recurse:$Recurse 'Resize-MediaItem' $videos
+        if (-not $groups.Count -and -not $videos.Count) { return }
+        $pattern = if ($NamePattern) { $NamePattern } elseif ($ReplaceOriginal) { '[N]' } else { "[N]_$suffix" }
         if ($AsJob) {
-            $all = @(foreach ($list in $groups.Values) { $list })
-            Start-MediaJob 'Resize-MediaItem' $PSBoundParameters $all $folder "Resize $(if ($all.Count -eq 1) { [IO.Path]::GetFileName($all[0]) } else { "$($all.Count) images" })"
+            $all = @(foreach ($list in $groups.Values) { $list }) + @($videos)
+            $noun = if ($all.Count -eq 1) { [IO.Path]::GetFileName($all[0]) } elseif (-not $videos.Count) { "$($all.Count) images" } else { "$($all.Count) files" }
+            Start-MediaJob 'Resize-MediaItem' $PSBoundParameters $all $folder "Resize $noun"
             return
         }
-        $tool = if ($groups.Contains('Webp') -or $groups.Contains('Avif')) { Confirm-MediaTool } else { Get-MediaTool }
-        $results = foreach ($format in $groups.Keys) {
-            $arguments = @{ LiteralPath = $groups[$format].ToArray(); Format = $format; Fit = $Fit; NamePattern = $(if ($NamePattern) { $NamePattern } elseif ($ReplaceOriginal) { '[N]' } else { "[N]_$suffix" }) }
-            if ($ReplaceOriginal) { $arguments.ReplaceOriginal = $true }
-            if ($Scale) { $arguments.Scale = $percent }
-            if ($MaxSide) { $arguments.MaxSide = $MaxSide }
-            if ($Width) { $arguments.Width = $Width }
-            if ($Height) { $arguments.Height = $Height }
-            if ($Upscale) { $arguments.Upscale = $true }
-            if ($Quality -and $format -in 'Jpeg', 'Webp', 'Avif') { $arguments.Quality = $Quality }
-            if ($StripMetadata) { $arguments.StripMetadata = $true }
-            if ($Force) { $arguments.Force = $true }
-            if ($folder) { $arguments.Destination = $folder }
-            if ($tool.Available) { $arguments.FfmpegPath = $tool.FfmpegPath }
-            Convert-PcImage @arguments
+        $results = @()
+        if ($groups.Count) {
+            $tool = if ($groups.Contains('Webp') -or $groups.Contains('Avif')) { Confirm-MediaTool } else { Get-MediaTool }
+            $results = @(foreach ($format in $groups.Keys) {
+                $arguments = @{ LiteralPath = $groups[$format].ToArray(); Format = $format; Fit = $Fit; NamePattern = $pattern }
+                if ($ReplaceOriginal) { $arguments.ReplaceOriginal = $true }
+                if ($Scale) { $arguments.Scale = $percent }
+                if ($MaxSide) { $arguments.MaxSide = $MaxSide }
+                if ($Width) { $arguments.Width = $Width }
+                if ($Height) { $arguments.Height = $Height }
+                if ($Upscale) { $arguments.Upscale = $true }
+                if ($Quality -and $format -in 'Jpeg', 'Webp', 'Avif') { $arguments.Quality = $Quality }
+                if ($StripMetadata) { $arguments.StripMetadata = $true }
+                if ($Force) { $arguments.Force = $true }
+                if ($folder) { $arguments.Destination = $folder }
+                if ($tool.Available) { $arguments.FfmpegPath = $tool.FfmpegPath }
+                Convert-PcImage @arguments
+            })
+            if (-not ($PassThru -or $WhatIfPreference)) { Write-MediaSummary $results 'Resized' '' $folder $ReplaceOriginal }
         }
-        $results = @($results)
+        if ($videos.Count) {
+            $bound = @{
+                MaxSide = $MaxSide; Width = $Width; Height = $Height; Fit = $Fit; Upscale = $Upscale.IsPresent
+                VideoCodec = $VideoCodec; Crf = $Crf; Preset = $Preset; Hardware = $Hardware; StripMetadata = $StripMetadata.IsPresent
+                NamePattern = $pattern; ReplaceOriginal = $ReplaceOriginal.IsPresent; Force = $Force.IsPresent; PassThru = $PassThru.IsPresent
+                KeepCodec = $true; Verb = 'Resized'
+            }
+            $results += @(Convert-MediaStream $videos.ToArray() '' $folder $percent $bound)
+        }
         if ($PassThru -or $WhatIfPreference) { return $results }
-        Write-MediaSummary $results 'Resized' '' $folder $ReplaceOriginal
     }
 }
 
 <#
 .SYNOPSIS
-Makes images smaller on disk, keeping their size and format.
+Makes images and videos smaller on disk, keeping their size and format.
 .DESCRIPTION
 JPEG, WebP and AVIF are written again at -Quality (default 75) or at the highest quality that fits -TargetSize
 (2MB). PNG is lossless: the strongest compression (ffmpeg), or -Palette 256 (at most that many colours, dithered:
-far smaller, lossy); GIF needs -Palette; TIFF is written again zip-compressed. A result that is not smaller than the
-original is not written (the summary says so). Metadata is kept where the format holds it (-StripMetadata: none).
-New files: by default into the other panel's folder (else next to each image) as name_q75.jpg, name_2MB.jpg,
-name_opt.png, name_256c.png (-NamePattern). BMP and HEIC are errors (Convert-MediaItem -Format png / avif). Needs
-ffmpeg for WebP, AVIF, PNG and GIF. Without paths, the selection. -ReplaceOriginal puts each result in its image's place (the image to the Recycle Bin; not when the result would be bigger, nor on drives without a Recycle Bin). Video comes later (#238).
--AsJob runs it as a background job.
+far smaller, lossy); GIF needs -Palette; TIFF is written again zip-compressed. Videos (mp4, m4v, mov, mkv, webm) are
+encoded again with their own codec: -Quality 85 and up is light, 65 to 84 medium (the default), below that strong
+(a CRF per codec), or -Crf; -TargetSize 25MB computes the bitrate from the length (two passes for h264 and vp9) and
+warns when that is too little for the picture; -Fps lowers the frame rate, -MaxBitrate 4M caps the bitrate; audio is
+copied. A result that is not smaller than the original is not written (the summary says so). Metadata is kept where
+the format holds it (-StripMetadata: none). New files: by default into the other panel's folder (else next to each
+file) as name_q75.jpg, name_2MB.jpg, name_opt.png, name_256c.png, name_q75.mp4, name_25MB.mp4 (-NamePattern). BMP and
+HEIC are errors (Convert-MediaItem -Format png / avif). Needs ffmpeg for WebP, AVIF, PNG, GIF and video. Without paths,
+the selection. -ReplaceOriginal puts each result in its file's place (the original to the Recycle Bin; not when the
+result would be bigger, nor on drives without a Recycle Bin). -AsJob runs it as a background job.
 #>
 function Compress-MediaItem {
     [CmdletBinding(SupportsShouldProcess)]
@@ -1035,6 +1181,13 @@ function Compress-MediaItem {
         [long]$TargetSize,
         [ValidateRange(2, 256)]
         [int]$Palette,
+        # Video: the encoder's quality scale (instead of -Quality's levels), a lower frame rate, a bitrate cap (4M).
+        [ValidateRange(0, 63)]
+        [int]$Crf,
+        [ValidateRange(1, 240)]
+        [double]$Fps,
+        [ValidatePattern('^\d+(\.\d+)?[kKmM]?$')]
+        [string]$MaxBitrate,
         [switch]$StripMetadata,
         [string]$Destination,
         [string]$NamePattern,
@@ -1047,8 +1200,9 @@ function Compress-MediaItem {
     begin { $paths = [Collections.Generic.List[string]]::new(); $given = $false }
     process { if ($null -ne $LiteralPath) { $given = $true; $paths.AddRange([string[]]$LiteralPath) } }
     end {
-        if ($Quality -and $TargetSize) { throw 'Give -Quality or -TargetSize, not both.' }
-        $groups = Group-MediaImage $paths $given -Recurse:$Recurse 'Compress-MediaItem'
+        if (@($Quality, $TargetSize, $Crf | Where-Object { $_ }).Count -gt 1) { throw 'Give one of -Quality, -TargetSize or -Crf.' }
+        $videos = [Collections.Generic.List[string]]::new()
+        $groups = Group-MediaImage $paths $given -Recurse:$Recurse 'Compress-MediaItem' $videos
         foreach ($format in @($groups.Keys)) {
             $why = switch ($format) {
                 'Bmp' { 'BMP is uncompressed: Convert-MediaItem -Format png makes it far smaller, losslessly.' }
@@ -1060,43 +1214,59 @@ function Compress-MediaItem {
             foreach ($file in $groups[$format]) { Write-Error -Message "$([IO.Path]::GetFileName($file)): $why" -TargetObject $file }
             $groups.Remove($format)
         }
-        if (-not $groups.Count) { return }
+        if (-not $groups.Count -and -not $videos.Count) { return }
         $folder = Get-MediaFolder $Destination $ReplaceOriginal
         if ($AsJob) {
-            $all = @(foreach ($list in $groups.Values) { $list })
-            Start-MediaJob 'Compress-MediaItem' $PSBoundParameters $all $folder "Reduce $(if ($all.Count -eq 1) { [IO.Path]::GetFileName($all[0]) } else { "$($all.Count) images" })"
+            $all = @(foreach ($list in $groups.Values) { $list }) + @($videos)
+            $noun = if ($all.Count -eq 1) { [IO.Path]::GetFileName($all[0]) } elseif (-not $videos.Count) { "$($all.Count) images" } else { "$($all.Count) files" }
+            Start-MediaJob 'Compress-MediaItem' $PSBoundParameters $all $folder "Reduce $noun"
             return
         }
-        $tool = if (@($groups.Keys | Where-Object { $_ -in 'Webp', 'Avif', 'Png', 'Gif' })) { Confirm-MediaTool } else { Get-MediaTool }
         $quality = if ($Quality) { $Quality } else { 75 }
-        $results = foreach ($format in $groups.Keys) {
-            $arguments = @{ LiteralPath = $groups[$format].ToArray(); Format = $format; SkipLarger = $true }
-            $suffix = switch ($format) {
-                { $_ -in 'Jpeg', 'Webp', 'Avif' } {
-                    if ($TargetSize) { $arguments.TargetSize = $TargetSize; Format-MediaSuffix $TargetSize }
-                    else { $arguments.Quality = $quality; "q$quality" }
+        $results = @()
+        if ($groups.Count) {
+            $tool = if (@($groups.Keys | Where-Object { $_ -in 'Webp', 'Avif', 'Png', 'Gif' })) { Confirm-MediaTool } else { Get-MediaTool }
+            $results = @(foreach ($format in $groups.Keys) {
+                $arguments = @{ LiteralPath = $groups[$format].ToArray(); Format = $format; SkipLarger = $true }
+                $suffix = switch ($format) {
+                    { $_ -in 'Jpeg', 'Webp', 'Avif' } {
+                        if ($TargetSize) { $arguments.TargetSize = $TargetSize; Format-MediaSuffix $TargetSize }
+                        else { $arguments.Quality = $quality; "q$quality" }
+                    }
+                    { $_ -in 'Png', 'Gif' } {
+                        if ($Palette) { $arguments.Palette = $Palette; "${Palette}c" } else { $arguments.Optimize = $true; 'opt' }
+                    }
+                    'Tiff' { 'opt' }
                 }
-                { $_ -in 'Png', 'Gif' } {
-                    if ($Palette) { $arguments.Palette = $Palette; "${Palette}c" } else { $arguments.Optimize = $true; 'opt' }
-                }
-                'Tiff' { 'opt' }
+                $arguments.NamePattern = if ($NamePattern) { $NamePattern } elseif ($ReplaceOriginal) { '[N]' } else { "[N]_$suffix" }
+                if ($ReplaceOriginal) { $arguments.ReplaceOriginal = $true }
+                if ($StripMetadata) { $arguments.StripMetadata = $true }
+                if ($Force) { $arguments.Force = $true }
+                if ($folder) { $arguments.Destination = $folder }
+                if ($tool.Available) { $arguments.FfmpegPath = $tool.FfmpegPath }
+                Convert-PcImage @arguments
+            })
+            if (-not ($PassThru -or $WhatIfPreference)) {
+                Write-MediaSummary $results 'Reduced' '' $folder $ReplaceOriginal
+                $lossless = @($results | Where-Object { $_.Format -eq 'Png' -and -not $Palette -and ($_.Status -eq 'Larger' -or ($_.Length -and $_.Length -gt 0.8 * $_.SourceLength)) })
+                if ($lossless) { Write-Host '  PNG stays lossless: -Palette 256, or Convert-MediaItem -Format webp, makes it far smaller.' }
             }
-            $arguments.NamePattern = if ($NamePattern) { $NamePattern } elseif ($ReplaceOriginal) { '[N]' } else { "[N]_$suffix" }
-            if ($ReplaceOriginal) { $arguments.ReplaceOriginal = $true }
-            if ($StripMetadata) { $arguments.StripMetadata = $true }
-            if ($Force) { $arguments.Force = $true }
-            if ($folder) { $arguments.Destination = $folder }
-            if ($tool.Available) { $arguments.FfmpegPath = $tool.FfmpegPath }
-            Convert-PcImage @arguments
         }
-        $results = @($results)
+        if ($videos.Count) {
+            $level = if ($quality -ge 85) { 'Light' } elseif ($quality -ge 65) { 'Medium' } else { 'Strong' }
+            $suffix = if ($TargetSize) { Format-MediaSuffix $TargetSize } elseif ($Crf) { "crf$Crf" } else { "q$quality" }
+            $bound = @{
+                Fps = $(if ($Fps) { $Fps }); MaxBitrate = $MaxBitrate; StripMetadata = $StripMetadata.IsPresent
+                NamePattern = $(if ($NamePattern) { $NamePattern } elseif ($ReplaceOriginal) { '[N]' } else { "[N]_$suffix" })
+                ReplaceOriginal = $ReplaceOriginal.IsPresent; Force = $Force.IsPresent; PassThru = $PassThru.IsPresent
+                KeepCodec = $true; SkipLarger = $true; Verb = 'Reduced'
+            }
+            if ($TargetSize) { $bound.TargetSize = $TargetSize } elseif ($Crf) { $bound.Crf = $Crf } else { $bound.CrfLevel = $level }
+            $results += @(Convert-MediaStream $videos.ToArray() '' $folder 0 $bound)
+        }
         if ($PassThru -or $WhatIfPreference) { return $results }
-        Write-MediaSummary $results 'Reduced' '' $folder $ReplaceOriginal
-        $lossless = @($results | Where-Object { $_.Format -eq 'Png' -and -not $Palette -and ($_.Status -eq 'Larger' -or ($_.Length -and $_.Length -gt 0.8 * $_.SourceLength)) })
-        if ($lossless) { Write-Host '  PNG stays lossless: -Palette 256, or Convert-MediaItem -Format webp, makes it far smaller.' }
     }
 }
-
 # ---------------------------------------------------------------- jobs (#236)
 
 # -AsJob: the command again in a thread job (the jobs dropdown shows its progress), on the files and the folder
@@ -1369,6 +1539,9 @@ function Show-MediaDialog {
 
 # The item menu's Resize ▸ and Reduce size ▸ (images Windows or ffmpeg writes), and the same in the command palette.
 $mediaImages = @($script:MediaKeepFormat.Keys)
+# Videos in a container they keep get 1080p, 720p and the Reduce size levels too (#238).
+$mediaVideos = @($script:MediaKeepContainer.Keys)
+$mediaForVideo = @('media-resize-1080p', 'media-resize-720p', 'media-reduce-light', 'media-reduce-medium', 'media-reduce-strong')
 $mediaResize = @(
     @('50 %', 'media-resize-50', 'Resize: 50 %', { Resize-MediaItem $selPaths -Scale 50 }),
     @('25 %', 'media-resize-25', 'Resize: 25 %', { Resize-MediaItem $selPaths -Scale 25 }),
@@ -1393,12 +1566,12 @@ Add-PcCommand media-convert { Show-MediaDialog Convert } -Title 'Convert…' -Si
 Add-PcMenuItem 'Convert…' media-convert -Extension ($script:MediaImageExtensions + $script:MediaVideoExtensions + $script:MediaAudioExtensions) -Provider FileSystem -Before 'Colour…'
 $anchor = @{ Before = 'Colour…' }
 foreach ($entry in $mediaResize) {
-    Add-PcMenuItem $entry[0] $entry[1] -Menu 'Resize' -Extension $mediaImages -Provider FileSystem @anchor
+    Add-PcMenuItem $entry[0] $entry[1] -Menu 'Resize' -Extension $(if ($entry[1] -in $mediaForVideo) { $mediaImages + $mediaVideos } else { $mediaImages }) -Provider FileSystem @anchor
     $anchor = @{}
 }
 $anchor = @{ After = 'Resize' }
 foreach ($entry in $mediaReduce) {
-    Add-PcMenuItem $entry[0] $entry[1] -Menu 'Reduce size' -Extension $mediaImages -Provider FileSystem @anchor
+    Add-PcMenuItem $entry[0] $entry[1] -Menu 'Reduce size' -Extension $(if ($entry[1] -in $mediaForVideo) { $mediaImages + $mediaVideos } else { $mediaImages }) -Provider FileSystem @anchor
     $anchor = @{}
 }
 
