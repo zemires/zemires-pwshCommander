@@ -60,6 +60,28 @@ function ViewButtons({ views, current }: { views: ViewChoice[]; current: ViewCho
   )
 }
 
+/** The viewed file's item menu (Shift+F10): three dots. It opens under the button. */
+function MenuButton({ onOpen }: { onOpen: (x: number, y: number) => void }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className="viewer-find-btn viewer-menu-btn"
+      title="The file's menu: what a right-click on it shows (Shift+F10)"
+      aria-label="The file's menu"
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        onOpen(r.left, r.bottom + 2)
+      }}
+    >
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <circle cx="5" cy="12" r="1.8" />
+        <circle cx="12" cy="12" r="1.8" />
+        <circle cx="19" cy="12" r="1.8" />
+      </svg>
+    </button>
+  )
+}
+
 /** Reads the file again: a circular arrow. */
 export function ReloadButton({ onClick, title = 'Reload the file (F5)' }: { onClick: () => void; title?: string }): React.JSX.Element {
   return (
@@ -88,6 +110,7 @@ function MediaView({
   onInfo,
   detach,
   reload,
+  menu,
 }: {
   title: string
   media: NonNullable<ViewerDialog['media']>
@@ -104,6 +127,7 @@ function MediaView({
   onInfo: () => void
   detach?: () => void
   reload?: () => void
+  menu?: (x: number, y: number) => void
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   const raw = media.kind === 'image' && Boolean(mediaType(title)?.raw)
@@ -161,6 +185,7 @@ function MediaView({
           </button>
         )}
         {views}
+        {menu && <MenuButton onOpen={menu} />}
         {reload && media.url && <ReloadButton onClick={reload} />}
         {detach && media.url && <DetachButton onClick={detach} />}
       </div>
@@ -540,6 +565,7 @@ function useBinaryText(request: ViewerRequest | undefined, path: string, wanted:
  * a window of its own), `detach` shows the button that opens the view in a window of its own, `reload` the one (F5)
  * that reads the file again (it gets the find box's text, which stays). `request` reads the file's bytes for the
  * hex view (#164, keys 3 and 1); without it, or for a path with no bytes (a plugin drive's item), there is none.
+ * `menu` shows the button (and Shift+F10) that opens the file's item menu at (x, y): only the dialog has it.
  */
 export function Viewer({
   d,
@@ -548,6 +574,7 @@ export function Viewer({
   detach,
   reload,
   request,
+  menu,
 }: {
   d: ViewerDialog
   close: () => void
@@ -555,6 +582,7 @@ export function Viewer({
   detach?: (find: string, mode: ViewMode) => void
   reload?: (find: string) => void
   request?: ViewerRequest
+  menu?: (x: number, y: number) => void
 }): React.JSX.Element {
   const ref = useRef<HTMLPreElement>(null)
   // Zoom of the text, rendered and hex views (#169); media zoom on their own. It stays while stepping files.
@@ -655,7 +683,13 @@ export function Viewer({
       onKeyDown={(e) => {
         const plain = !e.ctrlKey && !e.altKey && !e.metaKey
         const zoomStep = zoomKey(e)
-        if (zoomStep !== null) {
+        if (menu && ((e.key === 'F10' && e.shiftKey && plain) || e.key === 'ContextMenu')) {
+          // Shift+F10 / the Menu key: the file's item menu, under its button.
+          e.preventDefault()
+          e.stopPropagation()
+          const r = root.current?.querySelector('.viewer-menu-btn')?.getBoundingClientRect()
+          menu(r ? r.left : 40, r ? r.bottom + 2 : 40)
+        } else if (zoomStep !== null) {
           // Ctrl+= / Ctrl+- / Ctrl+0 (a media view takes them first for its own zoom).
           e.preventDefault()
           setZoom(zoomStep === 0 ? 1 : stepZoom(zoom, zoomStep))
@@ -737,6 +771,7 @@ export function Viewer({
           onInfo={() => setShowInfo((s) => !s)}
           detach={detach && (() => detach('', 'text'))}
           reload={reload && (() => reload(''))}
+          menu={menu}
         />
       )}
       {!d.error && !d.media && !d.head && <p className="dialog-message">Loading…</p>}
@@ -768,6 +803,7 @@ export function Viewer({
                 onClear={() => root.current?.querySelector<HTMLElement>('.viewer-hex')?.focus()}
               />
             )}
+            {menu && <MenuButton onOpen={menu} />}
             {reload && <ReloadButton onClick={() => reload(find.query)} />}
             {detach && <DetachButton onClick={() => detach(find.query, 'hex')} />}
           </div>
@@ -806,6 +842,7 @@ export function Viewer({
                 onClear={() => ref.current?.focus()}
               />
             )}
+            {menu && <MenuButton onOpen={menu} />}
             {reload && <ReloadButton onClick={() => reload(find.query)} />}
             {detach && text !== null && <DetachButton onClick={() => detach(find.query, 'text')} />}
           </div>

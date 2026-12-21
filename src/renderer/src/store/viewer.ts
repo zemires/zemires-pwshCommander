@@ -1,10 +1,14 @@
 import { viewerMedia } from '@shared/media'
 import type { GalleryContent, ViewerContent } from '@shared/ipc'
-import type { ViewEvent } from '@shared/protocol'
+import type { Entry, PcMenuItem, ViewEvent } from '@shared/protocol'
 import { loadViewer, mediaArgs, type ViewerRequest, type ViewMode } from '@shared/viewer'
 import { folderOf, joinPath, samePath, sortEntries, UP } from '../lib/entries'
 import { hasBytes } from '../lib/hex'
-import type { ViewerDialog } from './types'
+import { keyHints } from '../lib/keys'
+import { menuFor } from '../lib/menu'
+import { commandFor } from '../lib/scope'
+import { viewedEntryIn, viewerMenuNodes, viewerRunKind } from '../lib/viewerMenu'
+import type { ContextMenuItem, ViewerDialog } from './types'
 import type { Store } from './index'
 
 /** The F3 viewer: text, images, video and audio, in a dialog or in a window of its own. */
@@ -214,4 +218,79 @@ export function viewStep(this: Store, delta: 1 | -1): void {
       return
     }
   }
+}
+
+/**
+ * The file the viewer dialog shows, as an entry of the active panel: viewed from that panel (F3, PgUp/PgDn), not
+ * from the list popup, a gallery or Show-PcViewer. The viewer's item menu acts on it.
+ */
+export function viewedEntry(this: Store): Entry | null {
+  const d = this.state.dialog
+  if (d?.kind !== 'viewer' || !d.provider || d.standalone || this.state.list) return null
+  const p = this.state[this.state.active]
+  return viewedEntryIn(p.entries, p.path, d.title)
+}
+
+/**
+ * The viewer's item menu (its "⋯" button, Shift+F10): what a right-click on the viewed file in the panel shows,
+ * without View. It acts on that file alone, as a right-click on an unselected item does: the panel's selection is
+ * set aside while the menu is open (so $selPaths is the file once the snapshot reaches the session) and comes back
+ * when it closes without a choice, or once a PowerShell entry ran.
+ */
+export function viewerMenu(this: Store, x: number, y: number): void {
+  const e = this.viewedEntry()
+  if (!e) return
+  const side = this.state.active
+  const p = this.state[side]
+  const saved = p.selected
+  const dir = p.path
+  const restore = (): void => {
+    const cur = this.state[side]
+    if (saved.size === 0 || !samePath(cur.path, dir)) return
+    const names = new Set(cur.entries.filter((x) => x !== UP).map((x) => x.n))
+    this.setPanel(side, { selected: new Set([...saved].filter((n) => names.has(n))) })
+  }
+  const hints = keyHints(this.keymap)
+  const item = (m: PcMenuItem): ContextMenuItem =>
+    m.separator
+      ? { label: '', separator: true }
+      : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => this.viewerMenuRun(m, restore) }
+  const items = viewerMenuNodes(menuFor(this.state.keysDef?.menu ?? [], [e], this.keyContext)).map((m) =>
+    m.children ? { label: m.title ?? '', children: m.children.map(item) } : item(m),
+  )
+  if (items.length === 0) return this.flash('No menu entries for this file (keys.ps1: Add-PcMenuItem)')
+  if (saved.size > 0) this.setPanel(side, { selected: new Set() })
+  this.viewerMenuRestore = restore
+  this.set({ contextMenu: { x, y, items } })
+}
+
+/** The context menu closed (DialogHost): if it was the viewer's and nothing was chosen, the selection comes back. */
+export function viewerMenuClosed(this: Store): void {
+  const restore = this.viewerMenuRestore
+  this.viewerMenuRestore = null
+  restore?.()
+}
+
+/** An entry chosen in the viewer's item menu (see viewerRunKind for what happens to the viewer). */
+export function viewerMenuRun(this: Store, m: PcMenuItem, restore: () => void): void {
+  this.viewerMenuRestore = null
+  const ui = m.action !== undefined && (this.actions as Record<string, unknown>)[m.action] !== undefined
+  const binding = m.action === undefined ? m : ui ? undefined : commandFor(this.state.keysDef?.commands ?? [], m.action, this.keyContext)
+  if (m.action !== undefined && !ui && !binding) return this.dispatch(m.action) // says why it cannot run
+  const kind = viewerRunKind(binding)
+  if (kind === 'action') return this.runBinding(m)
+  const script = binding?.script ?? ''
+  if (kind === 'stay') {
+    // Typed in the terminal; the viewer stays and reads the file again once it ran (a turned or cleaned file shows
+    // as it is now), if it still shows that file.
+    const path = this.state.dialog?.kind === 'viewer' ? this.state.dialog.title : null
+    return void this.run(script, { kind: 'typed' }).then(() => {
+      restore()
+      const d = this.state.dialog
+      if (d?.kind === 'viewer' && d.title === path) this.reloadViewer(d.find ?? '')
+    })
+  }
+  this.openDialog(null)
+  if (kind === 'prompt') return this.agentPrompt(binding?.prompt ?? '', binding?.edit)
+  void this.run(script, { terminal: binding?.terminal, kind: binding?.silent ? 'silent' : 'typed' }).then(restore)
 }

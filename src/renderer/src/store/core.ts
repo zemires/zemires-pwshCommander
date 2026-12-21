@@ -370,6 +370,8 @@ export class StoreCore {
   listPage = 10
 
   viewToken = 0
+  /** The viewer's item menu is open: puts back the panel selection it set aside (store/viewer.ts viewerMenu). */
+  viewerMenuRestore: (() => void) | null = null
   /** The viewer's last PgUp/PgDn direction, for the raw preview prefetch (#166). */
   viewDirection: 1 | -1 = 1
   /** The raw preview being prefetched (its path), at most one at a time. */

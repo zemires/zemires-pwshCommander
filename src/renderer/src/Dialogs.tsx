@@ -21,6 +21,21 @@ import { EVALUATION_DAYS, joinText, LICENSING_URL, type DeviceJoin } from '@shar
 export function DialogHost(): React.JSX.Element | null {
   const d = useStore((s) => s.dialog)
   const agentBusy = useStore((s) => s.agent.state === 'thinking' || s.agent.state === 'tool' || s.agent.state === 'approval')
+  // The viewer's item menu closed: with nothing chosen the selection comes back, and the viewer has the keys again.
+  const menuOpen = useStore((s) => s.contextMenu !== null)
+  const hadMenu = useRef(false)
+  useEffect(() => {
+    if (menuOpen) {
+      hadMenu.current = true
+      return
+    }
+    if (!hadMenu.current) return
+    hadMenu.current = false
+    store.viewerMenuClosed()
+    if (store.state.dialog?.kind === 'viewer') {
+      document.querySelector<HTMLElement>('.dialog-viewer :is(.viewer-media, .viewer-hex, .viewer-text, .viewer-md, .viewer-doc)')?.focus()
+    }
+  }, [menuOpen])
   if (!d) return null
   // The explain dialog stops its running explanation on the way out.
   const close = (): void => (d.kind === 'explain' ? store.explainClose() : store.openDialog(null))
@@ -47,6 +62,7 @@ export function DialogHost(): React.JSX.Element | null {
             detach={(find, mode) => store.detachViewer(find, mode)}
             reload={d.provider ? (find) => store.reloadViewer(find) : undefined}
             request={viewerRequest}
+            menu={store.viewedEntry() ? (x, y) => store.viewerMenu(x, y) : undefined}
           />
         )}
         {d.kind === 'explain' && (

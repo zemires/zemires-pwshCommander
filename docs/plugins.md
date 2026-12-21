@@ -228,6 +228,12 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist] [-Colors]
   `-File` and `-Directory` limit the entry to files or folders. `-Before`/`-After` place an entry next to another
   one by title. The default menu has Open, View, Edit, Copy, Move, Rename, Delete, Calculate size, Extract here,
   Unpack…, Pack…, Ask the agent…, Path to command line, Windows menu… and Properties.
+- **In the F3 viewer** the "⋯" button in its bar (Shift+F10, the Menu key) shows the same menu for the viewed file,
+  without View, so a plugin's entries work there with nothing more to do. It acts on that file alone (`$selPaths`
+  is the file; the panel's selection is set aside and comes back afterwards). An entry typed in the terminal runs
+  with the viewer open, which then reads the file again (a turned image shows turned); a `-Silent` entry (by
+  convention a dialog), a `-Terminal` one or a prompt closes the viewer first; a UI action runs as from the panel.
+  Only the viewer dialog over a panel has it: not a viewer window (Alt+F3), the gallery or files viewed from a list.
 - **Submenus** (`-Menu`, API 1.11): entries (and separators) with `-Menu 'Resize'` show under one entry
   "Resize ▸", which opens beside it (hover, Right arrow or Enter; Left arrow or Escape goes back). The submenu
   stands where its first matching entry is, and shows only when at least one of its entries matches the targets.
@@ -1441,7 +1447,8 @@ facts in columns and explains them (epic #243).
 - **Item menu and palette**: media files in file-system panels get one block after Delete, between separators:
   **Convert…** (images, video and audio; **Ctrl+Shift+M** in file-system panels), **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p · 720p · Custom… and
   **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) · Custom… (images; videos get 1080p, 720p and the three
-  levels), then Rotate ▸, Remove metadata and Extract audio (see Extras). Each quick entry types its command
+  levels), then Rotate ▸, Remove metadata and Extract audio (see Extras); the F3 viewer's "⋯" button (Shift+F10)
+  shows them for the viewed file. Each quick entry types its command
   (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes new files next to the originals. The command palette has the same as
   `media-resize-50` … `media-reduce-strong` ("Resize: 50 %", "Reduce size: medium (quality 75)"), `media-convert`,
   `media-resize-custom` and `media-reduce-custom`. Ctrl+Shift+M (`Set-PcKey … -Provider FileSystem`) opens Convert… for the selection; with no media selected it says to select images, video or audio.
