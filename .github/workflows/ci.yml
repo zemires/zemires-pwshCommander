@@ -2,9 +2,10 @@
 # with its installer, unsigned, so a PR is only merged once it is green. The Electron app is no longer built
 # (docs/design/plans/2026-12-17-installer-switch.md).
 #
-# Two jobs run side by side: `test` (TypeScript checks, unit, plugin and integration tests) and `package` (Rust
-# tests and clippy, notices, the app and its installer). `build` waits for both and is the check the main-PR
-# ruleset requires, so the ruleset does not change when jobs are added or renamed here.
+# Three jobs run side by side: `test` (TypeScript checks, unit, plugin and integration tests), `package` (Rust
+# tests and clippy, notices, the app and its installer) and `pwsh-lint` (PSScriptAnalyzer). `build` waits for all
+# of them and is the check the main-PR ruleset requires, so the ruleset does not change when jobs are added or
+# renamed here.
 name: CI
 
 on:
@@ -186,14 +187,32 @@ jobs:
             src-tauri/target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
-  # The required check: green only when both jobs passed (a skipped or cancelled job fails it too).
+  # PSScriptAnalyzer over the repository's PowerShell (scripts/lint-ps.ps1, PSScriptAnalyzerSettings.psd1): the
+  # bridge's init.ps1, the shipped plugins, the plugin sample and the scripts, which CodeQL does not analyse.
+  # Findings show as annotations on the PR's files.
+  pwsh-lint:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: PSScriptAnalyzer
+        run: |
+          Install-PSResource PSScriptAnalyzer -Version 1.25.0 -Repository PSGallery -TrustRepository -Scope CurrentUser
+          Import-Module PSScriptAnalyzer -RequiredVersion 1.25.0
+          ./scripts/lint-ps.ps1 -Annotate
+
+  # The required check: green only when every job passed (a skipped or cancelled job fails it too).
   build:
-    needs: [test, package]
+    needs: [test, package, pwsh-lint]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Both jobs passed
+      - name: Every job passed
         run: |
-          echo "test: ${{ needs.test.result }}, package: ${{ needs.package.result }}"
-          test "${{ needs.test.result }}" = success && test "${{ needs.package.result }}" = success
+          echo "test: ${{ needs.test.result }}, package: ${{ needs.package.result }}, pwsh-lint: ${{ needs.pwsh-lint.result }}"
+          test "${{ needs.test.result }}" = success && test "${{ needs.package.result }}" = success && test "${{ needs.pwsh-lint.result }}" = success

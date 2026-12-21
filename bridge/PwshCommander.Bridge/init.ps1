@@ -34,7 +34,7 @@ Remove-Variable __pcProgress
 
 # cd typed in the terminal → the active panel follows.
 $ExecutionContext.InvokeCommand.LocationChangedAction = {
-    param($sender, $e)
+    param($origin, $e)
     [PwshCommander.Bridge.Engine]::OnLocation($e.NewPath.Path, $e.NewPath.Provider.Name)
 }
 
