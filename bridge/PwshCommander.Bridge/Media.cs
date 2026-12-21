@@ -331,7 +331,7 @@ internal sealed class Media
     }
 
     /// <summary>WIC has no decoder for the file's format (WINCODEC_ERR_COMPONENTNOTFOUND, or WPF's own refusal).</summary>
-    private static bool NoCodec(Exception ex) =>
+    internal static bool NoCodec(Exception ex) =>
         ex is NotSupportedException
         || (ex is System.Runtime.InteropServices.COMException com && (uint)com.HResult == 0x88982F50)
         || (ex is FileFormatException && ex.InnerException is System.Runtime.InteropServices.COMException { HResult: unchecked((int)0x88982F50) });
@@ -377,7 +377,7 @@ internal sealed class Media
     }
 
     /// <summary>A bitmap turned and/or mirrored as an EXIF orientation (1–8) says.</summary>
-    private static BitmapSource Orient(BitmapSource frame, int orientation)
+    internal static BitmapSource Orient(BitmapSource frame, int orientation)
     {
         Transform? t = orientation switch
         {

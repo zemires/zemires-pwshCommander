@@ -334,6 +334,7 @@ them:
 | `Invoke-PcAdmin { … }`, `Stop-PcAdmin` | Runs a script block in the elevated helper (one UAC prompt per session), and ends it. |
 | `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
 | `Get-PcService [[-Name] <wildcard[]>] [-DisplayName <wildcard[]>] [-Detail]` | The Windows services with state, startup type, account, process and dependencies, from one fast native snapshot (API 1.8): see Services below. |
+| `Convert-PcImage [-LiteralPath] <string[]> [-Format] Jpeg\|Png\|Tiff\|Bmp\|Gif\|Heic\|Webp\|Avif [-Destination] [-NamePattern] [-Quality] [-Scale\|-MaxSide\|-Width -Height] [-Fit] [-Upscale] [-Background] [-StripMetadata] [-FfmpegPath] [-Force] [-WhatIf]` | Converts and resizes images with Windows (WIC), upright, metadata kept where the format holds it; WebP and AVIF through ffmpeg (API 1.9): see Images below. |
 | `Show-PcProperties [-LiteralPath] <string[]>` | Opens the Windows Properties sheet of files and folders on disk, as Alt+Enter does in a panel (API 1.3). |
 | `Rename-PcItems [-LiteralPath] <string[]> [-NameMask <mask>] [-ExtMask <mask>] [-Search <s>] [-Replace <s>] [-Regex] [-Case Keep\|Lower\|Upper\|Title\|First] [-CounterStart <n>] [-CounterStep <n>] [-CounterDigits <1-18>] [-PassThru] [-WhatIf]` | Renames files and folders by masks, all or nothing, swaps included, with an undo log (API 1.5): see Multi-rename below. |
 | `Get-PcRenamePlan` (the same parameters, without `-PassThru`) | What `Rename-PcItems` would do, per item: `Name`, `NewName`, `Status`, `Message`, `Path` (API 1.5). |
@@ -468,6 +469,36 @@ Get-PcFileHash *.iso -Algorithm SHA1
   partly copied file is removed), and it writes a summary (`Copied`, `ToCopy`, `Deleted`, `ToDelete`, `Changed`).
 - **`Get-PcFileHash`** gives `Algorithm`, `Hash` (upper-case hex), `Path` and `Length`, with progress on files over
   64 MB; folders are an error.
+
+#### Images: `Convert-PcImage` (API 1.9)
+
+```powershell
+Convert-PcImage *.png -Format Jpeg -Quality 85 -MaxSide 1920 -Destination D:\web   # resized JPEGs in D:\web
+Get-ChildItem *.jpg | Convert-PcImage -Format Png -Width 256 -Height 256 -Fit Cover -NamePattern '[N]_thumb'
+Convert-PcImage photo.heic -Format Webp -FfmpegPath (Get-Command ffmpeg).Source -WhatIf
+```
+
+- **Each image** is decoded by Windows (WIC, with the codecs installed: HEIC, WebP, AVIF… through their Store
+  extensions), turned upright by its EXIF orientation, resized, and written to `-Destination` (created when missing;
+  default: next to it) as `-NamePattern` (`[N]` is its name without extension) plus the format's extension (`jpg`,
+  `png`, `tif`, `bmp`, `gif`, `heic`, `webp`, `avif`). Only the first frame of an animation is converted.
+- **Size**: one of `-Scale` (percent), `-MaxSide` (the longest side), or `-Width` and/or `-Height` with `-Fit`
+  `Contain` (inside the box, the default), `Cover` (fills it, cropped in the middle) or `Stretch`. Images do not
+  grow unless `-Upscale`.
+- **Writing**: JPEG (`-Quality`, default 90), PNG, TIFF (zip compressed), BMP, GIF and HEIC (needs Windows' HEIF
+  and HEVC extensions) by Windows; WebP (`-Quality`, default 80) and AVIF (default 60) by ffmpeg, which `-FfmpegPath`
+  names. An image Windows cannot read is decoded by ffmpeg too, when given. Transparency is drawn on `-Background`
+  (`#FFFFFF` by default; a colour name works) for JPEG, BMP and HEIC, and kept in PNG, TIFF, GIF, WebP and AVIF.
+- **Metadata**: JPEG and TIFF keep the EXIF (with GPS) and XMP, with the orientation set to 1; JPEG, PNG and TIFF
+  keep the colour profile where Windows' encoder takes it. The other formats keep none. `-StripMetadata` writes none. The file's dates are the
+  source's.
+- **Never the source**: a target that is the image itself is an error. An existing target is asked about in the
+  app before anything is converted (`-Force`: overwritten); Skip gives a `Skipped` row.
+- One `PcImageResult` per image, in the order given: `Status` (`Converted`, `Skipped`, `WhatIf`), `Source`,
+  `Path`, `Name`, `Format`, `SourceWidth`, `SourceHeight`, `SourceLength`, `Width`, `Height`, `Length`, `Engine`
+  (`WIC` or `ffmpeg`) and `Note` (transparency drawn, metadata left out, first of N frames…). `-WhatIf` gives the
+  rows with the planned size and writes nothing. Images are converted in parallel (`-ThrottleLimit`, default the
+  processor count up to 8), with progress; Ctrl+C stops it and leaves no partial file.
 
 #### Git: `Get-PcGitRoot`, `Get-PcGitStatus` (API 1.7)
 
@@ -1243,8 +1274,17 @@ palette of file-system panels:
 
 #### Shipped: Media
 
-`resources/plugins/Media` is a script-only plugin (ApiVersion 1.0) for images, video and audio. Converting,
-resizing and compressing are coming (epic #243); so far it reads media files and finds ffmpeg.
+`resources/plugins/Media` is a script-only plugin (ApiVersion 1.9) for images, video and audio. So far it reads
+media files, finds ffmpeg and converts images; video, compressing and the dialogs are coming (epic #243).
+
+- **`Convert-MediaItem [-LiteralPath] <paths> -Format jpg|png|tif|bmp|gif|heic|webp|avif`** converts images, with
+  `-Quality`, `-Scale 50%`, `-MaxSide`, `-Width`/`-Height` with `-Fit Contain|Cover|Stretch`, `-Upscale`,
+  `-Background`, `-StripMetadata`, `-NamePattern '[N]_web'`, `-Force` and `-WhatIf`, through `Convert-PcImage`
+  (see Images above). It writes to the **other panel's folder** unless `-Destination` says otherwise (outside a
+  panel: next to each image), never over the image itself, and prints one summary line (`Converted 3 images to
+  WEBP in D:\web (4.1 MB -> 690 KB).`) with the notes; `-PassThru` returns the rows instead. Without paths it takes
+  the selection; folders give their images (`-Recurse`). WebP and AVIF need ffmpeg. Video and audio are an error
+  for now.
 
 - **`Get-MediaInfo [-LiteralPath] <paths> [-Recurse]`** returns one object per media file: Kind (`image`, `video`,
   `audio`), Format, Width, Height, Duration, FrameRate, VideoCodec, AudioCodec, Bitrate (bits/s), Length (bytes),
@@ -1464,7 +1504,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.
