@@ -9,7 +9,10 @@ namespace PwshCommander.Bridge;
 /// <summary>One file Invoke-PcFfmpeg wrote, skipped, or (with -WhatIf) would write.</summary>
 public sealed class PcMediaResult
 {
-    /// <summary>Converted, Skipped (the target exists and the answer was Skip) or WhatIf.</summary>
+    /// <summary>
+    /// Converted, Replaced (-ReplaceOriginal: the original in the Recycle Bin), Larger (-ReplaceOriginal: not smaller,
+    /// nothing written), Skipped (the target exists and the answer was Skip) or WhatIf.
+    /// </summary>
     public string Status { get; init; } = "";
     public string Source { get; init; } = "";
     /// <summary>The file written (or that would be).</summary>
@@ -94,6 +97,14 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
     [Parameter]
     public string Activity { get; set; } = "Converting";
 
+    /// <summary>
+    /// The result takes the source's place (the target is next to it, or the source itself) and the source goes to the
+    /// Recycle Bin, once ffmpeg succeeded, the result probes with the expected duration (-Duration) and is smaller (else
+    /// a Larger row, the source untouched). Refused where there is no Recycle Bin (API 1.12).
+    /// </summary>
+    [Parameter]
+    public SwitchParameter ReplaceOriginal { get; set; }
+
     [Parameter]
     public SwitchParameter Force { get; set; }
 
@@ -139,21 +150,30 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
         policy.Stopping = () => Stopping;
         var run = new List<MediaJob>();
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sources = new HashSet<string>(_jobs.Select(j => j.Source), StringComparer.OrdinalIgnoreCase);
         foreach (var job in _jobs)
         {
             if (Stopping) return;
             try
             {
-                if (string.Equals(job.Target, job.Source, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException($"Would replace the file itself: {job.Source} (choose another format, folder or name).");
+                var itself = string.Equals(job.Target, job.Source, StringComparison.OrdinalIgnoreCase);
+                if (itself && !ReplaceOriginal)
+                    throw new IOException($"Would replace the file itself: {job.Source} (choose another format, folder or name, or -ReplaceOriginal).");
                 if (!targets.Add(job.Target)) throw new IOException($"Another file is already written to {job.Target}.");
-                if (!ShouldProcess(job.Target, $"Convert {job.Source}"))
+                if (ReplaceOriginal)
+                {
+                    if (!string.Equals(System.IO.Path.GetDirectoryName(job.Target), System.IO.Path.GetDirectoryName(job.Source), StringComparison.OrdinalIgnoreCase))
+                        throw new IOException($"-ReplaceOriginal writes next to the file: {job.Target} is in another folder.");
+                    if (!itself && sources.Contains(job.Target)) throw new IOException($"Would write over {System.IO.Path.GetFileName(job.Target)}, which is replaced too: convert them one at a time.");
+                    if (MediaReplace.NoRecycleBin(job.Source) is { } why) throw new IOException(why);
+                }
+                if (!ShouldProcess(job.Target, ReplaceOriginal ? $"Replace {job.Source} (the original to the Recycle Bin)" : $"Convert {job.Source}"))
                 {
                     WriteObject(Result("WhatIf", job, null, null));
                     continue;
                 }
                 if (Directory.Exists(job.Target)) throw new IOException("A folder has that name: " + job.Target);
-                if (File.Exists(job.Target))
+                if (!itself && File.Exists(job.Target))
                 {
                     var choice = policy.Decide(job.Target, ItemFacts.Of(new FileInfo(job.Source)), ItemFacts.Of(new FileInfo(job.Target)));
                     if (choice == OverwriteChoice.Cancel)
@@ -182,9 +202,10 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
             var job = run[i];
             try
             {
-                var (length, elapsed) = Convert(job, i, run.Count, before, total);
+                var sourceLength = new FileInfo(job.Source).Length; // before -ReplaceOriginal replaces it
+                var (length, elapsed, status, note) = Convert(job, i, run.Count, before, total);
                 if (length is null) return; // stopped
-                WriteObject(Result("Converted", job, length, elapsed));
+                WriteObject(Result(status, job, length, elapsed, note, sourceLength));
             }
             catch (Exception ex) when (ex is not PipelineStoppedException)
             {
@@ -200,16 +221,16 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
         }
     }
 
-    private PcMediaResult Result(string status, MediaJob job, long? length, TimeSpan? elapsed) => new()
+    private PcMediaResult Result(string status, MediaJob job, long? length, TimeSpan? elapsed, string? note = null, long? sourceLength = null) => new()
     {
         Status = status,
         Source = job.Source,
         Path = job.Target,
-        SourceLength = new FileInfo(job.Source).Length,
+        SourceLength = sourceLength ?? new FileInfo(job.Source).Length,
         Length = length,
         Duration = job.Duration,
         Elapsed = elapsed,
-        Note = job.Note,
+        Note = note is null ? job.Note : string.IsNullOrEmpty(job.Note) ? note : job.Note + "; " + note,
         Command = CommandLine(FfmpegPath, ArgumentsFor(job, job.Target)),
     };
 
@@ -232,12 +253,17 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
         return "& " + Engine.Quote(exe) + " " + string.Join(' ', args.Select(Q));
     }
 
-    /// <summary>Runs one job; the size written and the time taken, or (null, null) when the command was stopped.</summary>
-    private (long? Length, TimeSpan? Elapsed) Convert(MediaJob job, int index, int count, double before, double total)
+    /// <summary>
+    /// Runs one job; the size written, the time taken, the status (Converted, Replaced, Larger) and a note, or a null
+    /// length when the command was stopped.
+    /// </summary>
+    private (long? Length, TimeSpan? Elapsed, string Status, string? Note) Convert(MediaJob job, int index, int count, double before, double total)
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(job.Target)!);
         var part = MediaTemp.Name(job.Target, System.IO.Path.GetExtension(job.Target));
         var clock = Stopwatch.StartNew();
+        var keep = false;
+        double done = 0;
         try
         {
             var args = ArgumentsFor(job, part);
@@ -267,7 +293,7 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
             var name = System.IO.Path.GetFileName(job.Source);
-            double done = 0, speed = 0;
+            double speed = 0;
             var shown = -1L;
             Report(job, name, index, count, before, total, done, speed, clock);
             while (!p.WaitForExit(100))
@@ -276,7 +302,7 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
                 {
                     try { p.Kill(true); } catch (InvalidOperationException) { }
                     p.WaitForExit(5000);
-                    return (null, null);
+                    return (null, null, "", null);
                 }
                 var changed = false;
                 while (lines.TryDequeue(out var line))
@@ -299,7 +325,7 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
                 }
             }
             p.WaitForExit(); // the async readers are done after this
-            if (Stopping || _cts.IsCancellationRequested) return (null, null);
+            if (Stopping || _cts.IsCancellationRequested) return (null, null, "", null);
             if (p.ExitCode != 0)
             {
                 var last = errors.ToArray();
@@ -307,15 +333,49 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
             }
             if (!File.Exists(part) || new FileInfo(part).Length == 0) throw new IOException($"ffmpeg wrote nothing for {name}.");
             var source = new FileInfo(job.Source);
+            if (ReplaceOriginal)
+            {
+                var written = new FileInfo(part).Length;
+                if (written >= source.Length)
+                    return (written, clock.Elapsed, "Larger", $"not written: {GetPcFolderUsageCommand.FormatBytes(written)}, not smaller than the original");
+                Verify(part, name, job.Duration, done);
+                if (Stopping || _cts.IsCancellationRequested) return (null, null, "", null);
+                MediaReplace.Replace(part, job.Source, job.Target, () => keep = true);
+                return (new FileInfo(job.Target).Length, clock.Elapsed, "Replaced", null);
+            }
             File.SetCreationTimeUtc(part, source.CreationTimeUtc);
             File.SetLastWriteTimeUtc(part, source.LastWriteTimeUtc);
             File.Move(part, job.Target, overwrite: true);
-            return (new FileInfo(job.Target).Length, clock.Elapsed);
+            return (new FileInfo(job.Target).Length, clock.Elapsed, "Converted", null);
         }
         finally
         {
-            if (File.Exists(part)) MediaTemp.Delete(part);
+            if (!keep && File.Exists(part)) MediaTemp.Delete(part);
         }
+    }
+
+    /// <summary>
+    /// -ReplaceOriginal: the result must probe (ffprobe next to ffmpeg) with the expected length; without ffprobe, the
+    /// length ffmpeg reported writing counts. Throws, so the original is kept, when it does not.
+    /// </summary>
+    private void Verify(string part, string name, TimeSpan? expected, double reported)
+    {
+        var probe = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(FfmpegPath)!, "ffprobe.exe");
+        double actual = reported;
+        if (File.Exists(probe))
+        {
+            var info = new ProcessStartInfo(probe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in new[] { "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", part }) info.ArgumentList.Add(a);
+            using var p = Process.Start(info) ?? throw new IOException("ffprobe did not start: " + probe);
+            var err = p.StandardError.ReadToEndAsync();
+            var output = p.StandardOutput.ReadToEnd().Trim();
+            p.WaitForExit();
+            if (p.ExitCode != 0)
+                throw new IOException($"The result for {name} does not read back, so the original is kept: {err.Result.Trim()}");
+            if (!double.TryParse(output, NumberStyles.Float, CultureInfo.InvariantCulture, out actual)) actual = reported;
+        }
+        if (expected is { } e && !MediaReplace.DurationMatches(e.TotalSeconds, actual))
+            throw new IOException($"The result for {name} is {Clock(actual)} long, not {Clock(e.TotalSeconds)}, so the original is kept.");
     }
 
     /// <summary>The file's progress (and, with several, the whole run's): percent, speed and time left.</summary>
