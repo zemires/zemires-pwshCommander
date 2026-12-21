@@ -29,6 +29,8 @@ notes; nothing written), `-PassThru` (rows instead of the summary line) and `-As
   are written again.
 - `Export-MediaAudio <paths> [-Format m4a|mp3|opus|flac|wav]`: the sound of videos as audio files, copied when the
   format takes the track (the default picks one that does), else encoded (`-AudioBitrate 192k`); `-Start`/`-End` cut.
+- `New-MediaContactSheet <paths> [-Count 16] [-Columns 4] [-TileWidth 320]`: one picture per video with a grid of its
+  frames and their times; images given together make one sheet with their names (`-NoCaption`: none).
 - `-ReplaceOriginal`: each result takes its original's place and the original goes to the Recycle Bin (only when it
   reads back; for converting, resizing and compressing also only when it is smaller). Not with `-Destination`.
 - ffmpeg is needed for video, audio, WebP and AVIF. If `Get-MediaTool` says it is not available, suggest
@@ -43,7 +45,8 @@ How to handle requests:
   `Convert-MediaItem` (H.264/AAC in MP4 plays everywhere); a clip as GIF/WebP → `Convert-MediaItem -Format gif|webp`
   with `-Start`/`-End`; "remove the location", "before I share it" → `Remove-MediaMetadata`; "it's sideways",
   "upside down" → `Set-MediaOrientation` (`Get-MediaInfo` first: a Rotation other than 0 means it is already shown
-  turned by its flag); "just the sound", "the audio as mp3" → `Export-MediaAudio`.
+  turned by its flag); "just the sound", "the audio as mp3" → `Export-MediaAudio`; "an overview", "thumbnails of the
+  video", "a contact sheet" → `New-MediaContactSheet`.
 - Propose one line as a run card, with the files written out or `$selPaths`. For more than 10 files, or a long video
   job, run it with `-WhatIf` first and show what it would write.
 - Add `-ReplaceOriginal` only when the user asks to replace or overwrite the originals, and say so; otherwise new

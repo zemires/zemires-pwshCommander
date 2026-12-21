@@ -64,7 +64,7 @@ with a live preview that type the same commands; `-AsJob` (Shift+Enter) runs the
 Compress take videos too: their own codec and container, CRF levels, `-TargetSize` in two passes (API 1.13).
 Named presets (`-Preset 'Web image'`, `Get-MediaPreset`; your own in `media-presets.psd1`) and animated GIF/WebP from
 video. Resolution, Duration, Codec and FPS columns in media folders, and a describer that explains video and audio
-(Ctrl+Shift+F3) from ffprobe's facts. Its agent.md teaches the agent these commands. New files go next to the originals; the dialogs can write to a subfolder or the other panel. `Remove-MediaMetadata`, `Set-MediaOrientation` and `Export-MediaAudio` (Remove metadata, Rotate ▸, Extract audio) clean, turn and take the sound, JPEG and video without re-encoding (`Edit-PcImageMetadata`, API 1.16). ffmpeg is not
+(Ctrl+Shift+F3) from ffprobe's facts. Its agent.md teaches the agent these commands. New files go next to the originals; the dialogs can write to a subfolder or the other panel. `Remove-MediaMetadata`, `Set-MediaOrientation` and `Export-MediaAudio` (Remove metadata, Rotate ▸, Extract audio) clean, turn and take the sound, JPEG and video without re-encoding (`Edit-PcImageMetadata`, API 1.16); `New-MediaContactSheet` (Contact sheet) draws a grid of a video's frames, or of the selected images, as one picture. ffmpeg is not
 shipped.
 
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in

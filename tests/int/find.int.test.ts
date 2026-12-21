@@ -114,5 +114,11 @@ describe('PwshSession + bridge', () => {
     sel = waitFor(s, 'select')
     await s.request('run', { kind: 'typed', script: 'Select-PcItem @()' })
     expect(await sel).toMatchObject({ names: [], dir: null, add: false })
+
+    // -Cursor: the first item of the panel's folder, also one not there yet; one elsewhere sends nothing.
+    s.setSelection({ dir, provider: 'FileSystem', selected: [], cursor: null }, { dir: sub, provider: 'FileSystem', selected: [], cursor: null })
+    sel = waitFor(s, 'select')
+    await s.request('run', { kind: 'typed', script: `Select-PcItem -Cursor '${join(sub, 'b.txt')}'; Select-PcItem -Cursor '${join(dir, 'new.txt')}', '${join(dir, 'a.txt')}'` })
+    expect(await sel).toMatchObject({ side: 'active', names: ['new.txt'], dir: null, add: false, cursor: true })
   }, 30000)
 })

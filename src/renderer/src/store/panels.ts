@@ -85,8 +85,21 @@ export async function openStart(this: Store, side: Side, candidates: string[], o
   }
 }
 
-/** Select-PcItem: selects the names in a panel, after going to their folder when dir is given. */
-export function onSelect(this: Store, side: Side, names: string[], dir: string | null, add: boolean): void {
+/**
+ * Select-PcItem: selects the names in a panel, after going to their folder when dir is given. With cursor
+ * (-Cursor) the cursor goes to the first name instead; a name not listed yet (a file a command is writing) gets it
+ * from the next listing, the prompt's reload.
+ */
+export function onSelect(this: Store, side: Side, names: string[], dir: string | null, add: boolean, cursor = false): void {
+  if (cursor) {
+    const name = names[0]
+    if (!name) return
+    const p = this.state[side]
+    const i = p.loading ? -1 : p.entries.findIndex((e) => e !== UP && e.n.toLowerCase() === name.toLowerCase())
+    if (i >= 0) this.setPanel(side, { cursor: i })
+    else this.pendingFocus[side] = name
+    return
+  }
   if (dir && !samePath(this.state[side].path, dir)) {
     this.pendingSelect[side] = names
     void this.load(side, dir, { cd: side === this.state.active, focusName: names[0] }).then((ok) => {
