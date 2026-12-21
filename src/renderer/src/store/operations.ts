@@ -424,8 +424,26 @@ export function unpack(this: Store): void {
     label: 'To folder',
     value: dest,
     option: { label: ps.OVERWRITE_OPTION, checked: false },
-    onSubmit: (to, force) => to.trim() && this.runOnSelection(side, ps.unpackCmd(arg, to.trim(), force)),
-    onJob: (to, force) => to.trim() && this.runOnSelection(side, ps.jobCmd('Unpack', arg, to.trim(), force)),
+    option2: {
+      label: zips.length === 1 ? `Into subfolder "${ps.unpackSubfolder(zips[0])}"` : 'Each into a subfolder named after its archive',
+      checked: false,
+      key: 's',
+    },
+    onSubmit: (to, force, sub) => {
+      to = to.trim()
+      if (!to) return
+      // One archive into its own folder: the cursor goes to that folder in the panel that shows it.
+      if (sub && zips.length === 1) {
+        for (const s of [other(side), side]) {
+          if (samePath(this.state[s].path, to)) {
+            this.pendingFocus[s] = ps.unpackSubfolder(zips[0])
+            break
+          }
+        }
+      }
+      this.runOnSelection(side, ps.unpackCmd(arg, to, force, sub))
+    },
+    onJob: (to, force, sub) => to.trim() && this.runOnSelection(side, ps.jobCmd('Unpack', arg, to.trim(), force, sub)),
   })
 }
 

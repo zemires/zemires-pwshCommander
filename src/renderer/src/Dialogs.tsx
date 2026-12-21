@@ -295,6 +295,7 @@ function UsagePrompt({ join }: { join: DeviceJoin | null }): React.JSX.Element {
 function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.Element {
   const ref = useRef<HTMLInputElement>(null)
   const [option, setOption] = useState(d.option?.checked ?? false)
+  const [option2, setOption2] = useState(d.option2?.checked ?? false)
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -305,12 +306,12 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
   const submit = (): void => {
     const v = ref.current?.value ?? ''
     close()
-    d.onSubmit(v, option)
+    d.onSubmit(v, option, option2)
   }
   const asJob = (): void => {
     const v = ref.current?.value ?? ''
     close()
-    d.onJob?.(v, option)
+    d.onJob?.(v, option, option2)
   }
   const canJob = d.onJob !== undefined
   return (
@@ -338,6 +339,13 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
           <input type="checkbox" className="checkbox" checked={option} data-accel="o" onChange={(e) => setOption(e.target.checked)} />
           <Mn k="o">{d.option.label}</Mn>
           <kbd>Alt+O</kbd>
+        </label>
+      )}
+      {d.option2 && (
+        <label className="dialog-check" title={`Alt+${d.option2.key.toUpperCase()}`}>
+          <input type="checkbox" className="checkbox" checked={option2} data-accel={d.option2.key} onChange={(e) => setOption2(e.target.checked)} />
+          <Mn k={d.option2.key}>{d.option2.label}</Mn>
+          <kbd>Alt+{d.option2.key.toUpperCase()}</kbd>
         </label>
       )}
       <div className="dialog-actions">

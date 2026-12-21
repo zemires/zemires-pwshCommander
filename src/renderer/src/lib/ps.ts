@@ -71,8 +71,8 @@ export type JobOp = 'Copy' | 'Move' | 'Recycle' | 'Delete' | 'Pack' | 'Unpack' |
  * The same operation as a background thread job with progress (Start-PcJob, defined in init.ps1). The job
  * asks before overwriting, unless force.
  */
-export function jobCmd(op: JobOp, paths: string, dest?: string, force = false): string {
-  return `Start-PcJob ${op} ${paths}${dest === undefined ? '' : ` ${q(dest)}`}${forceFlag(force)}`
+export function jobCmd(op: JobOp, paths: string, dest?: string, force = false, subfolder = false): string {
+  return `Start-PcJob ${op} ${paths}${dest === undefined ? '' : ` ${q(dest)}`}${subfolder ? ' -Subfolder' : ''}${forceFlag(force)}`
 }
 
 /** Removes finished jobs, then refreshes the dropdown (a silent run shows no new prompt). */
@@ -112,8 +112,15 @@ export function packCmd(paths: string, zip: string, force = false): string {
   return `Compress-PcArchive -LiteralPath ${paths} -DestinationPath ${q(zip)}${forceFlag(force)}`
 }
 
-export function unpackCmd(paths: string, dest: string, force = false): string {
-  return `Expand-PcArchive -LiteralPath ${paths} -DestinationPath ${q(dest)}${forceFlag(force)}`
+/** subfolder: each archive goes into a folder of its own name (backup.zip → backup\). */
+export function unpackCmd(paths: string, dest: string, force = false, subfolder = false): string {
+  return `Expand-PcArchive -LiteralPath ${paths} -DestinationPath ${q(dest)}${subfolder ? ' -Subfolder' : ''}${forceFlag(force)}`
+}
+
+/** The folder Expand-PcArchive -Subfolder unpacks a zip into (ExpandPcArchiveCommand.SubfolderName). */
+export function unpackSubfolder(zip: string): string {
+  const name = zip.replace(/\.[^.\\/]*$/, '').trim().replace(/\.+$/, '')
+  return name || 'archive'
 }
 
 /** The checkbox of the copy, move, pack and unpack dialogs: the command gets -Force. */

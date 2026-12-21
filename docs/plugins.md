@@ -312,7 +312,7 @@ them:
 | `Select-PcItem [-InputObject] <items or names> [-Other] [-Add]` | Sets the active (or `-Other`) panel's selection: `gci \| ? Length -gt 100MB \| Select-PcItem`. |
 | `Find-PcItem [-Path] [-Name] [-Exclude] [-Regex] [-Depth] [-Text] [-CaseSensitive] [-WholeWord] [-TextRegex] [-NotContaining] [-SearchArchive] [-File] [-Directory]` | Searches like Alt+F7, results as FileInfo/DirectoryInfo. |
 | `Copy-PcItem`, `Move-PcItem` `[-LiteralPath] <string[]> [-Destination] <string> [-Force]` | Copy and move files with the app's overwrite questions. Without `-Force`, an existing target is asked about in the app. |
-| `Compress-PcArchive [-LiteralPath] [-DestinationPath] [-Force]`, `Expand-PcArchive [-LiteralPath] [-DestinationPath] [-Force]` | Zip and unzip. |
+| `Compress-PcArchive [-LiteralPath] [-DestinationPath] [-Force]`, `Expand-PcArchive [-LiteralPath] [-DestinationPath] [-Subfolder] [-Force]` | Zip and unzip. `-Subfolder` unpacks each archive into a folder named after it (`backup.zip` → `backup\`). |
 | `Copy-PcArchiveItem`, `Move-PcArchiveItem`, `Remove-PcArchiveItem`, `Rename-PcArchiveItem`, `New-PcArchiveFolder`, `Invoke-PcArchiveItem` | Work inside zip archives, with paths such as `C:\a.zip\dir\file.txt`. |
 | `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
 | `Show-PcDialog -Title -Fields [-Preview] -Command [-Items] [-Job] [-OkLabel]` | A form drawn by the app, with a live preview; on OK the command the plugin builds is typed: see Dialogs below. |
@@ -326,7 +326,7 @@ them:
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
 | `Show-PcViewer [-Text] <string[]> [-Title <string>] [-Language <id>] [-Window]`, `Show-PcViewer -LiteralPath <file> [-Window]` | Shows text (a diff, a report) or a file in the F3 viewer (API 1.7): see Viewer below. |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
-| `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]`, `Start-PcJob Sync -InputObject <items> [-Delete] [-Force]` | Runs an operation as a background job in the jobs dropdown. `Sync` (API 1.5) runs `Sync-PcFolder` on `Compare-PcFolder`'s items. |
+| `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]` (Unpack: also `[-Subfolder]`), `Start-PcJob Sync -InputObject <items> [-Delete] [-Force]` | Runs an operation as a background job in the jobs dropdown. `Sync` (API 1.5) runs `Sync-PcFolder` on `Compare-PcFolder`'s items. |
 | `Get-PcFileHash [-Path] <wildcards> \| -LiteralPath <string[]> [[-Algorithm] SHA256\|SHA1\|SHA384\|SHA512\|MD5]` | The hash of files on disk, streamed and stoppable, shaped like `Get-FileHash` (API 1.5). |
 | `Compare-PcFolder [-Left] <folder> [-Right] <folder> [-Name <masks>] [-Exclude <masks>] [-Depth <int>] [-Content] [-Tolerance <seconds>] [-IgnoreHourShift] [-Mode TwoWay\|ToRight\|ToLeft] [-Mirror] [-IncludeEqual]` | Compares two folders; an item per difference with the action a sync would take (API 1.5): see Folders below. |
 | `Sync-PcFolder [-InputObject] <items> [-Delete] [-Force]` | Carries out `Compare-PcFolder`'s items: copies, and with `-Delete` deletions to the Recycle Bin (API 1.5). |

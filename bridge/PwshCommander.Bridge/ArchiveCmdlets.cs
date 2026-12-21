@@ -205,7 +205,7 @@ public sealed class CompressPcArchiveCommand : PcArchiveTransferCmdlet
 
 /// <summary>
 /// Unpacks zip archives into a folder (created if missing). Existing files are asked about in the app
-/// (-Force: overwritten).
+/// (-Force: overwritten). -Subfolder unpacks each archive into a folder of its own name (backup.zip → backup\).
 /// </summary>
 [Cmdlet(VerbsData.Expand, "PcArchive")]
 public sealed class ExpandPcArchiveCommand : PcArchiveTransferCmdlet
@@ -217,11 +217,24 @@ public sealed class ExpandPcArchiveCommand : PcArchiveTransferCmdlet
     [Parameter(Mandatory = true, Position = 1)]
     public string DestinationPath { get; set; } = "";
 
+    [Parameter]
+    public SwitchParameter Subfolder { get; set; }
+
     protected override void EndProcessing()
     {
         var dest = Resolve(DestinationPath);
         Run("Unpacking", ops =>
         {
+            if (Subfolder)
+            {
+                foreach (var z in LiteralPath.Select(Resolve))
+                {
+                    if (Stopping) return;
+                    try { ops.Transfer(ops.RootItems(z), System.IO.Path.Combine(dest, SubfolderName(z)), move: false, (s, ex) => Fail(s, ex)); }
+                    catch (Exception ex) { Fail(z, ex); }
+                }
+                return;
+            }
             var sources = new List<string>();
             foreach (var z in LiteralPath.Select(Resolve))
             {
@@ -230,6 +243,13 @@ public sealed class ExpandPcArchiveCommand : PcArchiveTransferCmdlet
             }
             ops.Transfer(sources, dest, move: false, (s, ex) => Fail(s, ex));
         });
+    }
+
+    /// <summary>The folder -Subfolder unpacks an archive into: its file name without the extension.</summary>
+    internal static string SubfolderName(string zip)
+    {
+        var name = System.IO.Path.GetFileNameWithoutExtension(zip).Trim().TrimEnd('.');
+        return name.Length > 0 ? name : "archive";
     }
 }
 
