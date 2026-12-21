@@ -1,6 +1,10 @@
 # CI: every pull request to main (and pushes to main) runs the same checks as a release and builds the app
 # with its installer, unsigned, so a PR is only merged once it is green. The Electron app is no longer built
 # (docs/design/plans/2026-12-17-installer-switch.md).
+#
+# Two jobs run side by side: `test` (TypeScript checks, unit, plugin and integration tests) and `package` (Rust
+# tests and clippy, notices, the app and its installer). `build` waits for both and is the check the main-PR
+# ruleset requires, so the ruleset does not change when jobs are added or renamed here.
 name: CI
 
 on:
@@ -18,14 +22,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  test:
     runs-on: windows-latest
-    timeout-minutes: 45
-    # A smaller Rust cache: no incremental data (useless on a fresh runner) and no debug info in test builds.
-    env:
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_PROFILE_TEST_DEBUG: '0'
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -49,11 +48,69 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # Cargo's downloads and src-tauri/target's compiled dependencies, keyed on Cargo.lock and the Rust
-      # version: the Rust steps below otherwise compile every crate twice (debug for tests and clippy, release
-      # for the build). actions/cache, because the repository allows only GitHub's own actions, verified
-      # creators and a few named ones. Not in release.yml: a release builds from nothing, never from what an
-      # earlier run (a PR's) left in a cache.
+      - name: Typecheck, lint, unit tests
+        run: |
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+
+      # The Azure plugin builds against the bridge; its unit tests need no Azure access.
+      - name: Azure plugin tests
+        run: dotnet test plugins/Azure/PwshCommander.Azure.Tests -c Release
+      # The S3 plugin's unit tests run against an in-memory S3; no AWS access.
+      - name: S3 plugin tests
+        run: dotnet test plugins/S3/PwshCommander.S3.Tests -c Release
+
+      # Real pwsh under ConPTY with the built bridge (the runner has PowerShell 7). Test files run in parallel
+      # (vitest.int.config.ts); the suite takes about 2 minutes. A hang can block Node itself, past vitest's test
+      # timeouts: the step limit ends it early, and the verbose reporter logs each test as it finishes, so the
+      # last lines name where it stopped.
+      - name: Integration tests
+        timeout-minutes: 15
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          pnpm test:int --reporter=verbose
+
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # A smaller Rust cache: no incremental data (useless on a fresh runner) and no debug info in test builds.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      # A faster release build than the shipped profile (Cargo.toml: fat LTO, one codegen unit), which spends
+      # minutes optimizing across crates at link time. CI checks that the app builds and packages; release.yml
+      # builds with the shipped profile. Part of the Rust cache's key: the dependencies compile differently.
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.18.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # Cargo's downloads and src-tauri/target's compiled dependencies, keyed on Cargo.lock, the Rust version and
+      # the release profile overrides above: the Rust steps below otherwise compile every crate twice (debug for
+      # tests and clippy, release for the build). actions/cache, because the repository allows only GitHub's own
+      # actions, verified creators and a few named ones. Not in release.yml: a release builds from nothing, never
+      # from what an earlier run (a PR's) left in a cache.
       - name: Rust version
         id: rust
         run: |
@@ -70,34 +127,13 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             src-tauri/target
-          key: rust-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: rust-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+          key: rust-${{ runner.os }}-${{ steps.rust.outputs.version }}-lto${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-${{ steps.rust.outputs.version }}-lto${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-
 
-      - name: Typecheck, lint, unit tests
-        run: |
-          pnpm typecheck
-          pnpm lint
-          pnpm test
+      # The Rust crate's build script needs the bridge and plugins as bundle resources.
+      - name: Bridge and plugins
+        run: pnpm bridge
 
-      # The Azure plugin builds against the bridge; its unit tests need no Azure access.
-      - name: Azure plugin tests
-        run: dotnet test plugins/Azure/PwshCommander.Azure.Tests -c Release
-      # The S3 plugin's unit tests run against an in-memory S3; no AWS access.
-      - name: S3 plugin tests
-        run: dotnet test plugins/S3/PwshCommander.S3.Tests -c Release
-
-      # Real pwsh under ConPTY with the built bridge (the runner has PowerShell 7). The suite takes 2–4 minutes.
-      # A hang can block Node itself, past vitest's test timeouts: the step limit ends it early, and the verbose
-      # reporter logs each test as it finishes (the default one prints nothing until the single test file ends),
-      # so the last line names where it stopped.
-      - name: Integration tests
-        timeout-minutes: 15
-        run: |
-          $PSVersionTable.PSVersion.ToString()
-          pnpm test:int --reporter=verbose
-
-      # The bridge and plugins are built by the integration tests (pnpm test:int runs pnpm bridge); the Rust
-      # crate's build script needs them as bundle resources.
       - name: Rust tests and clippy
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml --lib
@@ -149,3 +185,15 @@ jobs:
             ~/.cargo/git/db
             src-tauri/target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+
+  # The required check: green only when both jobs passed (a skipped or cancelled job fails it too).
+  build:
+    needs: [test, package]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Both jobs passed
+        run: |
+          echo "test: ${{ needs.test.result }}, package: ${{ needs.package.result }}"
+          test "${{ needs.test.result }}" = success && test "${{ needs.package.result }}" = success

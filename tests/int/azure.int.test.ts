@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from '../session'
 import { q } from '../../src/renderer/src/lib/ps'
 import { startFakeAzure, SUBSCRIPTION, TENANT, TEST_TOKEN } from '../fixtures/fakeAzure'
-import { bridgeDir, waitFor } from './helpers'
+import { bridgeDir, waitFor, withClipboard } from './helpers'
 import type { BridgeEvent, DriveInfo, Listing, OverwriteAnswer } from '../../src/shared/protocol'
 
 // The shipped Azure plugin (resources/plugins/Azure, built by pnpm bridge) against the loopback fake of ARM and the
@@ -382,8 +382,11 @@ describe('azure', () => {
       { dir: root, provider: 'FileSystem', selected: [], cursor: null },
     )
     try {
-      expect((await typed(`& { ${await evaluate("($__pcKeys.menu | Where-Object { $_.title -eq 'Copy URL' -and @($_.scope.provider) -contains 'Azure' }).script")} }`))?.success).toBe(true)
-      expect(await evaluate('Get-Clipboard -Raw')).toBe(`${fake.url}/blob/acct/c1/f.txt`)
+      const script = await evaluate("($__pcKeys.menu | Where-Object { $_.title -eq 'Copy URL' -and @($_.scope.provider) -contains 'Azure' }).script")
+      await withClipboard(async () => {
+        expect((await typed(`& { ${script} }`))?.success).toBe(true)
+        expect(await evaluate('Get-Clipboard -Raw')).toBe(`${fake.url}/blob/acct/c1/f.txt`)
+      })
     } finally {
       s.setSelection(
         { dir: root, provider: 'FileSystem', selected: [], cursor: null },

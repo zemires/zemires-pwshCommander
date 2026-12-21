@@ -1,6 +1,7 @@
 // Shared by the integration tests (pnpm test:int): paths, waiting for bridge events, test fixtures.
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync } from 'node:fs'
+import { cpSync, mkdirSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { BridgeEvent } from '../../src/shared/protocol'
 import type { PwshSession } from '../session'
@@ -32,14 +33,48 @@ export function waitFor<T extends BridgeEvent['t']>(s: PwshSession, t: T, timeou
 }
 
 /**
- * Builds the PcMem test provider and content store (tests/fixtures/PcMem, against the bridge project) and copies
- * PcMem.dll to <dir>. The build output stays in the fixture's bin folder, so later runs are incremental.
+ * Builds the PcMem test provider and content store (tests/fixtures/PcMem, against the bridge project). Run once,
+ * by globalSetup.ts, before the test files start: files run in parallel, and two builds into the fixture's bin
+ * folder at once would collide. The build output stays there, so later runs are incremental.
  */
-export function buildMemStore(dir: string): string {
-  mkdirSync(dir, { recursive: true })
+export function buildMemStoreProject(): void {
   const project = resolve(testsDir, 'fixtures/PcMem/PcMem.csproj')
   execFileSync('dotnet', ['build', project, '-c', 'Release', '--nologo', '-v', 'q'], { stdio: 'pipe' })
+}
+
+/** Copies PcMem.dll (built by globalSetup.ts, buildMemStoreProject) to <dir>. */
+export function buildMemStore(dir: string): string {
+  mkdirSync(dir, { recursive: true })
   const out = join(dir, 'PcMem.dll')
   cpSync(resolve(testsDir, 'fixtures/PcMem/bin/Release/net8.0-windows/PcMem.dll'), out)
   return out
+}
+
+const clipboardLock = join(tmpdir(), 'pwshcmd-int-clipboard.lock')
+
+/**
+ * Runs fn holding the Windows clipboard, which every test file shares: files run in parallel (one worker process
+ * each), so a test that writes the clipboard and reads it back takes this lock, a folder made atomically in %TEMP%.
+ * A lock older than two minutes is left over from a killed run and is taken over.
+ */
+export async function withClipboard<T>(fn: () => Promise<T>): Promise<T> {
+  for (const end = Date.now() + 60000; ; ) {
+    try {
+      mkdirSync(clipboardLock)
+      break
+    } catch {
+      try {
+        if (Date.now() - statSync(clipboardLock).mtimeMs > 120000) rmSync(clipboardLock, { recursive: true, force: true })
+      } catch {
+        // Released meanwhile.
+      }
+      if (Date.now() > end) throw new Error('timeout waiting for the clipboard lock')
+      await new Promise((r) => setTimeout(r, 100))
+    }
+  }
+  try {
+    return await fn()
+  } finally {
+    rmSync(clipboardLock, { recursive: true, force: true })
+  }
 }
