@@ -25,6 +25,10 @@
 #   Presets (#239): -Preset 'Name' on all three applies a named preset's values to the parameters not given (shipped:
 #   $MediaShippedPresets; the user's: media-presets.psd1, Get-MediaPresetFile); Get-MediaPreset, Save-MediaPreset,
 #   Remove-MediaPreset. The encoder's speed is -Speed. A video to gif or webp is an animation (New-MediaAnimationPlan).
+#   Columns (#240): Resolution, Duration, Codec and FPS (Register-PcColumn -Folder, up to 6 of them since API 1.14) in
+#   folders that folder tests tag media-visual, media-av or media-video; facts cached for the process (Get-MediaColumnInfo,
+#   ffprobe 6 at a time). The describer media-ffprobe gives the explain viewer ffprobe's facts (Get-MediaExplainFacts,
+#   explain-media.md).
 #
 #   "Media info" (media-info; palette, FileSystem) types `Get-MediaInfo $selPaths | Format-List`.
 #   Resize ▸ and Reduce size ▸ in the item menu of images (Add-PcMenuItem -Menu, API 1.11), and the same in the
@@ -831,7 +835,7 @@ function New-MediaAnimationPlan([string]$Path, [string]$Format, [hashtable]$Opti
     $out.AddRange([string[]]@('-an', '-sn', '-dn', '-map_metadata', '-1'))
     if (@($json['streams'] | Where-Object { $_['codec_type'] -eq 'audio' }).Count) { $notes.Add('no sound') }
     if ($span.Length -and $span.Length.TotalSeconds -gt $script:MediaAnimationLong) {
-        $clock = if ($span.Length.TotalHours -ge 1) { $span.Length.ToString('h\:mm\:ss') } else { $span.Length.ToString('m\:ss') }
+        $clock = Format-MediaClock $span.Length
         Write-Warning "${name}: an animation of $clock is a large file; -Start and -End cut a clip."
     }
     [pscustomobject]@{
@@ -1736,6 +1740,9 @@ function Start-MediaJob([string]$Command, $Bound, [string[]]$Files, [string]$Fol
         Import-Module $Module
         function Add-PcCommand { }
         function Add-PcMenuItem { }
+        function Register-PcFolderInfo { }
+        function Register-PcColumn { }
+        function Register-PcDescriber { }
         . $Entry
         & $Command @Parameters
     }
@@ -2023,6 +2030,344 @@ function Show-MediaDialog {
     Show-PcDialog -Title "$title ($what)" -OkLabel $ok -Items $items -Fields $fields.ToArray() -Preview $preview -Command $command -Job
 }
 
+# ---------------------------------------------------------------- columns and explain (#240)
+
+# The kind of every media extension (with its dot, as [IO.Path]::GetExtension gives it).
+$script:MediaKindOf = @{}
+foreach ($mediaPair in @(@('image', $script:MediaImageExtensions), @('video', $script:MediaVideoExtensions), @('audio', $script:MediaAudioExtensions))) {
+    foreach ($mediaExt in $mediaPair[1]) { $script:MediaKindOf[".$mediaExt"] = $mediaPair[0] }
+}
+# A folder test looks at most this many files; ffprobe runs this many at once, for at most this many seconds per
+# folder (the decorations of a listing stop after 10); the shared cache is emptied past this many files.
+$script:MediaScanLimit = 2000
+$script:MediaProbeParallel = 6
+$script:MediaColumnSeconds = 6
+$script:MediaCacheLimit = 20000
+# The columns: name, width, the folder tag that shows it, alignment.
+$script:MediaColumns = @(
+    @('Resolution', 9, 'media-visual', 'Left'),
+    @('Duration', 7, 'media-av', 'Right'),
+    @('Codec', 9, 'media-av', 'Left'),
+    @('FPS', 6, 'media-video', 'Right')
+)
+
+# "0:42", "12:05" or "1:02:03".
+function Format-MediaClock([TimeSpan]$Time) {
+    if ($Time.TotalHours -ge 1) { return '{0}:{1:mm\:ss}' -f [int][math]::Floor($Time.TotalHours), $Time }
+    $Time.ToString('m\:ss')
+}
+
+# The kinds of media files in a folder (image, video, audio), from its first $MediaScanLimit files. The answer is
+# kept for 2 seconds, so the three folder tests of one listing look once.
+function Get-MediaFolderKinds([string]$Folder) {
+    $now = [Environment]::TickCount64
+    $last = $script:MediaFolderScan
+    if ($last -and $last.Folder -eq $Folder -and $now - $last.At -lt 2000) { return $last.Kinds }
+    $kinds = [Collections.Generic.List[string]]::new()
+    $n = 0
+    try {
+        foreach ($file in [IO.Directory]::EnumerateFiles($Folder)) {
+            $kind = $script:MediaKindOf[[IO.Path]::GetExtension($file)]
+            if ($kind -and -not $kinds.Contains($kind)) {
+                $kinds.Add($kind)
+                if ($kinds.Count -eq 3) { break }
+            }
+            if (++$n -ge $script:MediaScanLimit) { break }
+        }
+    } catch { }
+    $script:MediaFolderScan = @{ Folder = $Folder; At = $now; Kinds = $kinds.ToArray() }
+    $script:MediaFolderScan.Kinds
+}
+
+# Whether a folder holds media files of any of these kinds (the folder tests that tag it media-visual, media-av,
+# media-video).
+function Test-MediaFolder([string]$Folder, [string[]]$Kinds) {
+    $have = @(Get-MediaFolderKinds $Folder)
+    foreach ($kind in $Kinds) { if ($kind -in $have) { return $true } }
+    $false
+}
+
+# The facts the columns show, shared by every runspace of the process (the listing pool has several): key
+# path|size|time → Media.Info, or $false for a file ffprobe cannot read. Emptied when it grows past $MediaCacheLimit.
+function Get-MediaColumnCache {
+    $cache = [AppDomain]::CurrentDomain.GetData('pwshCommander.Media.Columns')
+    if ($null -eq $cache) {
+        $cache = [Collections.Concurrent.ConcurrentDictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
+        [AppDomain]::CurrentDomain.SetData('pwshCommander.Media.Columns', $cache)
+    }
+    if ($cache.Count -gt $script:MediaCacheLimit) { $cache.Clear() }
+    , $cache
+}
+
+# ffprobe for the columns, or $null. A missing one is looked for again at most once a minute (after an install).
+function Get-MediaColumnProbe {
+    $tool = Get-MediaTool
+    if (-not $tool.FfprobePath -and [Environment]::TickCount64 - [long]$script:MediaColumnLook -gt 60000) {
+        $script:MediaColumnLook = [Environment]::TickCount64
+        $tool = Get-MediaTool -Refresh
+    }
+    $tool.FfprobePath
+}
+
+# Starts ffprobe on one file; the entry gets the process and its output (read as it comes, so a full pipe never
+# stops it).
+function Start-MediaProbe([string]$FilePath, [hashtable]$Entry) {
+    $info = [Diagnostics.ProcessStartInfo]::new($FilePath)
+    foreach ($a in @('-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '-i', $Entry.Path)) { $info.ArgumentList.Add($a) }
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+    $process = [Diagnostics.Process]::Start($info)
+    $Entry.Process = $process
+    $Entry.Out = $process.StandardOutput.ReadToEndAsync()
+    $Entry.Err = $process.StandardError.ReadToEndAsync()
+    $Entry
+}
+
+# The Media.Info of a finished ffprobe, or $null when it could not read the file.
+function Complete-MediaProbe([hashtable]$Entry) {
+    try {
+        $Entry.Process.WaitForExit()
+        $out = $Entry.Out.GetAwaiter().GetResult()
+        if ($Entry.Process.ExitCode -ne 0) { return }
+        Read-MediaProbe $Entry.Path $Entry.Kind $null ($out | ConvertFrom-Json -AsHashtable)
+    } catch { } finally { $Entry.Process.Dispose() }
+}
+
+# The facts of a folder's media files among $Names (the first 2000), name → Media.Info: from the cache, else read
+# (images by Windows, the rest and what Windows cannot read by ffprobe, $MediaProbeParallel at a time). The columns
+# of one listing share one window of $MediaColumnSeconds; files not read by then stay empty until a later listing.
+function Get-MediaColumnInfo([string]$Folder, [string[]]$Names) {
+    $cache = Get-MediaColumnCache
+    $result = @{}
+    $missing = [Collections.Generic.List[hashtable]]::new()
+    foreach ($name in @($Names | Select-Object -First 2000)) {
+        $kind = $script:MediaKindOf[[IO.Path]::GetExtension($name)]
+        if (-not $kind) { continue }
+        $path = [IO.Path]::Combine($Folder, $name)
+        $file = [IO.FileInfo]::new($path)
+        if (-not $file.Exists) { continue }
+        $key = '{0}|{1}|{2}' -f $path, $file.Length, $file.LastWriteTimeUtc.Ticks
+        $known = $null
+        if ($cache.TryGetValue($key, [ref]$known)) {
+            if ($known) { $result[$name] = $known }
+            continue
+        }
+        $missing.Add(@{ Name = $name; Path = $path; Kind = $kind; Key = $key })
+    }
+    if ($missing.Count -eq 0) { return $result }
+
+    $now = [Environment]::TickCount64
+    $run = $script:MediaColumnRun
+    if (-not $run -or $run.Folder -ne $Folder -or $now -gt $run.Deadline + 2000) {
+        $run = $script:MediaColumnRun = @{ Folder = $Folder; Deadline = $now + $script:MediaColumnSeconds * 1000 }
+    }
+    $deadline = $run.Deadline
+
+    $probe = [Collections.Generic.Queue[hashtable]]::new()
+    foreach ($entry in $missing) {
+        if ($entry.Kind -eq 'image') {
+            if ([Environment]::TickCount64 -ge $deadline) { break }
+            try {
+                $info = Read-MediaImage $entry.Path
+                $cache[$entry.Key] = $info
+                $result[$entry.Name] = $info
+                continue
+            } catch { }
+        }
+        $probe.Enqueue($entry)
+    }
+    if ($probe.Count -eq 0) { return $result }
+    $ffprobe = Get-MediaColumnProbe
+    if (-not $ffprobe) { return $result }
+
+    $running = [Collections.Generic.List[hashtable]]::new()
+    try {
+        while ([Environment]::TickCount64 -lt $deadline) {
+            while ($probe.Count -and $running.Count -lt $script:MediaProbeParallel) {
+                $running.Add((Start-MediaProbe $ffprobe $probe.Dequeue()))
+            }
+            if ($running.Count -eq 0) { break }
+            $done = @($running | Where-Object { $_.Process.HasExited })
+            if ($done.Count -eq 0) {
+                [Threading.Thread]::Sleep(15)
+                continue
+            }
+            foreach ($entry in $done) {
+                [void]$running.Remove($entry)
+                $info = Complete-MediaProbe $entry
+                $cache[$entry.Key] = if ($info) { $info } else { $false }
+                if ($info) { $result[$entry.Name] = $info }
+            }
+        }
+    } finally {
+        foreach ($entry in $running) {
+            try { $entry.Process.Kill() } catch { }
+            $entry.Process.Dispose()
+        }
+    }
+    $result
+}
+
+# A column's text for a file's facts: Resolution (as shown, upright), Duration, Codec (video/audio) or FPS.
+function Format-MediaCell($Info, [string]$Column) {
+    switch ($Column) {
+        'Resolution' {
+            if (-not ($Info.Width -and $Info.Height)) { return }
+            if ($Info.Rotation -in 90, 270) { "$($Info.Height)×$($Info.Width)" } else { "$($Info.Width)×$($Info.Height)" }
+        }
+        'Duration' { if ($Info.Kind -ne 'image' -and $Info.Duration) { Format-MediaClock $Info.Duration } }
+        'Codec' {
+            if ($Info.Kind -eq 'video') { @($Info.VideoCodec, $Info.AudioCodec | Where-Object { $_ }) -join '/' }
+            elseif ($Info.Kind -eq 'audio') { $Info.AudioCodec }
+        }
+        'FPS' { if ($Info.Kind -eq 'video' -and $Info.FrameRate) { ([double]$Info.FrameRate).ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) } }
+    }
+}
+
+<#
+.SYNOPSIS
+The cells of a media column for a folder's files (the -Folder block of the columns Resolution, Duration, Codec, FPS).
+#>
+function Get-MediaColumn([string]$Folder, [string[]]$Names, [string]$Column) {
+    $cells = @{}
+    $infos = Get-MediaColumnInfo $Folder $Names
+    foreach ($name in $infos.Keys) {
+        $text = Format-MediaCell $infos[$name] $Column
+        if ($text) { $cells[$name] = "$text" }
+    }
+    $cells
+}
+
+# "12.3 Mbit/s" for bits per second.
+function Format-MediaRate($Bits) {
+    if (-not $Bits) { return }
+    if ($Bits -ge 1000000) { return '{0:0.#} Mbit/s' -f ($Bits / 1000000) }
+    '{0:0} kbit/s' -f ($Bits / 1000)
+}
+
+# One stream of a probe as a line: "h264 (High), 1920×1080, 29.97 fps, yuv420p, 8.1 Mbit/s".
+function Format-MediaStream($Stream, [int]$Rotation) {
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $parts = [Collections.Generic.List[string]]::new()
+    $codec = "$($Stream['codec_name'])"
+    if ($Stream['profile']) { $codec += " ($($Stream['profile']))" }
+    $parts.Add($codec)
+    switch ($Stream['codec_type']) {
+        'video' {
+            if ($Stream['width']) {
+                $parts.Add($(if ($Rotation -in 90, 270) { "$($Stream['height'])×$($Stream['width'])" } else { "$($Stream['width'])×$($Stream['height'])" }))
+            }
+            $rate = ConvertFrom-MediaRate $Stream['avg_frame_rate']
+            if ($null -eq $rate) { $rate = ConvertFrom-MediaRate $Stream['r_frame_rate'] }
+            if ($rate) { $parts.Add($rate.ToString('0.###', $culture) + ' fps') }
+            if ($Stream['pix_fmt']) { $parts.Add("$($Stream['pix_fmt'])") }
+        }
+        'audio' {
+            if ($Stream['channel_layout']) { $parts.Add("$($Stream['channel_layout'])") }
+            elseif ($Stream['channels']) { $parts.Add("$($Stream['channels']) ch") }
+            if ($Stream['sample_rate']) { $parts.Add(([double]$Stream['sample_rate'] / 1000).ToString('0.#', $culture) + ' kHz') }
+        }
+    }
+    $bits = ConvertFrom-MediaNumber $Stream['bit_rate']
+    if ($bits) { $parts.Add((Format-MediaRate $bits)) }
+    $tags = $Stream['tags']
+    if ($tags -and $tags['language'] -and $tags['language'] -ne 'und') { $parts.Add("$($tags['language'])") }
+    if ($Stream['disposition'] -and $Stream['disposition']['default'] -eq 1 -and $Stream['codec_type'] -ne 'video') { $parts.Add('default') }
+    $parts -join ', '
+}
+
+# A probe without what may identify a place (location tags), for the model.
+function Remove-MediaLocation($Value) {
+    if ($Value -is [System.Collections.IDictionary]) {
+        $copy = [ordered]@{}
+        foreach ($key in $Value.Keys) {
+            if ("$key" -match '(^|[.:])(location|gps)') { $copy[$key] = '(left out)'; continue }
+            $copy[$key] = Remove-MediaLocation $Value[$key]
+        }
+        return $copy
+    }
+    if ($Value -is [System.Collections.IList]) { return , @(foreach ($item in $Value) { Remove-MediaLocation $item }) }
+    $Value
+}
+
+<#
+.SYNOPSIS
+The explain viewer's facts of a video or audio file (Ctrl+Shift+F3), read by ffprobe.
+.DESCRIPTION
+A summary line, rows (container, duration, bit rate, the video and audio streams, bits per pixel, HDR, rotation,
+subtitles, encoder), a table of the streams, and ffprobe's JSON (without location tags) as the model's material,
+so it can say where the file plays, why it is big and which Convert-, Resize- or Compress-MediaItem line would help.
+#>
+function Get-MediaExplainFacts([string]$Path) {
+    $tool = Get-MediaTool
+    if (-not $tool.FfprobePath) { $tool = Get-MediaTool -Refresh }
+    if (-not $tool.FfprobePath) {
+        return @{
+            Summary  = 'ffmpeg is not installed: no stream facts'
+            Rows     = [ordered]@{ ffprobe = 'not installed' }
+            Markdown = Get-MediaToolHint
+        }
+    }
+    $json = Get-MediaProbe $Path $tool
+    $kind = Get-MediaKind $Path
+    if (-not $kind) { $kind = 'video' }
+    $info = Read-MediaProbe $Path $kind $tool $json
+    $format = $json['format']
+    $streams = @($json['streams'])
+    $video = Get-MediaVideoStream $json
+    $audio = @($streams | Where-Object { $_['codec_type'] -eq 'audio' })
+    $subtitles = @($streams | Where-Object { $_['codec_type'] -eq 'subtitle' })
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+
+    $rows = [ordered]@{}
+    $rows['Container'] = if ($format['format_long_name']) { "$($format['format_long_name'])" } else { "$($format['format_name'])" }
+    if ($format['tags'] -and $format['tags']['major_brand']) { $rows['Container'] += " (brand $($format['tags']['major_brand']))" }
+    if ($info.Duration) { $rows['Duration'] = Format-MediaClock $info.Duration }
+    if ($info.Bitrate) { $rows['Bit rate'] = Format-MediaRate $info.Bitrate }
+    if ($video) { $rows['Video'] = Format-MediaStream $video $info.Rotation }
+    if ($info.Rotation) { $rows['Rotation'] = "$($info.Rotation)° (players turn it upright)" }
+    if ($video -and $info.Width -and $info.Height -and $info.FrameRate) {
+        $videoBits = ConvertFrom-MediaNumber $video['bit_rate']
+        if (-not $videoBits -and $info.Bitrate) {
+            $audioBits = 0.0
+            foreach ($a in $audio) { $ab = ConvertFrom-MediaNumber $a['bit_rate']; if ($ab) { $audioBits += $ab } }
+            $videoBits = $info.Bitrate - $audioBits
+        }
+        if ($videoBits -gt 0) { $rows['Bits per pixel'] = ($videoBits / ($info.Width * $info.Height * $info.FrameRate)).ToString('0.###', $culture) }
+    }
+    if ($info.Hdr) { $rows['HDR'] = @{ smpte2084 = 'HDR10 (PQ)'; 'arib-std-b67' = 'HLG' }["$($info.ColorTransfer)"] }
+    if ($info.HasAlpha) { $rows['Transparency'] = 'yes (alpha channel)' }
+    if ($audio) { $rows['Audio'] = Format-MediaStream $audio[0] 0 }
+    if ($audio.Count -gt 1) { $rows['Audio tracks'] = $audio.Count }
+    if ($subtitles) { $rows['Subtitles'] = (@($subtitles | ForEach-Object { @($_['codec_name'], ($_['tags'] ? $_['tags']['language'] : $null) | Where-Object { $_ }) -join ' ' }) -join ', ') }
+    if ($format['tags'] -and $format['tags']['encoder']) { $rows['Encoder'] = "$($format['tags']['encoder'])" }
+    if ($format['tags'] -and $format['tags']['creation_time']) { $rows['Recorded'] = "$($format['tags']['creation_time'])" }
+    if ($info.HasGps) { $rows['Location'] = 'in the metadata (left out here)' }
+
+    $table = [Text.StringBuilder]::new()
+    [void]$table.AppendLine('| # | Type | Stream |')
+    [void]$table.AppendLine('|---|---|---|')
+    foreach ($s in $streams) {
+        $type = "$($s['codec_type'])"
+        if ($s['disposition'] -and $s['disposition']['attached_pic'] -eq 1) { $type = 'cover picture' }
+        $line = (Format-MediaStream $s $(if ([object]::ReferenceEquals($s, $video)) { $info.Rotation } else { 0 })) -replace '\|', '\|'
+        [void]$table.AppendLine("| $($s['index']) | $type | $line |")
+    }
+
+    $what = if ($info.Kind -eq 'video') { 'Video' } else { 'Audio' }
+    $summary = @($what, $(if ($video) { Format-MediaCell $info 'Resolution' }), (Format-MediaCell $info 'Codec'),
+        $(if ($info.Duration) { Format-MediaClock $info.Duration }), (Format-MediaSize $info.Length)) | Where-Object { $_ }
+    @{
+        Summary  = $summary -join ', '
+        Rows     = $rows
+        Markdown = $table.ToString().TrimEnd()
+        Text     = (Remove-MediaLocation @{ format = $format; streams = $streams }) | ConvertTo-Json -Depth 8
+    }
+}
+
 # ---------------------------------------------------------------- menu and palette (#234)
 
 # The item menu's Resize ▸ and Reduce size ▸ (images Windows or ffmpeg writes), and the same in the command palette.
@@ -2065,3 +2410,21 @@ foreach ($entry in $mediaReduce) {
 
 Add-PcCommand media-info { Get-MediaInfo $selPaths | Format-List } -Title 'Media info' -Provider FileSystem
 Add-PcCommand media-install-ffmpeg { winget install --id Gyan.FFmpeg --exact --source winget; Get-MediaTool -Refresh } -Title 'Install ffmpeg (winget)'
+
+# Columns (#240): Resolution where a folder holds images or video, Duration and Codec where it holds video or audio,
+# FPS where it holds video (folder tests tag it media-visual, media-av, media-video). They are -Folder columns: the
+# listing never waits for ffprobe, and the facts are cached by path, size and time for every runspace.
+Register-PcFolderInfo media-visual -Provider FileSystem -Test { param($Folder) Test-MediaFolder $Folder image, video }
+Register-PcFolderInfo media-av -Provider FileSystem -Test { param($Folder) Test-MediaFolder $Folder video, audio }
+Register-PcFolderInfo media-video -Provider FileSystem -Test { param($Folder) Test-MediaFolder $Folder video }
+foreach ($mediaColumn in $script:MediaColumns) {
+    $mediaCells = [scriptblock]::Create("param(`$Folder, `$Names) Get-MediaColumn `$Folder `$Names '$($mediaColumn[0])'")
+    Register-PcColumn $mediaColumn[0] -Provider FileSystem -Tag $mediaColumn[2] -Width $mediaColumn[1] -Align $mediaColumn[3] -Folder $mediaCells
+}
+
+# The explain viewer (Ctrl+Shift+F3) on video and audio (#240): ffprobe's facts, and instructions that ask where it
+# plays, why it is big and which command would help.
+Register-PcDescriber media-ffprobe -Extension ($script:MediaVideoExtensions + $script:MediaAudioExtensions) -Kind File -Facts {
+    param($Path, $Item)
+    Get-MediaExplainFacts $Path
+} -InstructionsFile ([IO.Path]::Combine("$script:MediaDir", 'explain-media.md'))

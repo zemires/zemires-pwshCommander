@@ -63,7 +63,8 @@ and the originals in the Recycle Bin (API 1.12). Convert…, Resize ▸ Custom�
 with a live preview that type the same commands; `-AsJob` (Shift+Enter) runs them as background jobs. Resize and
 Compress take videos too: their own codec and container, CRF levels, `-TargetSize` in two passes (API 1.13).
 Named presets (`-Preset 'Web image'`, `Get-MediaPreset`; your own in `media-presets.psd1`) and animated GIF/WebP from
-video. ffmpeg is not shipped.
+video. Resolution, Duration, Codec and FPS columns in media folders, and a describer that explains video and audio
+(Ctrl+Shift+F3) from ffprobe's facts. ffmpeg is not shipped.
 
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
