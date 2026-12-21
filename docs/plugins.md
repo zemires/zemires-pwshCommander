@@ -1241,6 +1241,27 @@ palette of file-system panels:
   (one object per entry: Status, Name, Algorithm, Expected, Actual, Path, ChecksumFile, Note),
   `Show-ChecksumVerify`, `Read-ChecksumFile`, `Compare-FileChecksum [-LiteralPath] [-OtherPath] [-Algorithm] [-PassThru]`.
 
+#### Shipped: Media
+
+`resources/plugins/Media` is a script-only plugin (ApiVersion 1.0) for images, video and audio. Converting,
+resizing and compressing are coming (epic #243); so far it reads media files and finds ffmpeg.
+
+- **`Get-MediaInfo [-LiteralPath] <paths> [-Recurse]`** returns one object per media file: Kind (`image`, `video`,
+  `audio`), Format, Width, Height, Duration, FrameRate, VideoCodec, AudioCodec, Bitrate (bits/s), Length (bytes),
+  Rotation (clockwise degrees to show it upright), Hdr, HasAlpha, PixelFormat, BitsPerPixel, Frames, AudioChannels,
+  SampleRate, AudioStreams, SubtitleStreams, HasExif, HasGps, Orientation (EXIF), ColorTransfer, Container, Engine
+  and Path. It takes files from the pipeline (`Get-ChildItem *.jpg | Get-MediaInfo`), a folder gives its media
+  files (`-Recurse`: also below it), and without paths it uses the selection. A file it cannot read is an error,
+  and the others go on.
+- **Images are read by Windows** (WIC: PNG, JPEG, GIF, TIFF, BMP, ICO, and HEIC, WebP, AVIF or JPEG XL with their
+  Windows extensions), so they need nothing installed. **Video, audio**, and images Windows cannot read are read by
+  **ffprobe**.
+- **ffmpeg is not shipped with the app.** **Install ffmpeg (winget)** in the palette types
+  `winget install --id Gyan.FFmpeg --exact --source winget`; the plugin finds it on PATH or where winget put it, so
+  the running session needs no restart. `Get-MediaTool [-Refresh]` shows whether it is there, its version, paths
+  and encoders.
+- **Media info** (palette, file-system panels) types `Get-MediaInfo $selPaths | Format-List`.
+
 ### Checking a plugin: `Test-PcPlugin`
 
 ```powershell
