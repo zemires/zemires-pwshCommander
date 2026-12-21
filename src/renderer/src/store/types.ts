@@ -327,6 +327,8 @@ export interface ContextMenuItem {
   hint?: string
   separator?: boolean
   run?: () => void
+  /** A submenu (Add-PcMenuItem -Menu): opens to the side instead of running. */
+  children?: ContextMenuItem[]
 }
 
 export interface ContextMenuState {

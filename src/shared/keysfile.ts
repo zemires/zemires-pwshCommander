@@ -29,9 +29,10 @@ export const USER_KEYS_TEMPLATE = `# pwshCommander: your key mappings and item c
 #   Remove-PcCommand <name>                                   removes a command or a prompt
 #   Add-PcMenuItem 'Title' <action | { PowerShell } | -Prompt 'text' [-Edit]> [-Extension zip,7z] [-File] [-Directory]
 #        replaces the menu entry with that title in place, else adds it at the end;
-#        -Before 'Title' / -After 'Title' place it (or moves it) next to another entry
-#   Add-PcMenuItem -Separator [-Before 'Title' | -After 'Title']
-#   Remove-PcMenuItem 'Title'
+#        -Before 'Title' / -After 'Title' place it (or moves it) next to another entry;
+#        -Menu 'Submenu' puts it in a submenu of that title (Submenu ▸), shown where its first entry is
+#   Add-PcMenuItem -Separator [-Before 'Title' | -After 'Title'] [-Menu 'Submenu']
+#   Remove-PcMenuItem 'Title' [-Menu 'Submenu']   (-Menu alone removes the whole submenu)
 #   Add-PcToolbarItem 'Title' <action | { PowerShell } | -Prompt 'text' [-Edit]> [-Icon name] [-Tooltip 'text']
 #        a button in the title bar's toolbar; -Before / -After 'Title' and replacing work as for the menu;
 #        icon names are listed in the default keys.ps1

@@ -279,6 +279,123 @@ describe('plugins', () => {
       }, 60000)
     })
 
+    describe('Resize-MediaItem and Compress-MediaItem (#234)', () => {
+      let src = ''
+      let k = 0
+      const out = (): string => {
+        const d = join(root, `reduced-${++k}`)
+        mkdirSync(d, { recursive: true })
+        return d
+      }
+      const rows = async (command: string): Promise<Record<string, unknown>[]> =>
+        JSON.parse(await evaluate(`${command} | Select-Object Status, Name, Format, Width, Height, SourceLength, Length, Note | ConvertTo-Json -Compress -AsArray`))
+
+      beforeAll(async () => {
+        // A noisy 400×300 JPEG at quality 98 (much to gain), a flat 400×300 PNG, and a BMP.
+        src = join(root, 'reduce-src')
+        mkdirSync(src, { recursive: true })
+        const script = [
+          'Add-Type -AssemblyName PresentationCore, WindowsBase',
+          '$r = [Random]::new(7); $px = [byte[]]::new(400 * 300 * 3); $r.NextBytes($px)',
+          '$noisy = [Windows.Media.Imaging.BitmapSource]::Create(400, 300, 96, 96, [Windows.Media.PixelFormats]::Bgr24, $null, $px, 1200)',
+          '$jpg = [Windows.Media.Imaging.JpegBitmapEncoder]::new(); $jpg.QualityLevel = 98; $jpg.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($noisy))',
+          `$f = [IO.File]::Create(${q(join(src, 'noisy.jpg'))}); $jpg.Save($f); $f.Dispose()`,
+          '$flat = [byte[]]::new(400 * 300 * 3); for ($i = 0; $i -lt $flat.Length; $i++) { $flat[$i] = [byte]([Math]::Floor($i / 3600) % 2 * 200) }',
+          '$bmp = [Windows.Media.Imaging.BitmapSource]::Create(400, 300, 96, 96, [Windows.Media.PixelFormats]::Bgr24, $null, $flat, 1200)',
+          '$png = [Windows.Media.Imaging.PngBitmapEncoder]::new(); $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))',
+          `$f = [IO.File]::Create(${q(join(src, 'flat.png'))}); $png.Save($f); $f.Dispose()`,
+          '$b = [Windows.Media.Imaging.BmpBitmapEncoder]::new(); $b.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))',
+          `$f = [IO.File]::Create(${q(join(src, 'plain.bmp'))}); $b.Save($f); $f.Dispose()`,
+        ].join('; ')
+        expect(await evaluate(`try { ${script}; 'ok' } catch { $_.Exception.Message }`)).toBe('ok')
+      }, 30000)
+
+      it('puts Resize ▸ and Reduce size ▸ in the item menu, for images, and the same in the palette', async () => {
+        const { def } = await reload()
+        const sub = (menu: string): unknown[] =>
+          def.menu.filter((m) => m.menu === menu).map((m) => ({ title: m.title, action: m.action }))
+        expect(sub('Resize')).toEqual([
+          { title: '50 %', action: 'media-resize-50' },
+          { title: '25 %', action: 'media-resize-25' },
+          { title: 'Max 1920', action: 'media-resize-1920' },
+          { title: 'Max 1280', action: 'media-resize-1280' },
+          { title: '1080p', action: 'media-resize-1080p' },
+          { title: '720p', action: 'media-resize-720p' },
+        ])
+        expect(sub('Reduce size').map((m) => (m as { title: string }).title)).toEqual(['Light (q85)', 'Medium (q75)', 'Strong (q60)'])
+        const first = def.menu.find((m) => m.menu === 'Resize')
+        expect(first).toMatchObject({ scope: { provider: ['FileSystem'] } })
+        expect(first?.ext).toEqual(expect.arrayContaining(['jpg', 'png', 'webp', 'heic']))
+        expect(first?.ext).not.toContain('mp4')
+        // Placed before Colour…, Reduce size right after Resize.
+        const titles = def.menu.map((m) => `${m.menu ?? ''}:${m.title ?? '-'}`)
+        expect(titles.indexOf('Reduce size:Light (q85)')).toBe(titles.indexOf('Resize:720p') + 1)
+        expect(titles.indexOf('Reduce size:Strong (q60)') + 1).toBe(titles.indexOf(':Colour…'))
+        expect(def.commands.find((c) => c.name === 'media-resize-1920')).toMatchObject({ title: 'Resize: longest side 1920', script: 'Resize-MediaItem $selPaths -MaxSide 1920' })
+        expect(def.commands.find((c) => c.name === 'media-reduce-medium')).toMatchObject({ script: 'Compress-MediaItem $selPaths -Quality 75' })
+      }, 30000)
+
+      it('Resize-MediaItem keeps each format and names by size; to the other panel; errors for what it cannot', async () => {
+        const dst = out()
+        s.setSelection({ dir: src, provider: 'FileSystem', selected: [join(src, 'noisy.jpg'), join(src, 'flat.png')], cursor: null }, { dir: dst, provider: 'FileSystem', selected: [], cursor: null })
+        const said = await evaluate('Resize-MediaItem -MaxSide 200 *>&1')
+        expect(said).toMatch(/^Resized 2 images in .*reduced-\d+ \(.* -> .*\)\.$/m)
+        expect(readdirSync(dst).sort()).toEqual(['flat_200.png', 'noisy_200.jpg'])
+        s.setSelection(none, none)
+        const scaled = await rows(`Resize-MediaItem ${q(join(src, 'noisy.jpg'))}, ${q(join(src, 'flat.png'))} -Scale 25% -Destination ${q(dst)} -PassThru`)
+        expect(scaled).toMatchObject([
+          { Status: 'Converted', Name: 'noisy_25pct.jpg', Format: 'Jpeg', Width: 100, Height: 75 },
+          { Status: 'Converted', Name: 'flat_25pct.png', Format: 'Png', Width: 100, Height: 75 },
+        ])
+        // 1080p: inside 1920×1080, never larger.
+        const [p] = await rows(`Resize-MediaItem ${q(join(src, 'noisy.jpg'))} -Width 1920 -Height 1080 -NamePattern '[N]_1080p' -Destination ${q(dst)} -PassThru`)
+        expect(p).toMatchObject({ Name: 'noisy_1080p.jpg', Width: 400, Height: 300 })
+        const [box] = await rows(`Resize-MediaItem ${q(join(src, 'noisy.jpg'))} -Width 100 -Height 100 -Destination ${q(dst)} -WhatIf`)
+        expect(box).toMatchObject({ Status: 'WhatIf', Name: 'noisy_100x100.jpg', Width: 100, Height: 75 })
+
+        expect(await evaluate(`try { Resize-MediaItem ${q(join(src, 'noisy.jpg'))} -Destination ${q(dst)} } catch { $_.Exception.Message }`)).toBe(
+          'Give the new size: one of -Scale, -MaxSide, or -Width/-Height.',
+        )
+        expect(await evaluate(`try { Resize-MediaItem ${q(join(src, 'noisy.jpg'))} -Scale half } catch { $_.Exception.Message }`)).toBe('Not a scale: half (a percent such as 50 or 50%).')
+        writeFileSync(join(dst, 'clip.mp4'), 'x')
+        expect(await evaluate(`"$(Resize-MediaItem ${q(join(dst, 'clip.mp4'))} -Scale 50 -Destination ${q(dst)} 2>&1)"`)).toBe('Not an image: clip.mp4 (video and audio come later).')
+      }, 60000)
+
+      it('Compress-MediaItem: JPEG at a quality, BMP and GIF are errors with a way out', async () => {
+        const dst = out()
+        const [jpg] = await rows(`Compress-MediaItem ${q(join(src, 'noisy.jpg'))} -Destination ${q(dst)} -PassThru`)
+        expect(jpg).toMatchObject({ Status: 'Converted', Name: 'noisy_q75.jpg', Width: 400, Height: 300 })
+        expect(jpg.Length as number).toBeLessThan(jpg.SourceLength as number)
+        // Not smaller: not written, and the summary says so.
+        const said = await evaluate(`Compress-MediaItem ${q(join(dst, 'noisy_q75.jpg'))} -Quality 100 -Destination ${q(dst)} *>&1`)
+        expect(said).toBe('Not written: 1 (not smaller than the original: noisy_q75_q100.jpg).')
+        expect(readdirSync(dst)).toEqual(['noisy_q75.jpg'])
+        expect(await evaluate(`"$(Compress-MediaItem ${q(join(src, 'plain.bmp'))} -Destination ${q(dst)} 2>&1)"`)).toBe(
+          'plain.bmp: BMP is uncompressed: Convert-MediaItem -Format png makes it far smaller, losslessly.',
+        )
+        expect(await evaluate(`try { Compress-MediaItem ${q(join(src, 'noisy.jpg'))} -Quality 50 -TargetSize 1MB } catch { $_.Exception.Message }`)).toBe('Give -Quality or -TargetSize, not both.')
+        expect(await evaluate(`try { Convert-PcImage ${q(join(src, 'flat.png'))} -Format Png -TargetSize 1000 } catch { $_.Exception.Message }`)).toBe('-TargetSize works for JPEG, WebP and AVIF.')
+      }, 60000)
+
+      it.skipIf(!hasFfmpeg)('Compress-MediaItem: -TargetSize, PNG optimised losslessly or to a palette', async () => {
+        const dst = out()
+        const [fit] = await rows(`Compress-MediaItem ${q(join(src, 'noisy.jpg'))} -TargetSize 40KB -Destination ${q(dst)} -PassThru`)
+        expect(fit).toMatchObject({ Status: 'Converted', Name: 'noisy_40KB.jpg' })
+        expect(fit.Length as number).toBeLessThanOrEqual(40 * 1024)
+        expect(fit.Note).toMatch(/^quality \d+ for 40 KB$/)
+        const [opt] = await rows(`Compress-MediaItem ${q(join(src, 'flat.png'))} -Destination ${q(dst)} -PassThru`)
+        expect(opt).toMatchObject({ Name: 'flat_opt.png', Format: 'Png', Width: 400, Height: 300 })
+        expect(['Converted', 'Larger']).toContain(opt.Status)
+        // A truecolour noisy PNG: 16 colours, dithered, is far smaller.
+        await rows(`Convert-MediaItem ${q(join(src, 'noisy.jpg'))} -Format png -Destination ${q(dst)} -PassThru`)
+        const [pal] = await rows(`Compress-MediaItem ${q(join(dst, 'noisy.png'))} -Palette 16 -Destination ${q(dst)} -PassThru`)
+        expect(pal).toMatchObject({ Status: 'Converted', Name: 'noisy_16c.png', Format: 'Png', Width: 400, Height: 300 })
+        expect(pal.Length as number).toBeLessThan((pal.SourceLength as number) / 2)
+        const probe = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'csv=p=0', join(dst, 'noisy_16c.png')], { encoding: 'utf8' }).trim()
+        expect(probe).toBe('png,pal8')
+      }, 60000)
+    })
+
     describe.skipIf(!hasFfmpeg)('Convert-MediaItem for video and audio, Invoke-PcFfmpeg (#237)', () => {
       let src = ''
       let k = 0

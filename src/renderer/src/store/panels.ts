@@ -1,4 +1,4 @@
-import type { DecorateEvent, Entry, Listing } from '@shared/protocol'
+import type { DecorateEvent, Entry, Listing, PcMenuItem } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import { applyDecorate, carryOver, remapEntries, unionTags } from '../lib/decorations'
 import { findMatch, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
@@ -14,7 +14,7 @@ import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { clampThumb, stepThumb } from '../lib/thumbs'
 import { sortUsage } from '../lib/usage'
-import type { MenuItem, Panel, PanelView, Side } from './types'
+import type { ContextMenuItem, MenuItem, Panel, PanelView, Side } from './types'
 import type { Store } from './index'
 
 /** The panels: listing, cursor and selection, quick filter and search, sorting, renaming, item menus. */
@@ -619,10 +619,12 @@ export function openContextMenu(this: Store, side: Side, index: number | undefin
   const targets = this.menuTargets(side, index)
   if (!targets || targets.length === 0) return
   const hints = keyHints(this.keymap)
-  const items = menuFor(this.state.keysDef?.menu ?? [], targets, this.keyContext).map((m) =>
+  const item = (m: PcMenuItem): ContextMenuItem =>
     m.separator
       ? { label: '', separator: true }
-      : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => this.runBinding(m) },
+      : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => this.runBinding(m) }
+  const items = menuFor(this.state.keysDef?.menu ?? [], targets, this.keyContext).map((m) =>
+    m.children ? { label: m.title ?? '', children: m.children.map(item) } : item(m),
   )
   if (items.length === 0) return this.flash('No menu entries for this item (keys.ps1: Add-PcMenuItem)')
   this.set({ contextMenu: { x, y, items } })

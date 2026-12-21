@@ -890,6 +890,44 @@ describe('item context menu', () => {
     expect(titles([f('a.zip'), d('src')])).toEqual(['Open'])
     expect(titles([])).toEqual([])
   })
+
+  it('groups -Menu entries into a submenu where its first applying entry is', () => {
+    const img = ['jpg', 'png']
+    const nested: PcMenuItem[] = [
+      { title: 'Open', action: 'open', target: 'all', ext: [] },
+      { separator: true },
+      { separator: true, menu: 'Resize' },
+      { title: 'Only zip', script: 'z', target: 'file', ext: ['zip'], menu: 'Resize' },
+      { title: '50 %', script: 'r50', target: 'file', ext: img, menu: 'Resize' },
+      { title: 'View', action: 'view', target: 'file', ext: [] },
+      { separator: true, menu: 'Resize' },
+      { title: 'Max 1920', script: 'r1920', target: 'file', ext: img, menu: 'resize' },
+      { separator: true, menu: 'Resize' },
+      { title: 'Light', script: 'q85', target: 'file', ext: ['jpg'], menu: 'Reduce size' },
+      { separator: true },
+      { title: 'Properties', action: 'properties', target: 'all', ext: [] },
+    ]
+    const tree = (targets: Entry[]): unknown[] =>
+      menuFor(nested, targets).map((m) => (m.separator ? '-' : m.children ? { [m.title ?? '']: m.children.map((c) => (c.separator ? '-' : c.title)) } : m.title))
+    expect(tree([f('a.jpg')])).toEqual(['Open', '-', { Resize: ['50 %', '-', 'Max 1920'] }, 'View', { 'Reduce size': ['Light'] }, '-', 'Properties'])
+    // The submenu's title is the first entry's; it moves to where its first applying entry is.
+    expect(tree([f('a.zip')])).toEqual(['Open', '-', { Resize: ['Only zip'] }, 'View', '-', 'Properties'])
+    expect(tree([f('a.png'), f('b.jpg')])).toEqual(['Open', '-', { Resize: ['50 %', '-', 'Max 1920'] }, 'View', '-', 'Properties'])
+    expect(tree([d('src')])).toEqual(['Open', '-', 'Properties'])
+  })
+
+  it('lets a scoped entry hide the unscoped one of its title in the same submenu only', () => {
+    const scope = { provider: ['FileSystem'], path: [] }
+    const nested: PcMenuItem[] = [
+      { title: 'Go', script: 'top', target: 'all', ext: [] },
+      { title: 'Go', script: 'sub', target: 'all', ext: [], menu: 'More' },
+      { title: 'Go', script: 'mine', target: 'all', ext: [], menu: 'More', scope },
+    ]
+    const ctx = { provider: 'FileSystem', path: 'C:\\x', tags: [] }
+    const out = menuFor(nested, [f('a.txt')], ctx)
+    expect(out.map((m) => m.script ?? m.title)).toEqual(['top', 'More'])
+    expect(out[1].children?.map((c) => c.script)).toEqual(['mine'])
+  })
 })
 
 describe('keys.ps1 creation', () => {

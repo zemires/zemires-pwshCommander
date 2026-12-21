@@ -1118,6 +1118,9 @@ kbd {
 .ctx-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .ctx-hint { color: var(--text-muted); }
 .ctx-item.is-current .ctx-hint { color: var(--accent); }
+.ctx-item.is-open:not(.is-current) { background: rgba(0, 182, 241, 0.08); }
+.ctx-arrow { color: var(--text-muted); margin-right: -4px; }
+.ctx-item.is-current .ctx-arrow { color: var(--accent); }
 .ctx-sep { height: 1px; margin: 4px 6px; background: var(--border-hairline); }
 
 /* ---------------------------------------------------------------- dialogs */

@@ -10,7 +10,7 @@ namespace PwshCommander.Bridge;
 /// <summary>One image Convert-PcImage wrote, skipped, or (with -WhatIf) would write.</summary>
 public sealed class PcImageResult
 {
-    /// <summary>Converted, Skipped (the target exists and the answer was Skip) or WhatIf.</summary>
+    /// <summary>Converted, Skipped (the target exists and the answer was Skip), Larger (-SkipLarger: not written) or WhatIf.</summary>
     public string Status { get; init; } = "";
     public string Source { get; init; } = "";
     /// <summary>The image written (or that would be).</summary>
@@ -147,6 +147,26 @@ public sealed class ConvertPcImageCommand : PSCmdlet
     [Parameter]
     public string? FfmpegPath { get; set; }
 
+    /// <summary>
+    /// JPEG, WebP, AVIF: the highest quality whose file is at most this many bytes (2MB), instead of -Quality (API 1.11).
+    /// </summary>
+    [Parameter]
+    [ValidateRange(1L, long.MaxValue)]
+    public long TargetSize { get; set; }
+
+    /// <summary>Write nothing when the result is not smaller than the source: a Larger row instead (API 1.11).</summary>
+    [Parameter]
+    public SwitchParameter SkipLarger { get; set; }
+
+    /// <summary>PNG: the strongest lossless compression, by ffmpeg (API 1.11).</summary>
+    [Parameter]
+    public SwitchParameter Optimize { get; set; }
+
+    /// <summary>PNG, GIF: at most this many colours, dithered, by ffmpeg (API 1.11).</summary>
+    [Parameter]
+    [ValidateRange(2, 256)]
+    public int Palette { get; set; }
+
     [Parameter]
     public SwitchParameter Force { get; set; }
 
@@ -205,8 +225,17 @@ public sealed class ConvertPcImageCommand : PSCmdlet
     protected override void EndProcessing()
     {
         Format = new[] { "Jpeg", "Png", "Tiff", "Bmp", "Gif", "Heic", "Webp", "Avif" }.First(f => string.Equals(f, Format, StringComparison.OrdinalIgnoreCase));
-        if (Format is "Webp" or "Avif" && string.IsNullOrEmpty(FfmpegPath))
-            ThrowTerminatingError(new ErrorRecord(new InvalidOperationException($"Writing {Format} images needs ffmpeg (-FfmpegPath)."), "PcImageFfmpeg", ErrorCategory.NotInstalled, null));
+        void Refuse(string message) => ThrowTerminatingError(new ErrorRecord(new ArgumentException(message), "PcImageOption", ErrorCategory.InvalidArgument, null));
+        if (TargetSize > 0 && Format is not ("Jpeg" or "Webp" or "Avif")) Refuse("-TargetSize works for JPEG, WebP and AVIF.");
+        if (TargetSize > 0 && Quality > 0) Refuse("Give -Quality or -TargetSize, not both.");
+        if (Optimize && Format != "Png") Refuse("-Optimize is for PNG.");
+        if (Palette > 0 && Format is not ("Png" or "Gif")) Refuse("-Palette is for PNG and GIF.");
+        if (Optimize && Palette > 0) Refuse("Give -Optimize or -Palette, not both.");
+        if ((Format is "Webp" or "Avif" || Optimize || Palette > 0) && string.IsNullOrEmpty(FfmpegPath))
+        {
+            var what = Optimize ? "Optimising PNG" : Palette > 0 ? "Reducing colours" : $"Writing {Format} images";
+            ThrowTerminatingError(new ErrorRecord(new InvalidOperationException($"{what} needs ffmpeg (-FfmpegPath)."), "PcImageFfmpeg", ErrorCategory.NotInstalled, null));
+        }
         var policy = Policy ?? new OverwritePolicy();
         if (Force) policy.Force = true;
         policy.Stopping = () => Stopping;
@@ -261,9 +290,10 @@ public sealed class ConvertPcImageCommand : PSCmdlet
 
     private sealed record ImageJob(string Source, string Target, bool PlanOnly);
 
-    private sealed record Options(
+    internal sealed record Options(
         string Format, int Quality, double Scale, int MaxSide, int Width, int Height, string Fit, bool Upscale,
-        Color Background, string BackgroundName, bool Strip, string? Ffmpeg);
+        Color Background, string BackgroundName, bool Strip, string? Ffmpeg,
+        long TargetSize = 0, bool SkipLarger = false, bool Optimize = false, int Palette = 0);
 
     /// <summary>
     /// Converts on STA threads (WIC through WPF wants them) and reports here, on the pipeline thread, in the order
@@ -271,7 +301,8 @@ public sealed class ConvertPcImageCommand : PSCmdlet
     /// </summary>
     private void Run(List<ImageJob> jobs)
     {
-        var options = new Options(Format, Quality, Scale, MaxSide, Width, Height, Fit, Upscale, _background, Background, StripMetadata, FfmpegPath);
+        var options = new Options(Format, Quality, Scale, MaxSide, Width, Height, Fit, Upscale, _background, Background, StripMetadata, FfmpegPath,
+            TargetSize, SkipLarger, Optimize, Palette);
         var queue = new BlockingCollection<(int Index, ImageJob Job)>();
         for (var i = 0; i < jobs.Count; i++) queue.Add((i, jobs[i]));
         queue.CompleteAdding();
@@ -373,7 +404,7 @@ public sealed class ConvertPcImageCommand : PSCmdlet
                 var (scaledW, scaledH, w, h) = ImageGeometry.Plan(sw, sh, o.Scale, o.MaxSide, o.Width, o.Height, o.Fit, o.Upscale);
                 var srcLength = new FileInfo(src).Length;
                 if (planOnly)
-                    return new PcImageResult { Status = "WhatIf", Source = src, Path = target, Format = o.Format, SourceWidth = sw, SourceHeight = sh, SourceLength = srcLength, Width = w, Height = h, Engine = o.Format is "Webp" or "Avif" ? "ffmpeg" : engine, Note = string.Join("; ", notes) };
+                    return new PcImageResult { Status = "WhatIf", Source = src, Path = target, Format = o.Format, SourceWidth = sw, SourceHeight = sh, SourceLength = srcLength, Width = w, Height = h, Engine = ByFfmpeg(o) ? "ffmpeg" : engine, Note = string.Join("; ", notes) };
 
                 BitmapSource bmp = Media.Orient(frame, orientation);
                 if (scaledW != sw || scaledH != sh)
@@ -396,18 +427,22 @@ public sealed class ConvertPcImageCommand : PSCmdlet
                 Directory.CreateDirectory(dir);
                 var part = TempName(target, "." + Extension(o.Format));
                 temps.Add(part);
-                if (o.Format is "Webp" or "Avif")
+                // ffmpeg writes WebP, AVIF and optimised or palette PNG/GIF from a PNG WIC writes first.
+                string? png = null;
+                BitmapMetadata? meta = null;
+                System.Collections.ObjectModel.ReadOnlyCollection<ColorContext>? profiles = null;
+                var hasExif = decoded is null && frame.Metadata is BitmapMetadata fm && Exif(fm) is not null;
+                if (ByFfmpeg(o))
                 {
-                    var png = TempName(target, ".png");
+                    png = TempName(target, ".png");
                     temps.Add(png);
                     Save(new PngBitmapEncoder(), bmp, png, null, null);
-                    Ffmpeg(o.Ffmpeg!, FfmpegEncode(o, png, part, HasAlpha(bmp)), token);
                     engine = "ffmpeg";
-                    if (!o.Strip && decoded is null && frame.Metadata is BitmapMetadata { } m && Exif(m) is not null) notes.Add("metadata not written (ffmpeg)");
+                    if (!o.Strip && hasExif) notes.Add("metadata not written (ffmpeg)");
+                    else if (!o.Strip && decoded is null && frame.ColorContexts is { Count: > 0 }) notes.Add("colour profile not written (ffmpeg)");
                 }
                 else
                 {
-                    BitmapMetadata? meta = null;
                     if (!o.Strip && decoded is null && o.Format is "Jpeg" or "Tiff")
                     {
                         try { meta = CopyMetadata(frame.Metadata as BitmapMetadata, o.Format); }
@@ -417,25 +452,73 @@ public sealed class ConvertPcImageCommand : PSCmdlet
                             notes.Add("metadata not copied");
                         }
                     }
-                    else if (!o.Strip && decoded is null && frame.Metadata is BitmapMetadata m && Exif(m) is not null)
+                    else if (!o.Strip && hasExif)
                         notes.Add(o.Format == "Heic" ? "metadata not copied (HEIC)" : $"{o.Format.ToUpperInvariant()} holds no EXIF: metadata left out");
-                    var profiles = !o.Strip && o.Format is "Jpeg" or "Png" or "Tiff" && frame.ColorContexts is { Count: > 0 } c ? c : null;
+                    profiles = !o.Strip && o.Format is "Jpeg" or "Png" or "Tiff" && frame.ColorContexts is { Count: > 0 } c ? c : null;
+                }
+                var metaDropped = false;
+                void Write(Options oq)
+                {
+                    if (png is not null)
+                    {
+                        Ffmpeg(oq.Ffmpeg!, FfmpegEncode(oq, png, part, HasAlpha(bmp)), token);
+                        return;
+                    }
                     try
                     {
-                        try { Save(Encoder(o), bmp, part, meta, profiles); }
+                        try { Save(Encoder(oq), bmp, part, meta, profiles); }
                         catch (Exception) when (meta is not null || profiles is not null)
                         {
                             // An encoder that refuses the copied metadata or profile still writes the pixels.
-                            Save(Encoder(o), bmp, part, null, null);
-                            notes.Add("metadata not copied");
+                            Save(Encoder(oq), bmp, part, null, null);
+                            metaDropped = true;
                         }
                     }
-                    catch (Exception ex) when (o.Format == "Heic" && ex is System.Runtime.InteropServices.COMException or NotSupportedException or InvalidOperationException)
+                    catch (Exception ex) when (oq.Format == "Heic" && ex is System.Runtime.InteropServices.COMException or NotSupportedException or InvalidOperationException)
                     {
                         throw new NotSupportedException("Windows cannot write HEIC images here (it needs the HEIF Image Extensions and the HEVC Video Extensions from the Microsoft Store): " + ex.Message, ex);
                     }
                 }
+                if (o.TargetSize > 0)
+                {
+                    // The highest quality whose file fits, in at most 7 encodes (5…95).
+                    int lo = 5, hi = 95, best = -1, written = -1;
+                    while (lo <= hi)
+                    {
+                        var mid = (lo + hi) / 2;
+                        Write(o with { Quality = mid });
+                        written = mid;
+                        token.ThrowIfCancellationRequested();
+                        if (new FileInfo(part).Length <= o.TargetSize)
+                        {
+                            best = mid;
+                            lo = mid + 1;
+                        }
+                        else hi = mid - 1;
+                    }
+                    if (best < 0)
+                    {
+                        best = 5;
+                        notes.Add($"quality 5, still above {GetPcFolderUsageCommand.FormatBytes(o.TargetSize)}");
+                    }
+                    else notes.Add($"quality {best} for {GetPcFolderUsageCommand.FormatBytes(o.TargetSize)}");
+                    if (written != best) Write(o with { Quality = best });
+                }
+                else Write(o);
+                if (metaDropped) notes.Add("metadata not copied");
                 token.ThrowIfCancellationRequested();
+                var written2 = new FileInfo(part).Length;
+                if (o.SkipLarger && written2 >= srcLength)
+                {
+                    notes.Add($"not written: {GetPcFolderUsageCommand.FormatBytes(written2)}, not smaller than the original");
+                    return new PcImageResult
+                    {
+                        Status = "Larger", Source = src, Path = target, Format = o.Format,
+                        SourceWidth = sw, SourceHeight = sh, SourceLength = srcLength,
+                        Width = bmp.PixelWidth, Height = bmp.PixelHeight, Length = written2,
+                        Engine = engine, Note = string.Join("; ", notes),
+                    };
+                }
                 var info = new FileInfo(src);
                 File.SetCreationTime(part, info.CreationTime);
                 File.SetLastWriteTime(part, info.LastWriteTime);
@@ -624,9 +707,24 @@ public sealed class ConvertPcImageCommand : PSCmdlet
             encoder.Save(o);
         }
 
-        /// <summary>ffmpeg's arguments to encode a PNG to WebP or AVIF (transparency kept: AVIF as an alpha plane).</summary>
+        /// <summary>Whether ffmpeg writes the image (from a PNG WIC writes): WebP, AVIF, and optimised or palette PNG/GIF.</summary>
+        internal static bool ByFfmpeg(Options o) => o.Format is "Webp" or "Avif" || o.Optimize || o.Palette > 0;
+
+        /// <summary>
+        /// ffmpeg's arguments to encode a PNG to WebP or AVIF (transparency kept: AVIF as an alpha plane), to a PNG
+        /// with the strongest lossless compression, or to a PNG or GIF of at most -Palette colours.
+        /// </summary>
         private static string[] FfmpegEncode(Options o, string png, string output, bool alpha)
         {
+            string[] pngOut = ["-c:v", "png", "-compression_level", "9"];
+            if (o.Palette > 0)
+            {
+                var graph = $"[0:v]split[a][b];[a]palettegen=max_colors={o.Palette}:reserve_transparent=1[p];[b][p]paletteuse=dither=sierra2_4a";
+                return o.Format == "Png"
+                    ? ["-i", png, "-frames:v", "1", "-filter_complex", graph, .. pngOut, output]
+                    : ["-i", png, "-frames:v", "1", "-filter_complex", graph, output];
+            }
+            if (o.Format == "Png") return ["-i", png, "-frames:v", "1", .. pngOut, "-pred", "mixed", output];
             var q = o.Quality > 0 ? o.Quality : o.Format == "Webp" ? 80 : 60;
             if (o.Format == "Webp") return ["-i", png, "-frames:v", "1", "-c:v", "libwebp", "-quality", q.ToString(System.Globalization.CultureInfo.InvariantCulture), output];
             var crf = ((int)Math.Round((100 - q) * 0.63)).ToString(System.Globalization.CultureInfo.InvariantCulture);
