@@ -44,6 +44,8 @@ describe('plugins', () => {
       mkdirSync(base, { recursive: true })
       copy = join(userDir, 'Media')
       cpSync(resolve(testsDir, '../resources/plugins/Media'), copy, { recursive: true })
+      // Presets of the user's own: a file of the test's, not %APPDATA%'s (#239).
+      await evaluate(`Set-Variable -Name MediaPresetFile -Scope Global -Value ${q(join(root, 'media-presets.psd1'))}`)
       const { def, plugins } = await reload()
       expect(plugins.find((p) => p.name === 'Media')).toMatchObject({ status: 'ok', source: 'user' })
       expect(def.errors.filter((e) => e.includes('Media'))).toEqual([])
@@ -245,7 +247,7 @@ describe('plugins', () => {
         expect(await evaluate(`"$(Convert-MediaItem ${q(join(src, 'photo.jpg'))} -Format jpg -Destination ${q(src)} 2>&1)"`)).toMatch(/^Would replace the image itself: /)
         expect(await evaluate(`try { Convert-PcImage ${q(join(src, 'photo.jpg'))} -Format Png -Scale 50 -MaxSide 10 } catch { $_.Exception.Message }`)).toMatch(/Give one of -Scale, -MaxSide, or -Width\/-Height\./)
         writeFileSync(join(dst, 'clip.mp4'), 'x')
-        expect(await evaluate(`"$(Convert-MediaItem ${q(join(dst, 'clip.mp4'))} -Format jpg 2>&1)"`)).toBe('Not an image: clip.mp4 (video and audio go to mp4, mkv, webm, mov, mp3, m4a, opus, flac or wav).')
+        expect(await evaluate(`"$(Convert-MediaItem ${q(join(dst, 'clip.mp4'))} -Format jpg 2>&1)"`)).toBe('Not an image: clip.mp4 (video and audio go to mp4, mkv, webm, mov, mp3, m4a, opus, flac or wav; video also to an animated gif or webp).')
       }, 30000)
 
       it('WebP and AVIF need ffmpeg: without it, the winget hint', async () => {
@@ -494,7 +496,7 @@ describe('plugins', () => {
         s.on('event', on)
         let said = ''
         try {
-          said = await evaluate(`Convert-MediaItem ${q(join(src, 'long.mp4'))} -Format mp4 -VideoCodec h264 -Preset slow -MaxSide 480 -Destination ${q(dst)} 6>&1`)
+          said = await evaluate(`Convert-MediaItem ${q(join(src, 'long.mp4'))} -Format mp4 -VideoCodec h264 -Speed slow -MaxSide 480 -Destination ${q(dst)} 6>&1`)
         } finally {
           s.off('event', on)
         }
@@ -515,7 +517,7 @@ describe('plugins', () => {
           }
           s.on('event', on)
         })
-        const run = s.request('run', { kind: 'typed', script: `Convert-MediaItem ${q(join(src, 'long.mp4'))} -Format mkv -VideoCodec av1 -Preset slow -Destination ${q(dst)}` })
+        const run = s.request('run', { kind: 'typed', script: `Convert-MediaItem ${q(join(src, 'long.mp4'))} -Format mkv -VideoCodec av1 -Speed slow -Destination ${q(dst)}` })
         await started
         s.write('\x03')
         expect((await run)?.success).toBe(false)
@@ -663,8 +665,9 @@ describe('plugins', () => {
         select(d, dst, ['photo.jpg', 'flat.png'])
         const dlg = await show('Convert')
         expect(dlg).toMatchObject({ title: 'Convert (2 images)', ok: 'Convert', preview: true, job: true })
-        expect(dlg.fields.map((f) => f.name)).toEqual(['Format', 'Size', 'Fit', 'Upscale', 'Quality', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace'])
-        expect(dlg.fields[0].options).toEqual(['jpg', 'png', 'webp', 'avif', 'tif', 'gif', 'bmp', 'heic'])
+        expect(dlg.fields.map((f) => f.name)).toEqual(['Preset', 'Format', 'Size', 'Fit', 'Upscale', 'Quality', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace', 'SaveAs'])
+        expect(dlg.fields[0].options).toEqual(['(none)', 'Web image'])
+        expect(dlg.fields[1].options).toEqual(['jpg', 'png', 'webp', 'avif', 'tif', 'gif', 'bmp', 'heic'])
         expect(dlg.fields.find((f) => f.name === 'Where')?.default).toBe('Other panel')
         const values = { Format: 'jpg', Size: '50%', Fit: 'Contain', Upscale: false, Quality: 80, StripMetadata: false, Where: 'Other panel', Subfolder: 'converted', NamePattern: '[N]', Replace: false }
         const p = await preview(dlg, values)
@@ -696,19 +699,20 @@ describe('plugins', () => {
         select(d, dst, ['clip.mp4'])
         let dlg = await show('Convert')
         expect(dlg.title).toBe('Convert (1 file)')
-        expect(dlg.fields.map((f) => f.name)).toEqual(['Format', 'Size', 'Fit', 'Upscale', 'VideoCodec', 'Crf', 'Preset', 'Fps', 'Hardware', 'AudioCodec', 'AudioBitrate', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace'])
-        expect(dlg.fields[0].options).toEqual(['mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'opus', 'flac', 'wav'])
+        expect(dlg.fields.map((f) => f.name)).toEqual(['Preset', 'Format', 'Size', 'Fit', 'Upscale', 'VideoCodec', 'Crf', 'Speed', 'Fps', 'Hardware', 'AudioCodec', 'AudioBitrate', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace', 'SaveAs'])
+        expect(dlg.fields[0].options).toEqual(['(none)', 'Messenger < 25 MB', 'Archive (HEVC CRF 22)', 'Plays everywhere (H.264/AAC MP4)', 'GIF from clip', 'WebP from clip'])
+        expect(dlg.fields[1].options).toEqual(['mp4', 'mkv', 'webm', 'mov', 'gif', 'webp', 'mp3', 'm4a', 'opus', 'flac', 'wav'])
         await s.request('dialogClose', { dialog: dlg.id })
         // The line OK would type (built as the dialog does; this clip is empty, so not run).
-        const values = "@{ Format = 'mkv'; Size = '1280x720'; Fit = 'Cover'; VideoCodec = 'hevc'; Crf = 0; Preset = 'slow'; Fps = 29.97; Hardware = 'none'; AudioCodec = 'auto'; AudioBitrate = '160k'; Where = 'Subfolder'; Subfolder = 'small'; NamePattern = '[N]_small'; Replace = $false }"
+        const values = "@{ Format = 'mkv'; Size = '1280x720'; Fit = 'Cover'; VideoCodec = 'hevc'; Crf = 0; Speed = 'slow'; Fps = 29.97; Hardware = 'none'; AudioCodec = 'auto'; AudioBitrate = '160k'; Where = 'Subfolder'; Subfolder = 'small'; NamePattern = '[N]_small'; Replace = $false }"
         expect(await evaluate(`Get-MediaDialogCommand Convert ${values} (Get-Item ${q(join(d, 'clip.mp4'))}) $true ''`)).toBe(
-          `Convert-MediaItem ${q(join(d, 'clip.mp4'))} -Format mkv -Width 1280 -Height 720 -Fit Cover -VideoCodec hevc -Preset slow -Fps 29.97 -AudioBitrate '160k' -NamePattern '[N]_small' -Destination ${q(join(d, 'small'))} -AsJob`,
+          `Convert-MediaItem ${q(join(d, 'clip.mp4'))} -Format mkv -Width 1280 -Height 720 -Fit Cover -VideoCodec hevc -Speed slow -Fps 29.97 -AudioBitrate '160k' -NamePattern '[N]_small' -Destination ${q(join(d, 'small'))} -AsJob`,
         )
         expect(await evaluate(`$v = ${values}; $v.AudioBitrate = 'loud'; try { Get-MediaDialogCommand Convert $v (Get-Item ${q(join(d, 'clip.mp4'))}) $false '' } catch { $_.Exception.Message }`)).toBe('Not a bitrate: loud (160k).')
 
         select(d, dst, ['song.mp3'])
         dlg = await show('Convert')
-        expect(dlg.fields.map((f) => f.name)).toEqual(['Format', 'AudioCodec', 'AudioBitrate', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace'])
+        expect(dlg.fields.map((f) => f.name)).toEqual(['Format', 'AudioCodec', 'AudioBitrate', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace', 'SaveAs'])
         expect(dlg.fields[0].options).toEqual(['mp3', 'm4a', 'opus', 'flac', 'wav'])
         await s.request('dialogClose', { dialog: dlg.id })
 
@@ -741,7 +745,7 @@ describe('plugins', () => {
         const { d, dst } = await fresh()
         select(d, dst, ['photo.jpg'])
         const dlg = await show('Reduce')
-        expect(dlg.fields.map((f) => f.name)).toEqual(['Mode', 'Quality', 'TargetSize', 'Palette', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace'])
+        expect(dlg.fields.map((f) => f.name)).toEqual(['Mode', 'Quality', 'TargetSize', 'Palette', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace', 'SaveAs'])
         const values = { Mode: 'Target size', Quality: 75, TargetSize: '100 kb', Palette: 0, StripMetadata: true, Where: 'Other panel', Subfolder: 'smaller', NamePattern: '', Replace: true }
         const p = await preview(dlg, { ...values, Mode: 'Quality', Quality: 60 })
         expect(p.rows[0].slice(0, 2)).toEqual(['photo.jpg', 'photo.jpg'])
@@ -887,6 +891,168 @@ describe('plugins', () => {
         expect(await evaluate(`"$(Invoke-PcFfmpeg ${q(join(src, 'tiny.mp4'))} ${q(join(dst, 'x.mp4'))} -FirstPass '-c:v','nope','-f','null' -FfmpegPath ${q(ffmpeg)} 2>&1)"`)).toMatch(
           /^ffmpeg failed \(-?\d+\) on tiny\.mp4 \(pass 1 of 2\): /,
         )
+        expect(readdirSync(dst)).toEqual([])
+      }, 60000)
+    })
+
+    describe.skipIf(!hasFfmpeg)('presets and animations (#239)', () => {
+      let src = ''
+      let k = 0
+      const presetFile = (): string => join(root, 'media-presets.psd1')
+      const out = (): string => {
+        const d = join(root, `preset-${++k}`)
+        mkdirSync(d, { recursive: true })
+        return d
+      }
+      const ff = (...args: string[]): void => void execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { cwd: src })
+      const probe = (file: string, entries: string): string =>
+        execFileSync('ffprobe', ['-v', 'error', '-show_entries', entries, '-of', 'default=nw=1:nk=1', file], { encoding: 'utf8' }).trim().replace(/\r/g, '')
+      const rows = async (command: string): Promise<Record<string, unknown>[]> =>
+        JSON.parse(await evaluate(`${command} | Select-Object Status, Name, Width, Height, Note | ConvertTo-Json -Compress -AsArray`))
+      /** The errors a command writes, as text. */
+      const errors = async (command: string): Promise<string> => evaluate(`"$(${command} 2>&1)"`)
+      const userPresets = (text: string): void => writeFileSync(presetFile(), text)
+
+      beforeAll(() => {
+        src = join(root, 'preset-src')
+        mkdirSync(src, { recursive: true })
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=400x300', '-frames:v', '1', 'photo.jpg')
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '3', '-c:v', 'libx264', '-c:a', 'aac', 'clip.mp4')
+        // Long enough for the warning about long animations (not encoded: -WhatIf).
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=64x48:rate=5', '-t', '31', '-c:v', 'libx264', '-preset', 'ultrafast', 'long.mp4')
+      }, 60000)
+
+      it('Get-MediaPreset: the shipped presets, the commands that take them, their parameters as typed', async () => {
+        rmSync(presetFile(), { force: true })
+        const list = JSON.parse(await evaluate('Get-MediaPreset | Select-Object Name, Source, For, Commands, Settings | ConvertTo-Json -Compress -AsArray'))
+        expect(list.map((p: { Name: string }) => p.Name)).toEqual(['Web image', 'Messenger < 25 MB', 'Archive (HEVC CRF 22)', 'Plays everywhere (H.264/AAC MP4)', 'GIF from clip', 'WebP from clip'])
+        expect(list[0]).toEqual({ Name: 'Web image', Source: 'shipped', For: ['image'], Commands: ['Convert-MediaItem'], Settings: '-Format webp -Quality 80 -MaxSide 1920 -StripMetadata' })
+        expect(list[1].Settings).toBe("-Format mp4 -VideoCodec h264 -TargetSize 24MB -AudioCodec aac -AudioBitrate '128k' -MaxSide 1280")
+        expect(list[2].Settings).toBe('-Format mkv -VideoCodec hevc -Crf 22 -Speed slow')
+        expect(await evaluate("Get-MediaPreset 'GIF*' | ForEach-Object Name")).toBe('GIF from clip')
+        expect(await errors("Get-MediaPreset 'Nope'")).toBe("No preset 'Nope'. Get-MediaPreset lists them.")
+      }, 30000)
+
+      it('user presets: one with a shipped name replaces it; given parameters win; what a preset cannot be is an error', async () => {
+        userPresets(
+          [
+            '@{',
+            "  'Web image' = @{ For = 'image'; Format = 'jpg'; Quality = 70 }",
+            "  'Thumb' = @{ For = 'image'; MaxSide = 64 }",
+            "  'Bad' = @{ Format = 'jpg'; Quality = 500 }",
+            "  'Sneaky' = @{ Format = 'jpg'; ReplaceOriginal = $true }",
+            "  'Odd' = @{ Format = 'jpg'; Palette = 16 }",
+            '}',
+          ].join('\r\n'),
+        )
+        const list = JSON.parse(await evaluate('Get-MediaPreset | Select-Object Name, Source | ConvertTo-Json -Compress -AsArray'))
+        expect(list[0]).toEqual({ Name: 'Web image', Source: 'user' })
+        expect(list.slice(6).map((p: { Name: string }) => p.Name)).toEqual(['Bad', 'Odd', 'Sneaky', 'Thumb'])
+        expect(await evaluate("(Get-MediaPreset Thumb).Commands -join ','")).toBe('Convert-MediaItem,Resize-MediaItem')
+
+        const dst = out()
+        const photo = q(join(src, 'photo.jpg'))
+        const [web] = await rows(`Convert-MediaItem ${photo} -Preset 'Web image' -Destination ${q(dst)} -WhatIf`)
+        expect(web).toMatchObject({ Status: 'WhatIf', Name: 'photo.jpg', Width: 400 })
+        // Given parameters win over the preset's.
+        const [own] = await rows(`Convert-MediaItem ${photo} -Preset 'Web image' -Format png -MaxSide 100 -Destination ${q(dst)} -WhatIf`)
+        expect(own).toMatchObject({ Name: 'photo.png', Width: 100, Height: 75 })
+        const [thumb] = await rows(`Resize-MediaItem ${photo} -Preset Thumb -Destination ${q(dst)} -PassThru`)
+        expect(thumb).toMatchObject({ Status: 'Converted', Name: 'photo_64.jpg', Width: 64, Height: 48 })
+
+        expect(await evaluate(`try { Convert-MediaItem ${photo} -Preset Bad -WhatIf } catch { $_.Exception.Message }`)).toBe(
+          "Preset 'Bad': -Quality 500: The variable cannot be validated because the value 500 is not a valid value for the Quality variable.",
+        )
+        expect(await evaluate(`try { Convert-MediaItem ${photo} -Preset Sneaky -WhatIf } catch { $_.Exception.Message }`)).toBe("Preset 'Sneaky': a preset cannot set -ReplaceOriginal.")
+        expect(await evaluate(`try { Convert-MediaItem ${photo} -Preset Odd -WhatIf } catch { $_.Exception.Message }`)).toBe("Preset 'Odd' sets -Palette, which Convert-MediaItem does not take.")
+        expect(await evaluate(`try { Resize-MediaItem ${photo} -Preset 'GIF from clip' } catch { $_.Exception.Message }`)).toBe(
+          "Preset 'GIF from clip' sets -Format, -Fps, which Resize-MediaItem does not take (it is for Convert-MediaItem).",
+        )
+        expect(await evaluate(`try { Convert-MediaItem ${photo} -Preset Nope } catch { $_.Exception.Message }`)).toMatch(/^No preset 'Nope'\. Get-MediaPreset lists them: Web image, Messenger < 25 MB, .*, Thumb\.$/)
+        // A preset for images refuses a video, and the reverse.
+        expect(await errors(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Preset Thumb -Format png`)).toBe("clip.mp4: the preset 'Thumb' is for images.")
+        expect(await errors(`Convert-MediaItem ${photo} -Preset 'GIF from clip'`)).toBe("photo.jpg: the preset 'GIF from clip' is for video.")
+        // A file that is not data: a warning, the shipped presets still there.
+        userPresets("@{ 'X' = (Get-Date) }")
+        expect(await evaluate('Get-MediaPreset 3>&1 | Select-Object -First 1 | ForEach-Object { "$_" }')).toMatch(/media-presets\.psd1: /)
+        rmSync(presetFile(), { force: true })
+      }, 60000)
+
+      it('Save-MediaPreset writes media-presets.psd1 as data; Remove-MediaPreset removes one of yours, not a shipped one', async () => {
+        rmSync(presetFile(), { force: true })
+        expect(await evaluate("Save-MediaPreset 'Small web' @{ format = 'webp'; Quality = 60; MaxSide = 1280; TargetSize = 500KB } -For image -Description 'For the blog' 6>&1")).toBe(
+          `Saved the preset 'Small web' in ${presetFile()}.`,
+        )
+        const text = execFileSync('pwsh', ['-NoProfile', '-Command', `Get-Content -Raw ${q(presetFile())}`], { encoding: 'utf8' })
+        expect(text).toContain("'Small web' = @{ Description = 'For the blog'; For = @('image'); Format = 'webp'; TargetSize = 500KB; Quality = 60; MaxSide = 1280 }")
+        expect(await evaluate("(Get-MediaPreset 'Small web').Settings")).toBe('-Format webp -TargetSize 500KB -Quality 60 -MaxSide 1280')
+        expect(await evaluate("try { Save-MediaPreset 'X' @{ Format = 'jpg'; Destination = 'C:\\' } } catch { $_.Exception.Message }")).toBe('A preset cannot set -Destination.')
+        expect(await evaluate("try { Save-MediaPreset 'X' @{ Nope = 1 } } catch { $_.Exception.Message }")).toBe('No media command takes -Nope.')
+        expect(await evaluate("try { Save-MediaPreset 'X' @{ Format = 'jpg'; Palette = 16 } } catch { $_.Exception.Message }")).toBe(
+          'No single media command takes all of these parameters (Convert-MediaItem, Resize-MediaItem or Compress-MediaItem).',
+        )
+        expect(await errors("Remove-MediaPreset 'Web image'")).toBe("'Web image' is shipped: it cannot be removed (a preset of yours with its name replaces it).")
+        expect(await evaluate("Remove-MediaPreset 'small WEB' 6>&1")).toBe(`Removed the preset 'Small web' from ${presetFile()}.`)
+        expect(await evaluate("@(Get-MediaPreset | Where-Object Source -eq 'user').Count")).toBe('0')
+      }, 30000)
+
+      it('Messenger < 25 MB: H.264/AAC in two passes to a target size', async () => {
+        rmSync(presetFile(), { force: true })
+        const [plan] = await rows(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Preset 'Messenger < 25 MB' -Destination ${q(out())} -WhatIf`)
+        expect(plan).toMatchObject({ Status: 'WhatIf', Name: 'clip.mp4' })
+        expect(plan.Note).toMatch(/^video h264 \(libx264 \d+k, two-pass\), audio aac 128k$/)
+      }, 60000)
+
+      it('a video to gif or webp is an animation: 12 fps, at most 480, no sound; what is not for animations is refused', async () => {
+        const dst = out()
+        const clip = q(join(src, 'clip.mp4'))
+        const said = await evaluate(`Convert-MediaItem ${clip} -Format gif -Destination ${q(dst)} *>&1`)
+        expect(said).toMatch(/^Converted 1 file to GIF in .*\(.* -> .*\) in \d+:\d\d\.$/m)
+        expect(said).toMatch(/^ {2}clip\.gif: animated GIF, 320x240, 12 fps; no sound$/m)
+        expect(probe(join(dst, 'clip.gif'), 'stream=codec_name,width,height')).toBe('gif\n320\n240')
+
+        const [small] = await rows(`Convert-MediaItem ${clip} -Format gif -MaxSide 160 -Fps 8 -Start 1 -Destination ${q(dst)} -NamePattern '[N]_small' -PassThru`)
+        expect(small).toMatchObject({ Status: 'Converted', Name: 'clip_small.gif', Note: 'animated GIF, 160x120, 8 fps; no sound' })
+        expect(probe(join(dst, 'clip_small.gif'), 'stream=width,height')).toBe('160\n120')
+
+        const [webp] = await rows(`Convert-MediaItem ${clip} -Preset 'WebP from clip' -Quality 50 -Destination ${q(dst)} -PassThru`)
+        expect(webp).toMatchObject({ Status: 'Converted', Name: 'clip.webp', Note: 'animated WebP q50, 320x240, 15 fps; no sound' })
+        const head = execFileSync('pwsh', ['-NoProfile', '-Command', `$b = [IO.File]::ReadAllBytes(${q(join(dst, 'clip.webp'))}); [Text.Encoding]::ASCII.GetString($b, 0, 64)`], { encoding: 'utf8' })
+        expect(head.slice(0, 4)).toBe('RIFF')
+        expect(head.slice(8, 12)).toBe('WEBP')
+        expect(head).toContain('ANIM')
+
+        expect(await errors(`Convert-MediaItem ${clip} -Format gif -ReplaceOriginal`)).toBe('clip.mp4: an animation does not replace its video (write it to a folder: no -ReplaceOriginal).')
+        expect(await evaluate(`try { Convert-MediaItem ${clip} -Format webp -Crf 20 -Destination ${q(dst)} } catch { $_.Exception.Message }`)).toBe(
+          '-Crf is not for animations (they take -Fps, -Quality for WebP, a size, -Start and -End).',
+        )
+        // Images go on to images in the same command; long clips get a warning.
+        const both = await rows(`Convert-MediaItem ${q(join(src, 'photo.jpg'))}, ${clip} -Format gif -Destination ${q(out())} -WhatIf`)
+        expect(both.map((r) => r.Name).sort()).toEqual(['clip.gif', 'photo.gif'])
+        expect(await evaluate(`Convert-MediaItem ${q(join(src, 'long.mp4'))} -Format gif -Destination ${q(dst)} -WhatIf 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] } | ForEach-Object { "$_" }`)).toBe(
+          'long.mp4: an animation of 0:31 is a large file; -Start and -End cut a clip.',
+        )
+      }, 120000)
+
+      it('dialogs: a preset first, the format left to it, "Save as preset" saves the values before the command', async () => {
+        rmSync(presetFile(), { force: true })
+        const dst = out()
+        const clip = q(join(src, 'clip.mp4'))
+        const values =
+          "@{ Preset = 'GIF from clip'; Format = 'mp4'; Size = ''; Fit = 'Contain'; Upscale = $false; VideoCodec = 'auto'; Crf = 0; Speed = 'default'; Fps = 0; Hardware = 'none'; AudioCodec = 'auto'; AudioBitrate = ''; StripMetadata = $false; Where = 'Other panel'; Subfolder = 'converted'; NamePattern = '[N]'; Replace = $false; SaveAs = '' }"
+        const line = (extra: string): Promise<string> => evaluate(`$v = ${values}; ${extra}; Get-MediaDialogCommand Convert $v (Get-Item ${clip}) $false ${q(dst)}`)
+        expect(await line('')).toBe(`Convert-MediaItem ${clip} -Preset 'GIF from clip' -Destination ${q(dst)}`)
+        expect(await line("$v.Format = 'webp'; $v.Fps = 6")).toBe(`Convert-MediaItem ${clip} -Preset 'GIF from clip' -Format webp -Fps 6 -Destination ${q(dst)}`)
+        expect(await line("$v.SaveAs = 'Tiny GIF'; $v.Size = '200'")).toBe(
+          `Save-MediaPreset 'Tiny GIF' @{ Format = 'gif'; Fps = 12; MaxSide = 200 } -For video; Convert-MediaItem ${clip} -Preset 'GIF from clip' -MaxSide 200 -Destination ${q(dst)}`,
+        )
+        const preview = JSON.parse(
+          await evaluate(`$v = ${values}; $v.SaveAs = 'Tiny GIF'; Get-MediaDialogPreview Convert $v (Get-Item ${clip}) ${q(dst)} | Select-Object File, 'New name', Note, PcState | ConvertTo-Json -Compress -AsArray`),
+        )
+        expect(preview).toEqual([
+          { File: 'clip.mp4', 'New name': 'clip.gif', Note: 'animated GIF, 320x240, 12 fps; no sound', PcState: 'changed' },
+          { File: '', 'New name': '', Note: "Saves the preset 'Tiny GIF' (media-presets.psd1)", PcState: 'muted' },
+        ])
         expect(readdirSync(dst)).toEqual([])
       }, 60000)
     })

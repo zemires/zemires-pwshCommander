@@ -1344,7 +1344,7 @@ terminal or its dialogs (epic #243).
 - **Videos** (#238; mp4, m4v, mov, mkv, webm: others are errors that say to convert first) go through the same two
   commands. Resize scales them (even sizes; no upscaling unless `-Upscale`; a size that does not change copies the
   streams) and encodes them again with **their own codec** where the container takes it (`-VideoCodec`, `-Crf`,
-  `-Preset`, `-Hardware` to choose); audio, subtitles and metadata are copied. Compress encodes them again at a CRF:
+  `-Speed`, `-Hardware` to choose); audio, subtitles and metadata are copied. Compress encodes them again at a CRF:
   `-Quality` 85 and up is light, 65 to 84 medium (the default), below strong, each a CRF per codec (h264 24 · 27 · 30,
   hevc 27 · 30 · 33, av1 34 · 38 · 42, vp9 34 · 37 · 41), or `-Crf`; `-Fps 24` lowers the frame rate, `-MaxBitrate 4M`
   caps the bitrate. `-TargetSize 25MB` computes the video bitrate from the length, minus the audio (copied: its own
@@ -1379,7 +1379,7 @@ terminal or its dialogs (epic #243).
 - **Dialogs** (`Show-MediaDialog Convert|Resize|Reduce`, for the selection): Convert… asks for the format (image
   formats for images; containers and audio formats for video, audio formats for audio; images and video together are
   refused), the size (`50%`, `1920` for the longest side, `1280x720`, `1280x`), fit, upscale, quality or the video
-  and audio codecs, CRF, preset, frame rate, hardware encoder and bitrate; Resize… the size; Reduce size… a quality
+  and audio codecs, CRF, speed, frame rate, hardware encoder and bitrate; Resize… the size; Reduce size… a quality
   or a target size (`2MB`) and PNG/GIF colours. All have strip metadata, where to write (the other panel, the same
   folder or a subfolder of it), the name pattern and **Replace originals (to Recycle Bin)**. The preview runs the
   command with `-WhatIf` on the first 12 files: each file's new name, its size in pixels, its size in bytes, and
@@ -1403,10 +1403,11 @@ terminal or its dialogs (epic #243).
     av1, mpeg4; aac, mp3, ac3, eac3, alac), mov (h264, hevc, mpeg4, prores, mjpeg; aac, alac, mp3, pcm), mkv
     (anything), webm (vp8, vp9, av1; opus, vorbis); mp3, m4a (aac, alac), opus, flac, wav (pcm).
   - **Video**: `-VideoCodec h264|hevc|av1|vp9|copy` (default h264, vp9 for webm, hevc for HDR sources), `-Crf`
-    (the encoder's scale; h264 23, hevc 28, av1 35, vp9 32), `-Preset slow|medium|fast`, a size as for images
+    (the encoder's scale; h264 23, hevc 28, av1 35, vp9 32), `-Speed slow|medium|fast`, a size as for images
     (on the upright picture, even sizes), `-Fps` (a warning when the ratio is uneven), `-Hardware
     auto|nvenc|qsv|amf|none` (default none; a family counts when ffmpeg has its encoder and a short test encode
-    works, once per session; auto falls back to software). HDR stays (10 bit, colour tags) with hevc, av1 and vp9
+    works, once per session; auto falls back to software), `-MaxBitrate 4M`, `-TargetSize 25MB` (as for Compress:
+    two passes for h264 and vp9). HDR stays (10 bit, colour tags) with hevc, av1 and vp9
     and is tone-mapped for h264 (zscale; a warning without it). `copy` fails when the codec does not fit.
   - **Audio**: `-AudioCodec aac|opus|mp3|flac|copy`, `-AudioBitrate 160k` (defaults aac 160k, opus 128k, mp3 VBR
     ~190k); every audio track of a video, the first for an audio format; cover art kept in mp3, m4a and flac.
@@ -1415,6 +1416,25 @@ terminal or its dialogs (epic #243).
     dropped (noted). Chapters and metadata are kept (`-StripMetadata`: dropped), mkv attachments too; mp4, mov
     and m4a get `+faststart`. Images given with a video or audio format, or an audio file for a video format, are
     errors.
+  - **Animations** (#239): a video to `-Format gif` or `webp` is an animated GIF (one palette made from the clip,
+    dithered) or animated WebP (libwebp at `-Quality`, default 75): 12 fps and at most 480 on the longest side
+    unless `-Fps` or a size says otherwise, `-Start`/`-End` to cut, no sound, no metadata; a clip over 30 s gets a
+    warning. Images in the same command become images. Not with `-ReplaceOriginal`, nor with the codec, bitrate and
+    audio options.
+- **Presets** (#239): `-Preset 'Web image'` on `Convert-MediaItem`, `Resize-MediaItem` and `Compress-MediaItem`
+  starts from a named preset's values; parameters given win. Shipped: **Web image** (WebP q80, at most 1920, no
+  metadata), **Messenger < 25 MB** (H.264/AAC MP4, at most 1280, 24 MB target in two passes), **Archive (HEVC CRF 22)**
+  (MKV, slow), **Plays everywhere (H.264/AAC MP4)**, **GIF from clip** (12 fps, 480) and **WebP from clip** (15 fps, 640,
+  q75). Your own are in `media-presets.psd1` next to your keys.ps1 (`%APPDATA%\pwshCommander`), data read with
+  `Import-PowerShellDataFile`: `@{ 'Thumbnail' = @{ For = 'image'; Format = 'jpg'; MaxSide = 320 } }`; one with a shipped
+  name replaces it. `For` (image, video, audio; none: all) refuses other files; a preset cannot set the files, the
+  destination, `-ReplaceOriginal`, `-Force`, `-Recurse`, `-PassThru` or `-AsJob`; a parameter the command does not take
+  is an error that names the command that does; a value is checked as if typed. `Get-MediaPreset [[-Name] <wildcard>]`
+  lists them (Name, Source shipped|user, For, Commands, Settings as typed, Description, Parameters); `-Preset` completes
+  with Tab. `Save-MediaPreset <name> @{ … } [-For image,video] [-Description]` and `Remove-MediaPreset <name>`
+  write the file (as data: its comments are not kept). The dialogs start with **Preset** (those that fit the command
+  and the selection; the format list's first entry then means the preset's) and end with **Save as preset (name)**,
+  which puts `Save-MediaPreset … ;` before the line OK types.
 
 - **`Get-MediaInfo [-LiteralPath] <paths> [-Recurse]`** returns one object per media file: Kind (`image`, `video`,
   `audio`), Format, Width, Height, Duration, FrameRate, VideoCodec, AudioCodec, Bitrate (bits/s), Length (bytes),
