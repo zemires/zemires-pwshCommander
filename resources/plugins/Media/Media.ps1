@@ -18,10 +18,17 @@
 #   -Optimize, -Palette, -SkipLarger), named name_1920.jpg, name_q75.jpg…
 #   -ReplaceOriginal on all three (#235): the result takes the original's place, the original goes to the Recycle
 #   Bin (the bridge's -ReplaceOriginal, API 1.12: verified, smaller, never on drives without a Recycle Bin).
+#   -AsJob on all three (#236): the same command in a thread job, which loads this file again (Start-MediaJob).
 #
 #   "Media info" (media-info; palette, FileSystem) types `Get-MediaInfo $selPaths | Format-List`.
 #   Resize ▸ and Reduce size ▸ in the item menu of images (Add-PcMenuItem -Menu, API 1.11), and the same in the
 #   palette (media-resize-*, media-reduce-*), type the command with no dialog.
+#   Convert…, Resize ▸ Custom… and Reduce size ▸ Custom… (#236) open Show-PcDialog forms (Show-MediaDialog) whose
+#   preview runs the command with -WhatIf (the first image really encoded, to a temporary folder) and whose OK types
+#   it; Shift+Enter types it with -AsJob.
+
+# The plugin's folder, for the jobs (which load this file again, where there is no $PcPlugin).
+if ($PcPlugin) { $script:MediaDir = $PcPlugin.Dir }
 
 # Extensions by kind (the viewer's list in src/shared/media.ts, plus containers only ffmpeg reads).
 $script:MediaImageExtensions = @('png', 'apng', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'avif', 'bmp', 'ico', 'heic', 'heif', 'hif', 'tif', 'tiff', 'jxr', 'wdp', 'dds', 'jxl')
@@ -730,6 +737,7 @@ and sends the source to the Recycle Bin once the result reads back (video: with 
 that is not smaller is not written; where there is no Recycle Bin (network shares, removable drives) the file is not
 replaced. -WhatIf lists what would be written (with the plan). -PassThru returns one object per
 file instead of the summary. Without paths, the selection; folders give their media files (-Recurse: also below).
+-AsJob runs it as a background job (the jobs dropdown shows its progress; Receive-Job, its summary).
 #>
 function Convert-MediaItem {
     [CmdletBinding(SupportsShouldProcess)]
@@ -777,7 +785,8 @@ function Convert-MediaItem {
         [switch]$ReplaceOriginal,
         [switch]$Recurse,
         [switch]$Force,
-        [switch]$PassThru
+        [switch]$PassThru,
+        [switch]$AsJob
     )
     begin {
         $files = [Collections.Generic.List[string]]::new()
@@ -807,6 +816,11 @@ function Convert-MediaItem {
         $sizes = @($Scale, $MaxSide, ($Width -or $Height)) | Where-Object { $_ }
         if ($sizes.Count -gt 1) { throw 'Give one of -Scale, -MaxSide, or -Width/-Height.' }
         $folder = Get-MediaFolder $Destination $ReplaceOriginal
+        if ($AsJob) {
+            $noun = if ($files.Count -eq 1) { [IO.Path]::GetFileName($files[0]) } else { "$($files.Count) files" }
+            Start-MediaJob 'Convert-MediaItem' $PSBoundParameters $files.ToArray() $folder "Convert $noun to $($Format.ToUpperInvariant())"
+            return
+        }
         $format = $Format.ToLowerInvariant()
         if ($script:MediaContainers.ContainsKey($format)) {
             $imageOnly = @('Quality', 'Background') | Where-Object { $PSBoundParameters.ContainsKey($_) }
@@ -922,6 +936,7 @@ and, as TIFF, its metadata (-StripMetadata: none). New files are written: by def
 (else next to each image) as name_1920.jpg, name_50pct.png, name_1280x720.webp (-NamePattern; [N] is the name). A
 source is never overwritten; an existing file is asked about (-Force: overwritten). -WhatIf lists the planned sizes;
 -PassThru returns the rows. Without paths, the selection. -ReplaceOriginal puts each result in its image's place (the image to the Recycle Bin; not when the result would be bigger, nor on drives without a Recycle Bin). Video comes later (#238).
+-AsJob runs it as a background job.
 #>
 function Resize-MediaItem {
     [CmdletBinding(SupportsShouldProcess)]
@@ -948,7 +963,8 @@ function Resize-MediaItem {
         [switch]$ReplaceOriginal,
         [switch]$Recurse,
         [switch]$Force,
-        [switch]$PassThru
+        [switch]$PassThru,
+        [switch]$AsJob
     )
     begin { $paths = [Collections.Generic.List[string]]::new(); $given = $false }
     process { if ($null -ne $LiteralPath) { $given = $true; $paths.AddRange([string[]]$LiteralPath) } }
@@ -966,6 +982,11 @@ function Resize-MediaItem {
         $folder = Get-MediaFolder $Destination $ReplaceOriginal
         $groups = Group-MediaImage $paths $given -Recurse:$Recurse 'Resize-MediaItem'
         if (-not $groups.Count) { return }
+        if ($AsJob) {
+            $all = @(foreach ($list in $groups.Values) { $list })
+            Start-MediaJob 'Resize-MediaItem' $PSBoundParameters $all $folder "Resize $(if ($all.Count -eq 1) { [IO.Path]::GetFileName($all[0]) } else { "$($all.Count) images" })"
+            return
+        }
         $tool = if ($groups.Contains('Webp') -or $groups.Contains('Avif')) { Confirm-MediaTool } else { Get-MediaTool }
         $results = foreach ($format in $groups.Keys) {
             $arguments = @{ LiteralPath = $groups[$format].ToArray(); Format = $format; Fit = $Fit; NamePattern = $(if ($NamePattern) { $NamePattern } elseif ($ReplaceOriginal) { '[N]' } else { "[N]_$suffix" }) }
@@ -999,6 +1020,7 @@ original is not written (the summary says so). Metadata is kept where the format
 New files: by default into the other panel's folder (else next to each image) as name_q75.jpg, name_2MB.jpg,
 name_opt.png, name_256c.png (-NamePattern). BMP and HEIC are errors (Convert-MediaItem -Format png / avif). Needs
 ffmpeg for WebP, AVIF, PNG and GIF. Without paths, the selection. -ReplaceOriginal puts each result in its image's place (the image to the Recycle Bin; not when the result would be bigger, nor on drives without a Recycle Bin). Video comes later (#238).
+-AsJob runs it as a background job.
 #>
 function Compress-MediaItem {
     [CmdletBinding(SupportsShouldProcess)]
@@ -1019,7 +1041,8 @@ function Compress-MediaItem {
         [switch]$ReplaceOriginal,
         [switch]$Recurse,
         [switch]$Force,
-        [switch]$PassThru
+        [switch]$PassThru,
+        [switch]$AsJob
     )
     begin { $paths = [Collections.Generic.List[string]]::new(); $given = $false }
     process { if ($null -ne $LiteralPath) { $given = $true; $paths.AddRange([string[]]$LiteralPath) } }
@@ -1039,6 +1062,11 @@ function Compress-MediaItem {
         }
         if (-not $groups.Count) { return }
         $folder = Get-MediaFolder $Destination $ReplaceOriginal
+        if ($AsJob) {
+            $all = @(foreach ($list in $groups.Values) { $list })
+            Start-MediaJob 'Compress-MediaItem' $PSBoundParameters $all $folder "Reduce $(if ($all.Count -eq 1) { [IO.Path]::GetFileName($all[0]) } else { "$($all.Count) images" })"
+            return
+        }
         $tool = if (@($groups.Keys | Where-Object { $_ -in 'Webp', 'Avif', 'Png', 'Gif' })) { Confirm-MediaTool } else { Get-MediaTool }
         $quality = if ($Quality) { $Quality } else { 75 }
         $results = foreach ($format in $groups.Keys) {
@@ -1069,6 +1097,274 @@ function Compress-MediaItem {
     }
 }
 
+# ---------------------------------------------------------------- jobs (#236)
+
+# -AsJob: the command again in a thread job (the jobs dropdown shows its progress), on the files and the folder
+# resolved here, since a job has no selection and no panels. The job loads this file with the keys DSL stubbed out.
+function Start-MediaJob([string]$Command, $Bound, [string[]]$Files, [string]$Folder, [string]$Name) {
+    if (-not $Files) { return }
+    $parameters = @{}
+    foreach ($key in $Bound.Keys) {
+        if ($key -notin 'AsJob', 'LiteralPath', 'Destination', 'Recurse', 'PassThru', 'WhatIf', 'Confirm') { $parameters[$key] = $Bound[$key] }
+    }
+    $parameters.LiteralPath = $Files
+    if ($Folder) { $parameters.Destination = $Folder }
+    $module = (Get-Module PwshCommander.Bridge).Path
+    $entry = Join-Path $script:MediaDir 'Media.ps1'
+    Start-ThreadJob -Name $Name -ArgumentList $module, $entry, $Command, $parameters -ScriptBlock {
+        param([string]$Module, [string]$Entry, [string]$Command, [hashtable]$Parameters)
+        $ProgressPreference = 'Continue'
+        Import-Module $Module
+        function Add-PcCommand { }
+        function Add-PcMenuItem { }
+        . $Entry
+        & $Command @Parameters
+    }
+}
+
+# ---------------------------------------------------------------- dialogs (#236)
+
+# A size as typed in the dialogs: 50% (a scale), 1920 (the longest side), 1280x720, 1280x or x720.
+function ConvertFrom-MediaSizeText([string]$Text) {
+    $t = ($Text -replace '\s', '' -replace '×', 'x').ToLowerInvariant()
+    $size = [ordered]@{}
+    if (-not $t) { return $size }
+    $invariant = [Globalization.CultureInfo]::InvariantCulture
+    if ($t -match '^(\d+(?:\.\d+)?)%$' -and [double]::Parse($Matches[1], $invariant) -gt 0) { $size.Scale = [double]::Parse($Matches[1], $invariant) }
+    elseif ($t -match '^\d{1,5}$') { $size.MaxSide = [int]$t }
+    elseif ($t -match '^(\d{0,5})x(\d{0,5})$' -and ($Matches[1] -or $Matches[2])) {
+        if ($Matches[1]) { $size.Width = [int]$Matches[1] }
+        if ($Matches[2]) { $size.Height = [int]$Matches[2] }
+    } else { throw "Not a size: $Text (50%, 1920 for the longest side, or 1280x720)." }
+    $size
+}
+
+# Bytes as typed: 2MB, 500 KB, 1.5mb, 300000.
+function ConvertFrom-MediaBytes([string]$Text) {
+    if ("$Text".Trim() -notmatch '^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$') { throw "Not a size in bytes: $Text (2MB, 500KB)." }
+    $unit = @{ '' = 1; b = 1; kb = 1KB; mb = 1MB; gb = 1GB }[$Matches[2] + '']
+    [long]([double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * $unit)
+}
+
+# The dialogs' items as paths: files, or folders (their media files).
+function Get-MediaDialogPaths($Items) { @(foreach ($item in $Items) { if ($item.FullName) { "$($item.FullName)" } }) }
+
+# The one folder the items are in (a folder item: the folder itself), for "Same folder" and "Subfolder".
+function Get-MediaCommonFolder([string[]]$Paths) {
+    $dirs = @($Paths | ForEach-Object { if (Test-Path -LiteralPath $_ -PathType Container) { $_ } else { [IO.Path]::GetDirectoryName($_) } } | Sort-Object -Unique)
+    if ($dirs.Count -ne 1) { throw 'The files are in more than one folder: write to the other panel, or replace the originals.' }
+    $dirs[0]
+}
+
+# The command each dialog types.
+$script:MediaDialogCommands = @{ Convert = 'Convert-MediaItem'; Resize = 'Resize-MediaItem'; Reduce = 'Compress-MediaItem' }
+
+# What a dialog's values mean as the command's parameters, in order and only those that differ from its defaults:
+# splatted by the preview, typed by OK. $Panel is the other panel's folder when the dialog opened, written out so
+# that what runs is what the preview showed. Throws what the user has to change.
+function Get-MediaDialogParameters([string]$Dialog, $Values, [string[]]$Paths, [string]$Panel) {
+    $p = [ordered]@{}
+    if ($Dialog -eq 'Convert') { $p.Format = "$($Values.Format)" }
+    if ($Dialog -eq 'Reduce') {
+        if ($Values.Mode -eq 'Target size') { $p.TargetSize = ConvertFrom-MediaBytes $Values.TargetSize }
+        elseif ([int]$Values.Quality -ne 75) { $p.Quality = [int]$Values.Quality }
+        if ([int]$Values.Palette) { $p.Palette = [int]$Values.Palette }
+    } else {
+        $size = ConvertFrom-MediaSizeText $Values.Size
+        if ($Dialog -eq 'Resize' -and -not $size.Count) { throw 'Give the new size: 50%, 1920 (the longest side) or 1280x720.' }
+        foreach ($key in $size.Keys) { $p[$key] = $size[$key] }
+        if ($size.Contains('Width') -and $size.Contains('Height') -and $Values.Fit -and $Values.Fit -ne 'Contain') { $p.Fit = "$($Values.Fit)" }
+        if ($size.Count -and $Values.Upscale) { $p.Upscale = $true }
+        if ([int]$Values.Quality) { $p.Quality = [int]$Values.Quality }
+    }
+    # Video and audio (only in a Convert dialog for them).
+    if ($Values.VideoCodec -and $Values.VideoCodec -ne 'auto') { $p.VideoCodec = "$($Values.VideoCodec)" }
+    if ([int]$Values.Crf) { $p.Crf = [int]$Values.Crf }
+    if ($Values.Preset -and $Values.Preset -ne 'default') { $p.Preset = "$($Values.Preset)" }
+    if ([double]$Values.Fps) { $p.Fps = [double]$Values.Fps }
+    if ($Values.Hardware -and $Values.Hardware -ne 'none') { $p.Hardware = "$($Values.Hardware)" }
+    if ($Values.AudioCodec -and $Values.AudioCodec -ne 'auto') { $p.AudioCodec = "$($Values.AudioCodec)" }
+    $bitrate = "$($Values.AudioBitrate)".Trim()
+    if ($bitrate) {
+        if ($bitrate -notmatch '^\d+k?$') { throw "Not a bitrate: $bitrate (160k)." }
+        $p.AudioBitrate = $bitrate
+    }
+    if ($Values.StripMetadata) { $p.StripMetadata = $true }
+    $pattern = "$($Values.NamePattern)".Trim()
+    if ($pattern -and -not ($Dialog -eq 'Convert' -and $pattern -ceq '[N]')) { $p.NamePattern = $pattern }
+    if ($Values.Replace) { $p.ReplaceOriginal = $true }
+    elseif ($Values.Where -eq 'Other panel') { if ($Panel) { $p.Destination = $Panel } }
+    elseif ($Values.Where -eq 'Same folder') { $p.Destination = Get-MediaCommonFolder $Paths }
+    elseif ($Values.Where -eq 'Subfolder') {
+        $name = "$($Values.Subfolder)".Trim()
+        if (-not $name -or $name -in '.', '..' -or $name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { throw "Not a folder name: '$name'." }
+        $p.Destination = Join-Path (Get-MediaCommonFolder $Paths) $name
+    }
+    $p
+}
+
+# OK (Enter): the command line, every value quoted; up to three items by name, more as $selPaths (the same items).
+function Get-MediaDialogCommand([string]$Dialog, $Values, $Items, [bool]$AsJob, [string]$Panel) {
+    $paths = Get-MediaDialogPaths $Items
+    if (-not $paths) { throw 'Select the files first.' }
+    $p = Get-MediaDialogParameters $Dialog $Values $paths $Panel
+    $q = { param($s) [PwshCommander.Bridge.Engine]::Quote($s) }
+    $invariant = [Globalization.CultureInfo]::InvariantCulture
+    $what = if ($paths.Count -le 3) { ($paths | ForEach-Object { & $q $_ }) -join ', ' } else { '$selPaths' }
+    $line = @("$($script:MediaDialogCommands[$Dialog]) $what")
+    foreach ($key in $p.Keys) {
+        $value = $p[$key]
+        $line += if ($value -is [bool]) { "-$key" }
+        elseif ($value -is [long]) {
+            if ($value % 1MB -eq 0) { "-$key $($value / 1MB)MB" } elseif ($value % 1KB -eq 0) { "-$key $($value / 1KB)KB" } else { "-$key $value" }
+        }
+        elseif ($value -is [int] -or $value -is [double]) { "-$key $($value.ToString($invariant))" }
+        elseif ($value -cmatch '^[A-Za-z][A-Za-z0-9]*$') { "-$key $value" }
+        else { "-$key $(& $q "$value")" }
+    }
+    if ($AsJob) { $line += '-AsJob' }
+    $line -join ' '
+}
+
+# How many files the preview shows (each is planned; video is probed).
+$script:MediaPreviewLimit = 12
+# Notes that deserve a warning colour in the preview.
+$script:MediaPreviewWarnings = 'transparen|frame|HDR|tone|washed|judder|unevenly|dropped|upscaled|not smaller|bigger'
+
+# The preview: the command with -WhatIf on the first files (what each becomes: name, size, note), and the first image
+# really written, to a temporary folder, for its actual size (the others estimated from it).
+function Get-MediaDialogPreview([string]$Dialog, $Values, $Items, [string]$Panel) {
+    $paths = Get-MediaDialogPaths $Items
+    $p = Get-MediaDialogParameters $Dialog $Values $paths $Panel
+    $command =$script:MediaDialogCommands[$Dialog]
+    $rows = [Collections.Generic.List[object]]::new()
+    $files = [Collections.Generic.List[string]]::new()
+    foreach ($path in $paths) {
+        try { $files.AddRange([string[]]@(Get-MediaFile $path)) }
+        catch { $rows.Add([pscustomobject]@{ File = [IO.Path]::GetFileName($path); 'New name' = ''; Size = ''; Bytes = ''; Note = $_.Exception.Message; PcState = 'error' }) }
+    }
+    $shown = @($files | Select-Object -First $script:MediaPreviewLimit)
+    if (-not $shown) { return $rows }
+    $errors = $null
+    $warnings = $null
+    $results = @(& $command -LiteralPath $shown @p -WhatIf -ErrorVariable errors -WarningVariable warnings -ErrorAction SilentlyContinue -WarningAction SilentlyContinue 6>$null)
+
+    # The first image for real, into a temporary folder: its actual size.
+    $actual = $null
+    $first = $results | Where-Object { $_ -is [PwshCommander.Bridge.PcImageResult] } | Select-Object -First 1
+    if ($first) {
+        $probe = Join-Path ([IO.Path]::GetTempPath()) "pc-media-preview-$([guid]::NewGuid().ToString('N'))"
+        try {
+            $once = [ordered]@{}
+            foreach ($key in $p.Keys) { if ($key -notin 'ReplaceOriginal', 'Destination') { $once[$key] = $p[$key] } }
+            $actual = & $command -LiteralPath $first.Source @once -Destination $probe -PassThru -Force -ErrorAction SilentlyContinue -WarningAction SilentlyContinue 6>$null |
+                Where-Object { $_.Length } | Select-Object -First 1
+        } catch { $actual = $null }
+        finally { Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction Ignore }
+    }
+
+    foreach ($r in $results) {
+        $notes = [Collections.Generic.List[string]]::new()
+        if ($r.Note) { $notes.AddRange([string[]]($r.Note -split '; ')) }
+        $name = [IO.Path]::GetFileName($r.Source)
+        foreach ($w in $warnings) { if ("$w".StartsWith("${name}: ")) { $notes.Add("$w".Substring($name.Length + 2)) } }
+        $dims = ''
+        $bytes = Format-MediaSize $r.SourceLength
+        if ($r -is [PwshCommander.Bridge.PcImageResult]) {
+            $dims = if ($r.Width -eq $r.SourceWidth -and $r.Height -eq $r.SourceHeight) { "$($r.Width)×$($r.Height)" } else { "$($r.SourceWidth)×$($r.SourceHeight) → $($r.Width)×$($r.Height)" }
+            if ($r.Width * $r.Height -gt $r.SourceWidth * $r.SourceHeight) { $notes.Add('upscaled') }
+            if ($actual -and $r.Source -eq $actual.Source) {
+                $bytes += " → $(Format-MediaSize $actual.Length)"
+                if ($actual.Status -eq 'Larger') { $notes.Add('not smaller: not written') }
+            } elseif ($actual -and $actual.SourceLength -and $actual.Width) {
+                # Estimated: by pixels when the size changes, else by the bytes of the source.
+                $estimate = if ($Dialog -eq 'Reduce') { $r.SourceLength * $actual.Length / $actual.SourceLength } else { $r.Width * $r.Height * $actual.Length / ($actual.Width * $actual.Height) }
+                $bytes += " → ~$(Format-MediaSize ([long]$estimate))"
+            }
+        } elseif ($r.Note -match '^remux') { $bytes += ' → about the same' }
+        if ($p.ReplaceOriginal) { $notes.Add('replaces the original (to the Recycle Bin)') }
+        $note = $notes -join '; '
+        $state = if ($note -match $script:MediaPreviewWarnings -or $p.ReplaceOriginal) { 'warning' } else { 'changed' }
+        $rows.Add([pscustomobject]@{ File = $name; 'New name' = $r.Name; Size = $dims; Bytes = $bytes; Note = $note; PcState = $state })
+    }
+    foreach ($e in $errors) {
+        $target = if ($e.TargetObject -is [string]) { [IO.Path]::GetFileName($e.TargetObject) } else { '' }
+        $rows.Add([pscustomobject]@{ File = $target; 'New name' = ''; Size = ''; Bytes = ''; Note = $e.Exception.Message; PcState = 'error' })
+    }
+    if ($files.Count -gt $shown.Count) {
+        $rows.Add([pscustomobject]@{ File = "… $($files.Count - $shown.Count) more"; 'New name' = ''; Size = ''; Bytes = ''; Note = ''; PcState = 'muted' })
+    }
+    $rows
+}
+
+<#
+.SYNOPSIS
+The Media dialogs: Convert…, Resize… (custom) and Reduce size… (custom), for the selection.
+.DESCRIPTION
+A form with a live preview (what each file becomes, sizes, warnings); OK types the Convert-MediaItem,
+Resize-MediaItem or Compress-MediaItem line, Shift+Enter the same with -AsJob.
+#>
+function Show-MediaDialog {
+    param([ValidateSet('Convert', 'Resize', 'Reduce')][string]$Dialog = 'Convert')
+    $items = @($sel)
+    $paths = Get-MediaDialogPaths $items
+    $files = @(foreach ($path in $paths) { try { Get-MediaFile $path } catch { } })
+    $kinds = @($files | ForEach-Object { Get-MediaKind $_ } | Sort-Object -Unique)
+    if ($Dialog -eq 'Convert') {
+        if (-not $files) { throw 'Convert: select images, video or audio files.' }
+        if ('image' -in $kinds -and $kinds.Count -gt 1) { throw 'Convert: select images, or video and audio, not both.' }
+    } elseif ('image' -notin $kinds) { throw "$(if ($Dialog -eq 'Resize') { 'Resize' } else { 'Reduce size' }): select images." }
+    $count = @($files | Where-Object { $Dialog -eq 'Convert' -or (Get-MediaKind $_) -eq 'image' }).Count
+    $noun = if ($Dialog -eq 'Convert' -and $kinds -ne 'image') { 'file' } else { 'image' }
+    $what = "$count $noun$(if ($count -ne 1) { 's' })"
+    $panel = Get-MediaDestination
+
+    $fields = [Collections.Generic.List[hashtable]]::new()
+    $size = @{ Name = 'Size'; Label = 'Si&ze (50%, 1920 or 1280x720)'; Default = $(if ($Dialog -eq 'Resize') { '1920' } else { '' }) }
+    $fit = @{ Name = 'Fit'; Label = 'F&it'; Type = 'Choice'; Options = 'Contain', 'Cover', 'Stretch'; Inline = $true }
+    $upscale = @{ Name = 'Upscale'; Label = '&Upscale'; Type = 'Bool'; Inline = $true }
+    $quality = @{ Name = 'Quality'; Label = '&Quality (0: default)'; Type = 'Number'; Min = 0; Max = 100 }
+    if ($Dialog -eq 'Convert' -and 'image' -in $kinds) {
+        $fields.Add(@{ Name = 'Format'; Label = '&Format'; Type = 'Choice'; Options = @('jpg', 'png', 'webp', 'avif', 'tif', 'gif', 'bmp', 'heic') })
+        $fields.AddRange([hashtable[]]@($size, $fit, $upscale, $quality))
+    } elseif ($Dialog -eq 'Convert') {
+        $audio = @('mp3', 'm4a', 'opus', 'flac', 'wav')
+        if ('video' -in $kinds) {
+            $fields.Add(@{ Name = 'Format'; Label = '&Format'; Type = 'Choice'; Options = @('mp4', 'mkv', 'webm', 'mov') + $audio })
+            $fields.AddRange([hashtable[]]@($size, $fit, $upscale))
+            $fields.Add(@{ Name = 'VideoCodec'; Label = '&Video codec'; Type = 'Choice'; Options = @('auto', 'h264', 'hevc', 'av1', 'vp9', 'copy') })
+            $fields.Add(@{ Name = 'Crf'; Label = '&CRF (0: default)'; Type = 'Number'; Min = 0; Max = 63; Inline = $true })
+            $fields.Add(@{ Name = 'Preset'; Label = '&Preset'; Type = 'Choice'; Options = @('default', 'slow', 'medium', 'fast'); Inline = $true })
+            $fields.Add(@{ Name = 'Fps'; Label = 'Frame ra&te (0: keep)'; Type = 'Number'; Min = 0; Max = 240 })
+            $fields.Add(@{ Name = 'Hardware'; Label = '&Hardware'; Type = 'Choice'; Options = @('none', 'auto', 'nvenc', 'qsv', 'amf'); Inline = $true })
+        } else {
+            $fields.Add(@{ Name = 'Format'; Label = '&Format'; Type = 'Choice'; Options = $audio })
+        }
+        $fields.Add(@{ Name = 'AudioCodec'; Label = '&Audio codec'; Type = 'Choice'; Options = @('auto', 'aac', 'opus', 'mp3', 'flac', 'copy') })
+        $fields.Add(@{ Name = 'AudioBitrate'; Label = 'Bitrat&e (160k)'; Inline = $true })
+    } elseif ($Dialog -eq 'Resize') {
+        $fields.AddRange([hashtable[]]@($size, $fit, $upscale, $quality))
+    } else {
+        $fields.Add(@{ Name = 'Mode'; Label = '&Make smaller by'; Type = 'Choice'; Options = @('Quality', 'Target size') })
+        $fields.Add(@{ Name = 'Quality'; Label = '&Quality'; Type = 'Number'; Min = 1; Max = 100; Default = 75; Inline = $true })
+        $fields.Add(@{ Name = 'TargetSize'; Label = '&Target size'; Default = '2MB'; Inline = $true })
+        $fields.Add(@{ Name = 'Palette'; Label = 'PNG, GIF &colours (0: lossless)'; Type = 'Number'; Min = 0; Max = 256 })
+    }
+    $fields.Add(@{ Name = 'StripMetadata'; Label = '&Strip metadata'; Type = 'Bool'; Inline = $Dialog -ne 'Reduce' -and -not ($Dialog -eq 'Convert' -and 'image' -notin $kinds) })
+    $fields.Add(@{ Name = 'Where'; Label = '&Write to'; Type = 'Choice'; Options = @('Other panel', 'Same folder', 'Subfolder'); Default = $(if ($panel) { 'Other panel' } else { 'Same folder' }) })
+    $fields.Add(@{ Name = 'Subfolder'; Label = 'Su&bfolder'; Default = $(if ($Dialog -eq 'Convert') { 'converted' } elseif ($Dialog -eq 'Resize') { 'resized' } else { 'smaller' }); Inline = $true })
+    $fields.Add(@{ Name = 'NamePattern'; Label = $(if ($Dialog -eq 'Convert') { '&Name ([N]: the name)' } else { '&Name ([N]: the name; empty: [N]_size)' }); Default = $(if ($Dialog -eq 'Convert') { '[N]' } else { '' }); Insert = @('[N]') })
+    $fields.Add(@{ Name = 'Replace'; Label = '&Replace originals (to Recycle Bin)'; Type = 'Bool' })
+
+    $title = @{ Convert = 'Convert'; Resize = 'Resize'; Reduce = 'Reduce size' }[$Dialog]
+    $ok = @{ Convert = 'Convert'; Resize = 'Resize'; Reduce = 'Reduce' }[$Dialog]
+    # Sent as text to the listing pool (which has no panels), so the dialog's name and the folder are written in.
+    $folder = [PwshCommander.Bridge.Engine]::Quote("$panel")
+    $preview = [scriptblock]::Create("param(`$Values, `$Items) Get-MediaDialogPreview '$Dialog' `$Values `$Items $folder")
+    $command = [scriptblock]::Create("param(`$Values, `$Items, `$AsJob) Get-MediaDialogCommand '$Dialog' `$Values `$Items `$AsJob $folder")
+    Show-PcDialog -Title "$title ($what)" -OkLabel $ok -Items $items -Fields $fields.ToArray() -Preview $preview -Command $command -Job
+}
+
 # ---------------------------------------------------------------- menu and palette (#234)
 
 # The item menu's Resize ▸ and Reduce size ▸ (images Windows or ffmpeg writes), and the same in the command palette.
@@ -1086,9 +1382,15 @@ $mediaReduce = @(
     @('Medium (q75)', 'media-reduce-medium', 'Reduce size: medium (quality 75)', { Compress-MediaItem $selPaths -Quality 75 }),
     @('Strong (q60)', 'media-reduce-strong', 'Reduce size: strong (quality 60)', { Compress-MediaItem $selPaths -Quality 60 })
 )
+# Custom… at the end of each submenu: the dialogs (#236).
+$mediaResize += , @('Custom…', 'media-resize-custom', 'Resize…', { Show-MediaDialog Resize })
+$mediaReduce += , @('Custom…', 'media-reduce-custom', 'Reduce size…', { Show-MediaDialog Reduce })
 foreach ($entry in $mediaResize + $mediaReduce) {
-    Add-PcCommand $entry[1] $entry[3] -Title $entry[2] -Provider FileSystem
+    $silent = @{ Silent = $entry[0] -eq 'Custom…' }
+    Add-PcCommand $entry[1] $entry[3] -Title $entry[2] -Provider FileSystem @silent
 }
+Add-PcCommand media-convert { Show-MediaDialog Convert } -Title 'Convert…' -Silent -Provider FileSystem
+Add-PcMenuItem 'Convert…' media-convert -Extension ($script:MediaImageExtensions + $script:MediaVideoExtensions + $script:MediaAudioExtensions) -Provider FileSystem -Before 'Colour…'
 $anchor = @{ Before = 'Colour…' }
 foreach ($entry in $mediaResize) {
     Add-PcMenuItem $entry[0] $entry[1] -Menu 'Resize' -Extension $mediaImages -Provider FileSystem @anchor

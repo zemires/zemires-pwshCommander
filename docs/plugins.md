@@ -1327,8 +1327,8 @@ palette of file-system panels:
 #### Shipped: Media
 
 `resources/plugins/Media` is a script-only plugin (ApiVersion 1.12) for images, video and audio. So far it reads
-media files, finds ffmpeg, converts images, video and audio, and resizes and reduces images; the dialogs and
-video for resize and reduce are coming (epic #243).
+media files, finds ffmpeg, converts images, video and audio, and resizes and reduces images, from the terminal or
+its dialogs; resizing and reducing video are coming (epic #243).
 
 - **`Resize-MediaItem [-LiteralPath] <paths>`** with one of `-Scale 50` (or `'50%'`), `-MaxSide 1920`, or
   `-Width`/`-Height` with `-Fit Contain|Cover|Stretch` resizes images and keeps each one's format (JPEG at
@@ -1348,11 +1348,27 @@ video for resize and reduce are coming (epic #243).
   expected length) and is smaller. A result that would be bigger is not written and the original is untouched; on a
   network share or removable drive (no Recycle Bin) the file is not replaced, an error says why. The summary:
   `Replaced 12 images (40 MB -> 9.1 MB); originals in the Recycle Bin.` and `Skipped 3 (would be bigger, original
-  kept): …`. Not with `-Destination`. The menu entries never replace.
+  kept): …`. Not with `-Destination`. The quick menu entries never replace; the dialogs have a checkbox for it.
+- **`-AsJob`** on the same three runs the command as a background job: the files, the selection and the other
+  panel's folder are resolved first, the job loads the plugin again, the jobs dropdown shows its progress and
+  `Receive-Job` its summary.
 - **Item menu and palette**: images in file-system panels get **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p
-  · 720p and **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) (submenus, before Colour…); each types its
-  command (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes new files. The command palette has
-  the same as `media-resize-50` … `media-reduce-strong` ("Resize: 50 %", "Reduce size: medium (quality 75)").
+  · 720p · Custom… and **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) · Custom… (submenus, before
+  Colour…); each quick entry types its command (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes
+  new files. Images, video and audio get **Convert…** before them. The command palette has the same as
+  `media-resize-50` … `media-reduce-strong` ("Resize: 50 %", "Reduce size: medium (quality 75)"), `media-convert`,
+  `media-resize-custom` and `media-reduce-custom`.
+- **Dialogs** (`Show-MediaDialog Convert|Resize|Reduce`, for the selection): Convert… asks for the format (image
+  formats for images; containers and audio formats for video, audio formats for audio; images and video together are
+  refused), the size (`50%`, `1920` for the longest side, `1280x720`, `1280x`), fit, upscale, quality or the video
+  and audio codecs, CRF, preset, frame rate, hardware encoder and bitrate; Resize… the size; Reduce size… a quality
+  or a target size (`2MB`) and PNG/GIF colours. All have strip metadata, where to write (the other panel, the same
+  folder or a subfolder of it), the name pattern and **Replace originals (to Recycle Bin)**. The preview runs the
+  command with `-WhatIf` on the first 12 files: each file's new name, its size in pixels, its size in bytes, and
+  notes (transparency flattened, HDR tone-mapped, frame rate not even, remux, upscaled, replaces the original) as
+  warnings, errors as error rows. The first image is really written, to a temporary folder, so its size is actual;
+  the others are estimated from it. OK types the line, with the folder written out (`Convert-MediaItem 'a.png'
+  -Format webp -Quality 80 -Destination 'D:\web'`; more than three files as `$selPaths`); Shift+Enter adds `-AsJob`.
 
 - **`Convert-MediaItem [-LiteralPath] <paths> -Format jpg|png|tif|bmp|gif|heic|webp|avif`** converts images, with
   `-Quality`, `-Scale 50%`, `-MaxSide`, `-Width`/`-Height` with `-Fit Contain|Cover|Stretch`, `-Upscale`,
