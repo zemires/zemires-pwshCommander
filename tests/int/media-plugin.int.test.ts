@@ -6,9 +6,9 @@ import { cpSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFile
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { q } from '../../src/renderer/src/lib/ps'
-import { testsDir } from './helpers'
+import { testsDir, waitFor } from './helpers'
 import { evaluate, reload, root, s, userDir, usePluginSession } from './pluginSession'
-import type { BridgeEvent, OverwriteAnswer, ProgressBar } from '../../src/shared/protocol'
+import type { BridgeEvent, DialogEvent, DialogPreview, OverwriteAnswer, PcDialogValues, ProgressBar } from '../../src/shared/protocol'
 
 const hasFfmpeg = ((): boolean => {
   try {
@@ -321,16 +321,18 @@ describe('plugins', () => {
           { title: 'Max 1280', action: 'media-resize-1280' },
           { title: '1080p', action: 'media-resize-1080p' },
           { title: '720p', action: 'media-resize-720p' },
+          { title: 'Custom…', action: 'media-resize-custom' },
         ])
-        expect(sub('Reduce size').map((m) => (m as { title: string }).title)).toEqual(['Light (q85)', 'Medium (q75)', 'Strong (q60)'])
+        expect(sub('Reduce size').map((m) => (m as { title: string }).title)).toEqual(['Light (q85)', 'Medium (q75)', 'Strong (q60)', 'Custom…'])
         const first = def.menu.find((m) => m.menu === 'Resize')
         expect(first).toMatchObject({ scope: { provider: ['FileSystem'] } })
         expect(first?.ext).toEqual(expect.arrayContaining(['jpg', 'png', 'webp', 'heic']))
         expect(first?.ext).not.toContain('mp4')
-        // Placed before Colour…, Reduce size right after Resize.
+        // Convert… (#236), then Resize, then Reduce size, before Colour….
         const titles = def.menu.map((m) => `${m.menu ?? ''}:${m.title ?? '-'}`)
-        expect(titles.indexOf('Reduce size:Light (q85)')).toBe(titles.indexOf('Resize:720p') + 1)
-        expect(titles.indexOf('Reduce size:Strong (q60)') + 1).toBe(titles.indexOf(':Colour…'))
+        expect(titles.indexOf('Resize:50 %')).toBe(titles.indexOf(':Convert…') + 1)
+        expect(titles.indexOf('Reduce size:Light (q85)')).toBe(titles.indexOf('Resize:Custom…') + 1)
+        expect(titles.indexOf('Reduce size:Custom…') + 1).toBe(titles.indexOf(':Colour…'))
         expect(def.commands.find((c) => c.name === 'media-resize-1920')).toMatchObject({ title: 'Resize: longest side 1920', script: 'Resize-MediaItem $selPaths -MaxSide 1920' })
         expect(def.commands.find((c) => c.name === 'media-reduce-medium')).toMatchObject({ script: 'Compress-MediaItem $selPaths -Quality 75' })
       }, 30000)
@@ -604,6 +606,169 @@ describe('plugins', () => {
         expect(statSync(join(d, 'clip.mp4')).size).toBeLessThan(before)
         expect(readdirSync(d)).toEqual(['clip.mp4'])
       }, 60000)
+    })
+
+    describe('dialogs and -AsJob (#236)', () => {
+      let k = 0
+      /** A fresh folder with a noisy 400×300 JPEG at quality 98 and a flat 200×200 PNG, and an empty other panel folder. */
+      const fresh = async (): Promise<{ d: string; dst: string }> => {
+        const d = join(root, `dialog-${++k}`)
+        const dst = join(root, `dialog-${k}-out`)
+        mkdirSync(d, { recursive: true })
+        mkdirSync(dst, { recursive: true })
+        const script = [
+          'Add-Type -AssemblyName PresentationCore, WindowsBase',
+          '$r = [Random]::new(11); $px = [byte[]]::new(400 * 300 * 3); $r.NextBytes($px)',
+          '$noisy = [Windows.Media.Imaging.BitmapSource]::Create(400, 300, 96, 96, [Windows.Media.PixelFormats]::Bgr24, $null, $px, 1200)',
+          '$jpg = [Windows.Media.Imaging.JpegBitmapEncoder]::new(); $jpg.QualityLevel = 98; $jpg.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($noisy))',
+          `$f = [IO.File]::Create(${q(join(d, 'photo.jpg'))}); $jpg.Save($f); $f.Dispose()`,
+          '$flat = [Windows.Media.Imaging.BitmapSource]::Create(200, 200, 96, 96, [Windows.Media.PixelFormats]::Bgr24, $null, [byte[]]::new(120000), 600)',
+          '$png = [Windows.Media.Imaging.PngBitmapEncoder]::new(); $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($flat))',
+          `$f = [IO.File]::Create(${q(join(d, 'flat.png'))}); $png.Save($f); $f.Dispose()`,
+        ].join('; ')
+        expect(await evaluate(`try { ${script}; 'ok' } catch { $_.Exception.Message }`)).toBe('ok')
+        return { d, dst }
+      }
+      const select = (d: string, dst: string, names: string[]): void =>
+        s.setSelection({ dir: d, provider: 'FileSystem', selected: names.map((n) => join(d, n)), cursor: null }, { dir: dst, provider: 'FileSystem', selected: [], cursor: null })
+      const show = async (dialog: string): Promise<DialogEvent> => {
+        const ev = waitFor(s, 'dialog')
+        await s.request('run', { kind: 'silent', script: `Show-MediaDialog ${dialog}` })
+        return ev
+      }
+      /** The preview, once the listing pool has loaded the plugin. */
+      const preview = async (dlg: DialogEvent, values: PcDialogValues): Promise<DialogPreview> => {
+        for (let i = 0; i < 100; i++) {
+          const p = await s.request('dialogPreview', { dialog: dlg.id, values }).catch((e: Error) => (/not recognized/.test(e.message) ? null : Promise.reject(e)))
+          if (p) return p
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        throw new Error('no preview')
+      }
+      const typed = async (): Promise<string> => evaluate('(Get-History -Count 1).CommandLine')
+
+      it('puts Convert… and Custom… in the menu and the palette', async () => {
+        const { def } = await reload()
+        const convert = def.menu.find((m) => m.title === 'Convert…')
+        expect(convert).toMatchObject({ action: 'media-convert', scope: { provider: ['FileSystem'] } })
+        expect(convert?.ext).toEqual(expect.arrayContaining(['jpg', 'mp4', 'mp3']))
+        expect(def.commands.find((c) => c.name === 'media-convert')).toMatchObject({ title: 'Convert…', script: 'Show-MediaDialog Convert', silent: true })
+        expect(def.commands.find((c) => c.name === 'media-resize-custom')).toMatchObject({ title: 'Resize…', silent: true })
+        expect(def.commands.find((c) => c.name === 'media-reduce-custom')).toMatchObject({ title: 'Reduce size…', script: 'Show-MediaDialog Reduce' })
+      }, 30000)
+
+      it('Convert…: fields for the selection, a preview with the real size of the first image, OK types the line', async () => {
+        const { d, dst } = await fresh()
+        select(d, dst, ['photo.jpg', 'flat.png'])
+        const dlg = await show('Convert')
+        expect(dlg).toMatchObject({ title: 'Convert (2 images)', ok: 'Convert', preview: true, job: true })
+        expect(dlg.fields.map((f) => f.name)).toEqual(['Format', 'Size', 'Fit', 'Upscale', 'Quality', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace'])
+        expect(dlg.fields[0].options).toEqual(['jpg', 'png', 'webp', 'avif', 'tif', 'gif', 'bmp', 'heic'])
+        expect(dlg.fields.find((f) => f.name === 'Where')?.default).toBe('Other panel')
+        const values = { Format: 'jpg', Size: '50%', Fit: 'Contain', Upscale: false, Quality: 80, StripMetadata: false, Where: 'Other panel', Subfolder: 'converted', NamePattern: '[N]', Replace: false }
+        const p = await preview(dlg, values)
+        expect(p.columns).toEqual(['File', 'New name', 'Size', 'Bytes', 'Note'])
+        expect(p.rows.map((r) => r.slice(0, 3))).toEqual([
+          ['photo.jpg', 'photo.jpg', '400×300 → 200×150'],
+          ['flat.png', 'flat.jpg', '200×200 → 100×100'],
+        ])
+        // The first really written (an actual size), the second estimated from it.
+        expect(p.rows[0][3]).toMatch(/^[\d.]+ KB → [\d.]+ KB$/)
+        expect(p.rows[1][3]).toMatch(/^[\d.]+ (B|KB) → ~[\d.]+ (B|KB)$/)
+        expect(p.states).toEqual(['changed', 'changed'])
+        expect(readdirSync(dst)).toEqual([])
+        // Nothing left of the preview's encoding.
+        expect(readdirSync(d).sort()).toEqual(['flat.png', 'photo.jpg'])
+
+        // Errors show as rows; a bad size is an error of the whole preview.
+        await expect(s.request('dialogPreview', { dialog: dlg.id, values: { ...values, Size: 'big' } })).rejects.toThrow(/Not a size: big/)
+
+        expect((await s.request('dialogOk', { dialog: dlg.id, values }))?.success).toBe(true)
+        expect(await typed()).toBe(`Convert-MediaItem ${q(join(d, 'photo.jpg'))}, ${q(join(d, 'flat.png'))} -Format jpg -Scale 50 -Quality 80 -Destination ${q(dst)}`)
+        expect(readdirSync(dst).sort()).toEqual(['flat.jpg', 'photo.jpg'])
+      }, 90000)
+
+      it('Convert…: video and audio get their own fields; images and video together are refused', async () => {
+        const { d, dst } = await fresh()
+        writeFileSync(join(d, 'clip.mp4'), '')
+        writeFileSync(join(d, 'song.mp3'), '')
+        select(d, dst, ['clip.mp4'])
+        let dlg = await show('Convert')
+        expect(dlg.title).toBe('Convert (1 file)')
+        expect(dlg.fields.map((f) => f.name)).toEqual(['Format', 'Size', 'Fit', 'Upscale', 'VideoCodec', 'Crf', 'Preset', 'Fps', 'Hardware', 'AudioCodec', 'AudioBitrate', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace'])
+        expect(dlg.fields[0].options).toEqual(['mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'opus', 'flac', 'wav'])
+        await s.request('dialogClose', { dialog: dlg.id })
+        // The line OK would type (built as the dialog does; this clip is empty, so not run).
+        const values = "@{ Format = 'mkv'; Size = '1280x720'; Fit = 'Cover'; VideoCodec = 'hevc'; Crf = 0; Preset = 'slow'; Fps = 29.97; Hardware = 'none'; AudioCodec = 'auto'; AudioBitrate = '160k'; Where = 'Subfolder'; Subfolder = 'small'; NamePattern = '[N]_small'; Replace = $false }"
+        expect(await evaluate(`Get-MediaDialogCommand Convert ${values} (Get-Item ${q(join(d, 'clip.mp4'))}) $true ''`)).toBe(
+          `Convert-MediaItem ${q(join(d, 'clip.mp4'))} -Format mkv -Width 1280 -Height 720 -Fit Cover -VideoCodec hevc -Preset slow -Fps 29.97 -AudioBitrate '160k' -NamePattern '[N]_small' -Destination ${q(join(d, 'small'))} -AsJob`,
+        )
+        expect(await evaluate(`$v = ${values}; $v.AudioBitrate = 'loud'; try { Get-MediaDialogCommand Convert $v (Get-Item ${q(join(d, 'clip.mp4'))}) $false '' } catch { $_.Exception.Message }`)).toBe('Not a bitrate: loud (160k).')
+
+        select(d, dst, ['song.mp3'])
+        dlg = await show('Convert')
+        expect(dlg.fields.map((f) => f.name)).toEqual(['Format', 'AudioCodec', 'AudioBitrate', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace'])
+        expect(dlg.fields[0].options).toEqual(['mp3', 'm4a', 'opus', 'flac', 'wav'])
+        await s.request('dialogClose', { dialog: dlg.id })
+
+        select(d, dst, ['photo.jpg', 'clip.mp4'])
+        expect(await evaluate('try { Show-MediaDialog Convert } catch { $_.Exception.Message }')).toBe('Convert: select images, or video and audio, not both.')
+      }, 60000)
+
+      it('Resize…: a subfolder, the size required, Shift+Enter types -AsJob and the job does the work', async () => {
+        const { d, dst } = await fresh()
+        select(d, dst, ['photo.jpg'])
+        const dlg = await show('Resize')
+        expect(dlg).toMatchObject({ title: 'Resize (1 image)', ok: 'Resize' })
+        expect(dlg.fields.find((f) => f.name === 'Size')?.default).toBe('1920')
+        const values = { Size: '', Fit: 'Contain', Upscale: false, Quality: 0, StripMetadata: false, Where: 'Subfolder', Subfolder: 'small', NamePattern: '', Replace: false }
+        await expect(s.request('dialogOk', { dialog: dlg.id, values })).rejects.toThrow(/Give the new size/)
+        await expect(s.request('dialogOk', { dialog: dlg.id, values: { ...values, Size: '100x', Subfolder: 'a|b' } })).rejects.toThrow(/Not a folder name/)
+        const p = await preview(dlg, { ...values, Size: '1000', Upscale: true })
+        expect(p.rows[0].slice(1, 3)).toEqual(['photo_1000.jpg', '400×300 → 1000×750'])
+        expect(p.rows[0][4]).toContain('upscaled')
+        expect(p.states).toEqual(['warning'])
+
+        expect((await s.request('dialogOk', { dialog: dlg.id, values: { ...values, Size: '100x' }, asJob: true }))?.success).toBe(true)
+        expect(await typed()).toBe(`Resize-MediaItem ${q(join(d, 'photo.jpg'))} -Width 100 -Destination ${q(join(d, 'small'))} -AsJob`)
+        const done = await evaluate("$j = Get-Job -Name 'Resize photo.jpg' | Select-Object -Last 1; $null = $j | Wait-Job -Timeout 60; $j.State; $j | Receive-Job *>&1")
+        expect(done).toMatch(/^Completed\r\nResized 1 image in .*small \(.* -> .*\)\.$/)
+        expect(readdirSync(join(d, 'small'))).toEqual(['photo_w100.jpg'])
+      }, 120000)
+
+      it('Reduce size…: a target size; replacing is a warning in the preview and -ReplaceOriginal in the line', async () => {
+        const { d, dst } = await fresh()
+        select(d, dst, ['photo.jpg'])
+        const dlg = await show('Reduce')
+        expect(dlg.fields.map((f) => f.name)).toEqual(['Mode', 'Quality', 'TargetSize', 'Palette', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace'])
+        const values = { Mode: 'Target size', Quality: 75, TargetSize: '100 kb', Palette: 0, StripMetadata: true, Where: 'Other panel', Subfolder: 'smaller', NamePattern: '', Replace: true }
+        const p = await preview(dlg, { ...values, Mode: 'Quality', Quality: 60 })
+        expect(p.rows[0].slice(0, 2)).toEqual(['photo.jpg', 'photo.jpg'])
+        expect(p.rows[0][4]).toContain('replaces the original (to the Recycle Bin)')
+        expect(p.states?.[0]).toBe('warning')
+        expect((await s.request('dialogOk', { dialog: dlg.id, values }))?.success).toBe(true)
+        expect(await typed()).toBe(`Compress-MediaItem ${q(join(d, 'photo.jpg'))} -TargetSize 100KB -StripMetadata -ReplaceOriginal`)
+        expect(readdirSync(d).sort()).toEqual(['flat.png', 'photo.jpg'])
+        expect(statSync(join(d, 'photo.jpg')).size).toBeLessThanOrEqual(100 * 1024)
+      }, 90000)
+
+      it('more than three items are $selPaths; the preview shows the first files and says how many more', async () => {
+        const { d, dst } = await fresh()
+        // 13 images: the preview shows 12.
+        const names = 'abcdefghijklm'.split('').map((n) => `${n}.png`)
+        for (const n of names) cpSync(join(d, 'flat.png'), join(d, n))
+        select(d, dst, names)
+        const dlg = await show('Resize')
+        expect(dlg.title).toBe('Resize (13 images)')
+        const values = { Size: '50%', Fit: 'Contain', Upscale: false, Quality: 0, StripMetadata: false, Where: 'Same folder', Subfolder: 'resized', NamePattern: '[N]-half', Replace: false }
+        const p = await preview(dlg, values)
+        expect(p.rows).toHaveLength(13)
+        expect(p.rows[12][0]).toBe('… 1 more')
+        expect(p.states?.[12]).toBe('muted')
+        expect((await s.request('dialogOk', { dialog: dlg.id, values }))?.success).toBe(true)
+        expect(await typed()).toBe(`Resize-MediaItem $selPaths -Scale 50 -NamePattern '[N]-half' -Destination ${q(d)}`)
+        expect(readdirSync(d).filter((n) => n.includes('-half'))).toHaveLength(13)
+      }, 90000)
     })
   })
 })
