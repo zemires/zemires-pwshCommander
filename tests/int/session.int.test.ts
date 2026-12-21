@@ -1,5 +1,6 @@
 // Integration test (pnpm test:int): the session protocol and both lanes: hello, listings, cd, typed commands, the prompt row, errors and the pipe, a second session, the documented API.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PwshSession } from '../session'
@@ -114,6 +115,31 @@ describe('PwshSession + bridge', () => {
     const loc = waitFor(s, 'loc')
     await s.request('cd', { path: sub })
     expect((await loc).path).toBe(sub)
+  }, 20000)
+
+  it('answers silent runs that set the drain loop’s former variable names ($r, $redraw, $line, $cursor)', async () => {
+    const tmp = realpathSync.native(mkdtempSync(join(tmpdir(), 'pwshcmd-drain-')))
+    try {
+      const run = (name: string, script: string) =>
+        s.request('run', { kind: 'silent', script: `$(${script}) | Out-String | Set-Content -LiteralPath ${q(join(tmp, name))}` })
+      const read = (name: string) => readFileSync(join(tmp, name), 'utf8').trim()
+      // Sent together, so they drain in one wake; each must settle well before the request timeout.
+      await Promise.race([
+        Promise.all([
+          run('r.txt', '$r = 1; $r'),
+          run('all.txt', "$r = 'r'; $redraw = 'w'; $line = 'l'; $cursor = 'c'; \"$r $redraw $line $cursor\""),
+          run('after.txt', '$r = $null; 2'),
+        ]),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('a silent run did not settle')), 10000)),
+      ])
+      expect(read('r.txt')).toBe('1')
+      expect(read('all.txt')).toBe('r w l c')
+      expect(read('after.txt')).toBe('2')
+      // A failing run that set $r still answers with its error.
+      await expect(s.request('run', { kind: 'silent', script: "$r = 1; throw 'drain-boom'" })).rejects.toThrow(/drain-boom/)
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
   }, 20000)
 
   describe('PSReadLine’s prompt row below the buffer', () => {
