@@ -1,4 +1,4 @@
-# Checksums: a sample pwshCommander plugin (docs/plugins.md walks through it).
+# Hashes: a sample pwshCommander plugin (docs/plugins.md walks through it).
 #
 # Loaded statement by statement in the main session, in every listing runspace and in the administrator helper.
 # Keep the top level to definitions: functions, settings, Add-Pc… / Set-PcKey calls. No output, no side effects.
@@ -7,10 +7,10 @@
 # $PcPlugin describes this plugin while this file loads (Name, Version, Dir…); it is gone afterwards, so keep what
 # the functions need in a $script: variable, named after the plugin ($script: variables of all plugins share the
 # session's global scope). A plain variable like $settings stays private to this file.
-$script:ChecksumsAlgorithm = 'SHA256'
+$script:HashesAlgorithm = 'SHA256'
 $settings = Join-Path $PcPlugin.Dir 'settings.psd1'
 if (Test-Path -LiteralPath $settings) {
-    $script:ChecksumsAlgorithm = (Import-PowerShellDataFile -LiteralPath $settings).Algorithm
+    $script:HashesAlgorithm = (Import-PowerShellDataFile -LiteralPath $settings).Algorithm
 }
 
 # --- Functions ------------------------------------------------------------------------------------------------
@@ -26,7 +26,7 @@ function Get-PcChecksum {
         [Alias('FullName', 'PSPath')]
         [string[]]$Path,
         [ValidateSet('SHA1', 'SHA256', 'SHA384', 'SHA512', 'MD5')]
-        [string]$Algorithm = $script:ChecksumsAlgorithm
+        [string]$Algorithm = $script:HashesAlgorithm
     )
     process {
         foreach ($p in $Path) {
@@ -69,21 +69,21 @@ function Test-PcChecksumFile([string]$Path) {
 # A scriptblock binding is sent as text and runs in the session when used, typed in the terminal (-Silent: not
 # typed). It sees the selection variables: $sel, $selPaths, $cur, $other, $otherPaths, $target, $source.
 
-Add-PcCommand checksums-show -Title 'Checksums: show for the selection' {
+Add-PcCommand hashes-show -Title 'Hashes: show for the selection' {
     Get-PcChecksum -Path $selPaths | Format-Table Hash, Name -AutoSize
 }
-Add-PcCommand checksums-copy -Title 'Checksums: copy to the clipboard' -Silent {
+Add-PcCommand hashes-copy -Title 'Hashes: copy to the clipboard' -Silent {
     Copy-PcChecksum -Path $selPaths
 }
-Add-PcCommand checksums-verify -Title 'Checksums: verify the checksum file under the cursor' {
+Add-PcCommand hashes-verify -Title 'Hashes: verify the checksum file under the cursor' {
     Test-PcChecksumFile -Path $cur.FullName | Format-Table Ok, Name -AutoSize
 }
 
-Set-PcKey Ctrl+Shift+H checksums-show
+Set-PcKey Ctrl+Shift+H hashes-show
 
 # The item context menu: -File shows an entry for files only, -Extension for those extensions only.
-Add-PcMenuItem "Checksum ($script:ChecksumsAlgorithm)" checksums-show -File -After 'Pack…'
-Add-PcMenuItem 'Verify checksums' checksums-verify -Extension sha256, sha256sums, md5 -After "Checksum ($script:ChecksumsAlgorithm)"
+Add-PcMenuItem "Hash ($script:HashesAlgorithm)" hashes-show -File -After 'Pack…'
+Add-PcMenuItem 'Verify hashes' hashes-verify -Extension sha256, sha256sums, md5 -After "Hash ($script:HashesAlgorithm)"
 
 # The title bar's toolbar: an icon name from the list in the default keys.ps1, or a character.
-Add-PcToolbarItem 'Checksums' checksums-show -Icon hash -Tooltip 'Checksums of the selected files'
+Add-PcToolbarItem 'Hashes' hashes-show -Icon hash -Tooltip 'Hashes of the selected files'

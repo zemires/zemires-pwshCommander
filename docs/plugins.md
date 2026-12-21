@@ -8,7 +8,7 @@ takes PowerShell.
 - [The plugin folder](#the-plugin-folder)
 - [How a plugin is loaded](#how-a-plugin-is-loaded)
 - [API reference (ApiVersion 1)](#api-reference-apiversion-1)
-- [Sample: the Checksums plugin](#sample-the-checksums-plugin)
+- [Sample: the Hashes plugin](#sample-the-hashes-plugin)
 - [Sample: the Bookmarks drive](#sample-the-bookmarks-drive)
 - [Sample: the Renamer dialog](#sample-the-renamer-dialog)
 - [Sample: the Duplicates list](#sample-the-duplicates-list)
@@ -57,9 +57,9 @@ takes PowerShell.
 
 ```
 %APPDATA%\pwshCommander\plugins\
-└── Checksums\
+└── Hashes\
     ├── plugin.psd1        the manifest
-    ├── Checksums.ps1      the entry script
+    ├── Hashes.ps1         the entry script
     └── settings.psd1      anything else the plugin needs (optional)
 ```
 
@@ -98,7 +98,7 @@ terminal tab in the background reloads when you switch to it.
 ### Statement by statement
 
 The entry script runs one top-level statement at a time. A statement that fails is reported with its file and
-line, and the rest still loads, for example `plugin Checksums (Checksums.ps1): … (line 12)`.
+line, and the rest still loads, for example `plugin Hashes (Hashes.ps1): … (line 12)`.
 
 Two consequences:
 
@@ -117,7 +117,7 @@ Each plugin's entry script runs in a scope of its own:
 | Functions | The session's global scope. Keys, menu entries, other commands and the user can call them. |
 | Aliases (`Set-Alias`), PSDrives (`New-PSDrive`) | Global too. A drive the plugin creates again on a reload with another root or description replaces its earlier one; one no plugin creates any more (the plugin turned off, its folder gone) is removed. A drive of that name the user made is left alone. |
 | Plain variables (`$x = …`) | Private to the file, gone after loading. They never overwrite the user's variables. |
-| `$script:x`, `$global:x` | Kept. The session's global scope is shared by all plugins, so prefix names with the plugin's name: `$script:ChecksumsAlgorithm`. |
+| `$script:x`, `$global:x` | Kept. The session's global scope is shared by all plugins, so prefix names with the plugin's name: `$script:HashesAlgorithm`. |
 
 ### `$PcPlugin`
 
@@ -126,7 +126,7 @@ While its entry script loads, `$PcPlugin` describes the plugin: `Name`, `Version
 what functions need later:
 
 ```powershell
-$script:ChecksumsDir = $PcPlugin.Dir
+$script:HashesDir = $PcPlugin.Dir
 ```
 
 ### Three places, many times
@@ -188,7 +188,7 @@ The second argument of `Set-PcKey`, `Add-PcMenuItem` and `Add-PcToolbarItem` say
 | Value | Meaning |
 | --- | --- |
 | `'copy'` | A UI action id (list below). |
-| `'checksums-show'` | A command from `Add-PcCommand` or `Add-PcPrompt`. |
+| `'hashes-show'` | A command from `Add-PcCommand` or `Add-PcPrompt`. |
 | `{ PowerShell }` | Sent as text and run in the session when used: typed in the terminal and kept in its history. `-Silent` runs it without typing it. `-Terminal` moves the focus to the terminal while it runs. |
 | `-Prompt 'text' [-Edit]` | Asks the agent. It sees the selection and the panels. `-Edit` puts the text in the agent's input to finish instead of sending it. |
 
@@ -1217,6 +1217,30 @@ directory compare and synchronize, as in Total Commander.
   `Show-DirCompareDialog`, `Compare-DirSync`, `Update-DirSync`, `Show-DirSyncList`, `Set-DirSyncAction`,
   `Switch-DirSyncEqual`, `Show-DirSyncDialog`, `Sync-DirSync`.
 
+#### Shipped: Checksums
+
+`resources/plugins/Checksums` is a script-only plugin (ApiVersion 1.5) on `Get-PcFileHash`. Its commands are in the
+palette of file-system panels:
+
+- **Create checksum files…** (also in the item menu, after Pack…) asks for the algorithm (SHA256, MD5, SHA1,
+  SHA512), whether to write one checksum file per file (next to it, `a.iso.sha256`) or one for all, and that
+  file's name (the item's name for one item, else the folder's; the extension follows the algorithm). Folders count
+  with every file below them; checksum files are left out. The preview lists the files it writes and warns about
+  one that exists. OK types `New-ChecksumFile -LiteralPath $selPaths [-Algorithm MD5] [-PerFile] [-Name …]`.
+  Lines are written as `sha256sum -b` and Total Commander write them: `<hash> *<name>`, lower-case hex, names
+  relative to the checksum file (`sub\a.txt`).
+- **Verify checksums** (also in the item menu of `.sha256`, `.md5`, `.sha1`, `.sha384` and `.sha512` files) types
+  `Show-ChecksumVerify -LiteralPath $selPaths`: it hashes every file listed, prints a summary line, and shows the
+  result in the list popup, failures first: `OK`, `FAILED` (the content differs), `MISSING` or `ERROR` (an
+  unreadable file or line). F3, Enter and Ctrl+Enter work on the listed file. It reads `<hash>  <name>` and
+  `<hash> *<name>` lines, BSD tags (`SHA256 (name) = hash`), `/` in names and `;` or `#` comments; the algorithm
+  comes from the tag, else the extension, else the hash's length.
+- **Compare files by checksum** types `Compare-FileChecksum`: the two selected files of the active panel, or its
+  file and the other panel's, by SHA-256; it prints both hashes and whether the content is the same.
+- The functions work in the terminal and in pipelines: `New-ChecksumFile`, `Get-ChecksumPlan`, `Test-ChecksumFile`
+  (one object per entry: Status, Name, Algorithm, Expected, Actual, Path, ChecksumFile, Note),
+  `Show-ChecksumVerify`, `Read-ChecksumFile`, `Compare-FileChecksum [-LiteralPath] [-OtherPath] [-Algorithm] [-PassThru]`.
+
 ### Checking a plugin: `Test-PcPlugin`
 
 ```powershell
@@ -1224,16 +1248,16 @@ Test-PcPlugin [-Path] <folder>
 ```
 
 ```text
-PS> Test-PcPlugin ~\src\Checksums
-Name         : Checksums
+PS> Test-PcPlugin ~\src\Hashes
+Name         : Hashes
 Version      : 1.0.0
-Path         : C:\Users\me\src\Checksums
+Path         : C:\Users\me\src\Hashes
 Status       : ok
 Problems     : {}
 Keys         : {Ctrl+Shift+H}
-Commands     : {checksums-show, checksums-copy, checksums-verify}
-MenuItems    : {Checksum (SHA256), Verify checksums}
-ToolbarItems : {Checksums}
+Commands     : {hashes-show, hashes-copy, hashes-verify}
+MenuItems    : {Hash (SHA256), Verify hashes}
+ToolbarItems : {Hashes}
 Drives       : {}
 Columns      : {}
 HotlistItems : {}
@@ -1270,19 +1294,20 @@ Colors       : {}
 Every name starting with `__pc` (variables and functions: the DSL's and the loader's helpers) is private and may
 change without notice. Do not call them. Everything else named in this reference is ApiVersion 1 (see below).
 
-## Sample: the Checksums plugin
+## Sample: the Hashes plugin
 
-[`docs/plugin-sample/Checksums`](plugin-sample/Checksums) is a complete plugin. An integration test loads it and
+[`docs/plugin-sample/Hashes`](plugin-sample/Hashes) is a complete plugin. An integration test loads it and
 runs its functions, so it stays in step with the app. To try it, copy the folder into
-`%APPDATA%\pwshCommander\plugins\` and run **Reload plugins**.
+`%APPDATA%\pwshCommander\plugins\` and run **Reload plugins**. (The shipped [Checksums](#shipped-checksums) plugin
+is the full tool: it writes and verifies checksum files.)
 
 What it adds:
 
 | Where | What |
 | --- | --- |
-| Command palette | **Checksums: show for the selection**, **Checksums: copy to the clipboard**, **Checksums: verify the checksum file under the cursor** |
+| Command palette | **Hashes: show for the selection**, **Hashes: copy to the clipboard**, **Hashes: verify the checksum file under the cursor** |
 | Ctrl+Shift+H | Shows the checksums of the selected files in the terminal. |
-| Context menu of files | **Checksum (SHA256)**, after Pack…; **Verify checksums** on `.sha256`, `.sha256sums` and `.md5` files. |
+| Context menu of files | **Hash (SHA256)**, after Pack…; **Verify hashes** on `.sha256`, `.sha256sums` and `.md5` files. |
 | Toolbar | A `hash` button. |
 | Functions | `Get-PcChecksum`, `Copy-PcChecksum`, `Test-PcChecksumFile`, usable in the terminal too: `Get-PcChecksum $selPaths`. |
 
@@ -1290,18 +1315,18 @@ How it is built:
 
 - **Settings.** `settings.psd1` next to the script can set another algorithm (`@{ Algorithm = 'MD5' }`). The script
   finds it through `$PcPlugin.Dir`, reads it into a plain variable (`$settings`, private), and keeps the result in
-  `$script:ChecksumsAlgorithm`, named after the plugin, for its functions.
+  `$script:HashesAlgorithm`, named after the plugin, for its functions.
 - **Functions** do the work and have comment-based help, so `Get-Help Get-PcChecksum` works. They take paths as
   parameters instead of reading `$selPaths` themselves, so they work from the terminal and in pipelines too.
-- **Commands** are thin scriptblocks that pass the selection variables to the functions. `checksums-show` is typed
-  into the terminal (its output is the point). `checksums-copy` is `-Silent`: it only reports a line.
+- **Commands** are thin scriptblocks that pass the selection variables to the functions. `hashes-show` is typed
+  into the terminal (its output is the point). `hashes-copy` is `-Silent`: it only reports a line.
 - **Keys, menu and toolbar** name the commands, so each command is written once.
 - **Nothing runs at load** except reading the settings file: no output, no files written.
 
 ## Sample: the Bookmarks drive
 
 [`docs/plugin-sample/Bookmarks`](plugin-sample/Bookmarks) adds `Bookmarks:\`, web bookmarks in folders, with all
-five drive scriptblocks. It is tested like Checksums. After copying it into your plugins folder, open it from the
+five drive scriptblocks. It is tested like Hashes. After copying it into your plugins folder, open it from the
 drive menu.
 
 - **F4** opens the selected bookmarks in the browser, in this drive only (a scoped key, `-Path 'Bookmarks:\'`,
@@ -1378,7 +1403,7 @@ A plugin is skipped when:
 
 Errors while loading (a typo, a failing statement, a bad chord) appear in the terminal as a warning listing every
 problem, and the first one flashes in the status bar. They name the plugin, its file and the line, for example
-`plugin Checksums (Checksums.ps1): Set-PcKey: … (line 78)`.
+`plugin Hashes (Hashes.ps1): Set-PcKey: … (line 78)`.
 
 After you edit a plugin's files, run **Reload plugins**. The listing pool and the administrator helper pick up the
 change too.
