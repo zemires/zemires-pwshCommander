@@ -84,6 +84,11 @@ describe('PwshSession + bridge', () => {
       expect((await typed(ps.unpackCmd(q(zip), out2)))?.success).toBe(true)
       expect(readFileSync(join(out2, 'zsrc', 'renamed', 'one.txt'), 'utf8')).toBe('first')
       expect(existsSync(join(out2, 'zsrc', 'new'))).toBe(true)
+      // -Subfolder: into a folder named after the archive (pack.zip → pack\).
+      const out3 = join(dir, 'zunpacksub')
+      expect((await typed(ps.unpackCmd(q(zip), out3, false, true)))?.success).toBe(true)
+      expect(readFileSync(join(out3, 'pack', 'zsrc', 'renamed', 'one.txt'), 'utf8')).toBe('first')
+      expect(existsSync(join(out3, 'zsrc'))).toBe(false)
     }, 20000)
 
     it('refuses entries that would land outside the destination and keeps the Mark of the Web', async () => {

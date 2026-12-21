@@ -41,7 +41,7 @@ import { accelKey, mnemonic } from './accel'
 import { fontStack, formatColumns, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
-import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, unpackCmd, findAndShowCmd, findCmd, type FindOptions } from './ps'
+import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, unpackCmd, unpackSubfolder, findAndShowCmd, findCmd, type FindOptions } from './ps'
 import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
@@ -460,6 +460,15 @@ describe('zip archives', () => {
     expect(archiveCopyCmd("'a'", 'D:\\out', false, true)).toBe("Copy-PcArchiveItem -LiteralPath 'a' -Destination 'D:\\out' -Force")
     expect(unpackCmd("'a.zip'", 'D:\\out')).toBe("Expand-PcArchive -LiteralPath 'a.zip' -DestinationPath 'D:\\out'")
     expect(unpackCmd("'a.zip'", 'D:\\out', true)).toBe("Expand-PcArchive -LiteralPath 'a.zip' -DestinationPath 'D:\\out' -Force")
+    // The unpack dialog's "into a subfolder" checkbox.
+    expect(unpackCmd("'a.zip'", 'D:\\out', true, true)).toBe("Expand-PcArchive -LiteralPath 'a.zip' -DestinationPath 'D:\\out' -Subfolder -Force")
+    expect(jobCmd('Unpack', "'a.zip'", 'D:\\out', false, true)).toBe("Start-PcJob Unpack 'a.zip' 'D:\\out' -Subfolder")
+  })
+
+  it('names the subfolder an archive is unpacked into', () => {
+    expect(unpackSubfolder('backup.zip')).toBe('backup')
+    expect(unpackSubfolder('my.data.ZIP')).toBe('my.data')
+    expect(unpackSubfolder('.zip')).toBe('archive')
   })
 
   it('gives files inside archives their extension icon', () => {

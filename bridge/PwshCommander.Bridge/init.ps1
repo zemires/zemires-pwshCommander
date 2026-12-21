@@ -151,6 +151,8 @@ function global:Start-PcJob {
         [Parameter(Position = 1)][Alias('FullName', 'PSPath')][string[]]$LiteralPath,
         [Parameter(Position = 2)][string]$Destination,
         [switch]$Force,
+        # Unpack: each archive into a subfolder of its own name (Expand-PcArchive -Subfolder).
+        [switch]$Subfolder,
         # Sync: Compare-PcFolder's items (their Action says what to do), and whether deletions run.
         [object[]]$InputObject,
         [switch]$Delete
@@ -192,8 +194,8 @@ function global:Start-PcJob {
         $policy = [PwshCommander.Bridge.OverwritePolicy]::new([bool]$Force, $name)
         $module = (Get-Module PwshCommander.Bridge).Path
         $storeModules = @([PwshCommander.Bridge.PcContentStores]::ModulePaths)
-        Start-ThreadJob -Name $name -ArgumentList $Operation, $paths, $Destination, $module, $policy, $storeModules -ScriptBlock {
-            param([string]$Operation, [string[]]$Paths, [string]$Destination, [string]$Module, $Policy, [string[]]$StoreModules)
+        Start-ThreadJob -Name $name -ArgumentList $Operation, $paths, $Destination, $module, $policy, $storeModules, $Subfolder.IsPresent -ScriptBlock {
+            param([string]$Operation, [string[]]$Paths, [string]$Destination, [string]$Module, $Policy, [string[]]$StoreModules, [bool]$Subfolder)
             $ProgressPreference = 'Continue'
             # The assembly is already loaded in this process; importing only makes its cmdlets visible here.
             Import-Module $Module
@@ -203,7 +205,7 @@ function global:Start-PcJob {
                 'Copy' { Copy-PcItem -LiteralPath $Paths -Destination $Destination -Policy $Policy }
                 'Move' { Move-PcItem -LiteralPath $Paths -Destination $Destination -Policy $Policy }
                 'Pack' { Compress-PcArchive -LiteralPath $Paths -DestinationPath $Destination -Policy $Policy }
-                'Unpack' { Expand-PcArchive -LiteralPath $Paths -DestinationPath $Destination -Policy $Policy }
+                'Unpack' { Expand-PcArchive -LiteralPath $Paths -DestinationPath $Destination -Subfolder:$Subfolder -Policy $Policy }
                 'Extract' { Copy-PcArchiveItem -LiteralPath $Paths -Destination $Destination -Policy $Policy }
             }
         }

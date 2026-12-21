@@ -115,8 +115,10 @@ export type Dialog =
       select?: [number, number]
       /** A checkbox under the input (Alt+O toggles it); its state is passed to onSubmit/onJob. */
       option?: { label: string; checked: boolean }
-      onSubmit: (v: string, option: boolean) => void
-      onJob?: (v: string, option: boolean) => void
+      /** A second checkbox (Alt+<key> toggles it; key is a letter of the label); its state is the third argument. */
+      option2?: { label: string; checked: boolean; key: string }
+      onSubmit: (v: string, option: boolean, option2: boolean) => void
+      onJob?: (v: string, option: boolean, option2: boolean) => void
     }
   /** An operation waits: overwrite this existing item? (Overwrite / Skip / Overwrite all / Skip all / Cancel) */
   | { kind: 'overwrite'; title: string; ask: OverwriteAsk }

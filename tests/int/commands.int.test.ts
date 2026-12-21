@@ -112,6 +112,12 @@ describe('PwshSession + bridge', () => {
       await s.request('run', { kind: 'typed', script: ps.jobCmd('Unpack', q(zip), out) })
       expect(await unpacked).toMatchObject(ok)
       expect(readFileSync(join(out, 'jobzip', 'in', 'f.txt'), 'utf8')).toBe('zipped')
+      // -Subfolder: the job unpacks into a folder named after the archive.
+      const outSub = join(dir, 'jobunzipsub')
+      const unpackedSub = ended(`Unpack jobzip.zip → ${outSub}`)
+      await s.request('run', { kind: 'typed', script: ps.jobCmd('Unpack', q(zip), outSub, false, true) })
+      expect(await unpackedSub).toMatchObject(ok)
+      expect(readFileSync(join(outSub, 'jobzip', 'jobzip', 'in', 'f.txt'), 'utf8')).toBe('zipped')
 
       const out2 = join(dir, 'jobextract')
       const extracted = ended(`Extract in → ${out2}`)
