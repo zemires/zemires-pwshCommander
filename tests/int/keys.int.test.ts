@@ -308,6 +308,31 @@ describe('PwshSession + bridge', () => {
       expect(pt.filter((t) => t === 'View')).toHaveLength(1) // moved, not duplicated
       expect(pt.slice(-3)).toEqual(['Properties', 'View', 'Lost'])
 
+      // Submenus (-Menu, API 1.11): titles are unique per submenu, a submenu is an anchor, -Menu alone removes one.
+      const sub = join(dir, 'keys-submenu.ps1')
+      writeFileSync(
+        sub,
+        [
+          "Add-PcMenuItem '50 %' { 'r50' } -Menu 'Resize' -After 'Calculate size'",
+          "Add-PcMenuItem 'Max 1920' { 'r1920' } -Menu 'Resize' -After '50 %'",
+          "Add-PcMenuItem -Separator -Menu 'Resize' -After '50 %'",
+          "Add-PcMenuItem 'Light' { 'q85' } -Menu 'Reduce size' -After 'Resize'",
+          "Add-PcMenuItem '50 %' { 'other' } -Menu 'Reduce size'",
+          "Add-PcMenuItem '50 %' { 'r50 again' } -Menu 'Resize'",
+          "Add-PcMenuItem 'Gone' { 1 } -Menu 'Scratch'",
+          "Remove-PcMenuItem -Menu 'Scratch'",
+          "Remove-PcMenuItem 'Light' -Menu 'Nope'",
+        ].join('\n'),
+      )
+      const m = await loadKeys(sub)
+      expect(m.errors).toEqual(["keys.ps1: Remove-PcMenuItem: no menu entry 'Light' in 'Nope'. (line 9)"])
+      const mt = m.menu.map((e) => (e.separator ? `${e.menu ?? ''}:-` : `${e.menu ?? ''}:${e.title}`))
+      const at = mt.indexOf(':Calculate size')
+      // Without -Before/-After, a new entry of a submenu goes after its last entry.
+      expect(mt.slice(at, at + 7)).toEqual([':Calculate size', 'Resize:50 %', 'Resize:-', 'Resize:Max 1920', 'Reduce size:Light', 'Reduce size:50 %', ':Extract here'])
+      expect(m.menu.find((e) => e.menu === 'Resize' && e.title === '50 %')).toMatchObject({ script: "'r50 again'" })
+      expect(mt.some((t) => t.startsWith('Scratch:'))).toBe(false)
+
       const cleared = join(dir, 'keys-clear.ps1')
       writeFileSync(cleared, ['Clear-PcKeys -Keys -Menu', 'Set-PcKey F5 copy'].join('\n'))
       const c = await loadKeys(cleared)

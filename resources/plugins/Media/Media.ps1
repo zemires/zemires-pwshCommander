@@ -13,8 +13,13 @@
 #   Convert-MediaItem <paths> -Format mp4|mkv|webm|mov|mp3|m4a|opus|flac|wav [-VideoCodec, -Crf, -Fps, cuts…] (#237):
 #   New-MediaPlan probes each file and chooses ffmpeg's options (copy what the container takes, else encode; HDR,
 #   subtitles, cover art), the bridge's Invoke-PcFfmpeg (API 1.10) runs them one after another with progress.
+#   Resize-MediaItem <paths> -Scale|-MaxSide|-Width/-Height and Compress-MediaItem <paths> [-Quality|-TargetSize|
+#   -Palette] (#234): images in their own format (Convert-PcImage once per format; API 1.11: -TargetSize,
+#   -Optimize, -Palette, -SkipLarger), named name_1920.jpg, name_q75.jpg…
 #
 #   "Media info" (media-info; palette, FileSystem) types `Get-MediaInfo $selPaths | Format-List`.
+#   Resize ▸ and Reduce size ▸ in the item menu of images (Add-PcMenuItem -Menu, API 1.11), and the same in the
+#   palette (media-resize-*, media-reduce-*), type the command with no dialog.
 
 # Extensions by kind (the viewer's list in src/shared/media.ts, plus containers only ffmpeg reads).
 $script:MediaImageExtensions = @('png', 'apng', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'avif', 'bmp', 'ico', 'heic', 'heif', 'hif', 'tif', 'tiff', 'jxr', 'wdp', 'dds', 'jxl')
@@ -822,21 +827,248 @@ function Convert-MediaItem {
 
         $results = @(Convert-PcImage @arguments)
         if ($PassThru -or $WhatIfPreference) { return $results }
-        $converted = @($results | Where-Object Status -eq 'Converted')
-        $skipped = @($results | Where-Object Status -eq 'Skipped')
-        if ($converted) {
-            $before = ($converted | Measure-Object SourceLength -Sum).Sum
-            $after = ($converted | Measure-Object Length -Sum).Sum
-            $where = if ($folder) { " in $folder" } else { '' }
-            $noun = if ($converted.Count -eq 1) { 'image' } else { 'images' }
-            Write-Host "Converted $($converted.Count) $noun to $($format.ToUpperInvariant())$where ($(Format-MediaSize $before) -> $(Format-MediaSize $after))."
-        }
-        if ($skipped) { Write-Host "Skipped $($skipped.Count) (already there)." }
-        foreach ($group in $converted | Where-Object Note | ForEach-Object { $_.Note -split '; ' } | Group-Object) {
-            $count = if ($group.Count -gt 1) { " ($($group.Count) images)" } else { '' }
-            Write-Host "  $($group.Name)$count"
+        Write-MediaSummary $results 'Converted' " to $($format.ToUpperInvariant())" $folder
+    }
+}
+
+# The summary of Convert-PcImage's rows: "<Verb> 3 images<Target> in <folder> (4.1 MB -> 690 KB).", what was skipped
+# or not written (-SkipLarger), and the notes, each once with how many images it is about.
+function Write-MediaSummary($Results, [string]$Verb, [string]$To, [string]$Folder) {
+    $done = @($Results | Where-Object Status -eq 'Converted')
+    $skipped = @($Results | Where-Object Status -eq 'Skipped')
+    $larger = @($Results | Where-Object Status -eq 'Larger')
+    if ($done) {
+        $before = ($done | Measure-Object SourceLength -Sum).Sum
+        $after = ($done | Measure-Object Length -Sum).Sum
+        $where = if ($Folder) { " in $Folder" } else { '' }
+        $noun = if ($done.Count -eq 1) { 'image' } else { 'images' }
+        Write-Host "$Verb $($done.Count) $noun$To$where ($(Format-MediaSize $before) -> $(Format-MediaSize $after))."
+    }
+    if ($skipped) { Write-Host "Skipped $($skipped.Count) (already there)." }
+    if ($larger) { Write-Host "Not written: $($larger.Count) (not smaller than the original: $(($larger | ForEach-Object Name) -join ', '))." }
+    foreach ($group in $done | Where-Object Note | ForEach-Object { $_.Note -split '; ' } | Group-Object) {
+        $count = if ($group.Count -gt 1) { " ($($group.Count) images)" } else { '' }
+        Write-Host "  $($group.Name)$count"
+    }
+}
+
+# The format an image keeps when resized or compressed (Convert-PcImage's names), by extension.
+$script:MediaKeepFormat = @{
+    jpg = 'Jpeg'; jpeg = 'Jpeg'; jfif = 'Jpeg'; png = 'Png'; tif = 'Tiff'; tiff = 'Tiff'; bmp = 'Bmp'; gif = 'Gif'
+    webp = 'Webp'; avif = 'Avif'; heic = 'Heic'; heif = 'Heic'; hif = 'Heic'
+}
+
+# The images among paths (folders: their images, -Recurse below too; none: the selection) grouped by the format they
+# keep: @{ Jpeg = [paths]; … }. Others are errors (video: #238).
+function Group-MediaImage([string[]]$Paths, [bool]$Given, [switch]$Recurse, [string]$Command) {
+    if (-not $Given) {
+        # -ValueOnly writes the array as one object: unrolled through a variable.
+        $chosen = Get-Variable -Name selPaths -Scope Global -ValueOnly -ErrorAction Ignore
+        $Paths = @(foreach ($p in $chosen) { "$p" })
+        if (-not $Paths) { throw "${Command}: give the images (or select them in the panel)." }
+    }
+    $groups = [ordered]@{}
+    foreach ($path in $Paths) {
+        try { $files = @(Get-MediaFile $path -Recurse:$Recurse) }
+        catch { Write-Error -Message $_.Exception.Message -TargetObject $path; continue }
+        foreach ($file in $files) {
+            $name = [IO.Path]::GetFileName($file)
+            $ext = [IO.Path]::GetExtension($file).TrimStart('.').ToLowerInvariant()
+            if ((Get-MediaKind $file) -ne 'image') { Write-Error -Message "Not an image: $name (video and audio come later)." -TargetObject $file; continue }
+            $format = $script:MediaKeepFormat[$ext]
+            if (-not $format) { Write-Error -Message "$($ext.ToUpperInvariant()) is not written here: $name (Convert-MediaItem -Format png or jpg)." -TargetObject $file; continue }
+            if (-not $groups.Contains($format)) { $groups[$format] = [Collections.Generic.List[string]]::new() }
+            $groups[$format].Add($file)
         }
     }
+    $groups
+}
+
+# A size as a name suffix: 2MB, 500KB, 1.5MB.
+function Format-MediaSuffix([long]$Bytes) { (Format-MediaSize $Bytes) -replace ' ', '' }
+
+<#
+.SYNOPSIS
+Resizes images, keeping their format.
+.DESCRIPTION
+The new size is one of -Scale (50 or '50%'), -MaxSide (the longest side), or -Width and/or -Height with -Fit
+Contain|Cover|Stretch; images do not grow unless -Upscale. They are turned upright; JPEG keeps quality 90 (-Quality)
+and, as TIFF, its metadata (-StripMetadata: none). New files are written: by default into the other panel's folder
+(else next to each image) as name_1920.jpg, name_50pct.png, name_1280x720.webp (-NamePattern; [N] is the name). A
+source is never overwritten; an existing file is asked about (-Force: overwritten). -WhatIf lists the planned sizes;
+-PassThru returns the rows. Without paths, the selection. Video comes later (#238).
+#>
+function Resize-MediaItem {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Position = 0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('PSPath', 'FullName', 'Path')]
+        [string[]]$LiteralPath,
+        # Percent of the size: 50, or '50%'.
+        [string]$Scale,
+        [ValidateRange(1, 65535)]
+        [int]$MaxSide,
+        [ValidateRange(1, 65535)]
+        [int]$Width,
+        [ValidateRange(1, 65535)]
+        [int]$Height,
+        [ValidateSet('Contain', 'Cover', 'Stretch')]
+        [string]$Fit = 'Contain',
+        [switch]$Upscale,
+        [ValidateRange(1, 100)]
+        [int]$Quality,
+        [switch]$StripMetadata,
+        [string]$Destination,
+        [string]$NamePattern,
+        [switch]$Recurse,
+        [switch]$Force,
+        [switch]$PassThru
+    )
+    begin { $paths = [Collections.Generic.List[string]]::new(); $given = $false }
+    process { if ($null -ne $LiteralPath) { $given = $true; $paths.AddRange([string[]]$LiteralPath) } }
+    end {
+        $percent = 0.0
+        if ($Scale -and (-not [double]::TryParse($Scale.Trim().TrimEnd('%'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$percent) -or $percent -le 0)) {
+            throw "Not a scale: $Scale (a percent such as 50 or 50%)."
+        }
+        $sizes = @($Scale, $MaxSide, ($Width -or $Height)) | Where-Object { $_ }
+        if ($sizes.Count -ne 1) { throw 'Give the new size: one of -Scale, -MaxSide, or -Width/-Height.' }
+        $suffix = if ($Scale) { "$($percent.ToString('0.#', [Globalization.CultureInfo]::InvariantCulture))pct" }
+        elseif ($MaxSide) { "$MaxSide" }
+        elseif ($Width -and $Height) { "${Width}x$Height" }
+        elseif ($Width) { "w$Width" } else { "h$Height" }
+        $groups = Group-MediaImage $paths $given -Recurse:$Recurse 'Resize-MediaItem'
+        if (-not $groups.Count) { return }
+        $folder = if ($Destination) { Resolve-MediaPath $Destination } else { Get-MediaDestination }
+        $tool = if ($groups.Contains('Webp') -or $groups.Contains('Avif')) { Confirm-MediaTool } else { Get-MediaTool }
+        $results = foreach ($format in $groups.Keys) {
+            $arguments = @{ LiteralPath = $groups[$format].ToArray(); Format = $format; Fit = $Fit; NamePattern = $(if ($NamePattern) { $NamePattern } else { "[N]_$suffix" }) }
+            if ($Scale) { $arguments.Scale = $percent }
+            if ($MaxSide) { $arguments.MaxSide = $MaxSide }
+            if ($Width) { $arguments.Width = $Width }
+            if ($Height) { $arguments.Height = $Height }
+            if ($Upscale) { $arguments.Upscale = $true }
+            if ($Quality -and $format -in 'Jpeg', 'Webp', 'Avif') { $arguments.Quality = $Quality }
+            if ($StripMetadata) { $arguments.StripMetadata = $true }
+            if ($Force) { $arguments.Force = $true }
+            if ($folder) { $arguments.Destination = $folder }
+            if ($tool.Available) { $arguments.FfmpegPath = $tool.FfmpegPath }
+            Convert-PcImage @arguments
+        }
+        $results = @($results)
+        if ($PassThru -or $WhatIfPreference) { return $results }
+        Write-MediaSummary $results 'Resized' '' $folder
+    }
+}
+
+<#
+.SYNOPSIS
+Makes images smaller on disk, keeping their size and format.
+.DESCRIPTION
+JPEG, WebP and AVIF are written again at -Quality (default 75) or at the highest quality that fits -TargetSize
+(2MB). PNG is lossless: the strongest compression (ffmpeg), or -Palette 256 (at most that many colours, dithered:
+far smaller, lossy); GIF needs -Palette; TIFF is written again zip-compressed. A result that is not smaller than the
+original is not written (the summary says so). Metadata is kept where the format holds it (-StripMetadata: none).
+New files: by default into the other panel's folder (else next to each image) as name_q75.jpg, name_2MB.jpg,
+name_opt.png, name_256c.png (-NamePattern). BMP and HEIC are errors (Convert-MediaItem -Format png / avif). Needs
+ffmpeg for WebP, AVIF, PNG and GIF. Without paths, the selection. Video comes later (#238).
+#>
+function Compress-MediaItem {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Position = 0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('PSPath', 'FullName', 'Path')]
+        [string[]]$LiteralPath,
+        [ValidateRange(1, 100)]
+        [int]$Quality,
+        # Bytes: 2MB, 500KB.
+        [ValidateRange(1L, [long]::MaxValue)]
+        [long]$TargetSize,
+        [ValidateRange(2, 256)]
+        [int]$Palette,
+        [switch]$StripMetadata,
+        [string]$Destination,
+        [string]$NamePattern,
+        [switch]$Recurse,
+        [switch]$Force,
+        [switch]$PassThru
+    )
+    begin { $paths = [Collections.Generic.List[string]]::new(); $given = $false }
+    process { if ($null -ne $LiteralPath) { $given = $true; $paths.AddRange([string[]]$LiteralPath) } }
+    end {
+        if ($Quality -and $TargetSize) { throw 'Give -Quality or -TargetSize, not both.' }
+        $groups = Group-MediaImage $paths $given -Recurse:$Recurse 'Compress-MediaItem'
+        foreach ($format in @($groups.Keys)) {
+            $why = switch ($format) {
+                'Bmp' { 'BMP is uncompressed: Convert-MediaItem -Format png makes it far smaller, losslessly.' }
+                'Heic' { 'Windows sets no HEIC quality: Convert-MediaItem -Format avif or jpg makes it smaller.' }
+                'Gif' { if (-not $Palette) { 'GIF: give -Palette (fewer colours, e.g. 64) to make it smaller.' } }
+                { $_ -in 'Png', 'Tiff' -and $TargetSize } { "-TargetSize works for JPEG, WebP and AVIF; $($format.ToUpperInvariant()) is lossless." }
+            }
+            if (-not $why) { continue }
+            foreach ($file in $groups[$format]) { Write-Error -Message "$([IO.Path]::GetFileName($file)): $why" -TargetObject $file }
+            $groups.Remove($format)
+        }
+        if (-not $groups.Count) { return }
+        $folder = if ($Destination) { Resolve-MediaPath $Destination } else { Get-MediaDestination }
+        $tool = if (@($groups.Keys | Where-Object { $_ -in 'Webp', 'Avif', 'Png', 'Gif' })) { Confirm-MediaTool } else { Get-MediaTool }
+        $quality = if ($Quality) { $Quality } else { 75 }
+        $results = foreach ($format in $groups.Keys) {
+            $arguments = @{ LiteralPath = $groups[$format].ToArray(); Format = $format; SkipLarger = $true }
+            $suffix = switch ($format) {
+                { $_ -in 'Jpeg', 'Webp', 'Avif' } {
+                    if ($TargetSize) { $arguments.TargetSize = $TargetSize; Format-MediaSuffix $TargetSize }
+                    else { $arguments.Quality = $quality; "q$quality" }
+                }
+                { $_ -in 'Png', 'Gif' } {
+                    if ($Palette) { $arguments.Palette = $Palette; "${Palette}c" } else { $arguments.Optimize = $true; 'opt' }
+                }
+                'Tiff' { 'opt' }
+            }
+            $arguments.NamePattern = if ($NamePattern) { $NamePattern } else { "[N]_$suffix" }
+            if ($StripMetadata) { $arguments.StripMetadata = $true }
+            if ($Force) { $arguments.Force = $true }
+            if ($folder) { $arguments.Destination = $folder }
+            if ($tool.Available) { $arguments.FfmpegPath = $tool.FfmpegPath }
+            Convert-PcImage @arguments
+        }
+        $results = @($results)
+        if ($PassThru -or $WhatIfPreference) { return $results }
+        Write-MediaSummary $results 'Reduced' '' $folder
+        $lossless = @($results | Where-Object { $_.Format -eq 'Png' -and -not $Palette -and ($_.Status -eq 'Larger' -or ($_.Length -and $_.Length -gt 0.8 * $_.SourceLength)) })
+        if ($lossless) { Write-Host '  PNG stays lossless: -Palette 256, or Convert-MediaItem -Format webp, makes it far smaller.' }
+    }
+}
+
+# ---------------------------------------------------------------- menu and palette (#234)
+
+# The item menu's Resize ▸ and Reduce size ▸ (images Windows or ffmpeg writes), and the same in the command palette.
+$mediaImages = @($script:MediaKeepFormat.Keys)
+$mediaResize = @(
+    @('50 %', 'media-resize-50', 'Resize: 50 %', { Resize-MediaItem $selPaths -Scale 50 }),
+    @('25 %', 'media-resize-25', 'Resize: 25 %', { Resize-MediaItem $selPaths -Scale 25 }),
+    @('Max 1920', 'media-resize-1920', 'Resize: longest side 1920', { Resize-MediaItem $selPaths -MaxSide 1920 }),
+    @('Max 1280', 'media-resize-1280', 'Resize: longest side 1280', { Resize-MediaItem $selPaths -MaxSide 1280 }),
+    @('1080p', 'media-resize-1080p', 'Resize: 1080p (1920×1080)', { Resize-MediaItem $selPaths -Width 1920 -Height 1080 -NamePattern '[N]_1080p' }),
+    @('720p', 'media-resize-720p', 'Resize: 720p (1280×720)', { Resize-MediaItem $selPaths -Width 1280 -Height 720 -NamePattern '[N]_720p' })
+)
+$mediaReduce = @(
+    @('Light (q85)', 'media-reduce-light', 'Reduce size: light (quality 85)', { Compress-MediaItem $selPaths -Quality 85 }),
+    @('Medium (q75)', 'media-reduce-medium', 'Reduce size: medium (quality 75)', { Compress-MediaItem $selPaths -Quality 75 }),
+    @('Strong (q60)', 'media-reduce-strong', 'Reduce size: strong (quality 60)', { Compress-MediaItem $selPaths -Quality 60 })
+)
+foreach ($entry in $mediaResize + $mediaReduce) {
+    Add-PcCommand $entry[1] $entry[3] -Title $entry[2] -Provider FileSystem
+}
+$anchor = @{ Before = 'Colour…' }
+foreach ($entry in $mediaResize) {
+    Add-PcMenuItem $entry[0] $entry[1] -Menu 'Resize' -Extension $mediaImages -Provider FileSystem @anchor
+    $anchor = @{}
+}
+$anchor = @{ After = 'Resize' }
+foreach ($entry in $mediaReduce) {
+    Add-PcMenuItem $entry[0] $entry[1] -Menu 'Reduce size' -Extension $mediaImages -Provider FileSystem @anchor
+    $anchor = @{}
 }
 
 Add-PcCommand media-info { Get-MediaInfo $selPaths | Format-List } -Title 'Media info' -Provider FileSystem

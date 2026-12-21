@@ -189,10 +189,12 @@ function global:Add-PcPrompt {
 }
 
 # Index of the first entry whose $Field equals $Value (case-insensitive), else -1. With $ScopeKey (__pcScopeKey;
-# '' = unscoped) only an entry of that scope counts; without it ($null) any scope does.
-function global:__pcFindIndex($List, [string]$Field, [string]$Value, $ScopeKey = $null) {
+# '' = unscoped) only an entry of that scope counts; without it ($null) any scope does. With $Menu (menu entries;
+# '' = the top level) only an entry of that submenu counts; without it ($null) any does.
+function global:__pcFindIndex($List, [string]$Field, [string]$Value, $ScopeKey = $null, $Menu = $null) {
     for ($i = 0; $i -lt $List.Count; $i++) {
         if ($null -ne $ScopeKey -and (__pcScopeKey $List[$i].scope) -ne $ScopeKey) { continue }
+        if ($null -ne $Menu -and -not [string]::Equals("$($List[$i].menu)", $Menu, [StringComparison]::OrdinalIgnoreCase)) { continue }
         if (-not $List[$i].separator -and [string]::Equals($List[$i][$Field], $Value, [StringComparison]::OrdinalIgnoreCase)) { return $i }
     }
     -1
@@ -206,11 +208,14 @@ An entry with the title of an existing one replaces it in place; -Before / -Afte
 (or a separator) next to an existing entry instead, moving it if it existed. Otherwise it goes at the end.
 A -Before / -After entry that does not exist is reported, and the entry is added as without it.
 -Prompt 'text' (and -Edit) asks the agent about the targeted items instead, as with Set-PcKey.
+-Menu 'Resize' puts the entry (or a separator) into the submenu of that title, which shows where its first
+entry is; titles need to be unique within their submenu only. -Before / -After may name a submenu.
 #>
 function global:Add-PcMenuItem {
     param(
         [Parameter(Position = 0)][string]$Title,
         [Parameter(Position = 1)]$Do,
+        [string]$Menu,
         [string[]]$Extension,
         [switch]$File,
         [switch]$Directory,
@@ -236,26 +241,54 @@ function global:Add-PcMenuItem {
         $b.ext = @(foreach ($x in @($Extension)) { if ($x) { $x.TrimStart('.').ToLowerInvariant() } })
         $b.target = if ($Directory) { 'dir' } elseif ($File -or $b.ext.Count) { 'file' } else { 'all' }
     }
+    if ($Menu) { $b.menu = $Menu }
     $s = __pcScope $Provider $Path $PSBoundParameters
     if ($s) { $b.scope = $s }
-    __pcAddListEntry $__pcKeys.menu $b $(if ($Separator) { $null } else { $Title }) $Before $After $what 'menu entry'
+    __pcAddListEntry $__pcKeys.menu $b $(if ($Separator) { $null } else { $Title }) $Before $After $what 'menu entry' "$Menu"
 }
 
 # Puts an entry (menu or toolbar) into its list: next to the -Before / -After anchor (moving an existing
-# entry of the same title), else in place of the entry with that title, else at the end.
-function global:__pcAddListEntry($List, $Entry, [string]$Title, [string]$Before, [string]$After, [string]$What, [string]$Noun) {
-    $own = if ($Title) { __pcFindIndex $List 'title' $Title (__pcScopeKey $Entry.scope) } else { -1 }
+# entry of the same title), else in place of the entry with that title, else at the end. $Menu (menu entries: ''
+# or a submenu's title) is where titles are unique; an anchor may be an entry or a submenu (its first entry).
+function global:__pcAddListEntry($List, $Entry, [string]$Title, [string]$Before, [string]$After, [string]$What, [string]$Noun, $Menu = $null) {
+    $own = if ($Title) { __pcFindIndex $List 'title' $Title (__pcScopeKey $Entry.scope) $Menu } else { -1 }
     $anchor = if ($Before) { $Before } else { $After }
     if ($anchor -and -not [string]::Equals($anchor, $Title, [StringComparison]::OrdinalIgnoreCase)) {
-        if ((__pcFindIndex $List 'title' $anchor) -ge 0) {
+        if ((__pcFindAnchor $List $anchor $Menu) -ge 0) {
             if ($own -ge 0) { $List.RemoveAt($own) }
-            $at = __pcFindIndex $List 'title' $anchor
+            $at = __pcFindAnchor $List $anchor $Menu
+            # After a submenu: after its last entry.
+            if ($After -and $null -ne $Menu -and $List[$at].menu -and [string]::Equals($List[$at].menu, $anchor, [StringComparison]::OrdinalIgnoreCase)) {
+                while ($at + 1 -lt $List.Count -and [string]::Equals("$($List[$at + 1].menu)", $anchor, [StringComparison]::OrdinalIgnoreCase)) { $at++ }
+            }
             $List.Insert($(if ($After) { $at + 1 } else { $at }), $Entry)
             return
         }
         $__pcKeys.errors.Add("${What}: no $Noun '$anchor' to place it next to.")
     }
-    if ($own -ge 0) { $List[$own] = $Entry } else { $List.Add($Entry) }
+    if ($own -ge 0) { $List[$own] = $Entry; return }
+    # A new entry of a submenu that has entries goes after its last one.
+    if ($Menu) {
+        for ($i = $List.Count - 1; $i -ge 0; $i--) {
+            if ([string]::Equals("$($List[$i].menu)", $Menu, [StringComparison]::OrdinalIgnoreCase)) {
+                $List.Insert($i + 1, $Entry)
+                return
+            }
+        }
+    }
+    $List.Add($Entry)
+}
+
+# Where an anchor is: an entry of that title (in the same submenu first, then anywhere), else for menu entries the
+# first entry of the submenu of that title; -1 when none.
+function global:__pcFindAnchor($List, [string]$Anchor, $Menu) {
+    if ($null -ne $Menu) {
+        $i = __pcFindIndex $List 'title' $Anchor $null $Menu
+        if ($i -ge 0) { return $i }
+    }
+    $i = __pcFindIndex $List 'title' $Anchor
+    if ($i -ge 0 -or $null -eq $Menu) { return $i }
+    __pcFindIndex $List 'menu' $Anchor
 }
 
 <#
@@ -306,14 +339,27 @@ function global:Remove-PcToolbarItem {
 
 <#
 .SYNOPSIS
-Removes right-click menu entries by title, for example ones the default keys.ps1 adds.
+Removes right-click menu entries by title, for example ones the default keys.ps1 adds. With -Menu, the entries
+of that submenu; -Menu alone removes the whole submenu.
 #>
 function global:Remove-PcMenuItem {
-    param([Parameter(Mandatory, Position = 0)][string[]]$Title, [string[]]$Provider, [string[]]$Path, [string[]]$Tag)
+    param([Parameter(Position = 0)][string[]]$Title, [string]$Menu, [string[]]$Provider, [string[]]$Path, [string[]]$Tag)
     $k = __pcScopeKey (__pcScope $Provider $Path $PSBoundParameters)
+    if (-not $Title) {
+        if (-not $Menu) { $__pcKeys.errors.Add('Remove-PcMenuItem: give a title or -Menu.'); return }
+        $gone = 0
+        for ($i = $__pcKeys.menu.Count - 1; $i -ge 0; $i--) {
+            $e = $__pcKeys.menu[$i]
+            if ([string]::Equals("$($e.menu)", $Menu, [StringComparison]::OrdinalIgnoreCase) -and (__pcScopeKey $e.scope) -eq $k) { $__pcKeys.menu.RemoveAt($i); $gone++ }
+        }
+        if (-not $gone) { $__pcKeys.errors.Add("Remove-PcMenuItem: no submenu '$Menu'.") }
+        return
+    }
     foreach ($t in $Title) {
-        $i = __pcFindIndex $__pcKeys.menu 'title' $t $k
-        if ($i -ge 0) { $__pcKeys.menu.RemoveAt($i) } else { $__pcKeys.errors.Add("Remove-PcMenuItem: no menu entry '$t'.") }
+        $i = __pcFindIndex $__pcKeys.menu 'title' $t $k "$Menu"
+        if ($i -ge 0) { $__pcKeys.menu.RemoveAt($i) }
+        elseif ($Menu) { $__pcKeys.errors.Add("Remove-PcMenuItem: no menu entry '$t' in '$Menu'.") }
+        else { $__pcKeys.errors.Add("Remove-PcMenuItem: no menu entry '$t'.") }
     }
 }
 

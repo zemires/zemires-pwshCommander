@@ -200,8 +200,8 @@ Remove-PcKey [-Chord] <string[]> [-Provider <string[]>] [-Path <string[]>]
 Add-PcCommand [-Name] <string> [-Script] <scriptblock> [-Title <string>] [-Silent] [-Terminal] [-Provider <string[]>] [-Path <string[]>]
 Add-PcPrompt [-Name] <string> [-Prompt] <string> [-Title <string>] [-Edit] [-Provider <string[]>] [-Path <string[]>]
 Remove-PcCommand [-Name] <string[]> [-Provider <string[]>] [-Path <string[]>]
-Add-PcMenuItem [[-Title] <string>] [[-Do] <…>] [-Extension <string[]>] [-File] [-Directory] [-Separator] [-Prompt <string>] [-Edit] [-Silent] [-Terminal] [-Before <title>] [-After <title>] [-Provider <string[]>] [-Path <string[]>]
-Remove-PcMenuItem [-Title] <string[]> [-Provider <string[]>] [-Path <string[]>]
+Add-PcMenuItem [[-Title] <string>] [[-Do] <…>] [-Extension <string[]>] [-File] [-Directory] [-Separator] [-Prompt <string>] [-Edit] [-Silent] [-Terminal] [-Before <title>] [-After <title>] [-Menu <string>] [-Provider <string[]>] [-Path <string[]>]
+Remove-PcMenuItem [[-Title] <string[]>] [-Menu <string>] [-Provider <string[]>] [-Path <string[]>]
 Add-PcToolbarItem [[-Title] <string>] [[-Do] <…>] [-Icon <string>] [-Tooltip <string>] [-Separator] [-Prompt <string>] [-Edit] [-Silent] [-Terminal] [-Before <title>] [-After <title>]
 Remove-PcToolbarItem [-Title] <string[]>
 Add-PcHotlistItem [-Title] <string> [[-Path] <string>] [-Items <scriptblock>] [-Icon <string>] [-Before <title>] [-After <title>]
@@ -227,6 +227,17 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist] [-Colors]
   `-File` and `-Directory` limit the entry to files or folders. `-Before`/`-After` place an entry next to another
   one by title. The default menu has Open, View, Edit, Copy, Move, Rename, Delete, Calculate size, Extract here,
   Unpack…, Pack…, Colour…, Ask the agent…, Path to command line, Windows menu… and Properties.
+- **Submenus** (`-Menu`, API 1.11): entries (and separators) with `-Menu 'Resize'` show under one entry
+  "Resize ▸", which opens beside it (hover, Right arrow or Enter; Left arrow or Escape goes back). The submenu
+  stands where its first matching entry is, and shows only when at least one of its entries matches the targets.
+  Titles are unique per submenu (`'50 %'` in Resize and in another submenu are two entries). Without
+  `-Before`/`-After`, a new entry goes after the submenu's last entry; `-After 'Resize'` (a submenu's title) places
+  after all of its entries. `Remove-PcMenuItem '50 %' -Menu 'Resize'` removes one entry, `Remove-PcMenuItem -Menu
+  'Resize'` the whole submenu (of that scope). One level only: a submenu holds no submenus.
+  ```powershell
+  Add-PcMenuItem '50 %' { Resize-MediaItem $selPaths -Scale 50 } -Menu 'Resize' -Extension jpg, png -After 'Pack…'
+  Add-PcMenuItem 'Max 1920' { Resize-MediaItem $selPaths -MaxSide 1920 } -Menu 'Resize' -Extension jpg, png
+  ```
 - **Toolbar `-Icon`** takes an icon name or a character of at most two letters (an emoji works). The names:
   - app: back forward up home history refresh find filter pack unpack swap star eye table copy move folderPlus
     trash file edit paste sort info windows check drive terminal agent plus code settings
@@ -334,7 +345,7 @@ them:
 | `Invoke-PcAdmin { … }`, `Stop-PcAdmin` | Runs a script block in the elevated helper (one UAC prompt per session), and ends it. |
 | `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
 | `Get-PcService [[-Name] <wildcard[]>] [-DisplayName <wildcard[]>] [-Detail]` | The Windows services with state, startup type, account, process and dependencies, from one fast native snapshot (API 1.8): see Services below. |
-| `Convert-PcImage [-LiteralPath] <string[]> [-Format] Jpeg\|Png\|Tiff\|Bmp\|Gif\|Heic\|Webp\|Avif [-Destination] [-NamePattern] [-Quality] [-Scale\|-MaxSide\|-Width -Height] [-Fit] [-Upscale] [-Background] [-StripMetadata] [-FfmpegPath] [-Force] [-WhatIf]` | Converts and resizes images with Windows (WIC), upright, metadata kept where the format holds it; WebP and AVIF through ffmpeg (API 1.9): see Images below. |
+| `Convert-PcImage [-LiteralPath] <string[]> [-Format] Jpeg\|Png\|Tiff\|Bmp\|Gif\|Heic\|Webp\|Avif [-Destination] [-NamePattern] [-Quality] [-Scale\|-MaxSide\|-Width -Height] [-Fit] [-Upscale] [-Background] [-StripMetadata] [-TargetSize] [-SkipLarger] [-Optimize] [-Palette] [-FfmpegPath] [-Force] [-WhatIf]` | Converts and resizes images with Windows (WIC), upright, metadata kept where the format holds it; WebP and AVIF through ffmpeg (API 1.9); a target size, lossless PNG, palettes and not writing what is not smaller (API 1.11): see Images below. |
 | `Invoke-PcFfmpeg [-LiteralPath] <string> [-Destination] <string> [-Arguments <string[]>] [-InputArguments <string[]>] [-Duration] [-Note] -FfmpegPath <string> [-Activity] [-Force] [-WhatIf]` | Runs ffmpeg per file, one after another, into a temporary file moved over the target, with the app's overwrite questions, progress (percent, speed, time left) and Ctrl+C (API 1.10): see Video and audio below. |
 | `Show-PcProperties [-LiteralPath] <string[]>` | Opens the Windows Properties sheet of files and folders on disk, as Alt+Enter does in a panel (API 1.3). |
 | `Rename-PcItems [-LiteralPath] <string[]> [-NameMask <mask>] [-ExtMask <mask>] [-Search <s>] [-Replace <s>] [-Regex] [-Case Keep\|Lower\|Upper\|Title\|First] [-CounterStart <n>] [-CounterStep <n>] [-CounterDigits <1-18>] [-PassThru] [-WhatIf]` | Renames files and folders by masks, all or nothing, swaps included, with an undo log (API 1.5): see Multi-rename below. |
@@ -495,7 +506,12 @@ Convert-PcImage photo.heic -Format Webp -FfmpegPath (Get-Command ffmpeg).Source 
   source's.
 - **Never the source**: a target that is the image itself is an error. An existing target is asked about in the
   app before anything is converted (`-Force`: overwritten); Skip gives a `Skipped` row.
-- One `PcImageResult` per image, in the order given: `Status` (`Converted`, `Skipped`, `WhatIf`), `Source`,
+- **Smaller files** (API 1.11): `-TargetSize 2MB` (JPEG, WebP, AVIF) writes the highest quality whose file fits (a
+  search of at most 7 encodes; the note says which quality, or that quality 5 is still above). `-Optimize` (PNG)
+  writes the strongest lossless compression and `-Palette 256` (PNG, GIF; 2…256) at most that many colours,
+  dithered; both by ffmpeg. `-SkipLarger` writes nothing when the result is not smaller than the source: a `Larger`
+  row with its size instead.
+- One `PcImageResult` per image, in the order given: `Status` (`Converted`, `Skipped`, `Larger`, `WhatIf`), `Source`,
   `Path`, `Name`, `Format`, `SourceWidth`, `SourceHeight`, `SourceLength`, `Width`, `Height`, `Length`, `Engine`
   (`WIC` or `ffmpeg`) and `Note` (transparency drawn, metadata left out, first of N frames…). `-WhatIf` gives the
   rows with the planned size and writes nothing. Images are converted in parallel (`-ThrottleLimit`, default the
@@ -1296,8 +1312,26 @@ palette of file-system panels:
 
 #### Shipped: Media
 
-`resources/plugins/Media` is a script-only plugin (ApiVersion 1.10) for images, video and audio. So far it reads
-media files, finds ffmpeg and converts images, video and audio; compressing and the dialogs are coming (epic #243).
+`resources/plugins/Media` is a script-only plugin (ApiVersion 1.11) for images, video and audio. So far it reads
+media files, finds ffmpeg, converts images, video and audio, and resizes and reduces images; the dialogs and
+video for resize and reduce are coming (epic #243).
+
+- **`Resize-MediaItem [-LiteralPath] <paths>`** with one of `-Scale 50` (or `'50%'`), `-MaxSide 1920`, or
+  `-Width`/`-Height` with `-Fit Contain|Cover|Stretch` resizes images and keeps each one's format (JPEG at
+  `-Quality`, default 90; metadata as for Convert). Images do not grow unless `-Upscale`. Names: `name_1920.jpg`,
+  `name_50pct.png`, `name_1280x720.webp`, `name_w800.jpg` (`-NamePattern`). Same destination, overwrite questions,
+  `-WhatIf`, `-PassThru` and summary as Convert.
+- **`Compress-MediaItem [-LiteralPath] <paths>`** makes images smaller on disk, same size and format: JPEG, WebP and
+  AVIF at `-Quality` (default 75; `name_q75.jpg`) or at the highest quality that fits `-TargetSize 2MB`
+  (`name_2MB.jpg`); PNG with the strongest lossless compression (`name_opt.png`) or `-Palette 256` (at most that many
+  colours, dithered; `name_256c.png`); GIF only with `-Palette`; TIFF zip-compressed again. A result that is not
+  smaller is not written and the summary says so (`Not written: 1 (not smaller than the original: …)`); a PNG that
+  stays big gets a hint (`-Palette`, or WebP). BMP and HEIC are errors that name the conversion that helps. Needs
+  ffmpeg for WebP, AVIF, PNG and GIF.
+- **Item menu and palette**: images in file-system panels get **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p
+  · 720p and **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) (submenus, before Colour…); each types its
+  command (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes new files. The command palette has
+  the same as `media-resize-50` … `media-reduce-strong` ("Resize: 50 %", "Reduce size: medium (quality 75)").
 
 - **`Convert-MediaItem [-LiteralPath] <paths> -Format jpg|png|tif|bmp|gif|heic|webp|avif`** converts images, with
   `-Quality`, `-Scale 50%`, `-MaxSide`, `-Width`/`-Height` with `-Fit Contain|Cover|Stretch`, `-Upscale`,
@@ -1545,7 +1579,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

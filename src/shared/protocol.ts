@@ -397,6 +397,8 @@ export interface PcMenuItem extends PcBinding {
   ext?: string[]
   target?: 'all' | 'file' | 'dir'
   scope?: PcScope
+  /** -Menu (API 1.11): the title of the submenu the entry (or separator) is in; none = the top level. */
+  menu?: string
 }
 
 /** Add-PcToolbarItem: a button in the title bar's toolbar. */
