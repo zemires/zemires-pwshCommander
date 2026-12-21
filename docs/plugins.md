@@ -346,7 +346,7 @@ them:
 | `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
 | `Get-PcService [[-Name] <wildcard[]>] [-DisplayName <wildcard[]>] [-Detail]` | The Windows services with state, startup type, account, process and dependencies, from one fast native snapshot (API 1.8): see Services below. |
 | `Convert-PcImage [-LiteralPath] <string[]> [-Format] Jpeg\|Png\|Tiff\|Bmp\|Gif\|Heic\|Webp\|Avif [-Destination] [-NamePattern] [-Quality] [-Scale\|-MaxSide\|-Width -Height] [-Fit] [-Upscale] [-Background] [-StripMetadata] [-TargetSize] [-SkipLarger] [-Optimize] [-Palette] [-ReplaceOriginal] [-FfmpegPath] [-Force] [-WhatIf]` | Converts and resizes images with Windows (WIC), upright, metadata kept where the format holds it; WebP and AVIF through ffmpeg (API 1.9); a target size, lossless PNG, palettes and not writing what is not smaller (API 1.11); replacing the originals, which go to the Recycle Bin (API 1.12): see Images below. |
-| `Invoke-PcFfmpeg [-LiteralPath] <string> [-Destination] <string> [-Arguments <string[]>] [-InputArguments <string[]>] [-Duration] [-Note] -FfmpegPath <string> [-Activity] [-ReplaceOriginal] [-Force] [-WhatIf]` | Runs ffmpeg per file, one after another, into a temporary file moved over the target, with the app's overwrite questions, progress (percent, speed, time left) and Ctrl+C (API 1.10); `-ReplaceOriginal` (API 1.12): see Video and audio below. |
+| `Invoke-PcFfmpeg [-LiteralPath] <string> [-Destination] <string> [-Arguments <string[]>] [-InputArguments <string[]>] [-Duration] [-Note] [-FirstPass <string[]>] -FfmpegPath <string> [-Activity] [-ReplaceOriginal] [-SkipLarger] [-Force] [-WhatIf]` | Runs ffmpeg per file, one after another, into a temporary file moved over the target, with the app's overwrite questions, progress (percent, speed, time left) and Ctrl+C (API 1.10); `-ReplaceOriginal` (API 1.12): see Video and audio below. |
 | `Show-PcProperties [-LiteralPath] <string[]>` | Opens the Windows Properties sheet of files and folders on disk, as Alt+Enter does in a panel (API 1.3). |
 | `Rename-PcItems [-LiteralPath] <string[]> [-NameMask <mask>] [-ExtMask <mask>] [-Search <s>] [-Replace <s>] [-Regex] [-Case Keep\|Lower\|Upper\|Title\|First] [-CounterStart <n>] [-CounterStep <n>] [-CounterDigits <1-18>] [-PassThru] [-WhatIf]` | Renames files and folders by masks, all or nothing, swaps included, with an undo log (API 1.5): see Multi-rename below. |
 | `Get-PcRenamePlan` (the same parameters, without `-PassThru`) | What `Rename-PcItems` would do, per item: `Name`, `NewName`, `Status`, `Message`, `Path` (API 1.5). |
@@ -547,7 +547,13 @@ Invoke-PcFfmpeg clip.mov D:\out\clip.mp4 -Arguments '-c:v','libx264','-crf','23'
   source's dates and attributes, the source goes to the **Recycle Bin**, and the result is renamed into place (a
   `Replaced` row). No Recycle Bin, a failed check, an error or Ctrl+C: the source is kept and the temporary file
   removed.
-- Takes parameters or objects with `Source`, `Target`, `Arguments`, `InputArguments`, `Duration` and `Note`. One
+- **Not bigger** (`-SkipLarger`, API 1.13): a result that is not smaller than its source is not written: a `Larger`
+  row with the size it had.
+- **Two passes** (`-FirstPass`, API 1.13): ffmpeg runs first with these output options and the output `NUL` (give
+  `-f null`, and the same `-pass 1 -passlogfile <prefix>` your `-Arguments` have as `-pass 2`), then as usual. Each
+  pass is half of the file's progress (`clip.mp4 (pass 1 of 2): 20%, …`); a failing first pass says so. The log
+  files are yours to remove.
+- Takes parameters or objects with `Source`, `Target`, `Arguments`, `InputArguments`, `Duration`, `Note` and `FirstPass`. One
   `PcMediaResult` per file: `Status` (`Converted`, `Replaced`, `Larger`, `Skipped`, `WhatIf`), `Source`, `Path`, `Name`,
   `SourceLength`, `Length`, `Duration`, `Elapsed`, `Note` (passed through) and `Command` (the ffmpeg command line,
   writing to the real target, to read or run by hand).
@@ -1326,15 +1332,27 @@ palette of file-system panels:
 
 #### Shipped: Media
 
-`resources/plugins/Media` is a script-only plugin (ApiVersion 1.12) for images, video and audio. So far it reads
-media files, finds ffmpeg, converts images, video and audio, and resizes and reduces images, from the terminal or
-its dialogs; resizing and reducing video are coming (epic #243).
+`resources/plugins/Media` is a script-only plugin (ApiVersion 1.13) for images, video and audio. So far it reads
+media files, finds ffmpeg, converts images, video and audio, and resizes and reduces images and videos, from the
+terminal or its dialogs (epic #243).
 
 - **`Resize-MediaItem [-LiteralPath] <paths>`** with one of `-Scale 50` (or `'50%'`), `-MaxSide 1920`, or
   `-Width`/`-Height` with `-Fit Contain|Cover|Stretch` resizes images and keeps each one's format (JPEG at
   `-Quality`, default 90; metadata as for Convert). Images do not grow unless `-Upscale`. Names: `name_1920.jpg`,
   `name_50pct.png`, `name_1280x720.webp`, `name_w800.jpg` (`-NamePattern`). Same destination, overwrite questions,
   `-WhatIf`, `-PassThru` and summary as Convert.
+- **Videos** (#238; mp4, m4v, mov, mkv, webm: others are errors that say to convert first) go through the same two
+  commands. Resize scales them (even sizes; no upscaling unless `-Upscale`; a size that does not change copies the
+  streams) and encodes them again with **their own codec** where the container takes it (`-VideoCodec`, `-Crf`,
+  `-Preset`, `-Hardware` to choose); audio, subtitles and metadata are copied. Compress encodes them again at a CRF:
+  `-Quality` 85 and up is light, 65 to 84 medium (the default), below strong, each a CRF per codec (h264 24 · 27 · 30,
+  hevc 27 · 30 · 33, av1 34 · 38 · 42, vp9 34 · 37 · 41), or `-Crf`; `-Fps 24` lowers the frame rate, `-MaxBitrate 4M`
+  caps the bitrate. `-TargetSize 25MB` computes the video bitrate from the length, minus the audio (copied: its own
+  bitrate) and 2 % for the container, and encodes h264 and vp9 in **two passes** (others in one, at that average); a
+  target too small for the audio is an error, one that leaves the picture under about 0.03 bits per pixel a warning
+  that suggests a smaller size. A result that is not smaller is not written. Names: `name_1280x720.mp4`,
+  `name_q75.mkv`, `name_crf30.mp4`, `name_25MB.mp4`. Progress, Ctrl+C and the summary (`Resized 2 videos in …`) as for
+  converting video.
 - **`Compress-MediaItem [-LiteralPath] <paths>`** makes images smaller on disk, same size and format: JPEG, WebP and
   AVIF at `-Quality` (default 75; `name_q75.jpg`) or at the highest quality that fits `-TargetSize 2MB`
   (`name_2MB.jpg`); PNG with the strongest lossless compression (`name_opt.png`) or `-Palette 256` (at most that many
@@ -1354,7 +1372,7 @@ its dialogs; resizing and reducing video are coming (epic #243).
   `Receive-Job` its summary.
 - **Item menu and palette**: images in file-system panels get **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p
   · 720p · Custom… and **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) · Custom… (submenus, before
-  Colour…); each quick entry types its command (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes
+  Colour…); videos get 1080p, 720p and the three levels. Each quick entry types its command (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes
   new files. Images, video and audio get **Convert…** before them. The command palette has the same as
   `media-resize-50` … `media-reduce-strong` ("Resize: 50 %", "Reduce size: medium (quality 75)"), `media-convert`,
   `media-resize-custom` and `media-reduce-custom`.
@@ -1616,7 +1634,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

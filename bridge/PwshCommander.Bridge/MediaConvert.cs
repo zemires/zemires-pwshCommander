@@ -10,7 +10,7 @@ namespace PwshCommander.Bridge;
 public sealed class PcMediaResult
 {
     /// <summary>
-    /// Converted, Replaced (-ReplaceOriginal: the original in the Recycle Bin), Larger (-ReplaceOriginal: not smaller,
+    /// Converted, Replaced (-ReplaceOriginal: the original in the Recycle Bin), Larger (-SkipLarger, -ReplaceOriginal: not smaller,
     /// nothing written), Skipped (the target exists and the answer was Skip) or WhatIf.
     /// </summary>
     public string Status { get; init; } = "";
@@ -90,6 +90,14 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
     [AllowEmptyString]
     public string? Note { get; set; }
 
+    /// <summary>
+    /// Output options of a first pass (two-pass encoding, API 1.13): ffmpeg runs with them and the output <c>NUL</c>
+    /// first (give <c>-f null</c>), then with -Arguments; progress counts both.
+    /// </summary>
+    [Parameter(ValueFromPipelineByPropertyName = true)]
+    [AllowEmptyCollection]
+    public string[] FirstPass { get; set; } = [];
+
     [Parameter(Mandatory = true)]
     public string FfmpegPath { get; set; } = "";
 
@@ -105,6 +113,10 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
     [Parameter]
     public SwitchParameter ReplaceOriginal { get; set; }
 
+    /// <summary>A result that is not smaller than its source is not written: a Larger row (API 1.13; -ReplaceOriginal implies it).</summary>
+    [Parameter]
+    public SwitchParameter SkipLarger { get; set; }
+
     [Parameter]
     public SwitchParameter Force { get; set; }
 
@@ -112,7 +124,7 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
     [Parameter(DontShow = true)]
     public OverwritePolicy? Policy { get; set; }
 
-    private sealed record MediaJob(string Source, string Target, string[] Arguments, string[] InputArguments, TimeSpan? Duration, string Note);
+    private sealed record MediaJob(string Source, string Target, string[] Arguments, string[] InputArguments, TimeSpan? Duration, string Note, string[] FirstPass);
 
     private readonly List<MediaJob> _jobs = [];
     private readonly CancellationTokenSource _cts = new();
@@ -124,7 +136,7 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
             var src = Full(LiteralPath, "source");
             if (!File.Exists(src)) throw new FileNotFoundException(Directory.Exists(src) ? "Not a file: " + src : "Not found: " + src);
             var target = Full(Destination, "target");
-            _jobs.Add(new MediaJob(src, target, Arguments ?? [], InputArguments ?? [], Duration is { Ticks: > 0 } d ? d : null, Note ?? ""));
+            _jobs.Add(new MediaJob(src, target, Arguments ?? [], InputArguments ?? [], Duration is { Ticks: > 0 } d ? d : null, Note ?? "", FirstPass ?? []));
         }
         catch (Exception ex) when (ex is not PipelineStoppedException)
         {
@@ -263,82 +275,32 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
         var part = MediaTemp.Name(job.Target, System.IO.Path.GetExtension(job.Target));
         var clock = Stopwatch.StartNew();
         var keep = false;
-        double done = 0;
+        var name = System.IO.Path.GetFileName(job.Source);
         try
         {
-            var args = ArgumentsFor(job, part);
-            // Progress as key=value lines on stdout, errors only on stderr.
-            args.InsertRange(3, ["-v", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "0.5"]);
-            var info = new ProcessStartInfo(FfmpegPath)
+            // Two passes: the first to NUL, each counted as half of the file's progress.
+            var passes = job.FirstPass.Length > 0 ? 2 : 1;
+            if (passes == 2)
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = new UTF8Encoding(false),
-                StandardErrorEncoding = new UTF8Encoding(false),
-            };
-            foreach (var a in args) info.ArgumentList.Add(a);
-            var lines = new ConcurrentQueue<string>();
-            var errors = new ConcurrentQueue<string>();
-            using var p = new Process { StartInfo = info };
-            p.OutputDataReceived += (_, e) => { if (e.Data is { } l) lines.Enqueue(l); };
-            p.ErrorDataReceived += (_, e) =>
-            {
-                if (string.IsNullOrWhiteSpace(e.Data)) return;
-                errors.Enqueue(e.Data.Trim());
-                while (errors.Count > 20) errors.TryDequeue(out string? _);
-            };
-            if (!p.Start()) throw new InvalidOperationException("ffmpeg did not start: " + FfmpegPath);
-            p.BeginOutputReadLine();
-            p.BeginErrorReadLine();
-            var name = System.IO.Path.GetFileName(job.Source);
-            double speed = 0;
-            var shown = -1L;
-            Report(job, name, index, count, before, total, done, speed, clock);
-            while (!p.WaitForExit(100))
-            {
-                if (Stopping || _cts.IsCancellationRequested)
-                {
-                    try { p.Kill(true); } catch (InvalidOperationException) { }
-                    p.WaitForExit(5000);
-                    return (null, null, "", null);
-                }
-                var changed = false;
-                while (lines.TryDequeue(out var line))
-                {
-                    var eq = line.IndexOf('=');
-                    if (eq <= 0) continue;
-                    var key = line[..eq];
-                    var value = line[(eq + 1)..].Trim();
-                    if (key == "out_time_us" && long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var us) && us >= 0)
-                    {
-                        done = us / 1e6;
-                        changed = true;
-                    }
-                    else if (key == "speed" && double.TryParse(value.TrimEnd('x'), NumberStyles.Float, CultureInfo.InvariantCulture, out var s)) speed = s;
-                }
-                if (changed && clock.ElapsedMilliseconds - shown >= 250)
-                {
-                    shown = clock.ElapsedMilliseconds;
-                    Report(job, name, index, count, before, total, done, speed, clock);
-                }
+                var first = new List<string>(job.InputArguments) { "-i", job.Source };
+                first.InsertRange(0, ["-hide_banner", "-nostdin", "-y"]);
+                first.AddRange(job.FirstPass);
+                first.Add("NUL");
+                if (Run(first, job, name, index, count, before, total, clock, 1, passes) is null) return (null, null, "", null);
             }
-            p.WaitForExit(); // the async readers are done after this
-            if (Stopping || _cts.IsCancellationRequested) return (null, null, "", null);
-            if (p.ExitCode != 0)
-            {
-                var last = errors.ToArray();
-                throw new IOException($"ffmpeg failed ({p.ExitCode}) on {name}: {(last.Length > 0 ? last[^1] : "no message")}");
-            }
+            var done = Run(ArgumentsFor(job, part), job, name, index, count, before, total, clock, passes, passes);
+            if (done is null) return (null, null, "", null);
             if (!File.Exists(part) || new FileInfo(part).Length == 0) throw new IOException($"ffmpeg wrote nothing for {name}.");
             var source = new FileInfo(job.Source);
-            if (ReplaceOriginal)
+            if (ReplaceOriginal || SkipLarger)
             {
                 var written = new FileInfo(part).Length;
                 if (written >= source.Length)
                     return (written, clock.Elapsed, "Larger", $"not written: {GetPcFolderUsageCommand.FormatBytes(written)}, not smaller than the original");
-                Verify(part, name, job.Duration, done);
+            }
+            if (ReplaceOriginal)
+            {
+                Verify(part, name, job.Duration, done.Value);
                 if (Stopping || _cts.IsCancellationRequested) return (null, null, "", null);
                 MediaReplace.Replace(part, job.Source, job.Target, () => keep = true);
                 return (new FileInfo(job.Target).Length, clock.Elapsed, "Replaced", null);
@@ -352,6 +314,84 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
         {
             if (!keep && File.Exists(part)) MediaTemp.Delete(part);
         }
+    }
+
+    /// <summary>
+    /// Runs ffmpeg once (pass <paramref name="pass"/> of <paramref name="passes"/>) with progress; the time written, or
+    /// null when the command was stopped. Throws when ffmpeg fails.
+    /// </summary>
+    private double? Run(List<string> args, MediaJob job, string name, int index, int count, double before, double total, Stopwatch clock, int pass, int passes)
+    {
+        // Progress as key=value lines on stdout, errors only on stderr.
+        args.InsertRange(3, ["-v", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "0.5"]);
+        var info = new ProcessStartInfo(FfmpegPath)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = new UTF8Encoding(false),
+            StandardErrorEncoding = new UTF8Encoding(false),
+        };
+        foreach (var a in args) info.ArgumentList.Add(a);
+        var lines = new ConcurrentQueue<string>();
+        var errors = new ConcurrentQueue<string>();
+        using var p = new Process { StartInfo = info };
+        p.OutputDataReceived += (_, e) => { if (e.Data is { } l) lines.Enqueue(l); };
+        p.ErrorDataReceived += (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            errors.Enqueue(e.Data.Trim());
+            while (errors.Count > 20) errors.TryDequeue(out string? _);
+        };
+        if (!p.Start()) throw new InvalidOperationException("ffmpeg did not start: " + FfmpegPath);
+        p.BeginOutputReadLine();
+        p.BeginErrorReadLine();
+        double done = 0, speed = 0;
+        var shown = -1L;
+        var seconds = job.Duration?.TotalSeconds ?? 0;
+        // The whole file's progress: earlier passes done, this one by its share.
+        double Overall() => seconds > 0 ? (seconds * (pass - 1) + Math.Min(done, seconds)) / passes : done;
+        var label = passes > 1 ? $"pass {pass} of {passes}" : null;
+        Report(job, name, index, count, before, total, Overall(), speed / passes, clock, label);
+        while (!p.WaitForExit(100))
+        {
+            if (Stopping || _cts.IsCancellationRequested)
+            {
+                try { p.Kill(true); } catch (InvalidOperationException) { }
+                p.WaitForExit(5000);
+                return null;
+            }
+            var changed = false;
+            while (lines.TryDequeue(out var line))
+            {
+                var eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                var key = line[..eq];
+                var value = line[(eq + 1)..].Trim();
+                if (key == "out_time_us" && long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var us) && us >= 0)
+                {
+                    done = us / 1e6;
+                    changed = true;
+                }
+                else if (key == "speed" && double.TryParse(value.TrimEnd('x'), NumberStyles.Float, CultureInfo.InvariantCulture, out var s)) speed = s;
+            }
+            if (changed && clock.ElapsedMilliseconds - shown >= 250)
+            {
+                shown = clock.ElapsedMilliseconds;
+                // The time left assumes the passes still to come run as fast as this one.
+                Report(job, name, index, count, before, total, Overall(), speed / passes, clock, label);
+            }
+        }
+        p.WaitForExit(); // the async readers are done after this
+        if (Stopping || _cts.IsCancellationRequested) return null;
+        if (p.ExitCode != 0)
+        {
+            var last = errors.ToArray();
+            var which = passes > 1 ? $" (pass {pass} of {passes})" : "";
+            throw new IOException($"ffmpeg failed ({p.ExitCode}) on {name}{which}: {(last.Length > 0 ? last[^1] : "no message")}");
+        }
+        return done;
     }
 
     /// <summary>
@@ -379,10 +419,11 @@ public sealed class InvokePcFfmpegCommand : PSCmdlet
     }
 
     /// <summary>The file's progress (and, with several, the whole run's): percent, speed and time left.</summary>
-    private void Report(MediaJob job, string name, int index, int count, double before, double total, double done, double speed, Stopwatch clock)
+    private void Report(MediaJob job, string name, int index, int count, double before, double total, double done, double speed, Stopwatch clock, string? pass = null)
     {
         var seconds = job.Duration?.TotalSeconds ?? 0;
         var status = new StringBuilder(name);
+        if (pass is not null) status.Append(" (").Append(pass).Append(')');
         var record = new ProgressRecord(2, Activity, name) { ParentActivityId = count > 1 ? 1 : -1 };
         if (seconds > 0)
         {

@@ -60,8 +60,9 @@ size, frame rate, cuts, hardware encoders) on the bridge's `Invoke-PcFfmpeg` (AP
 PNG, palettes, nothing written that is not smaller), from the item menu's Resize ▸ and Reduce size ▸ submenus
 (`Add-PcMenuItem -Menu`, API 1.11) and the palette. `-ReplaceOriginal` puts the results in the originals' place
 and the originals in the Recycle Bin (API 1.12). Convert…, Resize ▸ Custom… and Reduce size ▸ Custom… open dialogs
-with a live preview that type the same commands; `-AsJob` (Shift+Enter) runs them as background jobs. ffmpeg is not
-shipped.
+with a live preview that type the same commands; `-AsJob` (Shift+Enter) runs them as background jobs. Resize and
+Compress take videos too: their own codec and container, CRF levels, `-TargetSize` in two passes (API 1.13). ffmpeg
+is not shipped.
 
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
