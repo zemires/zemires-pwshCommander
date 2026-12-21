@@ -21,7 +21,7 @@ Two panels on top, a live `pwsh` terminal below. Every click and every key in th
 
 And because the panels are driven by PowerShell, they browse anything PowerShell can: your disks, zip archives, network shares, but also the registry (`HKCU:`), certificates (`Cert:`), environment variables (`Env:`) and every other PowerShell drive.
 
-Need a hand? Open the **built-in AI agent**. It sees your panels, your selection and your terminal, explains the error you just hit, finds files, and writes PowerShell for you, which runs only after you have read and approved it. Bring your own model: OpenAI, Azure OpenAI, Anthropic, Ollama or any OpenAI-compatible endpoint.
+Need a hand? Open the **built-in AI agent**. It sees your panels, your selection and your terminal, explains the error you just hit, finds files, and writes PowerShell for you, which runs only after you have read and approved it. Bring your own model: OpenAI, Azure OpenAI, Anthropic, Ollama, any OpenAI-compatible endpoint, or your GitHub Copilot subscription.
 
 ### Why pwshCommander?
 
@@ -41,6 +41,12 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 - **Drag and drop** with Explorer in both directions, and **Ctrl+C / Ctrl+X / Ctrl+V** exchange files with Explorer's clipboard. Ctrl+Shift+C copies the full paths as text.
 - **Overwrite questions** done right: Overwrite, Skip, Overwrite all, Skip all, with sizes and dates side by side; also for background jobs and archives.
 - **Folder sizes** on Space, file icons, a command palette (Ctrl+Shift+P), a directory hotlist (Ctrl+D) and font settings (Ctrl+,).
+- **Four views per panel**, one click in the panel header: the classic list, the PowerShell format view, a **gallery** of thumbnails (Ctrl+Shift+F1; Ctrl+wheel sizes them from 48 to 512 px) and a **disk usage** view (Ctrl+Shift+F2) that counts a folder tree in the background and sorts it by size on disk, with bars and percentages.
+- **Drive space at a glance**: free and total size and a usage bar in each panel header. Type a drive's name in the drive menu (Alt+F1/F2) to jump to it.
+- **File colours**: colour names by pattern, attributes, size or age (`Set-PcColor *.log orange -OlderThan 30d`, or Settings → File colours), and pick the colour of the selection.
+- **Multi-rename** (Ctrl+M): Total Commander-style masks (`[N]`, `[E]`, `[C]` counters, dates, case), search and replace with regex, a live preview, and `Undo-PcRename`.
+- **Compare and synchronize folders** (Shift+F2): by date, size or content, one way or both, with a list where you set each file's direction before syncing.
+- **Shortcuts and drops**: Enter on a `.lnk` to a folder opens the folder in the panel, and attachments dragged from Outlook (classic and new) land as files.
 
 ### PowerShell at the core
 
@@ -74,14 +80,18 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 - **Looks before it acts**: it lists folders, reads files, measures sizes, searches with `Find-PcItem`, reads `Get-Help` and navigates the panels on its own.
 - **You approve every change**: copy, move, rename, delete and scripts are shown as a card with the exact PowerShell command, checked by the parser (and PSScriptAnalyzer when installed) and tagged with risk hints. Run it, edit it, run it as a job, or dismiss it.
 - **A growing script library**: useful scripts are saved as `.ps1` files with a description, and the agent reuses them later.
+- **Explain…** (Ctrl+Shift+F3): what is this file, folder or archive? A dialog gathers the facts first (type, signature, encoding, Office content, CSV columns, log errors, code structure, photo EXIF, a folder's tree) and the model explains them; several files get a summary on top. Secrets are never sent, results are cached, and "Ask more" carries it into the chat. Plugins add describers for their own file types.
 - **Prompts on keys, menus and toolbar**: `Set-PcKey F12 -Prompt 'Summarize the selected files'` puts your favourite questions one key away.
-- **Bring your own model**: OpenAI, Azure OpenAI, Anthropic, Ollama, or any OpenAI-compatible endpoint. Keys are encrypted with Windows DPAPI and never reach the UI.
+- **Bring your own model**: OpenAI, Azure OpenAI, Anthropic, Ollama, or any OpenAI-compatible endpoint, with keys encrypted with Windows DPAPI that never reach the UI. Or sign in with **GitHub Copilot** and use your subscription's models.
 
 ### View, find and archive
 
-- **Zip archives as folders**: Enter on a `.zip` opens it like a folder, sub folders included. Copy, move, delete, rename and new folder work into, out of and inside archives. **Alt+F5** packs the selection into a zip (it proposes a name in the other panel's folder), and **Alt+F6** unpacks the selected archives. Shift+Enter in either dialog runs it as a background job.
-- **Media viewer**: F3 shows images (PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, and HEIC/HEIF and TIFF through the Windows codecs), plays video (MP4, MOV, WebM, MKV) and audio (MP3, WAV, FLAC, OGG, M4A…), also from inside zip archives. PgUp/PgDn step to the previous/next file.
+- **Zip archives as folders**: Enter on a `.zip` opens it like a folder, sub folders included. Copy, move, delete, rename and new folder work into, out of and inside archives. **Alt+F5** packs the selection into a zip (it proposes a name in the other panel's folder), and **Alt+F6** unpacks the selected archives, into a subfolder named after the archive if you like. Shift+Enter in either dialog runs it as a background job.
+- **Media viewer**: F3 shows images (PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, and HEIC/HEIF, TIFF and JPEG XL through the Windows codecs), **camera raws** (RAF, DNG, NEF, CR2/CR3, ARW, ORF, RW2 and more: the embedded preview at once, full resolution with F), plays video (MP4, MOV, WebM, MKV) and audio (MP3, WAV, FLAC, OGG, M4A…), also from inside zip archives and cloud storage. **I** shows the photo's info: camera, lens, exposure, film simulation, colour profile and location. PgUp/PgDn step to the previous/next file.
+- **Documents in the viewer**: PDFs, Markdown rendered (with **Mermaid diagrams**), CSV/TSV as a table, and fonts as a sample sheet; R switches to the source. Ctrl+wheel zooms everything.
+- **Hex view** (3, or Ctrl+Q): any file, however large, with go to offset, the values under the cursor and search for bytes or text.
 - **Syntax highlighting in the viewer**: F3 colors PowerShell, C#, TypeScript/JavaScript, JSON, XML/HTML, YAML, Markdown, Python and about twenty more languages, chosen by the file's extension. Ctrl+F searches inside the text.
+- **F3 on a folder** shows its pictures as a gallery, and Alt+F3 opens any view in its own window. The item menu ("⋯", Shift+F10) works inside the viewer too.
 - **Find files** (Alt+F7): a Total Commander-style dialog searches by name masks or regex, by text (whole word, case, regex, NOT containing), with a subfolder depth, and inside zip archives. It runs `Find-PcItem` in the terminal and shows the results in a result list; they are also kept in `$found`, ready for `$found | Copy-Item …`.
 
 ### Make it yours
@@ -146,13 +156,29 @@ A scriptblock runs in the session as if you had typed it (`-Silent` runs it with
 
 ### Plugins
 
-The shipped **Azure** plugin browses Azure Blob Storage as the `Az:` drive (tenant, subscription, storage account, container, blob): view, copy, move and delete between disk and Azure like ordinary files. It uses your existing `Connect-AzAccount` or `az login` sign-in; the command palette's "Sign in to Azure…" starts one in the terminal.
+pwshCommander ships with these plugins, all on by default (Settings → Plugins turns each off):
 
-The shipped **S3** plugin browses Amazon S3 as the `S3:` drive (AWS profile, bucket, folders, objects) in the same way. It uses the profiles and sign-ins of your AWS shared config (`~/.aws/config` and `credentials`: access keys, IAM Identity Center, `aws login`, `credential_process`, roles), with the AWS CLI v2 as fallback, and never writes those files; "Sign in to AWS…" runs the right `aws` command in the terminal. A bucket your role may open but not list (no `s3:ListAllMyBuckets`) opens by path, `cd S3:\<profile>\<bucket>`, and is remembered. "Copy presigned URL…" shares an object for up to 7 days.
+| Plugin | What it adds |
+| --- | --- |
+| **Azure** | Azure Blob Storage as the `Az:` drive (see below). |
+| **S3** | Amazon S3 as the `S3:` drive (see below). |
+| **Media** | Convert, resize and reduce images, video and audio (JPEG, PNG, HEIC, WebP, AVIF, MP4, WebM, GIF animations…), with dialogs and a live preview of names and sizes, named presets, target sizes, "replace originals" (to the Recycle Bin), rotate/flip, remove metadata, extract audio and contact sheets (Ctrl+Shift+M or the item menu). Resolution, Duration, Codec and FPS columns in media folders. Video and audio need [ffmpeg](https://ffmpeg.org/) ("Install ffmpeg (winget)" in the command palette). |
+| **Git** | A Git status column and colours, the branch with ahead/behind as the folder's status, and stage, unstage, discard, diff, log, blame and commit from the item menu; Ctrl+Shift+G lists every change. |
+| **Containers** | Docker or Podman as the `Container:` drive: containers, images, volumes and networks; logs, a shell, pull and prune. |
+| **Processes** | Running processes as a tree, the `Proc:` drive, refreshed live with CPU %, user and path; F8 ends a process or its tree. |
+| **Services** | Windows services as the `Svc:` drive: start, stop, restart (with dependents) and the startup type, as administrator when needed. |
+| **Cloud drives** | OneDrive, Dropbox, Google Drive and other sync folders as drives, with a column for online-only files and "Always keep on this device" / "Free up space". |
+| **Checksums** | Create and verify `.sha256`/`.md5`/… files, and compare two files by checksum. |
+| **Multi-rename**, **Dir sync**, **Disk usage** | The Ctrl+M, Shift+F2 and Ctrl+Shift+F2 features above. |
+| **ShellExtensions** | Open the selection elsewhere (see below). |
 
-The shipped **ShellExtensions** plugin, a script-only plugin, opens the selection elsewhere: **Ctrl+T** a new terminal window in the selected folders (Windows Terminal if installed), **Ctrl+E** Windows Explorer, and, when Visual Studio Code is installed, "Open in VS Code" for files and folders (context menu and command palette). `Open-InTerminal`, `Open-InExplorer` and `Open-InVSCode` work in the terminal too.
+The **Azure** plugin browses Azure Blob Storage as the `Az:` drive (tenant, subscription, storage account, container, blob): view, copy, move and delete between disk and Azure like ordinary files. It uses your existing `Connect-AzAccount` or `az login` sign-in; the command palette's "Sign in to Azure…" starts one in the terminal.
 
-A plugin packages keys, commands, menu entries, toolbar buttons, drives (`Register-PcDrive`: a folder tree listed by PowerShell, shown in the panels) and dialogs (`Show-PcDialog`: a form with a live preview whose OK types a command) with the PowerShell behind them, as a folder in `%APPDATA%\pwshCommander\plugins\` (command palette → "Open plugins folder"). Settings → Plugins turns each one on or off. `Test-PcPlugin <folder>` checks one before you share it. [docs/plugins.md](docs/plugins.md) explains how to write and share one, with the API reference (ApiVersion 1) and complete samples ([Hashes](docs/plugin-sample/Hashes), [Bookmarks](docs/plugin-sample/Bookmarks), [Renamer](docs/plugin-sample/Renamer), [Duplicates](docs/plugin-sample/Duplicates), [LogTail](docs/plugin-sample/LogTail), [GitStatus](docs/plugin-sample/GitStatus)).
+The **S3** plugin browses Amazon S3 as the `S3:` drive (AWS profile, bucket, folders, objects) in the same way. It uses the profiles and sign-ins of your AWS shared config (`~/.aws/config` and `credentials`: access keys, IAM Identity Center, `aws login`, `credential_process`, roles), with the AWS CLI v2 as fallback, and never writes those files; "Sign in to AWS…" runs the right `aws` command in the terminal. A bucket your role may open but not list (no `s3:ListAllMyBuckets`) opens by path, `cd S3:\<profile>\<bucket>`, and is remembered. "Copy presigned URL…" shares an object for up to 7 days.
+
+The **ShellExtensions** plugin opens the selection elsewhere: **Ctrl+T** a new terminal window in the selected folders (Windows Terminal if installed), **Ctrl+E** Windows Explorer, and, when Visual Studio Code is installed, "Open in VS Code" for files and folders (context menu and command palette). `Open-InTerminal`, `Open-InExplorer` and `Open-InVSCode` work in the terminal too.
+
+A plugin packages keys, commands, menu entries, toolbar buttons, drives (`Register-PcDrive`: a folder tree listed by PowerShell, shown in the panels), dialogs (`Show-PcDialog`: a form with a live preview whose OK types a command), columns, folder infos, colour rules, describers for Explain and instructions for the agent, with the PowerShell behind them, as a folder in `%APPDATA%\pwshCommander\plugins\` (command palette → "Open plugins folder"). Settings → Plugins turns each one on or off. `Test-PcPlugin <folder>` checks one before you share it. [docs/plugins.md](docs/plugins.md) explains how to write and share one, with the API reference (ApiVersion 1) and complete samples ([Hashes](docs/plugin-sample/Hashes), [Bookmarks](docs/plugin-sample/Bookmarks), [Renamer](docs/plugin-sample/Renamer), [Duplicates](docs/plugin-sample/Duplicates), [LogTail](docs/plugin-sample/LogTail), [GitStatus](docs/plugin-sample/GitStatus), [Describers](docs/plugin-sample/Describers)). Apart from Azure and S3, the shipped plugins in [resources/plugins](resources/plugins) are plain PowerShell scripts too, good to learn from.
 
 ## Build from source
 
