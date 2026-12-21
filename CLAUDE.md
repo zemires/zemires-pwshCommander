@@ -64,7 +64,7 @@ Threading rule (the earlier prototype at `D:\lolochristen\pwshTerminal` failed o
   - PSReadLine runs our key handler on the pipeline thread, and that handler drains the queue.
   - `typed` requests run with `RevertLine` / `Insert` / `AcceptLine`, exactly as if the user typed them. The user's partial input is saved and restored afterwards.
   - The reply is sent when the next prompt arrives, with `success = $?`.
-  - `silent` requests (`cd` from panel navigation, coalesced) are dot-sourced and followed by `InvokePrompt()`.
+  - `silent` requests (`cd` from panel navigation, coalesced) are dot-sourced into `__PwshCmd_OnWake`'s scope and followed by `InvokePrompt()`. That function's own variables are `$__pc…`-prefixed, and it replies with the id it read before running the script, so a script that sets `$r` or `$line` cannot misroute the reply.
   - If a user command is running, requests wait for the next prompt.
 - **Background lane** (`Lister.cs`): a `RunspacePool` in the same process handles `list`, `drives` and `read`. It never blocks the prompt.
   - It does **not** see PSDrives the user defines in the main session.

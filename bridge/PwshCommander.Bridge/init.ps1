@@ -57,14 +57,17 @@ function global:PSConsoleHostReadLine {
 }
 
 # Runs on the pipeline thread when the bridge injects the wake chord.
+# Silent requests are dot-sourced into this function's scope, so its own variables carry the __pc prefix (a script
+# that sets $r or $line must not change which request is answered), and the reply uses the id read before the script.
 function global:__PwshCmd_OnWake {
     [PwshCommander.Bridge.Engine]::BeginWake()
-    $redraw = $false
-    while ($null -ne ($r = [PwshCommander.Bridge.Engine]::Dequeue())) {
-        if ($r.Kind -eq 'typed') {
-            $line = $null; $cursor = 0
-            [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
-            [PwshCommander.Bridge.Engine]::SaveBuffer($line, $cursor)
+    $__pcRedraw = $false
+    while ($null -ne ($__pcReq = [PwshCommander.Bridge.Engine]::Dequeue())) {
+        $__pcReqId = $__pcReq.Id
+        if ($__pcReq.Kind -eq 'typed') {
+            $__pcLine = $null; $__pcCursor = 0
+            [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$__pcLine, [ref]$__pcCursor)
+            [PwshCommander.Bridge.Engine]::SaveBuffer($__pcLine, $__pcCursor)
             try {
                 [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
             }
@@ -75,27 +78,27 @@ function global:__PwshCmd_OnWake {
                 __PwshCmd_Redraw
                 [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
             }
-            [Microsoft.PowerShell.PSConsoleReadLine]::Insert($r.Script)
+            [Microsoft.PowerShell.PSConsoleReadLine]::Insert($__pcReq.Script)
             # The newest error so far: errors after it belong to this command (access denied → retry as admin).
-            [PwshCommander.Bridge.Engine]::MarkTyped($r.Id, $(if ($global:Error.Count) { $global:Error[0] }))
+            [PwshCommander.Bridge.Engine]::MarkTyped($__pcReqId, $(if ($global:Error.Count) { $global:Error[0] }))
             [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine()
             return
         }
         try {
-            . ([scriptblock]::Create($r.Script)) | Out-Null
-            [PwshCommander.Bridge.Engine]::Reply($r.Id, $true, $null, $null)
+            . ([scriptblock]::Create($__pcReq.Script)) | Out-Null
+            [PwshCommander.Bridge.Engine]::Reply($__pcReqId, $true, $null, $null)
         }
         catch {
-            [PwshCommander.Bridge.Engine]::Reply($r.Id, $false, $null, $_.Exception.Message)
+            [PwshCommander.Bridge.Engine]::Reply($__pcReqId, $false, $null, $_.Exception.Message)
         }
-        $redraw = $true
+        $__pcRedraw = $true
     }
     if ([PwshCommander.Bridge.Engine]::HasSavedBuffer) {
-        $cursor = [PwshCommander.Bridge.Engine]::SavedCursor
+        $__pcCursor = [PwshCommander.Bridge.Engine]::SavedCursor
         [Microsoft.PowerShell.PSConsoleReadLine]::Insert([PwshCommander.Bridge.Engine]::TakeSavedBuffer())
-        [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($cursor)
+        [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($__pcCursor)
     }
-    if ($redraw) { __PwshCmd_Redraw }
+    if ($__pcRedraw) { __PwshCmd_Redraw }
 }
 
 # True when PSReadLine failed because the row it last drew the prompt on lies below the buffer. Such an error is
