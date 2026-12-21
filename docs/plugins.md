@@ -227,7 +227,13 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist] [-Colors]
 - **Menu entries** show for an item only if every target matches: `-Extension` takes extensions without the dot,
   `-File` and `-Directory` limit the entry to files or folders. `-Before`/`-After` place an entry next to another
   one by title. The default menu has Open, View, Edit, Copy, Move, Rename, Delete, Calculate size, Extract here,
-  Unpack…, Pack…, Colour…, Ask the agent…, Path to command line, Windows menu… and Properties.
+  Unpack…, Pack…, Ask the agent…, Path to command line, Windows menu… and Properties.
+- **In the F3 viewer** the "⋯" button in its bar (Shift+F10, the Menu key) shows the same menu for the viewed file,
+  without View, so a plugin's entries work there with nothing more to do. It acts on that file alone (`$selPaths`
+  is the file; the panel's selection is set aside and comes back afterwards). An entry typed in the terminal runs
+  with the viewer open, which then reads the file again (a turned image shows turned); a `-Silent` entry (by
+  convention a dialog), a `-Terminal` one or a prompt closes the viewer first; a UI action runs as from the panel.
+  Only the viewer dialog over a panel has it: not a viewer window (Alt+F3), the gallery or files viewed from a list.
 - **Submenus** (`-Menu`, API 1.11): entries (and separators) with `-Menu 'Resize'` show under one entry
   "Resize ▸", which opens beside it (hover, Right arrow or Enter; Left arrow or Escape goes back). The submenu
   stands where its first matching entry is, and shows only when at least one of its entries matches the targets.
@@ -332,7 +338,7 @@ them:
 | `Register-PcFolderInfo [-Name] <string> -Provider <string[]> [-Path <string[]>] [-Tag <string[]>] [-Test <scriptblock>] [-Folder <scriptblock>]` | Tags a folder (a repository, a project…) for `-Tag` scopes, and gives it a status text (API 1.7): see Decorations below. |
 | `Register-PcColor [-Name] <string> -Provider <string[]> [-Path <string[]>] [-Tag <string[]>] -Item <scriptblock> \| -Folder <scriptblock>` | Colours file names in the panels (API 1.7): see Decorations below. |
 | `Add-PcColorRule [[-Pattern] <string[]>] [-Color <string>] [-Bold] [-Italic] [-Dim] [-Strike] [-Directory] [-File]` | Appends the `Set-PcColor` line of these arguments to the user's keys.ps1 and reloads the key mappings (API 1.7): see File colours below. |
-| `Show-PcColorDialog [[-LiteralPath] <string[]>]` | The colour dialog (the item menu's "Colour…"): names, files or folders, colour and attributes, then `Add-PcColorRule` (API 1.7). |
+| `Show-PcColorDialog [[-LiteralPath] <string[]>]` | The colour dialog (the palette's "Colour files and folders…", Settings → General → File colours): names, files or folders, colour and attributes, then `Add-PcColorRule` (API 1.7). |
 | `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>] [-Tools Read] [-Vision]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
 | `Unregister-PcDescriber [-Name] <string>`, `Get-PcDescriber [[-Name] <wildcard>]`, `Get-PcDescriber -Path <path>` | Drops a describer; lists them, or tells which one a file gets and why. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
@@ -937,7 +943,9 @@ Clear-PcKeys -Colors
 - **`Remove-PcColor`** takes patterns out of the rules of the same scope and conditions (`-Directory`, `-File`,
   `-Attribute`) that have them; a rule left without patterns goes. Without patterns it removes the rules that have
   none (`Remove-PcColor -Attribute Hidden`). `Clear-PcKeys -Colors` drops every rule defined so far.
-- The default keys.ps1 defines no colours. Its item menu has **Colour…** (the command `color-items`): a dialog that
+- The default keys.ps1 defines no colours. The palette has **Colour files and folders…** (the command `color-items`;
+  not in the item menu since it adds a rule rather than colouring the items: `Add-PcMenuItem 'Colour rule…'
+  color-items` puts it there): a dialog that
   starts with the selected items' extensions (`*.ps1`) or names, lets you pick files or folders, a colour and
   attributes, previews the line and types `Add-PcColorRule`, which appends that `Set-PcColor` line to your
   keys.ps1 and reloads it. Settings → General → File colours lists the rules in effect and opens the dialog too.
@@ -1436,29 +1444,32 @@ facts in columns and explains them (epic #243).
 - **`-AsJob`** on the same three runs the command as a background job: the files, the selection and the other
   panel's folder are resolved first, the job loads the plugin again, the jobs dropdown shows its progress and
   `Receive-Job` its summary.
-- **Item menu and palette**: images in file-system panels get **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p
-  · 720p · Custom… and **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) · Custom… (submenus, before
-  Colour…); videos get 1080p, 720p and the three levels. Each quick entry types its command (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes
-  new files. Images, video and audio get **Convert…** before them. The command palette has the same as
+- **Item menu and palette**: media files in file-system panels get one block after Delete, between separators:
+  **Convert…** (images, video and audio; **Ctrl+Shift+M** in file-system panels), **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p · 720p · Custom… and
+  **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) · Custom… (images; videos get 1080p, 720p and the three
+  levels), then Rotate ▸, Remove metadata and Extract audio (see Extras); the F3 viewer's "⋯" button (Shift+F10)
+  shows them for the viewed file. Each quick entry types its command
+  (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes new files next to the originals. The command palette has the same as
   `media-resize-50` … `media-reduce-strong` ("Resize: 50 %", "Reduce size: medium (quality 75)"), `media-convert`,
-  `media-resize-custom` and `media-reduce-custom`.
+  `media-resize-custom` and `media-reduce-custom`. Ctrl+Shift+M (`Set-PcKey … -Provider FileSystem`) opens Convert… for the selection; with no media selected it says to select images, video or audio.
 - **Dialogs** (`Show-MediaDialog Convert|Resize|Reduce`, for the selection): Convert… asks for the format (image
   formats for images; containers and audio formats for video, audio formats for audio; images and video together are
   refused), the size (`50%`, `1920` for the longest side, `1280x720`, `1280x`), fit, upscale, quality or the video
   and audio codecs, CRF, speed, frame rate, hardware encoder and bitrate; Resize… the size; Reduce size… a quality
-  or a target size (`2MB`) and PNG/GIF colours. All have strip metadata, where to write (the other panel, the same
-  folder or a subfolder of it), the name pattern and **Replace originals (to Recycle Bin)**. The preview runs the
+  or a target size (`2MB`) and PNG/GIF colours. All have strip metadata, where to write (the same folder, the
+  default; a subfolder of it; or the other panel, when it is a folder on disk: the choice is the next dialog's
+  default for the session), the name pattern and **Replace originals (to Recycle Bin)**. The preview runs the
   command with `-WhatIf` on the first 12 files: each file's new name, its size in pixels, its size in bytes, and
   notes (transparency flattened, HDR tone-mapped, frame rate not even, remux, upscaled, replaces the original) as
   warnings, errors as error rows. The first image is really written, to a temporary folder, so its size is actual;
-  the others are estimated from it. OK types the line, with the folder written out (`Convert-MediaItem 'a.png'
+  the others are estimated from it. OK types the line, with any other folder written out (`Convert-MediaItem 'a.png'
   -Format webp -Quality 80 -Destination 'D:\web'`; more than three files as `$selPaths`); Shift+Enter adds `-AsJob`.
 
 - **`Convert-MediaItem [-LiteralPath] <paths> -Format jpg|png|tif|bmp|gif|heic|webp|avif`** converts images, with
   `-Quality`, `-Scale 50%`, `-MaxSide`, `-Width`/`-Height` with `-Fit Contain|Cover|Stretch`, `-Upscale`,
   `-Background`, `-StripMetadata`, `-NamePattern '[N]_web'`, `-Force` and `-WhatIf`, through `Convert-PcImage`
-  (see Images above). It writes to the **other panel's folder** unless `-Destination` says otherwise (outside a
-  panel: next to each image), never over the image itself, and prints one summary line (`Converted 3 images to
+  (see Images above). It writes **next to each image** unless `-Destination` says otherwise (`-Destination $target`:
+  the other panel's folder), never over the image itself, and prints one summary line (`Converted 3 images to
   WEBP in D:\web (4.1 MB -> 690 KB).`) with the notes; `-PassThru` returns the rows instead. Without paths it takes
   the selection; folders give their images (`-Recurse`). WebP and AVIF need ffmpeg.
 - **`Convert-MediaItem … -Format mp4|mkv|webm|mov|mp3|m4a|opus|flac|wav`** converts video and audio with ffmpeg,
@@ -1531,10 +1542,10 @@ facts in columns and explains them (epic #243).
 - **Agent** (#241): its `agent.md` gives the agent the four commands with their parameters, the shipped presets and
   how to choose (`Get-MediaInfo` first; smaller for chat or email → `Compress-MediaItem -TargetSize` or the Messenger
   preset; "1080p" → `Resize-MediaItem`; another format or "plays on my TV" → `Convert-MediaItem`; `-WhatIf` first
-  for more than 10 files; `-ReplaceOriginal` only when asked). **Ask the agent to convert…** (item menu of media
-  files, after Convert…; palette `media-ask-agent`) puts "Convert the selected media to " in the agent's input.
-  It knows the extras below too ("remove the location", "it's sideways", "just the sound").
-- **Extras** (#242): same paths, selection, destination (the other panel), `-NamePattern`, `-Recurse`, `-Force`,
+  for more than 10 files; `-ReplaceOriginal` only when asked). It knows the extras below too ("remove the location",
+  "it's sideways", "just the sound"). The item menu's **Ask the agent…** sends the selection; the plugin adds no
+  entry of its own.
+- **Extras** (#242): same paths, selection, destination (next to each file), `-NamePattern`, `-Recurse`, `-Force`,
   `-WhatIf`, `-PassThru`, `-AsJob` and summary as the others.
   - **`Remove-MediaMetadata [-LiteralPath] <paths>`** writes copies without location, camera, dates, titles and
     comments (`name_clean.jpg`), for sharing: JPEG, PNG and WebP through `Edit-PcImageMetadata -Strip` (the picture's
@@ -1561,8 +1572,8 @@ facts in columns and explains them (epic #243).
     videos in a container they keep, after Reduce size; palette `media-rotate-right`, `media-rotate-left`,
     `media-rotate-180`, `media-flip-horizontal`, `media-flip-vertical`) turns **in place** (`-ReplaceOriginal`: the
     original to the Recycle Bin; lossless for JPEG and video). **Remove metadata** (`media-strip`; JPEG, PNG, WebP,
-    TIFF, HEIC, AVIF, video and audio) writes clean copies into the other panel. **Extract audio**
-    (`media-extract-audio`; videos) writes the sound into the other panel.
+    TIFF, HEIC, AVIF, video and audio) writes clean copies next to the originals. **Extract audio**
+    (`media-extract-audio`; videos) writes the sound next to each video.
 
 ### Checking a plugin: `Test-PcPlugin`
 

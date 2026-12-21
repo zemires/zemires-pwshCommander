@@ -188,7 +188,6 @@ Add-PcMenuItem 'Extract here' -Extension zip {
 }
 Add-PcMenuItem 'Unpack…' -Extension zip unpack
 Add-PcMenuItem 'Pack…' pack
-Add-PcMenuItem 'Colour…' color-items
 Add-PcMenuItem 'Ask the agent…' -Prompt 'About the selected items: ' -Edit
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Path to command line' pathToCmd

@@ -16,7 +16,7 @@ Then answer what people usually want to know, briefly:
   the video bit rate per pixel and frame: for H.264 at 1080p around 0.1 is good quality, well above 0.2 leaves room
   to reduce; HEVC and AV1 need about half of H.264's. Say how much smaller it could get.
 - **What to do**, if anything: one to three lines the user can type in the pwshCommander terminal, with the file's
-  name in single quotes. Results go to the other panel's folder; `-ReplaceOriginal` replaces the file instead (the
+  name in single quotes. Results go next to the file; `-ReplaceOriginal` replaces the file instead (the
   original goes to the Recycle Bin). Only use these commands and parameters:
   - `Convert-MediaItem '<file>' -Format mp4|mkv|webm|mov|mp3|m4a|opus|flac|wav` (streams the new container takes are
     copied, the rest encoded: H.264/AAC for MP4), with `-VideoCodec h264|hevc|av1|vp9|copy`, `-Crf <0-63>`,
