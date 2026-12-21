@@ -8,7 +8,7 @@
 #   and encoders; cached for the session. ffmpeg is not shipped (size; GPL builds conflict with our licensing):
 #   "Install ffmpeg (winget)" in the palette types the winget line.
 #   Convert-MediaItem <paths> -Format jpg|png|tif|bmp|gif|heic|webp|avif [resize, quality…] (#233): images through the
-#   bridge's Convert-PcImage (API 1.9: WIC, ffmpeg for WebP/AVIF), by default into the other panel's folder; a
+#   bridge's Convert-PcImage (API 1.9: WIC, ffmpeg for WebP/AVIF), by default next to each source; a
 #   summary line, or -PassThru / -WhatIf rows.
 #   Convert-MediaItem <paths> -Format mp4|mkv|webm|mov|mp3|m4a|opus|flac|wav [-VideoCodec, -Crf, -Fps, cuts…] (#237):
 #   New-MediaPlan probes each file and chooses ffmpeg's options (copy what the container takes, else encode; HDR,
@@ -29,13 +29,15 @@
 #   folders that folder tests tag media-visual, media-av or media-video; facts cached for the process (Get-MediaColumnInfo,
 #   ffprobe 6 at a time). The describer media-ffprobe gives the explain viewer ffprobe's facts (Get-MediaExplainFacts,
 #   explain-media.md).
-#   The agent (#241): agent.md (plugin API 1.15) gives it these commands and how to choose; "Ask the agent to convert…"
-#   (item menu, palette media-ask-agent) puts "Convert the selected media to " in its input.
+#   The agent (#241): agent.md (plugin API 1.15) gives it these commands and how to choose ("Ask the agent…" in the
+#   item menu sends the selection).
 #   Extras (#242): Remove-MediaMetadata (JPEG, PNG, WebP through the bridge's Edit-PcImageMetadata, API 1.16: no
 #   re-encode; video and audio: streams copied without tags and data tracks), Set-MediaOrientation (JPEG by its EXIF
 #   orientation flag, video by its rotation flag, other images through Convert-PcImage -Rotate -Flip; mirrored video
 #   encoded again), Export-MediaAudio (a video's first audio track into the format that takes it as it is). Item menu:
 #   Rotate ▸ (in place), Remove metadata, Extract audio.
+#   New files go next to the originals unless -Destination says otherwise; the dialogs offer the same folder, a
+#   subfolder or the other panel, and remember the choice for the session.
 #
 #   "Media info" (media-info; palette, FileSystem) types `Get-MediaInfo $selPaths | Format-List`.
 #   Resize ▸ and Reduce size ▸ in the item menu of images (Add-PcMenuItem -Menu, API 1.11), and the same in the
@@ -377,8 +379,7 @@ function Format-MediaSize([long]$Bytes) {
     '{0:0.##} GB' -f ($Bytes / 1GB)
 }
 
-# The folder Convert-MediaItem writes to by default: the other panel's ($target) when it is a folder on disk, else
-# $null (next to each source).
+# The other panel's folder ($target) when it is a folder on disk, else $null: the dialogs' "Other panel".
 function Get-MediaDestination {
     # (Not named $other or $target: the selection variables are AllScope, so a local of that name would be theirs.)
     $panelDir = Get-Variable -Name target -Scope Global -ValueOnly -ErrorAction Ignore
@@ -951,7 +952,7 @@ and cover art are kept where the container takes them. A video to gif or webp is
 -Preset 'Web image' starts from a named preset (Get-MediaPreset lists them; your own in media-presets.psd1): its
 values for the parameters not given, so given ones win.
 
-Files go to -Destination, by default the other panel's folder (else next to each source), named by -NamePattern
+Files go to -Destination, by default next to each source (-Destination $target: the other panel), named by -NamePattern
 ([N] is the source's name); the file's dates are kept. A source is never overwritten; an existing target is asked
 about (-Force: overwritten). -ReplaceOriginal writes next to each source instead (a new format keeps its extension)
 and sends the source to the Recycle Bin once the result reads back (video: with its length) and is smaller; a result
@@ -1142,13 +1143,13 @@ function Write-MediaSummary($Results, [string]$Verb, [string]$To, [string]$Folde
     }
 }
 
-# Where results go: -Destination, else the other panel's folder; with -ReplaceOriginal next to each source ($null).
+# Where results go: -Destination, else next to each source ($null), as with -ReplaceOriginal.
 function Get-MediaFolder([string]$Destination, [bool]$Replace) {
     if ($Replace) {
         if ($Destination) { throw '-ReplaceOriginal writes next to each file: give no -Destination.' }
         return $null
     }
-    if ($Destination) { Resolve-MediaPath $Destination } else { Get-MediaDestination }
+    if ($Destination) { Resolve-MediaPath $Destination }
 }
 
 # The format an image keeps when resized or compressed (Convert-PcImage's names), by extension.
@@ -1196,7 +1197,7 @@ The new size is one of -Scale (50 or '50%'), -MaxSide (the longest side), or -Wi
 Contain|Cover|Stretch; nothing grows unless -Upscale. Images are turned upright; JPEG keeps quality 90 (-Quality)
 and, as TIFF, its metadata (-StripMetadata: none). Videos (mp4, m4v, mov, mkv, webm) are encoded again with their own
 codec where the container takes it (-VideoCodec, -Crf, -Speed, -Hardware), in even sizes; audio, subtitles and
-metadata are copied. New files are written: by default into the other panel's folder (else next to each file) as
+metadata are copied. New files are written: by default next to each file (-Destination $target: the other panel) as
 name_1920.jpg, name_50pct.png, name_1280x720.mp4 (-NamePattern; [N] is the name). A source is never overwritten; an
 existing file is asked about (-Force: overwritten). -WhatIf lists the plan; -PassThru returns the rows. Without
 paths, the selection. -ReplaceOriginal puts each result in its file's place (the original to the Recycle Bin; not when
@@ -1320,8 +1321,7 @@ encoded again with their own codec: -Quality 85 and up is light, 65 to 84 medium
 (a CRF per codec), or -Crf; -TargetSize 25MB computes the bitrate from the length (two passes for h264 and vp9) and
 warns when that is too little for the picture; -Fps lowers the frame rate, -MaxBitrate 4M caps the bitrate; audio is
 copied. A result that is not smaller than the original is not written (the summary says so). Metadata is kept where
-the format holds it (-StripMetadata: none). New files: by default into the other panel's folder (else next to each
-file) as name_q75.jpg, name_2MB.jpg, name_opt.png, name_256c.png, name_q75.mp4, name_25MB.mp4 (-NamePattern). BMP and
+the format holds it (-StripMetadata: none). New files: by default next to each file (-Destination $target: the other panel) as name_q75.jpg, name_2MB.jpg, name_opt.png, name_256c.png, name_q75.mp4, name_25MB.mp4 (-NamePattern). BMP and
 HEIC are errors (Convert-MediaItem -Format png / avif). Needs ffmpeg for WebP, AVIF, PNG, GIF and video. Without paths,
 the selection. -ReplaceOriginal puts each result in its file's place (the original to the Recycle Bin; not when the
 result would be bigger, nor on drives without a Recycle Bin). -AsJob runs it as a background job.
@@ -1920,7 +1920,7 @@ Edit-PcImageMetadata): the picture's bytes stay as they are, and so do the colou
 is written again by Windows without metadata (losing nothing), HEIC and AVIF are encoded again (quality 90). Video and
 audio are copied stream by stream (no re-encode) without their tags (title, location, dates, camera) and without
 data tracks (GPS, telemetry); each track's language and the chapters stay. Other images are errors. New files: by
-default into the other panel's folder (else next to each file) as name_clean.jpg (-NamePattern; [N] is the name).
+default next to each file (-Destination $target: the other panel) as name_clean.jpg (-NamePattern; [N] is the name).
 -ReplaceOriginal cleans each file in place (the original to the Recycle Bin; a file with nothing to remove is left
 alone). -WhatIf lists the plan; -PassThru returns the rows. Without paths, the selection; folders give their media
 files (-Recurse: also below). -AsJob runs it as a background job.
@@ -1994,7 +1994,7 @@ the picture as it is shown. JPEG turns without losing anything: its EXIF orienta
 Edit-PcImageMetadata). Other images are written again (PNG, TIFF, BMP and GIF lose nothing; WebP, AVIF and HEIC are
 encoded again at quality 92). Videos (mp4, m4v, mov, mkv, webm) turn without re-encoding: their rotation flag is set
 (ffmpeg 7 and later); a mirror is encoded again (the source's codec, light compression), audio copied. Audio is an
-error. New files: by default into the other panel's folder (else next to each file) as name_r90.jpg, name_flipH.mp4
+error. New files: by default next to each file (-Destination $target: the other panel) as name_r90.jpg, name_flipH.mp4
 (-NamePattern). -ReplaceOriginal turns each file in place (the original to the Recycle Bin), as the item menu's
 Rotate ▸ does. -WhatIf lists the plan; -PassThru returns the rows. Without paths, the selection. -AsJob runs it as a
 background job.
@@ -2082,7 +2082,7 @@ The first audio track of each video, by default into the format that takes it as
 and ALAC into m4a, MP3 into mp3, Opus into opus, FLAC into flac, PCM into wav; any other codec is encoded as AAC into
 m4a. -Format m4a|mp3|opus|flac|wav chooses (encoded when the track does not fit; -AudioCodec, -AudioBitrate 192k).
 -Start and -End cut (seconds, m:ss, h:mm:ss). Cover art and tags are kept (-StripMetadata: none). New files: by
-default into the other panel's folder (else next to each video) as name.m4a (-NamePattern); the video stays. -WhatIf
+default next to each video (-Destination $target: the other panel) as name.m4a (-NamePattern); the video stays. -WhatIf
 lists the plan; -PassThru returns the rows. Without paths, the selection. -AsJob runs it as a background job.
 #>
 function Export-MediaAudio {
@@ -2209,10 +2209,10 @@ function ConvertFrom-MediaBytes([string]$Text) {
 # The dialogs' items as paths: files, or folders (their media files).
 function Get-MediaDialogPaths($Items) { @(foreach ($item in $Items) { if ($item.FullName) { "$($item.FullName)" } }) }
 
-# The one folder the items are in (a folder item: the folder itself), for "Same folder" and "Subfolder".
+# The one folder the items are in (a folder item: the folder itself), for "Subfolder".
 function Get-MediaCommonFolder([string[]]$Paths) {
     $dirs = @($Paths | ForEach-Object { if (Test-Path -LiteralPath $_ -PathType Container) { $_ } else { [IO.Path]::GetDirectoryName($_) } } | Sort-Object -Unique)
-    if ($dirs.Count -ne 1) { throw 'The files are in more than one folder: write to the other panel, or replace the originals.' }
+    if ($dirs.Count -ne 1) { throw 'The files are in more than one folder: write to the same folder or the other panel.' }
     $dirs[0]
 }
 
@@ -2267,8 +2267,10 @@ function Get-MediaDialogParameters([string]$Dialog, $Values, [string[]]$Paths, [
     $pattern = "$($Values.NamePattern)".Trim()
     if ($pattern -and -not ($Dialog -eq 'Convert' -and $pattern -ceq '[N]')) { $p.NamePattern = $pattern }
     if ($Values.Replace) { $p.ReplaceOriginal = $true }
-    elseif ($Values.Where -eq 'Other panel') { if ($Panel) { $p.Destination = $Panel } }
-    elseif ($Values.Where -eq 'Same folder') { $p.Destination = Get-MediaCommonFolder $Paths }
+    elseif ($Values.Where -eq 'Other panel') {
+        if (-not $Panel) { throw 'The other panel is not a folder on disk: write to the same folder or a subfolder.' }
+        $p.Destination = $Panel
+    }
     elseif ($Values.Where -eq 'Subfolder') {
         $name = "$($Values.Subfolder)".Trim()
         if (-not $name -or $name -in '.', '..' -or $name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { throw "Not a folder name: '$name'." }
@@ -2284,6 +2286,8 @@ function Get-MediaDialogCommand([string]$Dialog, $Values, $Items, [bool]$AsJob, 
     $paths = Get-MediaDialogPaths $Items
     if (-not $paths) { throw 'Select the files first.' }
     $p = Get-MediaDialogParameters $Dialog $Values $paths $Panel
+    # The folder choice is the next dialog's default, for the session (the pool and the main runspace share it).
+    if (-not $Values.Replace) { [AppDomain]::CurrentDomain.SetData($script:MediaWhereKey, @{ Where = "$($Values.Where)"; Subfolder = "$($Values.Subfolder)" }) }
     $what = if ($paths.Count -le 3) { ($paths | ForEach-Object { [PwshCommander.Bridge.Engine]::Quote($_) }) -join ', ' } else { '$selPaths' }
     $line = @("$($script:MediaDialogCommands[$Dialog]) $what")
     foreach ($key in $p.Keys) { $line += Format-MediaArgument $key $p[$key] }
@@ -2310,6 +2314,8 @@ function Get-MediaDialogSave([string]$Dialog, $Values, [string[]]$Paths, $Parame
     $for = if ($kinds) { " -For $(@($kinds) -join ',')" } else { '' }
     "Save-MediaPreset $([PwshCommander.Bridge.Engine]::Quote($name)) @{ $pairs }$for"
 }
+# Where the dialogs' last folder choice is kept (AppDomain data: one per pwsh process, i.e. per session).
+$script:MediaWhereKey = 'pwshCommander.Media.Where'
 # How many files the preview shows (each is planned; video is probed).
 $script:MediaPreviewLimit = 12
 # Notes that deserve a warning colour in the preview.
@@ -2441,8 +2447,12 @@ function Show-MediaDialog {
         $fields.Add(@{ Name = 'Palette'; Label = 'PNG, GIF &colours (0: lossless)'; Type = 'Number'; Min = 0; Max = 256 })
     }
     $fields.Add(@{ Name = 'StripMetadata'; Label = '&Strip metadata'; Type = 'Bool'; Inline = $Dialog -ne 'Reduce' -and -not ($Dialog -eq 'Convert' -and 'image' -notin $kinds) })
-    $fields.Add(@{ Name = 'Where'; Label = '&Write to'; Type = 'Choice'; Options = @('Other panel', 'Same folder', 'Subfolder'); Default = $(if ($panel) { 'Other panel' } else { 'Same folder' }) })
-    $fields.Add(@{ Name = 'Subfolder'; Label = 'Su&bfolder'; Default = $(if ($Dialog -eq 'Convert') { 'converted' } elseif ($Dialog -eq 'Resize') { 'resized' } else { 'smaller' }); Inline = $true })
+    # Same folder by default; the last choice of the session when it still applies.
+    $where = @('Same folder', 'Subfolder') + @(if ($panel) { 'Other panel' })
+    $last = [AppDomain]::CurrentDomain.GetData($script:MediaWhereKey)
+    $subfolder = if ($last -and "$($last.Subfolder)".Trim()) { "$($last.Subfolder)".Trim() } elseif ($Dialog -eq 'Convert') { 'converted' } elseif ($Dialog -eq 'Resize') { 'resized' } else { 'smaller' }
+    $fields.Add(@{ Name = 'Where'; Label = '&Write to'; Type = 'Choice'; Options = $where; Default = $(if ($last -and "$($last.Where)" -in $where) { "$($last.Where)" } else { 'Same folder' }) })
+    $fields.Add(@{ Name = 'Subfolder'; Label = 'Su&bfolder'; Default = $subfolder; Inline = $true })
     $fields.Add(@{ Name = 'NamePattern'; Label = $(if ($Dialog -eq 'Convert') { '&Name ([N]: the name)' } else { '&Name ([N]: the name; empty: [N]_size)' }); Default = $(if ($Dialog -eq 'Convert') { '[N]' } else { '' }); Insert = @('[N]') })
     $fields.Add(@{ Name = 'Replace'; Label = '&Replace originals (to Recycle Bin)'; Type = 'Bool' })
     $fields.Add(@{ Name = 'SaveAs'; Label = 'Save as preset (na&me)' })
@@ -2830,12 +2840,13 @@ foreach ($entry in $mediaResize + $mediaReduce) {
     $silent = @{ Silent = $entry[0] -eq 'Custom…' }
     Add-PcCommand $entry[1] $entry[3] -Title $entry[2] -Provider FileSystem @silent
 }
+# One block after Delete, between separators (the menu's own after Calculate size… closes it; separators that meet
+# are merged): Convert…, Resize ▸, Reduce size ▸, Rotate ▸, Remove metadata, Extract audio. Media files only, by
+# extension. (The agent needs no entry of its own: "Ask the agent…" sends the selection, and agent.md is sent.)
 Add-PcCommand media-convert { Show-MediaDialog Convert } -Title 'Convert…' -Silent -Provider FileSystem
-Add-PcMenuItem 'Convert…' media-convert -Extension ($script:MediaImageExtensions + $script:MediaVideoExtensions + $script:MediaAudioExtensions) -Provider FileSystem -Before 'Colour…'
-# The agent (#241): the item menu and the palette put a request in its input, to finish ("… to WebP and replace them").
-Add-PcPrompt media-ask-agent 'Convert the selected media to ' -Title 'Ask the agent to convert…' -Edit -Provider FileSystem
-Add-PcMenuItem 'Ask the agent to convert…' -Prompt 'Convert the selected media to ' -Edit -Extension ($script:MediaImageExtensions + $script:MediaVideoExtensions + $script:MediaAudioExtensions) -Provider FileSystem -After 'Convert…'
-$anchor = @{ Before = 'Colour…' }
+Add-PcMenuItem 'Convert…' media-convert -Extension ($script:MediaImageExtensions + $script:MediaVideoExtensions + $script:MediaAudioExtensions) -Provider FileSystem -After 'Delete'
+Add-PcMenuItem -Separator -Provider FileSystem -After 'Delete'
+$anchor = @{ After = 'Convert…' }
 foreach ($entry in $mediaResize) {
     Add-PcMenuItem $entry[0] $entry[1] -Menu 'Resize' -Extension $(if ($entry[1] -in $mediaForVideo) { $mediaImages + $mediaVideos } else { $mediaImages }) -Provider FileSystem @anchor
     $anchor = @{}
@@ -2847,7 +2858,7 @@ foreach ($entry in $mediaReduce) {
 }
 
 # Extras (#242): Rotate ▸ turns in place (lossless for JPEG and video; the original to the Recycle Bin), Remove
-# metadata writes clean copies into the other panel (privacy before sharing), Extract audio the videos' sound.
+# metadata writes clean copies next to them (privacy before sharing), Extract audio the videos' sound.
 $mediaRotate = @(
     @('90° right', 'media-rotate-right', 'Rotate: 90° clockwise', { Set-MediaOrientation $selPaths -Rotate 90 -ReplaceOriginal }),
     @('90° left', 'media-rotate-left', 'Rotate: 90° counter-clockwise', { Set-MediaOrientation $selPaths -Rotate 270 -ReplaceOriginal }),

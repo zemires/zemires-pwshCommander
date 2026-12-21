@@ -38,7 +38,7 @@ export function FileColorSettings({ leave }: { leave: (run: () => void) => void 
     <fieldset className="settings-group">
       <legend>File colours</legend>
       {rules.length === 0 ? (
-        <p className="settings-hint">No colour rules. Add one here or with "Colour…" in the item menu; they go into your keys.ps1 (Set-PcColor).</p>
+        <p className="settings-hint">No colour rules. Add one here or with "Colour files and folders…" in the command palette; they go into your keys.ps1 (Set-PcColor).</p>
       ) : (
         <ul className="settings-colors" aria-label="Colour rules, later ones win">
           {rules.map((r, i) => {

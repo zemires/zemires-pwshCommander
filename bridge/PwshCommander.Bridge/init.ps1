@@ -323,7 +323,7 @@ function global:Add-PcColorRule {
 .SYNOPSIS
 Opens the file colour dialog: names (wildcards), files or folders, a colour and text attributes, previewed as the
 Set-PcColor line it adds to your keys.ps1 (Add-PcColorRule). The names start as the given items' extensions
-(*.ps1), or their names when they have none. The item menu's "Colour…" opens it for the selection.
+(*.ps1), or their names when they have none. The palette's "Colour files and folders…" opens it for the selection.
 #>
 function global:Show-PcColorDialog {
     param([Parameter(Position = 0)][string[]]$LiteralPath)

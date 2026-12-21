@@ -205,15 +205,18 @@ describe('plugins', () => {
         expect(await plan(400, 300, 0, 0, 800, 800, 'Cover', false)).toBe('400x300 400x300')
       })
 
-      it('converts to the other panel: upright, resized, EXIF and GPS kept in JPEG, dates kept; a summary line', async () => {
+      it('converts next to each image by default, not into the other panel: upright, resized, EXIF and GPS kept in JPEG, dates kept; a summary line', async () => {
+        const here = out()
         const dst = out()
-        s.setSelection({ dir: src, provider: 'FileSystem', selected: [join(src, 'photo.jpg')], cursor: null }, { dir: dst, provider: 'FileSystem', selected: [], cursor: null })
-        const said = await evaluate('Convert-MediaItem -Format jpg -MaxSide 20 *>&1')
-        expect(said).toMatch(/^Converted 1 image to JPEG in .*converted-\d+ \(.* -> .*\)\.$/m)
+        cpSync(join(src, 'photo.jpg'), join(here, 'photo.jpg'), { preserveTimestamps: true })
+        s.setSelection({ dir: here, provider: 'FileSystem', selected: [join(here, 'photo.jpg')], cursor: null }, { dir: dst, provider: 'FileSystem', selected: [], cursor: null })
+        const said = await evaluate("Convert-MediaItem -Format jpg -MaxSide 20 -NamePattern '[N]_20' *>&1")
+        expect(said).toMatch(/^Converted 1 image to JPEG \(.* -> .*\)\.$/m)
+        expect(readdirSync(dst)).toEqual([])
         // 40×30 turned upright is 30×40; longest side 20: 15×20.
-        const [jpg] = await info([join(dst, 'photo.jpg')])
+        const [jpg] = await info([join(here, 'photo_20.jpg')])
         expect(jpg).toMatchObject({ Width: 15, Height: 20, Orientation: 1, Rotation: 0, HasExif: true, HasGps: true })
-        expect(await evaluate(`(Get-Item ${q(join(dst, 'photo.jpg'))}).LastWriteTime.ToString('s')`)).toBe('2020-01-02T03:04:05')
+        expect(await evaluate(`(Get-Item ${q(join(here, 'photo_20.jpg'))}).LastWriteTime.ToString('s')`)).toBe('2020-01-02T03:04:05')
         // -StripMetadata: none; PNG: none either, and said so.
         const [stripped] = await rows(`Convert-MediaItem ${q(join(src, 'photo.jpg'))} -Format jpg -Destination ${q(dst)} -NamePattern '[N]_bare' -StripMetadata -PassThru`)
         expect(stripped).toMatchObject({ Status: 'Converted', Name: 'photo_bare.jpg', Width: 30, Height: 40, Note: '' })
@@ -334,22 +337,25 @@ describe('plugins', () => {
         expect(first).toMatchObject({ scope: { provider: ['FileSystem'] } })
         expect(first?.ext).toEqual(expect.arrayContaining(['jpg', 'png', 'webp', 'heic']))
         expect(first?.ext).not.toContain('mp4')
-        // Convert… (#236), Ask the agent to convert… (#241), then Resize, then Reduce size, then Rotate (#242).
+        // One block after Delete, from its own separator: Convert… (#236), then Resize, then Reduce size, then Rotate (#242).
         const titles = def.menu.map((m) => `${m.menu ?? ''}:${m.title ?? '-'}`)
-        expect(titles.indexOf(':Ask the agent to convert…')).toBe(titles.indexOf(':Convert…') + 1)
-        expect(titles.indexOf('Resize:50 %')).toBe(titles.indexOf(':Ask the agent to convert…') + 1)
+        expect(titles.slice(titles.indexOf(':Delete'), titles.indexOf(':Convert…') + 1)).toEqual([':Delete', ':-', ':Convert…'])
+        expect(titles.indexOf('Resize:50 %')).toBe(titles.indexOf(':Convert…') + 1)
         expect(titles.indexOf('Reduce size:Light (q85)')).toBe(titles.indexOf('Resize:Custom…') + 1)
         expect(titles.indexOf('Reduce size:Custom…') + 1).toBe(titles.indexOf('Rotate:90° right'))
         expect(def.commands.find((c) => c.name === 'media-resize-1920')).toMatchObject({ title: 'Resize: longest side 1920', script: 'Resize-MediaItem $selPaths -MaxSide 1920' })
         expect(def.commands.find((c) => c.name === 'media-reduce-medium')).toMatchObject({ script: 'Compress-MediaItem $selPaths -Quality 75' })
       }, 30000)
 
-      it('Resize-MediaItem keeps each format and names by size; to the other panel; errors for what it cannot', async () => {
+      it('Resize-MediaItem keeps each format and names by size; next to each image; errors for what it cannot', async () => {
+        const here = out()
         const dst = out()
-        s.setSelection({ dir: src, provider: 'FileSystem', selected: [join(src, 'noisy.jpg'), join(src, 'flat.png')], cursor: null }, { dir: dst, provider: 'FileSystem', selected: [], cursor: null })
+        for (const n of ['noisy.jpg', 'flat.png']) cpSync(join(src, n), join(here, n))
+        s.setSelection({ dir: here, provider: 'FileSystem', selected: [join(here, 'noisy.jpg'), join(here, 'flat.png')], cursor: null }, { dir: dst, provider: 'FileSystem', selected: [], cursor: null })
         const said = await evaluate('Resize-MediaItem -MaxSide 200 *>&1')
-        expect(said).toMatch(/^Resized 2 images in .*reduced-\d+ \(.* -> .*\)\.$/m)
-        expect(readdirSync(dst).sort()).toEqual(['flat_200.png', 'noisy_200.jpg'])
+        expect(said).toMatch(/^Resized 2 images \(.* -> .*\)\.$/m)
+        expect(readdirSync(here).sort()).toEqual(['flat.png', 'flat_200.png', 'noisy.jpg', 'noisy_200.jpg'])
+        expect(readdirSync(dst)).toEqual([])
         s.setSelection(none, none)
         const scaled = await rows(`Resize-MediaItem ${q(join(src, 'noisy.jpg'))}, ${q(join(src, 'flat.png'))} -Scale 25% -Destination ${q(dst)} -PassThru`)
         expect(scaled).toMatchObject([
@@ -668,12 +674,14 @@ describe('plugins', () => {
       it('Convert…: fields for the selection, a preview with the real size of the first image, OK types the line', async () => {
         const { d, dst } = await fresh()
         select(d, dst, ['photo.jpg', 'flat.png'])
+        // No folder chosen yet this session.
+        await evaluate("[AppDomain]::CurrentDomain.SetData('pwshCommander.Media.Where', $null)")
         const dlg = await show('Convert')
         expect(dlg).toMatchObject({ title: 'Convert (2 images)', ok: 'Convert', preview: true, job: true })
         expect(dlg.fields.map((f) => f.name)).toEqual(['Preset', 'Format', 'Size', 'Fit', 'Upscale', 'Quality', 'StripMetadata', 'Where', 'Subfolder', 'NamePattern', 'Replace', 'SaveAs'])
         expect(dlg.fields[0].options).toEqual(['(none)', 'Web image'])
         expect(dlg.fields[1].options).toEqual(['jpg', 'png', 'webp', 'avif', 'tif', 'gif', 'bmp', 'heic'])
-        expect(dlg.fields.find((f) => f.name === 'Where')?.default).toBe('Other panel')
+        expect(dlg.fields.find((f) => f.name === 'Where')).toMatchObject({ options: ['Same folder', 'Subfolder', 'Other panel'], default: 'Same folder' })
         const values = { Format: 'jpg', Size: '50%', Fit: 'Contain', Upscale: false, Quality: 80, StripMetadata: false, Where: 'Other panel', Subfolder: 'converted', NamePattern: '[N]', Replace: false }
         const p = await preview(dlg, values)
         expect(p.columns).toEqual(['File', 'New name', 'Size', 'Bytes', 'Note'])
@@ -695,6 +703,10 @@ describe('plugins', () => {
         expect((await s.request('dialogOk', { dialog: dlg.id, values }))?.success).toBe(true)
         expect(await typed()).toBe(`Convert-MediaItem ${q(join(d, 'photo.jpg'))}, ${q(join(d, 'flat.png'))} -Format jpg -Scale 50 -Quality 80 -Destination ${q(dst)}`)
         expect(readdirSync(dst).sort()).toEqual(['flat.jpg', 'photo.jpg'])
+        // The next dialog of the session starts with the folder chosen.
+        const again = await show('Resize')
+        expect(again.fields.find((f) => f.name === 'Where')?.default).toBe('Other panel')
+        await s.request('dialogClose', { dialog: again.id })
       }, 90000)
 
       it('Convert…: video and audio get their own fields; images and video together are refused', async () => {
@@ -714,6 +726,9 @@ describe('plugins', () => {
           `Convert-MediaItem ${q(join(d, 'clip.mp4'))} -Format mkv -Width 1280 -Height 720 -Fit Cover -VideoCodec hevc -Speed slow -Fps 29.97 -AudioBitrate '160k' -NamePattern '[N]_small' -Destination ${q(join(d, 'small'))} -AsJob`,
         )
         expect(await evaluate(`$v = ${values}; $v.AudioBitrate = 'loud'; try { Get-MediaDialogCommand Convert $v (Get-Item ${q(join(d, 'clip.mp4'))}) $false '' } catch { $_.Exception.Message }`)).toBe('Not a bitrate: loud (160k).')
+        expect(await evaluate(`$v = ${values}; $v.Where = 'Other panel'; try { Get-MediaDialogCommand Convert $v (Get-Item ${q(join(d, 'clip.mp4'))}) $false '' } catch { $_.Exception.Message }`)).toBe(
+          'The other panel is not a folder on disk: write to the same folder or a subfolder.',
+        )
 
         select(d, dst, ['song.mp3'])
         dlg = await show('Convert')
@@ -776,7 +791,7 @@ describe('plugins', () => {
         expect(p.rows[12][0]).toBe('… 1 more')
         expect(p.states?.[12]).toBe('muted')
         expect((await s.request('dialogOk', { dialog: dlg.id, values }))?.success).toBe(true)
-        expect(await typed()).toBe(`Resize-MediaItem $selPaths -Scale 50 -NamePattern '[N]-half' -Destination ${q(d)}`)
+        expect(await typed()).toBe(`Resize-MediaItem $selPaths -Scale 50 -NamePattern '[N]-half'`)
         expect(readdirSync(d).filter((n) => n.includes('-half'))).toHaveLength(13)
       }, 90000)
     })
@@ -1443,7 +1458,8 @@ describe('plugins', () => {
         expect(titles.indexOf('Rotate:90° right')).toBe(titles.indexOf('Reduce size:Custom…') + 1)
         expect(titles.indexOf(':Remove metadata')).toBe(titles.indexOf('Rotate:Flip vertical') + 1)
         expect(titles.indexOf(':Extract audio')).toBe(titles.indexOf(':Remove metadata') + 1)
-        expect(titles.indexOf(':Colour…')).toBe(titles.indexOf(':Extract audio') + 1)
+        // The menu's own separator closes the block.
+        expect(titles[titles.indexOf(':Extract audio') + 1]).toBe(':-')
       })
     })
 
@@ -1490,18 +1506,10 @@ describe('plugins', () => {
         expect(presets.filter((p) => !shipped.includes(p))).toEqual([])
       }, 30000)
 
-      it('"Ask the agent to convert…": a prompt to finish, in the item menu of media files and the palette', () => {
-        expect(loaded.def.commands.find((c) => c.name === 'media-ask-agent')).toMatchObject({
-          title: 'Ask the agent to convert…',
-          prompt: 'Convert the selected media to ',
-          edit: true,
-          scope: { provider: ['FileSystem'] },
-        })
-        const menu = loaded.def.menu.find((m) => m.title === 'Ask the agent to convert…')
-        expect(menu).toMatchObject({ prompt: 'Convert the selected media to ', edit: true })
-        expect(menu?.ext).toEqual(expect.arrayContaining(['jpg', 'mp4', 'mp3']))
-        const titles = loaded.def.menu.filter((m) => !m.menu).map((m) => m.title)
-        expect(titles.indexOf('Ask the agent to convert…')).toBe(titles.indexOf('Convert…') + 1)
+      it('has no agent entry of its own: the item menu\'s "Ask the agent…" sends the selection', () => {
+        expect(loaded.def.commands.find((c) => c.name === 'media-ask-agent')).toBeUndefined()
+        expect(loaded.def.menu.find((m) => m.title === 'Ask the agent to convert…')).toBeUndefined()
+        expect(loaded.def.menu.find((m) => m.title === 'Ask the agent…')).toMatchObject({ prompt: 'About the selected items: ', edit: true })
       })
     })
   })

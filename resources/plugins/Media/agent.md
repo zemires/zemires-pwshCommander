@@ -1,6 +1,6 @@
 Commands for images, video and audio files on disk. Paths are files or folders (folders: their media files,
-`-Recurse` for subfolders); without paths they take the selection. Results go to the other panel's folder unless
-`-Destination` says otherwise; they never overwrite the source. All take `-WhatIf` (a plan: new names, sizes,
+`-Recurse` for subfolders); without paths they take the selection. Results go next to each source unless
+`-Destination` says otherwise (`-Destination $target`: the other panel's folder); they never overwrite the source. All take `-WhatIf` (a plan: new names, sizes,
 notes; nothing written), `-PassThru` (rows instead of the summary line) and `-AsJob` (a background job).
 
 - `Get-MediaInfo [[-LiteralPath] <paths>] [-Recurse]`: facts per file (Kind, Format, Width, Height, Duration,
@@ -47,5 +47,5 @@ How to handle requests:
 - Propose one line as a run card, with the files written out or `$selPaths`. For more than 10 files, or a long video
   job, run it with `-WhatIf` first and show what it would write.
 - Add `-ReplaceOriginal` only when the user asks to replace or overwrite the originals, and say so; otherwise new
-  files are written next to the others (the other panel's folder).
+  files are written next to the originals (or where the user says: `-Destination`).
 - Encoding video takes a while: the terminal shows progress; for many files suggest `-AsJob`.
