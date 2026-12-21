@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Test fixture (not shipped): the PcMem provider and content store, built by the integration tests (buildMemStore in tests/int/helpers.ts).
+  <!-- Test fixture (not shipped): the PcMem provider and content store, built by the integration tests (tests/int/globalSetup.ts, buildMemStoreProject in tests/int/helpers.ts).
        net8.0-windows because the bridge it references targets it. -->
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>

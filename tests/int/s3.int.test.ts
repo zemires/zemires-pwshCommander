@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PwshSession } from '../session'
 import { q } from '../../src/renderer/src/lib/ps'
 import { startFakeS3 } from '../fixtures/fakeS3'
-import { bridgeDir, waitFor } from './helpers'
+import { bridgeDir, waitFor, withClipboard } from './helpers'
 import type { BridgeEvent, DriveInfo, Listing, OverwriteAnswer } from '../../src/shared/protocol'
 
 describe('s3', () => {
@@ -271,8 +271,10 @@ describe('s3', () => {
       const script = await evaluate("($__pcKeys.menu | Where-Object { $_.title -eq 'Copy S3 URI' }).script")
       expect(await evaluate("$selPaths -join '|'")).toBe(`S3:\\dev\\data\\f.txt`)
       expect(await evaluate("(Get-Item -LiteralPath $selPaths).Uri")).toBe('s3://data/f.txt')
-      expect((await typed(`& { ${script} }`))?.success).toBe(true)
-      expect(await evaluate('Get-Clipboard -Raw')).toBe('s3://data/f.txt')
+      await withClipboard(async () => {
+        expect((await typed(`& { ${script} }`))?.success).toBe(true)
+        expect(await evaluate('Get-Clipboard -Raw')).toBe('s3://data/f.txt')
+      })
     } finally {
       s.setSelection(
         { dir: root, provider: 'FileSystem', selected: [], cursor: null },
