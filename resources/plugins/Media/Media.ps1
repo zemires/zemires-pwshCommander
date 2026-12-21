@@ -9,7 +9,10 @@
 #   "Install ffmpeg (winget)" in the palette types the winget line.
 #   Convert-MediaItem <paths> -Format jpg|png|tif|bmp|gif|heic|webp|avif [resize, quality…] (#233): images through the
 #   bridge's Convert-PcImage (API 1.9: WIC, ffmpeg for WebP/AVIF), by default into the other panel's folder; a
-#   summary line, or -PassThru / -WhatIf rows. Video and audio come later (#237).
+#   summary line, or -PassThru / -WhatIf rows.
+#   Convert-MediaItem <paths> -Format mp4|mkv|webm|mov|mp3|m4a|opus|flac|wav [-VideoCodec, -Crf, -Fps, cuts…] (#237):
+#   New-MediaPlan probes each file and chooses ffmpeg's options (copy what the container takes, else encode; HDR,
+#   subtitles, cover art), the bridge's Invoke-PcFfmpeg (API 1.10) runs them one after another with progress.
 #
 #   "Media info" (media-info; palette, FileSystem) types `Get-MediaInfo $selPaths | Format-List`.
 
@@ -157,15 +160,24 @@ function Read-MediaImage([string]$Path) {
     } finally { $stream.Dispose() }
 }
 
-# Facts about any media file, read by ffprobe. $Kind is what the extension says.
-function Read-MediaProbe([string]$Path, [string]$Kind, $Tool) {
+# ffprobe's view of a file (format and streams) as a hashtable: tags may hold keys that differ only in case.
+function Get-MediaProbe([string]$Path, $Tool) {
     $result = Invoke-MediaProcess $Tool.FfprobePath @('-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '-i', $Path)
     if ($result.ExitCode -ne 0) { throw "ffprobe cannot read it: $(($result.Error -split "`r?`n")[-1])" }
-    # As a hashtable: tags may hold keys that differ only in case.
-    $json = $result.Output | ConvertFrom-Json -AsHashtable
+    $result.Output | ConvertFrom-Json -AsHashtable
+}
+
+# The main video stream of a probe (not a cover picture), or $null.
+function Get-MediaVideoStream($Json) {
+    @($Json['streams']) | Where-Object { $_['codec_type'] -eq 'video' -and -not ($_['disposition'] -and $_['disposition']['attached_pic'] -eq 1) } | Select-Object -First 1
+}
+
+# Facts about any media file, read by ffprobe. $Kind is what the extension says; $Json a probe already read.
+function Read-MediaProbe([string]$Path, [string]$Kind, $Tool, $Json) {
+    $json = if ($Json) { $Json } else { Get-MediaProbe $Path $Tool }
     $format = $json['format']
     $streams = @($json['streams'])
-    $video = $streams | Where-Object { $_['codec_type'] -eq 'video' -and -not ($_['disposition'] -and $_['disposition']['attached_pic'] -eq 1) } | Select-Object -First 1
+    $video = Get-MediaVideoStream $json
     $audio = @($streams | Where-Object { $_['codec_type'] -eq 'audio' })
     if ($Kind -eq 'video' -and -not $video -and $audio) { $Kind = 'audio' }
     $values = @{
@@ -343,18 +355,366 @@ function Get-MediaDestination {
     if (Test-Path -LiteralPath $full -PathType Container) { $full }
 }
 
+# ---------------------------------------------------------------- video and audio (#237)
+
+# What each target container holds ('*': anything), its default codecs, how text subtitles go in (picture subtitles
+# only into mkv), and whether it keeps cover art.
+$script:MediaContainers = @{
+    mp4  = @{ Kind = 'video'; Video = @('h264', 'hevc', 'av1', 'mpeg4'); Audio = @('aac', 'mp3', 'ac3', 'eac3', 'alac'); Subtitles = 'mov_text'; VideoCodec = 'h264'; AudioCodec = 'aac' }
+    mov  = @{ Kind = 'video'; Video = @('h264', 'hevc', 'mpeg4', 'prores', 'mjpeg'); Audio = @('aac', 'alac', 'mp3', 'pcm_s16le', 'pcm_s24le'); Subtitles = 'mov_text'; VideoCodec = 'h264'; AudioCodec = 'aac' }
+    mkv  = @{ Kind = 'video'; Video = '*'; Audio = '*'; Subtitles = 'copy'; VideoCodec = 'h264'; AudioCodec = 'aac' }
+    webm = @{ Kind = 'video'; Video = @('vp8', 'vp9', 'av1'); Audio = @('opus', 'vorbis'); Subtitles = 'webvtt'; VideoCodec = 'vp9'; AudioCodec = 'opus' }
+    mp3  = @{ Kind = 'audio'; Audio = @('mp3'); AudioCodec = 'mp3'; Cover = $true }
+    m4a  = @{ Kind = 'audio'; Audio = @('aac', 'alac'); AudioCodec = 'aac'; Cover = $true }
+    opus = @{ Kind = 'audio'; Audio = @('opus'); AudioCodec = 'opus'; Cover = $false }
+    flac = @{ Kind = 'audio'; Audio = @('flac'); AudioCodec = 'flac'; Cover = $true }
+    wav  = @{ Kind = 'audio'; Audio = @('pcm_s16le', 'pcm_s24le', 'pcm_s32le', 'pcm_f32le', 'pcm_u8'); AudioCodec = 'pcm'; Cover = $false }
+}
+$script:MediaTextSubtitles = @('subrip', 'srt', 'ass', 'ssa', 'mov_text', 'webvtt', 'text')
+# Hardware encoders tried once per session (encoder name → works).
+$script:MediaHardwareTested = @{}
+
+# A time from -Start/-End: seconds (90, 12.5), m:ss or h:mm:ss(.fff).
+function ConvertTo-MediaTime([string]$Text, [string]$Name) {
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $seconds = 0.0
+    if ([double]::TryParse($Text.Trim(), [Globalization.NumberStyles]::Float, $culture, [ref]$seconds) -and $seconds -ge 0) {
+        return [TimeSpan]::FromSeconds($seconds)
+    }
+    $parts = $Text.Trim() -split ':'
+    if ($parts.Count -in 2, 3) {
+        $total = 0.0
+        foreach ($part in $parts) {
+            $value = 0.0
+            if (-not [double]::TryParse($part, [Globalization.NumberStyles]::Float, $culture, [ref]$value) -or $value -lt 0) { $total = -1; break }
+            $total = $total * 60 + $value
+        }
+        if ($total -ge 0) { return [TimeSpan]::FromSeconds($total) }
+    }
+    throw "Not a time for -${Name}: $Text (seconds, m:ss or h:mm:ss)."
+}
+
+# Seconds as ffmpeg reads them, whatever the culture.
+function Format-MediaSeconds([TimeSpan]$Time) { $Time.TotalSeconds.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) }
+
+# Whether this ffmpeg has a filter (zscale for HDR tone mapping); the list is read once per session.
+function Test-MediaFilter($Tool, [string]$Name) {
+    if (-not $script:MediaFilters -or $script:MediaFiltersOf -ne $Tool.FfmpegPath) {
+        $result = Invoke-MediaProcess $Tool.FfmpegPath @('-hide_banner', '-filters')
+        $script:MediaFilters = @(foreach ($line in $result.Output -split "`r?`n") { if ($line -match '^\s\S{3}\s+(\S+)\s+\S+->\S+') { $Matches[1] } })
+        $script:MediaFiltersOf = $Tool.FfmpegPath
+    }
+    $Name -in $script:MediaFilters
+}
+
+# The hardware family (nvenc, qsv, amf) that encodes $Codec here, or $null for software. A family counts only when
+# ffmpeg has its encoder and a short test encode works (drivers, GPU), once per session. -Hardware nvenc|qsv|amf that
+# does not work is an error; auto falls back to software.
+function Find-MediaHardware($Tool, [string]$Codec, [string]$Hardware) {
+    if (-not $Hardware -or $Hardware -eq 'none') { return }
+    $families = if ($Hardware -eq 'auto') { 'nvenc', 'qsv', 'amf' } else { @($Hardware) }
+    foreach ($family in $families) {
+        $encoder = "${Codec}_$family"
+        if ($encoder -notin $Tool.Encoders) { continue }
+        if (-not $script:MediaHardwareTested.ContainsKey($encoder)) {
+            $test = Invoke-MediaProcess $Tool.FfmpegPath @('-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=320x240:r=25:d=0.2', '-c:v', $encoder, '-f', 'null', '-')
+            $script:MediaHardwareTested[$encoder] = $test.ExitCode -eq 0
+        }
+        if ($script:MediaHardwareTested[$encoder]) { return $family }
+    }
+    if ($Hardware -ne 'auto') { throw "No working $Hardware encoder for $Codec on this computer (driver, GPU, or ffmpeg build)." }
+}
+
+# The output options and a label for encoding video stream 0 as $Codec. $TenBit keeps 10 bits (HDR).
+function Get-MediaVideoEncoder($Tool, [string]$Codec, [string]$Family, [int]$Crf, [string]$Preset, [bool]$TenBit) {
+    if (-not $Preset) { $Preset = 'medium' }
+    $quality = if ($Crf) { $Crf } else { @{ h264 = 23; hevc = 28; av1 = 35; vp9 = 32 }[$Codec] }
+    if ($Family) {
+        $encoder = "${Codec}_$Family"
+        $pixels = if ($TenBit -and $Codec -ne 'h264') { 'p010le' } elseif ($Family -eq 'nvenc') { 'yuv420p' } else { 'nv12' }
+        $options = switch ($Family) {
+            'nvenc' { '-preset', @{ slow = 'p7'; medium = 'p5'; fast = 'p2' }[$Preset], '-rc', 'vbr', '-cq', "$quality", '-b:v', '0' }
+            'qsv' { '-preset', $Preset, '-global_quality', "$quality" }
+            'amf' { '-quality', @{ slow = 'quality'; medium = 'balanced'; fast = 'speed' }[$Preset], '-rc', 'cqp', '-qp_i', "$quality", '-qp_p', "$quality" }
+        }
+        return @{ Arguments = @('-c:v', $encoder) + $options + @('-pix_fmt', $pixels); Label = "$Codec ($encoder q $quality)" }
+    }
+    $pixels = if ($TenBit -and $Codec -ne 'h264') { 'yuv420p10le' } else { 'yuv420p' }
+    $encoder, $options = switch ($Codec) {
+        'h264' { 'libx264', @('-crf', "$quality", '-preset', $Preset) }
+        'hevc' { 'libx265', @('-crf', "$quality", '-preset', $Preset, '-x265-params', 'log-level=error') }
+        'vp9' { 'libvpx-vp9', @('-crf', "$quality", '-b:v', '0', '-row-mt', '1', '-deadline', 'good', '-cpu-used', @{ slow = '1'; medium = '4'; fast = '6' }[$Preset]) }
+        'av1' {
+            if ('libsvtav1' -in $Tool.Encoders) { 'libsvtav1', @('-crf', "$quality", '-preset', @{ slow = '4'; medium = '8'; fast = '10' }[$Preset]) }
+            else { 'libaom-av1', @('-crf', "$quality", '-b:v', '0', '-row-mt', '1', '-cpu-used', @{ slow = '3'; medium = '6'; fast = '8' }[$Preset]) }
+        }
+    }
+    if ($encoder -notin $Tool.Encoders) { throw "This ffmpeg has no $Codec encoder ($encoder)." }
+    @{ Arguments = @('-c:v', $encoder) + $options + @('-pix_fmt', $pixels); Label = "$Codec ($encoder crf $quality)" }
+}
+
+# The output options and a label for encoding audio stream $N as $Codec (aac, opus, mp3, flac, pcm).
+function Get-MediaAudioEncoder([int]$N, [string]$Codec, [string]$Bitrate, $Stream) {
+    switch ($Codec) {
+        'aac' { $rate = if ($Bitrate) { $Bitrate } else { '160k' }; @{ Arguments = @("-c:a:$N", 'aac', "-b:a:$N", $rate); Label = "aac $rate" } }
+        'opus' { $rate = if ($Bitrate) { $Bitrate } else { '128k' }; @{ Arguments = @("-c:a:$N", 'libopus', "-b:a:$N", $rate); Label = "opus $rate" } }
+        'mp3' {
+            if ($Bitrate) { @{ Arguments = @("-c:a:$N", 'libmp3lame', "-b:a:$N", $Bitrate); Label = "mp3 $Bitrate" } }
+            else { @{ Arguments = @("-c:a:$N", 'libmp3lame', "-q:a:$N", '2'); Label = 'mp3 VBR ~190k' } }
+        }
+        'flac' { @{ Arguments = @("-c:a:$N", 'flac'); Label = 'flac' } }
+        'pcm' {
+            $deep = [int]("$($Stream['bits_per_raw_sample'])" -as [int]) -gt 16 -or "$($Stream['sample_fmt'])" -match '^(s32|flt|dbl)'
+            $pcm = if ($deep) { 'pcm_s24le' } else { 'pcm_s16le' }
+            @{ Arguments = @("-c:a:$N", $pcm); Label = $pcm }
+        }
+    }
+}
+
+# How a video or audio file becomes $Format: ffmpeg's input and output options, the length written (for progress)
+# and a note (remux, codecs, size, what was dropped). Streams are copied when the container takes them and nothing
+# asks for a change; the rest is encoded. Throws when it cannot be done (no video for a video format…).
+function New-MediaPlan([string]$Path, [string]$Format, [hashtable]$Options, $Tool) {
+    $name = [IO.Path]::GetFileName($Path)
+    $container = $script:MediaContainers[$Format]
+    $json = Get-MediaProbe $Path $Tool
+    $info = Read-MediaProbe $Path (Get-MediaKind $Path) $Tool $json
+    $streams = @($json['streams'])
+    $video = Get-MediaVideoStream $json
+    $audio = @($streams | Where-Object { $_['codec_type'] -eq 'audio' })
+    $pictures = @($streams | Where-Object { $_['codec_type'] -eq 'video' -and $_['disposition'] -and $_['disposition']['attached_pic'] -eq 1 })
+    $subtitles = @($streams | Where-Object { $_['codec_type'] -eq 'subtitle' })
+    $in = [Collections.Generic.List[string]]::new()
+    $out = [Collections.Generic.List[string]]::new()
+    $notes = [Collections.Generic.List[string]]::new()
+
+    # The cut: -ss before the input (fast and, when encoding, exact), -t for the length.
+    $start = if ($Options.Start) { ConvertTo-MediaTime $Options.Start 'Start' } else { [TimeSpan]::Zero }
+    $end = if ($Options.End) { ConvertTo-MediaTime $Options.End 'End' }
+    if ($info.Duration -and $start -ge $info.Duration) { throw "It is only $($info.Duration) long (-Start $($Options.Start))." }
+    if ($end -and $end -le $start) { throw '-End must come after -Start.' }
+    if ($info.Duration -and $end -and $end -gt $info.Duration) { $end = $info.Duration }
+    if ($start -gt [TimeSpan]::Zero) { $in.AddRange([string[]]@('-ss', (Format-MediaSeconds $start))) }
+    if ($end) { $out.AddRange([string[]]@('-t', (Format-MediaSeconds ($end - $start)))) }
+    $length = if ($end) { $end - $start } elseif ($info.Duration) { $info.Duration - $start }
+    $cut = $start -gt [TimeSpan]::Zero -or $end
+
+    $copied = $true
+    $audioWanted = $Options.AudioCodec -or $Options.AudioBitrate
+    if ($container.Kind -eq 'video') {
+        if (-not $video) { throw 'No video (an audio format takes it: mp3, m4a, opus, flac, wav).' }
+        $out.AddRange([string[]]@('-map', "0:$($video['index'])"))
+        # Size, frame rate and HDR as filters, on the upright picture (ffmpeg turns it while decoding).
+        $filters = [Collections.Generic.List[string]]::new()
+        $sourceWidth, $sourceHeight = [int]$video['width'], [int]$video['height']
+        if ($info.Rotation -in 90, 270) { $sourceWidth, $sourceHeight = $sourceHeight, $sourceWidth }
+        $size = $null
+        if ($Options.Scale -or $Options.MaxSide -or $Options.Width -or $Options.Height) {
+            $plan = [PwshCommander.Bridge.ImageGeometry]::Plan($sourceWidth, $sourceHeight, [double]$Options.Scale, [int]$Options.MaxSide, [int]$Options.Width, [int]$Options.Height, $Options.Fit, [bool]$Options.Upscale)
+            # Even sizes: 4:2:0 video needs them.
+            $even = { param($v) [math]::Max(2, [int]$v - [int]$v % 2) }
+            $scaledWidth, $scaledHeight, $finalWidth, $finalHeight = (& $even $plan.Item1), (& $even $plan.Item2), (& $even $plan.Item3), (& $even $plan.Item4)
+            if ($scaledWidth -ne $sourceWidth -or $scaledHeight -ne $sourceHeight -or $finalWidth -ne $scaledWidth -or $finalHeight -ne $scaledHeight) {
+                $filters.Add("scale=${scaledWidth}:${scaledHeight}:flags=lanczos")
+                if ($finalWidth -ne $scaledWidth -or $finalHeight -ne $scaledHeight) { $filters.Add("crop=${finalWidth}:${finalHeight}") }
+                $filters.Add('setsar=1')
+                $size = "${finalWidth}x$finalHeight"
+            }
+        }
+        if ($Options.Fps) {
+            $fps = [double]$Options.Fps
+            $filters.Add('fps=' + $fps.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture))
+            if ($info.FrameRate -and [math]::Abs($info.FrameRate - $fps) -gt 0.01) {
+                $ratio = [math]::Max($info.FrameRate, $fps) / [math]::Min($info.FrameRate, $fps)
+                if ([math]::Abs($ratio - [math]::Round($ratio)) -gt 0.02) {
+                    $how = if ($fps -lt $info.FrameRate) { 'dropped' } else { 'repeated' }
+                    Write-Warning "${name}: $($info.FrameRate) to $fps fps is not an even ratio; frames are $how unevenly, motion may judder."
+                }
+            }
+        }
+        $fits = $container.Video -eq '*' -or $video['codec_name'] -in $container.Video
+        $codec = $Options.VideoCodec
+        if ($codec -eq 'copy') {
+            if ($filters.Count) { throw '-VideoCodec copy cannot resize or change the frame rate.' }
+            if (-not $fits) { throw "$($video['codec_name']) video does not go into $Format (choose a -VideoCodec, or mkv)." }
+        } elseif (-not $codec -and -not $Options.Crf -and -not $Options.Preset -and -not $filters.Count -and $fits -and $Options.Hardware -in $null, '', 'none') {
+            $codec = 'copy'
+        }
+        if ($codec -eq 'copy') {
+            $out.AddRange([string[]]@('-c:v', 'copy'))
+            if ($cut) { $notes.Add('cut at key frames (video copied)') }
+            $videoLabel = $null
+        } else {
+            $copied = $false
+            if (-not $codec) { $codec = if ($info.Hdr -and $Format -ne 'webm') { 'hevc' } else { $container.VideoCodec } }
+            if ($container.Video -ne '*' -and $codec -notin $container.Video) { throw "$codec video does not go into $Format (mkv takes any)." }
+            $tenBit = $false
+            if ($info.Hdr) {
+                if ($codec -eq 'h264') {
+                    if (Test-MediaFilter $Tool 'zscale') {
+                        $filters.Add('zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p')
+                        $notes.Add('HDR tone-mapped to SDR (h264)')
+                    } else {
+                        Write-Warning "${name}: HDR video into 8-bit h264 without tone mapping (this ffmpeg has no zscale): colours will look washed out. -VideoCodec hevc keeps HDR."
+                    }
+                } else {
+                    $tenBit = $true
+                    foreach ($pair in @(@('-color_primaries', 'color_primaries'), @('-color_trc', 'color_transfer'), @('-colorspace', 'color_space'))) {
+                        if ($video[$pair[1]]) { $out.AddRange([string[]]@($pair[0], $video[$pair[1]])) }
+                    }
+                    $notes.Add('HDR kept (10 bit)')
+                }
+            }
+            $family = Find-MediaHardware $Tool $codec $Options.Hardware
+            if ($Options.Hardware -eq 'auto' -and -not $family) { $notes.Add('no hardware encoder: software') }
+            $encoder = Get-MediaVideoEncoder $Tool $codec $family $Options.Crf $Options.Preset $tenBit
+            $out.AddRange([string[]]$encoder.Arguments)
+            if ($filters.Count) { $out.AddRange([string[]]@('-vf', ($filters -join ','))) }
+            $videoLabel = $encoder.Label
+            if ($size) { $videoLabel += ", $size" }
+            if ($Options.Fps) { $videoLabel += ", $($Options.Fps) fps" }
+        }
+        if ($codec -eq 'hevc' -or ($codec -eq 'copy' -and $video['codec_name'] -eq 'hevc')) {
+            if ($Format -in 'mp4', 'mov') { $out.AddRange([string[]]@('-tag:v', 'hvc1')) }
+        }
+
+        $audioLabels = [Collections.Generic.List[string]]::new()
+        for ($n = 0; $n -lt $audio.Count; $n++) {
+            $stream = $audio[$n]
+            $out.AddRange([string[]]@('-map', "0:$($stream['index'])"))
+            $fitsAudio = $container.Audio -eq '*' -or $stream['codec_name'] -in $container.Audio
+            if ($Options.AudioCodec -eq 'copy' -or (-not $audioWanted -and $fitsAudio)) {
+                if (-not $fitsAudio) { throw "$($stream['codec_name']) audio does not go into $Format (choose an -AudioCodec, or mkv)." }
+                $out.AddRange([string[]]@("-c:a:$n", 'copy'))
+            } else {
+                $copied = $false
+                $audioCodec = if ($Options.AudioCodec) { $Options.AudioCodec } else { $container.AudioCodec }
+                if ($container.Audio -ne '*' -and $audioCodec -notin $container.Audio) { throw "$audioCodec audio does not go into $Format (mkv takes any)." }
+                $encoder = Get-MediaAudioEncoder $n $audioCodec $Options.AudioBitrate $stream
+                $out.AddRange([string[]]$encoder.Arguments)
+                $audioLabels.Add($encoder.Label)
+            }
+        }
+
+        $kept = 0
+        $dropped = 0
+        foreach ($subtitle in $subtitles) {
+            if ($container.Subtitles -eq 'copy') { $how = 'copy' }
+            elseif ($subtitle['codec_name'] -in $script:MediaTextSubtitles) { $how = $container.Subtitles }
+            else { $dropped++; continue }
+            $out.AddRange([string[]]@('-map', "0:$($subtitle['index'])", "-c:s:$kept", $how))
+            $kept++
+        }
+        if ($dropped) { $notes.Add("$dropped picture subtitle track(s) dropped (mkv keeps them)") }
+        if ($Format -eq 'mkv') { $out.AddRange([string[]]@('-map', '0:t?', '-c:t', 'copy')) }
+
+        if ($copied) { $notes.Insert(0, 'remux, no re-encode') }
+        else {
+            $parts = @()
+            $parts += if ($videoLabel) { "video $videoLabel" } else { 'video copied' }
+            if ($audio.Count) { $parts += if ($audioLabels.Count) { "audio $(@($audioLabels | Select-Object -Unique) -join ', ')" } else { 'audio copied' } }
+            $notes.Insert(0, $parts -join ', ')
+        }
+    } else {
+        if (-not $audio) { throw 'No audio.' }
+        $stream = $audio[0]
+        if ($audio.Count -gt 1) { $notes.Add("first of $($audio.Count) audio tracks") }
+        $out.AddRange([string[]]@('-map', "0:$($stream['index'])"))
+        $fitsAudio = $stream['codec_name'] -in $container.Audio
+        if ($Options.AudioCodec -eq 'copy' -or (-not $audioWanted -and $fitsAudio)) {
+            if (-not $fitsAudio) { throw "$($stream['codec_name']) audio does not go into $Format (choose an -AudioCodec)." }
+            $out.AddRange([string[]]@('-c:a:0', 'copy'))
+            $notes.Insert(0, 'remux, no re-encode')
+        } else {
+            $audioCodec = if ($Options.AudioCodec) { $Options.AudioCodec } else { $container.AudioCodec }
+            if ($audioCodec -notin $container.Audio -and -not ($audioCodec -eq 'pcm' -and $Format -eq 'wav')) { throw "$audioCodec audio does not go into $Format." }
+            $encoder = Get-MediaAudioEncoder 0 $audioCodec $Options.AudioBitrate $stream
+            $out.AddRange([string[]]$encoder.Arguments)
+            $notes.Insert(0, "audio $($encoder.Label)")
+        }
+        if ($pictures) {
+            if ($container.Cover) { $out.AddRange([string[]]@('-map', "0:$($pictures[0]['index'])", '-c:v', 'copy', '-disposition:v:0', 'attached_pic')) }
+            else { $notes.Add('cover art dropped') }
+        }
+        if ($Format -eq 'mp3') { $out.AddRange([string[]]@('-id3v2_version', '3')) }
+    }
+
+    if ($Options.StripMetadata) { $out.AddRange([string[]]@('-map_metadata', '-1', '-map_chapters', '-1')) }
+    else { $out.AddRange([string[]]@('-map_metadata', '0', '-map_chapters', '0')) }
+    if ($Format -in 'mp4', 'mov', 'm4a') { $out.AddRange([string[]]@('-movflags', '+faststart')) }
+    [pscustomobject]@{
+        Source = $Path
+        Arguments = $out.ToArray()
+        InputArguments = $in.ToArray()
+        Duration = $length
+        Note = $notes -join '; '
+    }
+}
+
+# Convert-MediaItem for video and audio formats: a plan per file, then Invoke-PcFfmpeg (one after another, with
+# progress), then a summary or the rows. $Bound are Convert-MediaItem's bound parameters, $Percent its -Scale.
+function Convert-MediaStream($Files, [string]$Format, [string]$Folder, [double]$Percent, $Bound) {
+    $tool = Confirm-MediaTool
+    $options = @{
+        VideoCodec = $Bound.VideoCodec; Crf = $Bound.Crf; Preset = $Bound.Preset; Fps = $Bound.Fps
+        AudioCodec = $Bound.AudioCodec; AudioBitrate = $Bound.AudioBitrate; Hardware = $Bound.Hardware
+        Start = $Bound.Start; End = $Bound.End; StripMetadata = [bool]$Bound.StripMetadata
+        Scale = $Percent; MaxSide = $Bound.MaxSide; Width = $Bound.Width; Height = $Bound.Height
+        Fit = if ($Bound.Fit) { $Bound.Fit } else { 'Contain' }; Upscale = [bool]$Bound.Upscale
+    }
+    $pattern = if ($Bound.NamePattern) { $Bound.NamePattern } else { '[N]' }
+    $plans = foreach ($file in $Files) {
+        $name = [IO.Path]::GetFileName($file)
+        if ((Get-MediaKind $file) -eq 'image') {
+            Write-Error -Message "Images are not converted to video or audio: $name" -TargetObject $file
+            continue
+        }
+        try {
+            $plan = New-MediaPlan $file $Format $options $tool
+            $base = $pattern -replace '\[N\]', ([IO.Path]::GetFileNameWithoutExtension($file) -replace '\$', '$$$$')
+            $dir = if ($Folder) { $Folder } else { [IO.Path]::GetDirectoryName($file) }
+            $plan | Add-Member -NotePropertyName Target -NotePropertyValue (Join-Path $dir "$base.$Format") -PassThru
+        } catch {
+            Write-Error -Message "${name}: $($_.Exception.Message)" -TargetObject $file
+        }
+    }
+    if (-not $plans) { return }
+    $results = @($plans | Invoke-PcFfmpeg -FfmpegPath $tool.FfmpegPath -Activity "Converting to $($Format.ToUpperInvariant())" -Force:([bool]$Bound.Force))
+    if ($Bound.PassThru -or $WhatIfPreference) { return $results }
+    $converted = @($results | Where-Object Status -eq 'Converted')
+    $skipped = @($results | Where-Object Status -eq 'Skipped')
+    if ($converted) {
+        $before = ($converted | Measure-Object SourceLength -Sum).Sum
+        $after = ($converted | Measure-Object Length -Sum).Sum
+        $took = [TimeSpan]::FromSeconds([math]::Round(($converted | ForEach-Object { $_.Elapsed.TotalSeconds } | Measure-Object -Sum).Sum))
+        $where = if ($Folder) { " in $Folder" } else { '' }
+        $noun = if ($converted.Count -eq 1) { 'file' } else { 'files' }
+        Write-Host "Converted $($converted.Count) $noun to $($Format.ToUpperInvariant())$where ($(Format-MediaSize $before) -> $(Format-MediaSize $after)) in $(if ($took.TotalHours -ge 1) { $took.ToString('h\:mm\:ss') } else { $took.ToString('m\:ss') })."
+    }
+    if ($skipped) { Write-Host "Skipped $($skipped.Count) (already there)." }
+    foreach ($row in $converted | Where-Object Note) { Write-Host "  $($row.Name): $($row.Note)" }
+}
+
 <#
 .SYNOPSIS
-Converts images to another format, resized or not.
+Converts images, video and audio to another format, resized or not.
 .DESCRIPTION
 Images are turned upright by their EXIF orientation, resized (-Scale 50%, -MaxSide, or -Width/-Height with -Fit
 Contain|Cover|Stretch; never larger than they are unless -Upscale), drawn on -Background where the format has no
 transparency, and written by Windows (JPEG, PNG, TIFF, BMP, GIF, HEIC) or ffmpeg (WebP, AVIF). EXIF (with GPS), XMP
-and the colour profile are kept in JPEG and TIFF unless -StripMetadata; the file's dates are kept. They go to
--Destination, by default the other panel's folder (else next to each image), named by -NamePattern ([N] is the
-image's name). A source is never overwritten; an existing target is asked about (-Force: overwritten). Several
-images are converted in parallel. -WhatIf lists what would be written, with the sizes. -PassThru returns one object
-per image instead of the summary. Without paths, the selection; folders give their images (-Recurse: also below).
+and the colour profile are kept in JPEG and TIFF unless -StripMetadata. Several images are converted in parallel.
+
+Video (mp4, mkv, webm, mov) and audio (mp3, m4a, opus, flac, wav) go through ffmpeg, one file after another, with
+progress. Streams the target takes are copied (a remux: seconds, lossless) unless something asks for a change:
+-VideoCodec h264|hevc|av1|vp9, -Crf, -Preset slow|medium|fast, a size (as for images), -Fps, -AudioCodec
+aac|opus|mp3|flac, -AudioBitrate 160k; 'copy' copies or fails. -Hardware auto|nvenc|qsv|amf uses the GPU's encoder
+(auto: when one works, else software). -Start and -End cut (seconds, m:ss, h:mm:ss). HDR is kept by hevc, av1 and
+vp9 and tone-mapped for h264. Subtitles, chapters, metadata and cover art are kept where the container takes them.
+
+Files go to -Destination, by default the other panel's folder (else next to each source), named by -NamePattern
+([N] is the source's name); the file's dates are kept. A source is never overwritten; an existing target is asked
+about (-Force: overwritten). -WhatIf lists what would be written (with the plan). -PassThru returns one object per
+file instead of the summary. Without paths, the selection; folders give their media files (-Recurse: also below).
 #>
 function Convert-MediaItem {
     [CmdletBinding(SupportsShouldProcess)]
@@ -363,8 +723,25 @@ function Convert-MediaItem {
         [Alias('PSPath', 'FullName', 'Path')]
         [string[]]$LiteralPath,
         [Parameter(Mandatory)]
-        [ValidateSet('jpg', 'jpeg', 'png', 'tif', 'tiff', 'bmp', 'gif', 'heic', 'webp', 'avif')]
+        [ValidateSet('jpg', 'jpeg', 'png', 'tif', 'tiff', 'bmp', 'gif', 'heic', 'webp', 'avif', 'mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'opus', 'flac', 'wav')]
         [string]$Format,
+        [ValidateSet('h264', 'hevc', 'av1', 'vp9', 'copy')]
+        [string]$VideoCodec,
+        # The encoder's quality scale: lower is better and larger (default h264 23, hevc 28, av1 35, vp9 32).
+        [ValidateRange(0, 63)]
+        [int]$Crf,
+        [ValidateSet('slow', 'medium', 'fast')]
+        [string]$Preset,
+        [ValidateRange(1, 240)]
+        [double]$Fps,
+        [ValidateSet('aac', 'opus', 'mp3', 'flac', 'copy')]
+        [string]$AudioCodec,
+        [ValidatePattern('^\d+k?$')]
+        [string]$AudioBitrate,
+        [ValidateSet('auto', 'nvenc', 'qsv', 'amf', 'none')]
+        [string]$Hardware = 'none',
+        [string]$Start,
+        [string]$End,
         [ValidateRange(1, 100)]
         [int]$Quality,
         # Percent of the size: 50, or '50%'.
@@ -401,37 +778,46 @@ function Convert-MediaItem {
     end {
         if (-not $given) {
             $selection = Get-Variable -Name selPaths -Scope Global -ValueOnly -ErrorAction Ignore
-            if (-not $selection) { throw 'Convert-MediaItem: give the images (or select them in the panel).' }
+            if (-not $selection) { throw 'Convert-MediaItem: give the files (or select them in the panel).' }
             foreach ($path in $selection) {
                 try { foreach ($f in Get-MediaFile $path -Recurse:$Recurse) { $files.Add($f) } }
                 catch { Write-Error -Message $_.Exception.Message -TargetObject $path }
             }
         }
+        $percent = 0.0
+        if ($Scale -and (-not [double]::TryParse($Scale.Trim().TrimEnd('%'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$percent) -or $percent -le 0)) {
+            throw "Not a scale: $Scale (a percent such as 50 or 50%)."
+        }
+        $sizes = @($Scale, $MaxSide, ($Width -or $Height)) | Where-Object { $_ }
+        if ($sizes.Count -gt 1) { throw 'Give one of -Scale, -MaxSide, or -Width/-Height.' }
+        $folder = if ($Destination) { Resolve-MediaPath $Destination } else { Get-MediaDestination }
+        $format = $Format.ToLowerInvariant()
+        if ($script:MediaContainers.ContainsKey($format)) {
+            $imageOnly = @('Quality', 'Background') | Where-Object { $PSBoundParameters.ContainsKey($_) }
+            if ($imageOnly) { throw "-$($imageOnly -join ', -') is for images (video: -Crf)." }
+            Convert-MediaStream $files $format $folder $percent $PSBoundParameters
+            return
+        }
+        $avOnly = @('VideoCodec', 'Crf', 'Preset', 'Fps', 'AudioCodec', 'AudioBitrate', 'Start', 'End') | Where-Object { $PSBoundParameters.ContainsKey($_) }
+        if ($avOnly) { throw "-$($avOnly -join ', -') is for video and audio formats." }
         $images = @($files | Where-Object { (Get-MediaKind $_) -eq 'image' })
         foreach ($notImage in $files | Where-Object { (Get-MediaKind $_) -ne 'image' }) {
-            Write-Error -Message "Video and audio are not converted yet: $([IO.Path]::GetFileName($notImage))" -TargetObject $notImage
+            Write-Error -Message "Not an image: $([IO.Path]::GetFileName($notImage)) (video and audio go to mp4, mkv, webm, mov, mp3, m4a, opus, flac or wav)." -TargetObject $notImage
         }
         if (-not $images) { return }
 
-        $format = @{ jpg = 'Jpeg'; jpeg = 'Jpeg'; png = 'Png'; tif = 'Tiff'; tiff = 'Tiff'; bmp = 'Bmp'; gif = 'Gif'; heic = 'Heic'; webp = 'Webp'; avif = 'Avif' }[$Format.ToLowerInvariant()]
+        $format = @{ jpg = 'Jpeg'; jpeg = 'Jpeg'; png = 'Png'; tif = 'Tiff'; tiff = 'Tiff'; bmp = 'Bmp'; gif = 'Gif'; heic = 'Heic'; webp = 'Webp'; avif = 'Avif' }[$format]
         $tool = if ($format -in 'Webp', 'Avif') { Confirm-MediaTool } else { Get-MediaTool }
         $arguments = @{ LiteralPath = $images; Format = $format; Fit = $Fit; Background = $Background; NamePattern = $NamePattern }
         if ($tool.Available) { $arguments.FfmpegPath = $tool.FfmpegPath }
         if ($Quality) { $arguments.Quality = $Quality }
-        if ($Scale) {
-            $percent = 0.0
-            if (-not [double]::TryParse($Scale.Trim().TrimEnd('%'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$percent) -or $percent -le 0) {
-                throw "Not a scale: $Scale (a percent such as 50 or 50%)."
-            }
-            $arguments.Scale = $percent
-        }
+        if ($Scale) { $arguments.Scale = $percent }
         if ($MaxSide) { $arguments.MaxSide = $MaxSide }
         if ($Width) { $arguments.Width = $Width }
         if ($Height) { $arguments.Height = $Height }
         if ($Upscale) { $arguments.Upscale = $true }
         if ($StripMetadata) { $arguments.StripMetadata = $true }
         if ($Force) { $arguments.Force = $true }
-        $folder = if ($Destination) { Resolve-MediaPath $Destination } else { Get-MediaDestination }
         if ($folder) { $arguments.Destination = $folder }
 
         $results = @(Convert-PcImage @arguments)

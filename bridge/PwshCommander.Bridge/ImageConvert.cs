@@ -467,10 +467,7 @@ public sealed class ConvertPcImageCommand : PSCmdlet
         }
 
         /// <summary>A temporary file next to the target (same volume, so the final move is a rename).</summary>
-        private static string TempName(string target, string extension) =>
-            System.IO.Path.Combine(
-                System.IO.Path.GetDirectoryName(target)!,
-                $".{System.IO.Path.GetFileNameWithoutExtension(target)}.{Guid.NewGuid().ToString("N")[..8]}.pctmp{extension}");
+        private static string TempName(string target, string extension) => MediaTemp.Name(target, extension);
 
         private static int Orientation(BitmapMetadata? meta)
         {

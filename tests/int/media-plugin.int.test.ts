@@ -2,13 +2,13 @@
 // Get-MediaTool and the hint when ffmpeg is missing (#232); Convert-MediaItem on the bridge's Convert-PcImage (#233).
 // The ffprobe and ffmpeg cases need ffmpeg on PATH and are skipped without.
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { q } from '../../src/renderer/src/lib/ps'
 import { testsDir } from './helpers'
 import { evaluate, reload, root, s, userDir, usePluginSession } from './pluginSession'
-import type { BridgeEvent, OverwriteAnswer } from '../../src/shared/protocol'
+import type { BridgeEvent, OverwriteAnswer, ProgressBar } from '../../src/shared/protocol'
 
 const hasFfmpeg = ((): boolean => {
   try {
@@ -19,6 +19,11 @@ const hasFfmpeg = ((): boolean => {
     return false
   }
 })()
+
+/** Waits until check() is true (5 s at most). */
+async function waitUntil(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 50 && !check(); i++) await new Promise((r) => setTimeout(r, 100))
+}
 
 /** The properties of Media.Info the tests compare, as JSON (Duration in seconds). */
 const FIELDS =
@@ -131,6 +136,22 @@ describe('plugins', () => {
       expect(tone).toMatchObject({ Kind: 'audio', Format: 'FLAC', Seconds: 2, AudioCodec: 'flac', VideoCodec: null, Width: null })
     }, 60000)
 
+    /** Answers the app's overwrite questions while run() runs. */
+    async function answering<T>(answer: OverwriteAnswer, run: () => Promise<T>): Promise<{ result: T; asked: string[] }> {
+      const asked: string[] = []
+      const on = (e: BridgeEvent): void => {
+        if (e.t !== 'overwrite') return
+        asked.push(e.target)
+        void s.request('overwrite', { ask: e.ask, answer })
+      }
+      s.on('event', on)
+      try {
+        return { result: await run(), asked }
+      } finally {
+        s.off('event', on)
+      }
+    }
+
     describe('Convert-MediaItem and Convert-PcImage (#233)', () => {
       let src = ''
       let k = 0
@@ -143,21 +164,6 @@ describe('plugins', () => {
       /** Convert-PcImage's or Convert-MediaItem's result rows (-PassThru), as JSON. */
       const rows = async (command: string): Promise<Record<string, unknown>[]> =>
         JSON.parse(await evaluate(`${command} | Select-Object Status, Name, Width, Height, SourceWidth, SourceHeight, Engine, Note | ConvertTo-Json -Compress -AsArray`))
-      /** Answers the app's overwrite questions while run() runs. */
-      async function answering<T>(answer: OverwriteAnswer, run: () => Promise<T>): Promise<{ result: T; asked: string[] }> {
-        const asked: string[] = []
-        const on = (e: BridgeEvent): void => {
-          if (e.t !== 'overwrite') return
-          asked.push(e.target)
-          void s.request('overwrite', { ask: e.ask, answer })
-        }
-        s.on('event', on)
-        try {
-          return { result: await run(), asked }
-        } finally {
-          s.off('event', on)
-        }
-      }
 
       beforeAll(async () => {
         // A 40×30 photo (EXIF orientation 6, GPS, a camera maker, an old date) and a 40×30 PNG with transparency.
@@ -239,7 +245,7 @@ describe('plugins', () => {
         expect(await evaluate(`"$(Convert-MediaItem ${q(join(src, 'photo.jpg'))} -Format jpg -Destination ${q(src)} 2>&1)"`)).toMatch(/^Would replace the image itself: /)
         expect(await evaluate(`try { Convert-PcImage ${q(join(src, 'photo.jpg'))} -Format Png -Scale 50 -MaxSide 10 } catch { $_.Exception.Message }`)).toMatch(/Give one of -Scale, -MaxSide, or -Width\/-Height\./)
         writeFileSync(join(dst, 'clip.mp4'), 'x')
-        expect(await evaluate(`"$(Convert-MediaItem ${q(join(dst, 'clip.mp4'))} -Format jpg 2>&1)"`)).toBe('Video and audio are not converted yet: clip.mp4')
+        expect(await evaluate(`"$(Convert-MediaItem ${q(join(dst, 'clip.mp4'))} -Format jpg 2>&1)"`)).toBe('Not an image: clip.mp4 (video and audio go to mp4, mkv, webm, mov, mp3, m4a, opus, flac or wav).')
       }, 30000)
 
       it('WebP and AVIF need ffmpeg: without it, the winget hint', async () => {
@@ -271,6 +277,132 @@ describe('plugins', () => {
         // AVIF keeps transparency as a second (alpha) plane.
         expect(probe('clear.avif', 'stream=codec_name').split(/\r?\n/)).toEqual(['av1', 'av1'])
       }, 60000)
+    })
+
+    describe.skipIf(!hasFfmpeg)('Convert-MediaItem for video and audio, Invoke-PcFfmpeg (#237)', () => {
+      let src = ''
+      let k = 0
+      const out = (): string => {
+        const d = join(root, `av-${++k}`)
+        mkdirSync(d, { recursive: true })
+        return d
+      }
+      const rows = async (command: string): Promise<Record<string, unknown>[]> =>
+        JSON.parse(await evaluate(`${command} | Select-Object Status, Name, Note, Command, @{ n = 'Seconds'; e = { $_.Duration.TotalSeconds } } | ConvertTo-Json -Compress -AsArray`))
+      const probe = (file: string, entries: string): string =>
+        execFileSync('ffprobe', ['-v', 'error', '-show_entries', entries, '-of', 'csv=p=0', file], { encoding: 'utf8' }).trim()
+      const pctmp = (dir: string): string[] => readdirSync(dir).filter((n) => n.includes('.pctmp'))
+
+      beforeAll(() => {
+        src = join(root, 'av-src')
+        mkdirSync(src, { recursive: true })
+        const ff = (...args: string[]): void => void execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { cwd: src })
+        ff('-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-metadata', 'title=Clip', 'clip.mp4')
+        ff('-f', 'lavfi', '-i', 'sine=frequency=300', '-t', '3', '-c:a', 'flac', 'tone.flac')
+        // Long enough to see progress and to stop: 30 s of 640×360, re-encoded below with a slow preset.
+        ff('-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '30', '-c:v', 'mpeg4', '-q:v', '5', 'long.mp4')
+        utimesSync(join(src, 'clip.mp4'), new Date('2021-03-04T05:06:07Z'), new Date('2021-03-04T05:06:07Z'))
+      }, 60000)
+
+      it('ConvertTo-MediaTime reads seconds, m:ss and h:mm:ss', async () => {
+        expect(await evaluate("(ConvertTo-MediaTime '90' x).TotalSeconds, (ConvertTo-MediaTime '1:30' x).TotalSeconds, (ConvertTo-MediaTime '1:02:03.5' x).TotalSeconds -join ' '")).toBe('90 90 3723.5')
+        expect(await evaluate("try { ConvertTo-MediaTime 'soon' Start } catch { $_.Exception.Message }")).toBe('Not a time for -Start: soon (seconds, m:ss or h:mm:ss).')
+      })
+
+      it('-WhatIf plans: remux when the container takes the streams, else encode; the ffmpeg command', async () => {
+        const dst = out()
+        const [mkv, webm, mp3] = await rows(
+          `@(${q(join(src, 'clip.mp4'))} | Convert-MediaItem -Format mkv -Destination ${q(dst)} -WhatIf; Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format webm -Destination ${q(dst)} -WhatIf; Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format mp3 -Destination ${q(dst)} -WhatIf)`,
+        )
+        expect(mkv).toMatchObject({ Status: 'WhatIf', Name: 'clip.mkv', Note: 'remux, no re-encode', Seconds: 4 })
+        expect(mkv.Command).toMatch(/-map 0:0 -c:v copy -map 0:1 -c:a:0 copy .*-map_metadata 0 -map_chapters 0 .*clip\.mkv'?$/)
+        expect(webm).toMatchObject({ Name: 'clip.webm', Note: 'video vp9 (libvpx-vp9 crf 32), audio opus 128k' })
+        expect(mp3).toMatchObject({ Name: 'clip.mp3', Note: 'audio mp3 VBR ~190k' })
+        expect(readdirSync(dst)).toEqual([])
+      }, 30000)
+
+      it('remuxes, encodes resized at another frame rate and cut, extracts audio; dates kept', async () => {
+        const dst = out()
+        const [mkv] = await rows(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format mkv -Destination ${q(dst)} -PassThru`)
+        expect(mkv).toMatchObject({ Status: 'Converted', Note: 'remux, no re-encode' })
+        expect(probe(join(dst, 'clip.mkv'), 'stream=codec_name').split(/\r?\n/)).toEqual(['h264', 'aac'])
+        expect(probe(join(dst, 'clip.mkv'), 'format_tags=title')).toBe('Clip')
+        expect(statSync(join(dst, 'clip.mkv')).mtime.toISOString()).toBe('2021-03-04T05:06:07.000Z')
+
+        // 30 → 24 fps is uneven: a warning.
+        const said = await evaluate(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format webm -MaxSide 160 -Fps 24 -Start 1 -End 3 -Destination ${q(dst)} -PassThru 3>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.WarningRecord]) { "warn: $_" } else { "note: $($_.Note)" } }`)
+        expect(said).toMatch(/^warn: clip\.mp4: 30 to 24 fps is not an even ratio; frames are dropped unevenly/m)
+        expect(said).toMatch(/^note: video vp9 \(libvpx-vp9 crf 32\), 160x120, 24 fps, audio opus 128k$/m)
+        const [webm] = await info([join(dst, 'clip.webm')])
+        expect(webm).toMatchObject({ Width: 160, Height: 120, FrameRate: 24, VideoCodec: 'vp9', AudioCodec: 'opus' })
+        expect(Math.abs((webm.Seconds as number) - 2)).toBeLessThan(0.1)
+
+        const [mp3] = await rows(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format mp3 -AudioBitrate 96k -Destination ${q(dst)} -PassThru`)
+        expect(mp3).toMatchObject({ Status: 'Converted', Note: 'audio mp3 96k' })
+        expect(probe(join(dst, 'clip.mp3'), 'stream=codec_name')).toBe('mp3')
+        const [wav] = await rows(`Convert-MediaItem ${q(join(src, 'tone.flac'))} -Format wav -Destination ${q(dst)} -PassThru`)
+        expect(wav).toMatchObject({ Status: 'Converted', Note: 'audio pcm_s16le' })
+        expect(pctmp(dst)).toEqual([])
+      }, 60000)
+
+      it('asks about an existing target, -Force overwrites; errors for what cannot be done', async () => {
+        const dst = out()
+        writeFileSync(join(dst, 'clip.mkv'), 'old')
+        const skipped = await answering('skip', () => rows(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format mkv -Destination ${q(dst)} -PassThru`))
+        expect(skipped.asked).toEqual([join(dst, 'clip.mkv')])
+        expect(skipped.result).toMatchObject([{ Status: 'Skipped' }])
+        expect(await evaluate(`Get-Content -Raw ${q(join(dst, 'clip.mkv'))}`)).toBe('old')
+        const forced = await rows(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format mkv -Destination ${q(dst)} -Force -PassThru`)
+        expect(forced).toMatchObject([{ Status: 'Converted' }])
+
+        const error = async (command: string): Promise<string> => evaluate(`"$(${command} 2>&1)"`)
+        expect(await error(`Convert-MediaItem ${q(join(src, 'tone.flac'))} -Format mp4 -Destination ${q(dst)}`)).toBe('tone.flac: No video (an audio format takes it: mp3, m4a, opus, flac, wav).')
+        expect(await error(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format webm -VideoCodec h264 -Destination ${q(dst)}`)).toBe('clip.mp4: h264 video does not go into webm (mkv takes any).')
+        expect(await error(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format mp4 -VideoCodec copy -MaxSide 100 -Destination ${q(dst)}`)).toBe('clip.mp4: -VideoCodec copy cannot resize or change the frame rate.')
+        expect(await error(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format mkv -Start 9 -Destination ${q(dst)}`)).toMatch(/^clip\.mp4: It is only 00:00:04.* long \(-Start 9\)\.$/)
+        expect(await error(`Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format jpg -Destination ${q(dst)}`)).toMatch(/^Not an image: clip\.mp4 /)
+        expect(await evaluate(`try { Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format mp4 -Quality 50 } catch { $_.Exception.Message }`)).toBe('-Quality is for images (video: -Crf).')
+        expect(await evaluate(`try { Convert-MediaItem ${q(join(src, 'clip.mp4'))} -Format png -Crf 20 } catch { $_.Exception.Message }`)).toBe('-Crf is for video and audio formats.')
+      }, 60000)
+
+      it('shows progress (percent, speed, time left) and a summary line', async () => {
+        const dst = out()
+        const bars: ProgressBar[] = []
+        const on = (e: BridgeEvent): void => {
+          if (e.t === 'progress') bars.push(...e.bars.filter((b) => b.activity === 'Converting to MP4'))
+        }
+        s.on('event', on)
+        let said = ''
+        try {
+          said = await evaluate(`Convert-MediaItem ${q(join(src, 'long.mp4'))} -Format mp4 -VideoCodec h264 -Preset slow -MaxSide 480 -Destination ${q(dst)} 6>&1`)
+        } finally {
+          s.off('event', on)
+        }
+        expect(said).toMatch(/^Converted 1 file to MP4 in .*av-\d+ \(.* -> .*\) in \d+:\d\d\.$/m)
+        expect(said).toMatch(/^ {2}long\.mp4: video h264 \(libx264 crf 23\), 480x270$/m)
+        const running = bars.filter((b) => b.percent > 0 && b.percent < 100)
+        expect(running.length).toBeGreaterThan(0)
+        expect(running.at(-1)?.status).toMatch(/^long\.mp4: \d+%, [\d.]+× speed, \d+:\d\d left$/)
+      }, 120000)
+
+      it('Ctrl+C stops ffmpeg and leaves no partial file', async () => {
+        const dst = out()
+        const started = new Promise<void>((res) => {
+          const on = (e: BridgeEvent): void => {
+            if (e.t !== 'progress' || !e.bars.some((b) => b.activity === 'Converting to MKV' && b.percent > 0)) return
+            s.off('event', on)
+            res()
+          }
+          s.on('event', on)
+        })
+        const run = s.request('run', { kind: 'typed', script: `Convert-MediaItem ${q(join(src, 'long.mp4'))} -Format mkv -VideoCodec av1 -Preset slow -Destination ${q(dst)}` })
+        await started
+        s.write('\x03')
+        expect((await run)?.success).toBe(false)
+        await waitUntil(() => pctmp(dst).length === 0)
+        expect(readdirSync(dst)).toEqual([])
+        expect(await evaluate("@(Get-Process ffmpeg -ErrorAction Ignore | Where-Object { $_.Parent.Id -eq $PID }).Count")).toBe('0')
+      }, 120000)
     })
   })
 })
