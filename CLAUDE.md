@@ -24,7 +24,7 @@ pwshCommander: a Windows two-panel file manager (Total Commander style) whose en
   - Each file starts its own session: `useBridgeSession()` (`tests/int/bridgeSession.ts`: a temporary folder with `a.txt`, `it's.txt`, `sub\`) or `usePluginSession()` (`tests/int/pluginSession.ts`: temporary shipped and user plugin folders, `reload`, `evaluate`, `makePlugin`…), whose state the tests import as live bindings (`s`, `dir`, `root`…); the top-level describes of content stores, Azure, S3 and drops start their own. Shared helpers (`waitFor`, `testsDir`, `hasGit`, `buildMemStore`, `withClipboard`) are in `tests/int/helpers.ts`. A new area gets its own file.
   - Files run in parallel (up to 4 workers, `vitest.int.config.ts`), so a test must not depend on machine-wide state another file changes. What files share is set up once in `tests/int/globalSetup.ts` (the PcMem fixture build), and a test that writes the Windows clipboard and reads it back wraps that in `withClipboard` (a lock across worker processes).
 - Single test: `pnpm exec vitest run -t "copies via"`. Add `--config vitest.int.config.ts` for integration tests; one area: `pnpm exec vitest run --config vitest.int.config.ts tests/int/archive` (after `pnpm bridge`).
-- `pnpm typecheck`, `pnpm lint` (oxlint).
+- `pnpm typecheck`, `pnpm lint` (oxlint), `pnpm lint:ps` (PSScriptAnalyzer over the repository's PowerShell with `PSScriptAnalyzerSettings.psd1`; needs `Install-PSResource PSScriptAnalyzer -Version 1.25.0`).
 
 A running app loads `resources/bridge/PwshCommander.Bridge.dll` (and the Azure plugin's dll) into its pwsh, so stop the app before `pnpm bridge`.
 
@@ -132,7 +132,7 @@ Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are 
 
 - Make every change on a feature branch, never directly on `main`.
 - Open a pull request to `main`. Merge it with **squash merge** by default.
-- The PR is verified by the CI build: `.github/workflows/ci.yml` runs on every PR to `main`: job `test` (typecheck, lint, unit, plugin and integration tests) and job `package` (Rust tests, clippy, the notices check, `tauri build` and the package and name checks) side by side, and `build`, the required check, which passes only when both did. Merge only once it is green.
+- The PR is verified by the CI build: `.github/workflows/ci.yml` runs on every PR to `main`: job `test` (typecheck, lint, unit, plugin and integration tests), job `package` (Rust tests, clippy, the notices check, `tauri build` and the package and name checks) and job `pwsh-lint` (PSScriptAnalyzer) side by side, and `build`, the required check, which passes only when all three did. Merge only once it is green.
 - Delete the feature branch after a successful merge (remote and local).
 - Releases (tags, see Commands and [build-and-release.md](docs/architecture/build-and-release.md)) are cut from `main` after the PR is merged.
 
