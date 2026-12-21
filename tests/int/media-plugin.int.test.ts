@@ -1,5 +1,6 @@
-// Integration test (pnpm test:int): the shipped Media plugin (#232): Get-MediaInfo by Windows (WIC) and ffprobe,
-// Get-MediaTool, and the hint when ffmpeg is missing. The ffprobe cases need ffmpeg on PATH and are skipped without.
+// Integration test (pnpm test:int): the shipped Media plugin: Get-MediaInfo by Windows (WIC) and ffprobe,
+// Get-MediaTool and the hint when ffmpeg is missing (#232); Convert-MediaItem on the bridge's Convert-PcImage (#233).
+// The ffprobe and ffmpeg cases need ffmpeg on PATH and are skipped without.
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -7,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { q } from '../../src/renderer/src/lib/ps'
 import { testsDir } from './helpers'
 import { evaluate, reload, root, s, userDir, usePluginSession } from './pluginSession'
+import type { BridgeEvent, OverwriteAnswer } from '../../src/shared/protocol'
 
 const hasFfmpeg = ((): boolean => {
   try {
@@ -128,5 +130,147 @@ describe('plugins', () => {
       expect(turned).toMatchObject({ Kind: 'video', Rotation: 270 })
       expect(tone).toMatchObject({ Kind: 'audio', Format: 'FLAC', Seconds: 2, AudioCodec: 'flac', VideoCodec: null, Width: null })
     }, 60000)
+
+    describe('Convert-MediaItem and Convert-PcImage (#233)', () => {
+      let src = ''
+      let k = 0
+      /** A fresh, empty output folder. */
+      const out = (): string => {
+        const d = join(root, `converted-${++k}`)
+        mkdirSync(d, { recursive: true })
+        return d
+      }
+      /** Convert-PcImage's or Convert-MediaItem's result rows (-PassThru), as JSON. */
+      const rows = async (command: string): Promise<Record<string, unknown>[]> =>
+        JSON.parse(await evaluate(`${command} | Select-Object Status, Name, Width, Height, SourceWidth, SourceHeight, Engine, Note | ConvertTo-Json -Compress -AsArray`))
+      /** Answers the app's overwrite questions while run() runs. */
+      async function answering<T>(answer: OverwriteAnswer, run: () => Promise<T>): Promise<{ result: T; asked: string[] }> {
+        const asked: string[] = []
+        const on = (e: BridgeEvent): void => {
+          if (e.t !== 'overwrite') return
+          asked.push(e.target)
+          void s.request('overwrite', { ask: e.ask, answer })
+        }
+        s.on('event', on)
+        try {
+          return { result: await run(), asked }
+        } finally {
+          s.off('event', on)
+        }
+      }
+
+      beforeAll(async () => {
+        // A 40×30 photo (EXIF orientation 6, GPS, a camera maker, an old date) and a 40×30 PNG with transparency.
+        src = join(root, 'convert-src')
+        mkdirSync(src, { recursive: true })
+        const script = [
+          'Add-Type -AssemblyName PresentationCore, WindowsBase',
+          '$px = [byte[]]::new(40 * 30 * 4); for ($i = 0; $i -lt $px.Length; $i += 4) { $px[$i] = 200; $px[$i + 1] = ($i / 4) % 40 * 6; $px[$i + 3] = 100 }',
+          '$bmp = [Windows.Media.Imaging.BitmapSource]::Create(40, 30, 96, 96, [Windows.Media.PixelFormats]::Bgra32, $null, $px, 160)',
+          '$png = [Windows.Media.Imaging.PngBitmapEncoder]::new(); $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))',
+          `$f = [IO.File]::Create(${q(join(src, 'clear.png'))}); $png.Save($f); $f.Dispose()`,
+          "$md = [Windows.Media.Imaging.BitmapMetadata]::new('jpg'); $md.SetQuery('/app1/ifd/{ushort=274}', [uint16]6); $md.SetQuery('/app1/ifd/gps/{ushort=1}', 'N'); $md.SetQuery('/app1/ifd/{ushort=271}', 'Maker')",
+          '$rgb = [Windows.Media.Imaging.FormatConvertedBitmap]::new($bmp, [Windows.Media.PixelFormats]::Bgr24, $null, 0)',
+          '$jpg = [Windows.Media.Imaging.JpegBitmapEncoder]::new(); $jpg.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($rgb, $null, $md, $null))',
+          `$f = [IO.File]::Create(${q(join(src, 'photo.jpg'))}); $jpg.Save($f); $f.Dispose()`,
+          `(Get-Item ${q(join(src, 'photo.jpg'))}).LastWriteTime = [datetime]'2020-01-02T03:04:05'`,
+        ].join('; ')
+        expect(await evaluate(`try { ${script}; 'ok' } catch { $_.Exception.Message }`)).toBe('ok')
+      }, 30000)
+
+      it('ImageGeometry.Plan: scale, longest side, fit, cover, stretch, no upscale', async () => {
+        const plan = async (...a: (number | string | boolean)[]): Promise<string> =>
+          evaluate(`$p = [PwshCommander.Bridge.ImageGeometry]::Plan(${a.map((x) => (typeof x === 'string' ? q(x) : typeof x === 'boolean' ? `$${x}` : x)).join(', ')}); "$($p.Item1)x$($p.Item2) $($p.Item3)x$($p.Item4)"`)
+        // width, height, scale %, max side, box width, box height, fit, upscale
+        expect(await plan(400, 300, 50, 0, 0, 0, 'Contain', false)).toBe('200x150 200x150')
+        expect(await plan(400, 300, 0, 100, 0, 0, 'Contain', false)).toBe('100x75 100x75')
+        expect(await plan(400, 300, 0, 0, 100, 100, 'Contain', false)).toBe('100x75 100x75')
+        expect(await plan(400, 300, 0, 0, 0, 60, 'Contain', false)).toBe('80x60 80x60')
+        expect(await plan(400, 300, 0, 0, 100, 100, 'Cover', false)).toBe('133x100 100x100')
+        expect(await plan(400, 300, 0, 0, 100, 100, 'Stretch', false)).toBe('100x100 100x100')
+        expect(await plan(400, 300, 200, 0, 0, 0, 'Contain', false)).toBe('400x300 400x300')
+        expect(await plan(400, 300, 200, 0, 0, 0, 'Contain', true)).toBe('800x600 800x600')
+        expect(await plan(400, 300, 0, 0, 800, 800, 'Cover', false)).toBe('400x300 400x300')
+      })
+
+      it('converts to the other panel: upright, resized, EXIF and GPS kept in JPEG, dates kept; a summary line', async () => {
+        const dst = out()
+        s.setSelection({ dir: src, provider: 'FileSystem', selected: [join(src, 'photo.jpg')], cursor: null }, { dir: dst, provider: 'FileSystem', selected: [], cursor: null })
+        const said = await evaluate('Convert-MediaItem -Format jpg -MaxSide 20 *>&1')
+        expect(said).toMatch(/^Converted 1 image to JPEG in .*converted-\d+ \(.* -> .*\)\.$/m)
+        // 40×30 turned upright is 30×40; longest side 20: 15×20.
+        const [jpg] = await info([join(dst, 'photo.jpg')])
+        expect(jpg).toMatchObject({ Width: 15, Height: 20, Orientation: 1, Rotation: 0, HasExif: true, HasGps: true })
+        expect(await evaluate(`(Get-Item ${q(join(dst, 'photo.jpg'))}).LastWriteTime.ToString('s')`)).toBe('2020-01-02T03:04:05')
+        // -StripMetadata: none; PNG: none either, and said so.
+        const [stripped] = await rows(`Convert-MediaItem ${q(join(src, 'photo.jpg'))} -Format jpg -Destination ${q(dst)} -NamePattern '[N]_bare' -StripMetadata -PassThru`)
+        expect(stripped).toMatchObject({ Status: 'Converted', Name: 'photo_bare.jpg', Width: 30, Height: 40, Note: '' })
+        expect((await info([join(dst, 'photo_bare.jpg')]))[0]).toMatchObject({ HasExif: false, HasGps: false })
+        const [png] = await rows(`Convert-MediaItem ${q(join(src, 'photo.jpg'))} -Format png -Destination ${q(dst)} -PassThru`)
+        expect(png).toMatchObject({ Name: 'photo.png', Width: 30, Height: 40, Note: 'PNG holds no EXIF: metadata left out' })
+        s.setSelection(none, none)
+      }, 30000)
+
+      it('draws transparency on the background for JPEG; -WhatIf lists in order and writes nothing', async () => {
+        const dst = out()
+        const [jpg] = await rows(`Convert-MediaItem ${q(join(src, 'clear.png'))} -Format jpeg -Background Black -Destination ${q(dst)} -PassThru`)
+        expect(jpg).toMatchObject({ Status: 'Converted', Name: 'clear.jpg', Width: 40, Height: 30, Engine: 'WIC', Note: 'transparency drawn on Black' })
+        expect((await info([join(dst, 'clear.jpg')]))[0]).toMatchObject({ HasAlpha: false })
+
+        const plan = await rows(`Convert-MediaItem ${q(join(src, 'photo.jpg'))}, ${q(join(src, 'clear.png'))} -Format tif -Width 20 -Height 20 -Fit Cover -Destination ${q(dst)} -WhatIf`)
+        expect(plan).toEqual([
+          { Status: 'WhatIf', Name: 'photo.tif', Width: 20, Height: 20, SourceWidth: 30, SourceHeight: 40, Engine: 'WIC', Note: '' },
+          { Status: 'WhatIf', Name: 'clear.tif', Width: 20, Height: 20, SourceWidth: 40, SourceHeight: 30, Engine: 'WIC', Note: '' },
+        ])
+        expect(await evaluate(`Test-Path ${q(join(dst, 'photo.tif'))}`)).toBe('False')
+      }, 30000)
+
+      it('asks about an existing target (skip keeps it), -Force overwrites; never the source itself', async () => {
+        const dst = out()
+        writeFileSync(join(dst, 'photo.png'), 'old')
+        const skipped = await answering('skip', () => rows(`Convert-MediaItem ${q(join(src, 'photo.jpg'))} -Format png -Destination ${q(dst)} -PassThru`))
+        expect(skipped.asked).toEqual([join(dst, 'photo.png')])
+        expect(skipped.result).toMatchObject([{ Status: 'Skipped', Name: 'photo.png' }])
+        expect(await evaluate(`Get-Content -Raw ${q(join(dst, 'photo.png'))}`)).toBe('old')
+        const forced = await answering('cancel', () => rows(`Convert-MediaItem ${q(join(src, 'photo.jpg'))} -Format png -Destination ${q(dst)} -Force -PassThru`))
+        expect(forced.asked).toEqual([])
+        expect(forced.result).toMatchObject([{ Status: 'Converted', Name: 'photo.png' }])
+
+        expect(await evaluate(`"$(Convert-MediaItem ${q(join(src, 'photo.jpg'))} -Format jpg -Destination ${q(src)} 2>&1)"`)).toMatch(/^Would replace the image itself: /)
+        expect(await evaluate(`try { Convert-PcImage ${q(join(src, 'photo.jpg'))} -Format Png -Scale 50 -MaxSide 10 } catch { $_.Exception.Message }`)).toMatch(/Give one of -Scale, -MaxSide, or -Width\/-Height\./)
+        writeFileSync(join(dst, 'clip.mp4'), 'x')
+        expect(await evaluate(`"$(Convert-MediaItem ${q(join(dst, 'clip.mp4'))} -Format jpg 2>&1)"`)).toBe('Video and audio are not converted yet: clip.mp4')
+      }, 30000)
+
+      it('WebP and AVIF need ffmpeg: without it, the winget hint', async () => {
+        const empty = join(root, 'no-ffmpeg-2')
+        mkdirSync(empty, { recursive: true })
+        const said = await evaluate(
+          [
+            '$p = $env:PATH; $l = $env:LOCALAPPDATA',
+            `try { $env:PATH = "$env:SystemRoot\\System32"; $env:LOCALAPPDATA = ${q(empty)}; $null = Get-MediaTool -Refresh`,
+            `try { Convert-MediaItem ${q(join(src, 'photo.jpg'))} -Format webp -Destination ${q(out())} } catch { $_.Exception.Message }`,
+            '} finally { $env:PATH = $p; $env:LOCALAPPDATA = $l; $null = Get-MediaTool -Refresh }',
+          ].join('; '),
+        )
+        expect(said).toMatch(/^ffmpeg .* is not installed\. Install it with: winget install --id Gyan\.FFmpeg/)
+      }, 30000)
+
+      it.skipIf(!hasFfmpeg)('writes WebP and AVIF with ffmpeg, transparency kept', async () => {
+        const dst = out()
+        const webp = await rows(`Convert-MediaItem ${q(join(src, 'clear.png'))}, ${q(join(src, 'photo.jpg'))} -Format webp -Quality 70 -Scale 50% -Destination ${q(dst)} -PassThru`)
+        expect(webp).toMatchObject([
+          { Status: 'Converted', Name: 'clear.webp', Width: 20, Height: 15, Engine: 'ffmpeg' },
+          { Status: 'Converted', Name: 'photo.webp', Width: 15, Height: 20, Engine: 'ffmpeg', Note: 'metadata not written (ffmpeg)' },
+        ])
+        const [avif] = await rows(`Convert-MediaItem ${q(join(src, 'clear.png'))} -Format avif -Destination ${q(dst)} -PassThru`)
+        expect(avif).toMatchObject({ Status: 'Converted', Name: 'clear.avif', Width: 40, Height: 30, Engine: 'ffmpeg' })
+        const probe = (file: string, entries: string): string =>
+          execFileSync('ffprobe', ['-v', 'error', '-show_entries', entries, '-of', 'csv=p=0', join(dst, file)], { encoding: 'utf8' }).trim()
+        expect(probe('clear.webp', 'stream=codec_name,width,height')).toBe('webp,20,15')
+        // AVIF keeps transparency as a second (alpha) plane.
+        expect(probe('clear.avif', 'stream=codec_name').split(/\r?\n/)).toEqual(['av1', 'av1'])
+      }, 60000)
+    })
   })
 })

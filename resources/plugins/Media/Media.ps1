@@ -7,6 +7,9 @@
 #   Get-MediaTool [-Refresh]: ffmpeg and ffprobe (PATH, then winget's Links and Packages folders), their version
 #   and encoders; cached for the session. ffmpeg is not shipped (size; GPL builds conflict with our licensing):
 #   "Install ffmpeg (winget)" in the palette types the winget line.
+#   Convert-MediaItem <paths> -Format jpg|png|tif|bmp|gif|heic|webp|avif [resize, quality…] (#233): images through the
+#   bridge's Convert-PcImage (API 1.9: WIC, ffmpeg for WebP/AVIF), by default into the other panel's folder; a
+#   summary line, or -PassThru / -WhatIf rows. Video and audio come later (#237).
 #
 #   "Media info" (media-info; palette, FileSystem) types `Get-MediaInfo $selPaths | Format-List`.
 
@@ -319,6 +322,134 @@ function Get-MediaInfo {
         $selection = Get-Variable -Name selPaths -Scope Global -ValueOnly -ErrorAction Ignore
         if (-not $selection) { throw 'Get-MediaInfo: give the files (or select them in the panel).' }
         Get-MediaInfo -LiteralPath $selection -Recurse:$Recurse
+    }
+}
+
+# "1.2 MB" for a byte count.
+function Format-MediaSize([long]$Bytes) {
+    if ($Bytes -lt 1KB) { return "$Bytes B" }
+    if ($Bytes -lt 1MB) { return '{0:0.#} KB' -f ($Bytes / 1KB) }
+    if ($Bytes -lt 1GB) { return '{0:0.#} MB' -f ($Bytes / 1MB) }
+    '{0:0.##} GB' -f ($Bytes / 1GB)
+}
+
+# The folder Convert-MediaItem writes to by default: the other panel's ($target) when it is a folder on disk, else
+# $null (next to each source).
+function Get-MediaDestination {
+    # (Not named $other or $target: the selection variables are AllScope, so a local of that name would be theirs.)
+    $panelDir = Get-Variable -Name target -Scope Global -ValueOnly -ErrorAction Ignore
+    if (-not $panelDir) { return }
+    try { $full = Resolve-MediaPath "$panelDir" } catch { return }
+    if (Test-Path -LiteralPath $full -PathType Container) { $full }
+}
+
+<#
+.SYNOPSIS
+Converts images to another format, resized or not.
+.DESCRIPTION
+Images are turned upright by their EXIF orientation, resized (-Scale 50%, -MaxSide, or -Width/-Height with -Fit
+Contain|Cover|Stretch; never larger than they are unless -Upscale), drawn on -Background where the format has no
+transparency, and written by Windows (JPEG, PNG, TIFF, BMP, GIF, HEIC) or ffmpeg (WebP, AVIF). EXIF (with GPS), XMP
+and the colour profile are kept in JPEG and TIFF unless -StripMetadata; the file's dates are kept. They go to
+-Destination, by default the other panel's folder (else next to each image), named by -NamePattern ([N] is the
+image's name). A source is never overwritten; an existing target is asked about (-Force: overwritten). Several
+images are converted in parallel. -WhatIf lists what would be written, with the sizes. -PassThru returns one object
+per image instead of the summary. Without paths, the selection; folders give their images (-Recurse: also below).
+#>
+function Convert-MediaItem {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Position = 0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('PSPath', 'FullName', 'Path')]
+        [string[]]$LiteralPath,
+        [Parameter(Mandatory)]
+        [ValidateSet('jpg', 'jpeg', 'png', 'tif', 'tiff', 'bmp', 'gif', 'heic', 'webp', 'avif')]
+        [string]$Format,
+        [ValidateRange(1, 100)]
+        [int]$Quality,
+        # Percent of the size: 50, or '50%'.
+        [string]$Scale,
+        [ValidateRange(1, 65535)]
+        [int]$MaxSide,
+        [ValidateRange(1, 65535)]
+        [int]$Width,
+        [ValidateRange(1, 65535)]
+        [int]$Height,
+        [ValidateSet('Contain', 'Cover', 'Stretch')]
+        [string]$Fit = 'Contain',
+        [switch]$Upscale,
+        [string]$Background = '#FFFFFF',
+        [switch]$StripMetadata,
+        [string]$Destination,
+        [string]$NamePattern = '[N]',
+        [switch]$Recurse,
+        [switch]$Force,
+        [switch]$PassThru
+    )
+    begin {
+        $files = [Collections.Generic.List[string]]::new()
+        $given = $false
+    }
+    process {
+        if ($null -eq $LiteralPath) { return }
+        $given = $true
+        foreach ($path in $LiteralPath) {
+            try { foreach ($f in Get-MediaFile $path -Recurse:$Recurse) { $files.Add($f) } }
+            catch { Write-Error -Message $_.Exception.Message -TargetObject $path }
+        }
+    }
+    end {
+        if (-not $given) {
+            $selection = Get-Variable -Name selPaths -Scope Global -ValueOnly -ErrorAction Ignore
+            if (-not $selection) { throw 'Convert-MediaItem: give the images (or select them in the panel).' }
+            foreach ($path in $selection) {
+                try { foreach ($f in Get-MediaFile $path -Recurse:$Recurse) { $files.Add($f) } }
+                catch { Write-Error -Message $_.Exception.Message -TargetObject $path }
+            }
+        }
+        $images = @($files | Where-Object { (Get-MediaKind $_) -eq 'image' })
+        foreach ($notImage in $files | Where-Object { (Get-MediaKind $_) -ne 'image' }) {
+            Write-Error -Message "Video and audio are not converted yet: $([IO.Path]::GetFileName($notImage))" -TargetObject $notImage
+        }
+        if (-not $images) { return }
+
+        $format = @{ jpg = 'Jpeg'; jpeg = 'Jpeg'; png = 'Png'; tif = 'Tiff'; tiff = 'Tiff'; bmp = 'Bmp'; gif = 'Gif'; heic = 'Heic'; webp = 'Webp'; avif = 'Avif' }[$Format.ToLowerInvariant()]
+        $tool = if ($format -in 'Webp', 'Avif') { Confirm-MediaTool } else { Get-MediaTool }
+        $arguments = @{ LiteralPath = $images; Format = $format; Fit = $Fit; Background = $Background; NamePattern = $NamePattern }
+        if ($tool.Available) { $arguments.FfmpegPath = $tool.FfmpegPath }
+        if ($Quality) { $arguments.Quality = $Quality }
+        if ($Scale) {
+            $percent = 0.0
+            if (-not [double]::TryParse($Scale.Trim().TrimEnd('%'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$percent) -or $percent -le 0) {
+                throw "Not a scale: $Scale (a percent such as 50 or 50%)."
+            }
+            $arguments.Scale = $percent
+        }
+        if ($MaxSide) { $arguments.MaxSide = $MaxSide }
+        if ($Width) { $arguments.Width = $Width }
+        if ($Height) { $arguments.Height = $Height }
+        if ($Upscale) { $arguments.Upscale = $true }
+        if ($StripMetadata) { $arguments.StripMetadata = $true }
+        if ($Force) { $arguments.Force = $true }
+        $folder = if ($Destination) { Resolve-MediaPath $Destination } else { Get-MediaDestination }
+        if ($folder) { $arguments.Destination = $folder }
+
+        $results = @(Convert-PcImage @arguments)
+        if ($PassThru -or $WhatIfPreference) { return $results }
+        $converted = @($results | Where-Object Status -eq 'Converted')
+        $skipped = @($results | Where-Object Status -eq 'Skipped')
+        if ($converted) {
+            $before = ($converted | Measure-Object SourceLength -Sum).Sum
+            $after = ($converted | Measure-Object Length -Sum).Sum
+            $where = if ($folder) { " in $folder" } else { '' }
+            $noun = if ($converted.Count -eq 1) { 'image' } else { 'images' }
+            Write-Host "Converted $($converted.Count) $noun to $($format.ToUpperInvariant())$where ($(Format-MediaSize $before) -> $(Format-MediaSize $after))."
+        }
+        if ($skipped) { Write-Host "Skipped $($skipped.Count) (already there)." }
+        foreach ($group in $converted | Where-Object Note | ForEach-Object { $_.Note -split '; ' } | Group-Object) {
+            $count = if ($group.Count -gt 1) { " ($($group.Count) images)" } else { '' }
+            Write-Host "  $($group.Name)$count"
+        }
     }
 }
 

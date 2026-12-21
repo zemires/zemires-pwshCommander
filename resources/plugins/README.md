@@ -53,7 +53,9 @@ registers nothing without git.
 
 `Media` is script only and lives here as source: `Get-MediaInfo` (size, codecs, frame rate, duration, rotation,
 HDR, alpha, EXIF and GPS of images, video and audio; images read by Windows, the rest by ffprobe), `Get-MediaTool`
-and "Install ffmpeg (winget)". ffmpeg is not shipped. Converting, resizing and compressing follow (epic #243).
+and "Install ffmpeg (winget)", and `Convert-MediaItem` for images (resized, upright, metadata kept), built on the
+bridge's `Convert-PcImage` (plugin API 1.9). ffmpeg is not shipped. Video, compressing and the dialogs follow
+(epic #243).
 
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
