@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { q } from '../../src/renderer/src/lib/ps'
-import { waitFor } from './helpers'
+import { waitFor, withClipboard } from './helpers'
 import { dir, s, useBridgeSession } from './bridgeSession'
 import * as ps from '../../src/renderer/src/lib/ps'
 import type { BridgeEvent, OverwriteAnswer } from '../../src/shared/protocol'
@@ -152,12 +152,14 @@ describe('PwshSession + bridge', () => {
     mkdirSync(join(clip, 'sub'), { recursive: true })
     writeFileSync(join(clip, 'a.txt'), 'a')
     const paths = [join(clip, 'a.txt'), join(clip, 'sub')]
-    expect((await s.request('run', { kind: 'typed', script: ps.clipboardCmd(paths.map(q).join(','), false) }))?.success).toBe(true)
-    expect(await s.request('clipboard', {})).toEqual({ paths, cut: false })
-    expect((await s.request('run', { kind: 'typed', script: ps.clipboardCmd(q(paths[0]), true) }))?.success).toBe(true)
-    expect(await s.request('clipboard', {})).toEqual({ paths: [paths[0]], cut: true })
-    await s.request('clipboard', { clear: true })
-    expect((await s.request('clipboard', {})).paths).toEqual([])
-    expect((await s.request('run', { kind: 'typed', script: ps.clipboardCmd(q(join(clip, 'missing')), false) }))?.success).toBe(false)
+    await withClipboard(async () => {
+      expect((await s.request('run', { kind: 'typed', script: ps.clipboardCmd(paths.map(q).join(','), false) }))?.success).toBe(true)
+      expect(await s.request('clipboard', {})).toEqual({ paths, cut: false })
+      expect((await s.request('run', { kind: 'typed', script: ps.clipboardCmd(q(paths[0]), true) }))?.success).toBe(true)
+      expect(await s.request('clipboard', {})).toEqual({ paths: [paths[0]], cut: true })
+      await s.request('clipboard', { clear: true })
+      expect((await s.request('clipboard', {})).paths).toEqual([])
+      expect((await s.request('run', { kind: 'typed', script: ps.clipboardCmd(q(join(clip, 'missing')), false) }))?.success).toBe(false)
+    })
   }, 30000)
 })

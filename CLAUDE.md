@@ -21,7 +21,8 @@ pwshCommander: a Windows two-panel file manager (Total Commander style) whose en
 - `pnpm test`: unit tests (vitest): pure renderer and shared logic, next to it (`src/**/*.test.ts`), and the Node-side tests in `tests/` (the agent with a mock HTTP server, notices, SBOM, feed, installer hooks and licence page, toolbar icons).
 - `cargo test --manifest-path src-tauri/Cargo.toml`, and `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` (CI runs both). `src-tauri/tests/session.rs` drives a real pwsh (ignored by default; `pnpm bridge` first).
 - `pnpm test:int`: integration tests (`tests/int/*.int.test.ts`, one file per area). They spawn real `pwsh.exe` under ConPTY with the built bridge through `tests/session.ts` (`PwshSession`, node-pty), the TypeScript twin of `src-tauri/src/session.rs`. Run these after any change to the bridge, `init.ps1` or the session protocol.
-  - Each file starts its own session: `useBridgeSession()` (`tests/int/bridgeSession.ts`: a temporary folder with `a.txt`, `it's.txt`, `sub\`) or `usePluginSession()` (`tests/int/pluginSession.ts`: temporary shipped and user plugin folders, `reload`, `evaluate`, `makePlugin`…), whose state the tests import as live bindings (`s`, `dir`, `root`…); the top-level describes of content stores, Azure, S3 and drops start their own. Shared helpers (`waitFor`, `testsDir`, `hasGit`, `buildMemStore`) are in `tests/int/helpers.ts`. A new area gets its own file.
+  - Each file starts its own session: `useBridgeSession()` (`tests/int/bridgeSession.ts`: a temporary folder with `a.txt`, `it's.txt`, `sub\`) or `usePluginSession()` (`tests/int/pluginSession.ts`: temporary shipped and user plugin folders, `reload`, `evaluate`, `makePlugin`…), whose state the tests import as live bindings (`s`, `dir`, `root`…); the top-level describes of content stores, Azure, S3 and drops start their own. Shared helpers (`waitFor`, `testsDir`, `hasGit`, `buildMemStore`, `withClipboard`) are in `tests/int/helpers.ts`. A new area gets its own file.
+  - Files run in parallel (up to 4 workers, `vitest.int.config.ts`), so a test must not depend on machine-wide state another file changes. What files share is set up once in `tests/int/globalSetup.ts` (the PcMem fixture build), and a test that writes the Windows clipboard and reads it back wraps that in `withClipboard` (a lock across worker processes).
 - Single test: `pnpm exec vitest run -t "copies via"`. Add `--config vitest.int.config.ts` for integration tests; one area: `pnpm exec vitest run --config vitest.int.config.ts tests/int/archive` (after `pnpm bridge`).
 - `pnpm typecheck`, `pnpm lint` (oxlint).
 
@@ -131,7 +132,7 @@ Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are 
 
 - Make every change on a feature branch, never directly on `main`.
 - Open a pull request to `main`. Merge it with **squash merge** by default.
-- The PR is verified by the CI build: `.github/workflows/ci.yml` runs on every PR to `main` (typecheck, lint, unit, Rust and integration tests, clippy, the notices check, `tauri build` and the package and name checks). Merge only once it is green.
+- The PR is verified by the CI build: `.github/workflows/ci.yml` runs on every PR to `main`: job `test` (typecheck, lint, unit, plugin and integration tests) and job `package` (Rust tests, clippy, the notices check, `tauri build` and the package and name checks) side by side, and `build`, the required check, which passes only when both did. Merge only once it is green.
 - Delete the feature branch after a successful merge (remote and local).
 - Releases (tags, see Commands and [build-and-release.md](docs/architecture/build-and-release.md)) are cut from `main` after the PR is merged.
 
