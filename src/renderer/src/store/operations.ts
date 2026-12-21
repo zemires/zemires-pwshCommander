@@ -5,6 +5,7 @@ import * as ps from '../lib/ps'
 import { parentOf, planDrop, virtualDropTitle, virtualPaths } from '../lib/drop'
 import type { VirtualDrop } from '@shared/drop'
 import { driveCandidates } from '../lib/drives'
+import { jumpKeys, jumpTarget } from '../lib/driveJump'
 import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from '../lib/scriptDrive'
 import { type MenuItem, other, type OverwriteAsk, type Side } from './types'
 import type { Store } from './index'
@@ -458,9 +459,14 @@ export function drives(this: Store, side: Side): void {
     .request('drives', {})
     .then((drives: DriveInfo[]) => {
       const plugins = drives.some((d) => d.provider === 'PcScript')
-      const items: MenuItem[] = driveMenuOrder(drives).map((d) => ({
+      const ordered = driveMenuOrder(drives)
+      const targets = ordered.map(jumpTarget)
+      const keys = jumpKeys(targets)
+      const items: MenuItem[] = ordered.map((d, i) => ({
         label: driveMenuLabel(d),
         hint: driveMenuHint(d),
+        jump: targets[i],
+        keys: keys[i],
         // Icons only when plugin drives are listed, so the usual menu stays as it was.
         icon: plugins ? driveIcon(d) : undefined,
         run: () => {
