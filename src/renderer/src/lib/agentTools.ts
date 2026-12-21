@@ -4,7 +4,7 @@
 
 import type { Capabilities } from '@shared/agent'
 import { READ_TOOLS, TOOL_LIMITS } from '@shared/agentTools'
-import type { FindArgs, FindHit, FileHead, LastError, Listing, PcCommand } from '@shared/protocol'
+import type { FindArgs, FindHit, FileHead, LastError, Listing, PcCommand, PluginInfo } from '@shared/protocol'
 import { formatIsoTime, joinPath } from './entries'
 
 export type ToolArgs =
@@ -155,12 +155,35 @@ export function formatDirSize(path: string, r: { size: number; files: number; di
   return `${path}: ${r.size} bytes (${humanSize(r.size)}) in ${plural(r.files, 'file')} and ${plural(r.dirs, 'folder')}`
 }
 
-/** The capability blocks for the system prompt: the bridge's cmdlet syntax, keys.ps1 commands, UI actions. */
-export function capsFrom(cmdlets: string, commands: readonly PcCommand[], actions: Readonly<Record<string, string>>): Capabilities {
+/**
+ * The capability blocks for the system prompt: the bridge's cmdlet syntax, keys.ps1 commands, UI actions, and the
+ * loaded plugins' agent.md (API 1.15), each under a `#### <name> (plugin)` heading with its own headings moved below it.
+ */
+export function capsFrom(
+  cmdlets: string,
+  commands: readonly PcCommand[],
+  actions: Readonly<Record<string, string>>,
+  plugins: readonly Pick<PluginInfo, 'name' | 'status' | 'agent'>[] = [],
+): Capabilities {
   const line = (name: string, title?: string | null): string => (title ? `${name} — ${title}` : name)
+  // Headings move 4 levels down (at most 6); lines inside code fences (PowerShell comments) stay as they are.
+  const demote = (text: string): string => {
+    let fence = false
+    return text
+      .split('\n')
+      .map((l) => {
+        if (/^\s*(```|~~~)/.test(l)) fence = !fence
+        return fence ? l : l.replace(/^(#{1,6})(?=\s)/, (h) => '#'.repeat(Math.min(6, h.length + 4)))
+      })
+      .join('\n')
+  }
   return {
     cmdlets,
     commands: commands.filter((c) => !c.prompt).map((c) => line(c.name, c.title)).join('\n') || '(none)',
     actions: Object.entries(actions).map(([id, title]) => line(id, title)).join('\n') || '(none)',
+    plugins: plugins
+      .filter((p) => p.status === 'ok' && p.agent?.trim())
+      .map((p) => `#### ${p.name} (plugin)\n\n${demote(p.agent!.trim())}`)
+      .join('\n\n'),
   }
 }

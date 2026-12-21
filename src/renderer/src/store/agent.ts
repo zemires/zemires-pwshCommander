@@ -365,7 +365,7 @@ export function sendAgentCaps(this: Store): Promise<void> {
   )
   const cmdlets = this.agentCmdlets
   this.agentCapsReady = cmdlets.then((c) => {
-    window.pc.agentSetCaps(capsFrom(c || '(not available)', this.state.keysDef?.commands ?? [], ACTION_TITLES))
+    window.pc.agentSetCaps(capsFrom(c || '(not available)', this.state.keysDef?.commands ?? [], ACTION_TITLES, activeSession.call(this)?.plugins ?? []))
   })
   return this.agentCapsReady
 }

@@ -60,6 +60,7 @@ takes PowerShell.
 └── Hashes\
     ├── plugin.psd1        the manifest
     ├── Hashes.ps1         the entry script
+    ├── agent.md           what the agent should know: commands and how to use them (optional, API 1.15)
     └── settings.psd1      anything else the plugin needs (optional)
 ```
 
@@ -996,6 +997,34 @@ Register-PcDescriber checksum-file -Extension sha256, md5 -Kind File -Facts {
 
 The sample `docs/plugin-sample/Describers` has both kinds.
 
+### Agent instructions: `agent.md` (API 1.15)
+
+A plugin teaches the agent its commands with an `agent.md` file in its folder: plain Markdown, nothing runs.
+The agent's system prompt lists it under "Available commands" → "From plugins", under the heading
+`<Name> (plugin)`, after the app's own cmdlets, the keys.ps1 commands and the UI actions.
+
+```markdown
+Invoices in the accounting folder (the Invoices plugin).
+
+- `Get-Invoice [-Path <folder>] [-Unpaid]`: one object per invoice (Number, Vendor, Date, Total, Paid). Read-only.
+- `Export-Invoice <invoices> -Format csv|xlsx -Destination <folder>`: writes a list for the accountant.
+
+Run `Get-Invoice` first; never move or delete invoices unless the user asks.
+```
+
+The Hashes sample has one too (`docs/plugin-sample/Hashes/agent.md`).
+
+- Only plugins that load send it (not disabled, overridden or skipped ones). The app reads it when the plugins load,
+  so a reload of the plugins (or of keys.ps1) picks up a change.
+- At most 8000 characters; a longer file is cut, with a note. Keep it short: the syntax of each command with what
+  it does and returns, which one fits which request, and what must not happen without being asked (replacing
+  files, deleting). Its headings move below the plugin's heading (`#` becomes `#####`); lines in code fences stay.
+- The agent reads it as the app's own instructions, so write only what is true of your commands. Its functions run
+  in the user's session like any line the agent proposes: on a run card the user approves.
+- Older apps ignore the file; set `ApiVersion = '1.15'` when the plugin relies on the agent knowing it.
+- A prompt for the agent from the item menu or the palette: `Add-PcPrompt` or `Add-PcMenuItem -Prompt '…' -Edit`
+  (the text waits in the agent's input for the user to finish).
+
 ### Hotlist entries: `Add-PcHotlistItem`
 
 ```powershell
@@ -1333,9 +1362,9 @@ palette of file-system panels:
 
 #### Shipped: Media
 
-`resources/plugins/Media` is a script-only plugin (ApiVersion 1.14) for images, video and audio. So far it reads
+`resources/plugins/Media` is a script-only plugin (ApiVersion 1.15) for images, video and audio. So far it reads
 media files, finds ffmpeg, converts images, video and audio, and resizes and reduces images and videos, from the
-terminal or its dialogs, shows their facts in columns and explains them (epic #243).
+terminal, its dialogs or the agent, shows their facts in columns and explains them (epic #243).
 
 - **`Resize-MediaItem [-LiteralPath] <paths>`** with one of `-Scale 50` (or `'50%'`), `-MaxSide 1920`, or
   `-Width`/`-Height` with `-Fit Contain|Cover|Stretch` resizes images and keeps each one's format (JPEG at
@@ -1463,6 +1492,11 @@ terminal or its dialogs, shows their facts in columns and explains them (epic #2
   in the metadata only as "in the metadata") and ffprobe's JSON without location tags as the model's material,
   with instructions (`explain-media.md`) that ask where it plays, why it is the size it is, and which
   `Convert-MediaItem`, `Resize-MediaItem` or `Compress-MediaItem` line would help. Without ffmpeg the facts say so.
+- **Agent** (#241): its `agent.md` gives the agent the four commands with their parameters, the shipped presets and
+  how to choose (`Get-MediaInfo` first; smaller for chat or email → `Compress-MediaItem -TargetSize` or the Messenger
+  preset; "1080p" → `Resize-MediaItem`; another format or "plays on my TV" → `Convert-MediaItem`; `-WhatIf` first
+  for more than 10 files; `-ReplaceOriginal` only when asked). **Ask the agent to convert…** (item menu of media
+  files, after Convert…; palette `media-ask-agent`) puts "Convert the selected media to " in the agent's input.
 
 ### Checking a plugin: `Test-PcPlugin`
 
@@ -1666,7 +1700,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

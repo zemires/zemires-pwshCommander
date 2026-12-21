@@ -193,6 +193,24 @@ describe('plugins', () => {
       }
     }, 40000)
 
+    it("sends a loaded plugin's agent.md for the agent, cut at 8000 characters (API 1.15)", async () => {
+      const short = makePlugin(userDir, 'AgentShort', { ApiVersion: '1.15' })
+      writeFileSync(join(short, 'agent.md'), '# Short\r\nUse `Get-Short`.\r\n')
+      const long = makePlugin(userDir, 'AgentLong', { ApiVersion: '1.15' })
+      writeFileSync(join(long, 'agent.md'), 'x'.repeat(9000))
+      try {
+        const { plugins } = await reload()
+        expect(plugins.find((p) => p.name === 'AgentShort')?.agent).toBe('# Short\nUse `Get-Short`.')
+        expect(plugins.find((p) => p.name === 'AgentLong')?.agent).toBe(`${'x'.repeat(8000)}\n… [agent.md cut at 8000 characters]`)
+        // A plugin without one sends none.
+        expect(plugins.find((p) => p.name === 'Rooted')?.agent ?? null).toBeNull()
+      } finally {
+        rmSync(short, { recursive: true, force: true })
+        rmSync(long, { recursive: true, force: true })
+        await reload()
+      }
+    }, 60000)
+
     it('disabledPlugins reach the session', async () => {
       const t = new PwshSession({ bridgeDir, cwd: root, cols: 100, rows: 20, shippedPluginsPath: shippedDir, disabledPlugins: ['Sample', "it's"] })
       const plugins = waitFor(t, 'plugins', 30000)

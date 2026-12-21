@@ -602,6 +602,7 @@ public static class Engine
             {
                 name = p.Name, version = p.Version, description = p.Description, author = p.Author,
                 dir = p.Dir, source = p.Source, status = p.Status, message = p.Message,
+                agent = Plugins.AgentText(p),
             }).ToArray(),
         });
 

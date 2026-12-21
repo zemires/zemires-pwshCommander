@@ -477,6 +477,8 @@ export interface PluginInfo {
   message: string | null
   /** Full paths of the binary modules the plugin imports (manifest Modules, API 1.2). */
   modules?: string[]
+  /** A loaded plugin's agent.md (API 1.15; at most 8000 characters), for the agent's system prompt; null: none. */
+  agent?: string | null
 }
 
 /** The `shortcut` op's reply. */

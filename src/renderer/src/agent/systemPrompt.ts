@@ -22,6 +22,9 @@ export function buildSystemPrompt(o: {
         o.caps.commands.trim(),
         '### UI actions',
         o.caps.actions.trim(),
+        ...(o.caps.plugins?.trim()
+          ? ['### From plugins', 'Instructions and commands of the loaded plugins (their agent.md): use their commands as they describe.', o.caps.plugins.trim()]
+          : []),
       ].join('\n\n'),
     )
   }

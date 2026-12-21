@@ -24,6 +24,13 @@ describe('buildSystemPrompt', () => {
     expect(bare).not.toContain('## Saved scripts')
     expect(buildSystemPrompt({ instructions: 'B', overlay: '', scripts: { dir: 'C:\\s', index: '' }, context: 'c' })).toContain('None saved yet.')
     expect(bare).toContain('## Current state')
+    // Plugins' agent.md (API 1.15) after the UI actions, before the saved scripts; none: no section.
+    const caps = { cmdlets: 'C', commands: 'zip', actions: 'copy: Copy' }
+    const withPlugins = buildSystemPrompt({ instructions: 'B', overlay: '', caps: { ...caps, plugins: '#### Media (plugin)\n\nUse it.' }, scripts: { dir: 'C:\\s', index: '' }, context: 'c' })
+    const at = ['### UI actions', '### From plugins', '#### Media (plugin)', 'Use it.', '## Saved scripts'].map((s) => withPlugins.indexOf(s))
+    expect(at.every((i) => i >= 0)).toBe(true)
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    expect(buildSystemPrompt({ instructions: 'B', overlay: '', caps: { ...caps, plugins: ' ' }, context: 'c' })).not.toContain('### From plugins')
   })
 })
 

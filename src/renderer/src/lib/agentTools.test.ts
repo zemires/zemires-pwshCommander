@@ -182,10 +182,23 @@ describe('capsFrom', () => {
       cmdlets: 'Copy-PcItem [-Path] <string[]>',
       commands: 'zip — Zip selection\nhash',
       actions: 'copy — Copy\nview — View',
+      plugins: '',
     })
     expect(capsFrom('', [], {}).commands).toBe('(none)')
   })
 
+  it("adds loaded plugins' agent.md under their names, headings moved below, code fences left alone (API 1.15)", () => {
+    const plugins = [
+      { name: 'Media', status: 'ok' as const, agent: '# Media\nUse `Convert-MediaItem`.\n## Rules\n```powershell\n# a comment\n```\n' },
+      { name: 'Off', status: 'disabled' as const, agent: 'not loaded' },
+      { name: 'None', status: 'ok' as const, agent: null },
+      { name: 'Blank', status: 'ok' as const, agent: '  ' },
+    ]
+    expect(capsFrom('', [], {}, plugins).plugins).toBe(
+      '#### Media (plugin)\n\n##### Media\nUse `Convert-MediaItem`.\n###### Rules\n```powershell\n# a comment\n```',
+    )
+    expect(capsFrom('', [], {}).plugins).toBe('')
+  })
   it('leaves out Add-PcPrompt prompts: they are for the user, not commands the agent can name', () => {
     expect(capsFrom('', [{ name: 'Explain-Folder', prompt: 'What is here?' }, { name: 'zip', script: 'x' }], {}).commands).toBe('zip')
   })
