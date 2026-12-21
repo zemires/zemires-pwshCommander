@@ -58,7 +58,8 @@ bridge's `Convert-PcImage` (plugin API 1.9), and for video and audio (remux when
 size, frame rate, cuts, hardware encoders) on the bridge's `Invoke-PcFfmpeg` (API 1.10, progress and Ctrl+C).
 `Resize-MediaItem` and `Compress-MediaItem` resize and reduce images in their own format (target size, lossless
 PNG, palettes, nothing written that is not smaller), from the item menu's Resize ▸ and Reduce size ▸ submenus
-(`Add-PcMenuItem -Menu`, API 1.11) and the palette. ffmpeg is not shipped. The dialogs follow (epic #243).
+(`Add-PcMenuItem -Menu`, API 1.11) and the palette. `-ReplaceOriginal` puts the results in the originals' place
+and the originals in the Recycle Bin (API 1.12). ffmpeg is not shipped. The dialogs follow (epic #243).
 
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test

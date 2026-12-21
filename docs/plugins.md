@@ -345,8 +345,8 @@ them:
 | `Invoke-PcAdmin { … }`, `Stop-PcAdmin` | Runs a script block in the elevated helper (one UAC prompt per session), and ends it. |
 | `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
 | `Get-PcService [[-Name] <wildcard[]>] [-DisplayName <wildcard[]>] [-Detail]` | The Windows services with state, startup type, account, process and dependencies, from one fast native snapshot (API 1.8): see Services below. |
-| `Convert-PcImage [-LiteralPath] <string[]> [-Format] Jpeg\|Png\|Tiff\|Bmp\|Gif\|Heic\|Webp\|Avif [-Destination] [-NamePattern] [-Quality] [-Scale\|-MaxSide\|-Width -Height] [-Fit] [-Upscale] [-Background] [-StripMetadata] [-TargetSize] [-SkipLarger] [-Optimize] [-Palette] [-FfmpegPath] [-Force] [-WhatIf]` | Converts and resizes images with Windows (WIC), upright, metadata kept where the format holds it; WebP and AVIF through ffmpeg (API 1.9); a target size, lossless PNG, palettes and not writing what is not smaller (API 1.11): see Images below. |
-| `Invoke-PcFfmpeg [-LiteralPath] <string> [-Destination] <string> [-Arguments <string[]>] [-InputArguments <string[]>] [-Duration] [-Note] -FfmpegPath <string> [-Activity] [-Force] [-WhatIf]` | Runs ffmpeg per file, one after another, into a temporary file moved over the target, with the app's overwrite questions, progress (percent, speed, time left) and Ctrl+C (API 1.10): see Video and audio below. |
+| `Convert-PcImage [-LiteralPath] <string[]> [-Format] Jpeg\|Png\|Tiff\|Bmp\|Gif\|Heic\|Webp\|Avif [-Destination] [-NamePattern] [-Quality] [-Scale\|-MaxSide\|-Width -Height] [-Fit] [-Upscale] [-Background] [-StripMetadata] [-TargetSize] [-SkipLarger] [-Optimize] [-Palette] [-ReplaceOriginal] [-FfmpegPath] [-Force] [-WhatIf]` | Converts and resizes images with Windows (WIC), upright, metadata kept where the format holds it; WebP and AVIF through ffmpeg (API 1.9); a target size, lossless PNG, palettes and not writing what is not smaller (API 1.11); replacing the originals, which go to the Recycle Bin (API 1.12): see Images below. |
+| `Invoke-PcFfmpeg [-LiteralPath] <string> [-Destination] <string> [-Arguments <string[]>] [-InputArguments <string[]>] [-Duration] [-Note] -FfmpegPath <string> [-Activity] [-ReplaceOriginal] [-Force] [-WhatIf]` | Runs ffmpeg per file, one after another, into a temporary file moved over the target, with the app's overwrite questions, progress (percent, speed, time left) and Ctrl+C (API 1.10); `-ReplaceOriginal` (API 1.12): see Video and audio below. |
 | `Show-PcProperties [-LiteralPath] <string[]>` | Opens the Windows Properties sheet of files and folders on disk, as Alt+Enter does in a panel (API 1.3). |
 | `Rename-PcItems [-LiteralPath] <string[]> [-NameMask <mask>] [-ExtMask <mask>] [-Search <s>] [-Replace <s>] [-Regex] [-Case Keep\|Lower\|Upper\|Title\|First] [-CounterStart <n>] [-CounterStep <n>] [-CounterDigits <1-18>] [-PassThru] [-WhatIf]` | Renames files and folders by masks, all or nothing, swaps included, with an undo log (API 1.5): see Multi-rename below. |
 | `Get-PcRenamePlan` (the same parameters, without `-PassThru`) | What `Rename-PcItems` would do, per item: `Name`, `NewName`, `Status`, `Message`, `Path` (API 1.5). |
@@ -511,7 +511,15 @@ Convert-PcImage photo.heic -Format Webp -FfmpegPath (Get-Command ffmpeg).Source 
   writes the strongest lossless compression and `-Palette 256` (PNG, GIF; 2…256) at most that many colours,
   dithered; both by ffmpeg. `-SkipLarger` writes nothing when the result is not smaller than the source: a `Larger`
   row with its size instead.
-- One `PcImageResult` per image, in the order given: `Status` (`Converted`, `Skipped`, `Larger`, `WhatIf`), `Source`,
+- **Replacing originals** (`-ReplaceOriginal`, API 1.12): the result is written next to the image (no
+  `-Destination`; the same name with `[N]`, the image's own extension when the format stays, else the new one) and
+  takes its place only once it is written, reads back (decoded again) and is smaller; then it gets the image's dates
+  and attributes (read-only, hidden…), the image goes to the **Recycle Bin**, and the new file is renamed into place
+  (a `Replaced` row). Not smaller: a `Larger` row, nothing written. On a drive without a Recycle Bin (network shares,
+  removable drives: `[PwshCommander.Bridge.MediaReplace]::NoRecycleBin($path)` says why) the image is an error, never
+  deleted for good. Any failure, or Ctrl+C, keeps the image and removes the temporary file; images already done stay
+  replaced. A target that is another image being replaced is an error.
+- One `PcImageResult` per image, in the order given: `Status` (`Converted`, `Replaced`, `Skipped`, `Larger`, `WhatIf`), `Source`,
   `Path`, `Name`, `Format`, `SourceWidth`, `SourceHeight`, `SourceLength`, `Width`, `Height`, `Length`, `Engine`
   (`WIC` or `ffmpeg`) and `Note` (transparency drawn, metadata left out, first of N frames…). `-WhatIf` gives the
   rows with the planned size and writes nothing. Images are converted in parallel (`-ThrottleLimit`, default the
@@ -533,8 +541,14 @@ Invoke-PcFfmpeg clip.mov D:\out\clip.mp4 -Arguments '-c:v','libx264','-crf','23'
   by duration). `-Activity` names the bar. **Ctrl+C** (or Stop-Job) ends ffmpeg and removes the partial file.
 - **Never the source**: a target that is the source is an error, as are two sources on one target. Existing
   targets are asked about in the app before anything runs (`-Force`: overwritten); Skip gives a `Skipped` row.
+- **Replacing originals** (`-ReplaceOriginal`, API 1.12): the target is the source itself or a file next to it. Once
+  ffmpeg succeeded, the result must be smaller (else a `Larger` row, nothing written) and probe (ffprobe next to
+  ffmpeg) with `-Duration` within a second or 2 % (without ffprobe, the length ffmpeg reported); then it gets the
+  source's dates and attributes, the source goes to the **Recycle Bin**, and the result is renamed into place (a
+  `Replaced` row). No Recycle Bin, a failed check, an error or Ctrl+C: the source is kept and the temporary file
+  removed.
 - Takes parameters or objects with `Source`, `Target`, `Arguments`, `InputArguments`, `Duration` and `Note`. One
-  `PcMediaResult` per file: `Status` (`Converted`, `Skipped`, `WhatIf`), `Source`, `Path`, `Name`,
+  `PcMediaResult` per file: `Status` (`Converted`, `Replaced`, `Larger`, `Skipped`, `WhatIf`), `Source`, `Path`, `Name`,
   `SourceLength`, `Length`, `Duration`, `Elapsed`, `Note` (passed through) and `Command` (the ffmpeg command line,
   writing to the real target, to read or run by hand).
 
@@ -1312,7 +1326,7 @@ palette of file-system panels:
 
 #### Shipped: Media
 
-`resources/plugins/Media` is a script-only plugin (ApiVersion 1.11) for images, video and audio. So far it reads
+`resources/plugins/Media` is a script-only plugin (ApiVersion 1.12) for images, video and audio. So far it reads
 media files, finds ffmpeg, converts images, video and audio, and resizes and reduces images; the dialogs and
 video for resize and reduce are coming (epic #243).
 
@@ -1328,6 +1342,13 @@ video for resize and reduce are coming (epic #243).
   smaller is not written and the summary says so (`Not written: 1 (not smaller than the original: …)`); a PNG that
   stays big gets a hint (`-Palette`, or WebP). BMP and HEIC are errors that name the conversion that helps. Needs
   ffmpeg for WebP, AVIF, PNG and GIF.
+- **`-ReplaceOriginal`** on `Convert-MediaItem`, `Resize-MediaItem` and `Compress-MediaItem`: each result takes its
+  original's place (same folder and name; a format change keeps its own extension: `photo.png` →
+  `photo.webp`), the original goes to the **Recycle Bin**, once the result reads back (video and audio: with the
+  expected length) and is smaller. A result that would be bigger is not written and the original is untouched; on a
+  network share or removable drive (no Recycle Bin) the file is not replaced, an error says why. The summary:
+  `Replaced 12 images (40 MB -> 9.1 MB); originals in the Recycle Bin.` and `Skipped 3 (would be bigger, original
+  kept): …`. Not with `-Destination`. The menu entries never replace.
 - **Item menu and palette**: images in file-system panels get **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p
   · 720p and **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) (submenus, before Colour…); each types its
   command (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes new files. The command palette has
@@ -1579,7 +1600,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

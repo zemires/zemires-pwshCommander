@@ -16,6 +16,8 @@
 #   Resize-MediaItem <paths> -Scale|-MaxSide|-Width/-Height and Compress-MediaItem <paths> [-Quality|-TargetSize|
 #   -Palette] (#234): images in their own format (Convert-PcImage once per format; API 1.11: -TargetSize,
 #   -Optimize, -Palette, -SkipLarger), named name_1920.jpg, name_q75.jpg…
+#   -ReplaceOriginal on all three (#235): the result takes the original's place, the original goes to the Recycle
+#   Bin (the bridge's -ReplaceOriginal, API 1.12: verified, smaller, never on drives without a Recycle Bin).
 #
 #   "Media info" (media-info; palette, FileSystem) types `Get-MediaInfo $selPaths | Format-List`.
 #   Resize ▸ and Reduce size ▸ in the item menu of images (Add-PcMenuItem -Menu, API 1.11), and the same in the
@@ -677,26 +679,31 @@ function Convert-MediaStream($Files, [string]$Format, [string]$Folder, [double]$
         try {
             $plan = New-MediaPlan $file $Format $options $tool
             $base = $pattern -replace '\[N\]', ([IO.Path]::GetFileNameWithoutExtension($file) -replace '\$', '$$$$')
-            $dir = if ($Folder) { $Folder } else { [IO.Path]::GetDirectoryName($file) }
+            $dir = if ($Folder -and -not $Bound.ReplaceOriginal) { $Folder } else { [IO.Path]::GetDirectoryName($file) }
             $plan | Add-Member -NotePropertyName Target -NotePropertyValue (Join-Path $dir "$base.$Format") -PassThru
         } catch {
             Write-Error -Message "${name}: $($_.Exception.Message)" -TargetObject $file
         }
     }
     if (-not $plans) { return }
-    $results = @($plans | Invoke-PcFfmpeg -FfmpegPath $tool.FfmpegPath -Activity "Converting to $($Format.ToUpperInvariant())" -Force:([bool]$Bound.Force))
+    $replace = [bool]$Bound.ReplaceOriginal
+    $results = @($plans | Invoke-PcFfmpeg -FfmpegPath $tool.FfmpegPath -Activity "Converting to $($Format.ToUpperInvariant())" -Force:([bool]$Bound.Force) -ReplaceOriginal:$replace)
     if ($Bound.PassThru -or $WhatIfPreference) { return $results }
-    $converted = @($results | Where-Object Status -eq 'Converted')
+    $converted = @($results | Where-Object Status -in 'Converted', 'Replaced')
     $skipped = @($results | Where-Object Status -eq 'Skipped')
+    $larger = @($results | Where-Object Status -eq 'Larger')
     if ($converted) {
         $before = ($converted | Measure-Object SourceLength -Sum).Sum
         $after = ($converted | Measure-Object Length -Sum).Sum
         $took = [TimeSpan]::FromSeconds([math]::Round(($converted | ForEach-Object { $_.Elapsed.TotalSeconds } | Measure-Object -Sum).Sum))
         $where = if ($Folder) { " in $Folder" } else { '' }
         $noun = if ($converted.Count -eq 1) { 'file' } else { 'files' }
-        Write-Host "Converted $($converted.Count) $noun to $($Format.ToUpperInvariant())$where ($(Format-MediaSize $before) -> $(Format-MediaSize $after)) in $(if ($took.TotalHours -ge 1) { $took.ToString('h\:mm\:ss') } else { $took.ToString('m\:ss') })."
+        $what = if ($replace) { "Replaced $($converted.Count) $noun with $($Format.ToUpperInvariant())" } else { "Converted $($converted.Count) $noun to $($Format.ToUpperInvariant())$where" }
+        $bin = if ($replace) { '; originals in the Recycle Bin' } else { '' }
+        Write-Host "$what ($(Format-MediaSize $before) -> $(Format-MediaSize $after)) in $(if ($took.TotalHours -ge 1) { $took.ToString('h\:mm\:ss') } else { $took.ToString('m\:ss') })$bin."
     }
     if ($skipped) { Write-Host "Skipped $($skipped.Count) (already there)." }
+    if ($larger) { Write-Host "Skipped $($larger.Count) (would be bigger, original kept): $(($larger | ForEach-Object { [IO.Path]::GetFileName($_.Source) }) -join ', ')." }
     foreach ($row in $converted | Where-Object Note) { Write-Host "  $($row.Name): $($row.Note)" }
 }
 
@@ -718,7 +725,10 @@ vp9 and tone-mapped for h264. Subtitles, chapters, metadata and cover art are ke
 
 Files go to -Destination, by default the other panel's folder (else next to each source), named by -NamePattern
 ([N] is the source's name); the file's dates are kept. A source is never overwritten; an existing target is asked
-about (-Force: overwritten). -WhatIf lists what would be written (with the plan). -PassThru returns one object per
+about (-Force: overwritten). -ReplaceOriginal writes next to each source instead (a new format keeps its extension)
+and sends the source to the Recycle Bin once the result reads back (video: with its length) and is smaller; a result
+that is not smaller is not written; where there is no Recycle Bin (network shares, removable drives) the file is not
+replaced. -WhatIf lists what would be written (with the plan). -PassThru returns one object per
 file instead of the summary. Without paths, the selection; folders give their media files (-Recurse: also below).
 #>
 function Convert-MediaItem {
@@ -764,6 +774,7 @@ function Convert-MediaItem {
         [switch]$StripMetadata,
         [string]$Destination,
         [string]$NamePattern = '[N]',
+        [switch]$ReplaceOriginal,
         [switch]$Recurse,
         [switch]$Force,
         [switch]$PassThru
@@ -795,7 +806,7 @@ function Convert-MediaItem {
         }
         $sizes = @($Scale, $MaxSide, ($Width -or $Height)) | Where-Object { $_ }
         if ($sizes.Count -gt 1) { throw 'Give one of -Scale, -MaxSide, or -Width/-Height.' }
-        $folder = if ($Destination) { Resolve-MediaPath $Destination } else { Get-MediaDestination }
+        $folder = Get-MediaFolder $Destination $ReplaceOriginal
         $format = $Format.ToLowerInvariant()
         if ($script:MediaContainers.ContainsKey($format)) {
             $imageOnly = @('Quality', 'Background') | Where-Object { $PSBoundParameters.ContainsKey($_) }
@@ -824,17 +835,19 @@ function Convert-MediaItem {
         if ($StripMetadata) { $arguments.StripMetadata = $true }
         if ($Force) { $arguments.Force = $true }
         if ($folder) { $arguments.Destination = $folder }
+        if ($ReplaceOriginal) { $arguments.ReplaceOriginal = $true }
 
         $results = @(Convert-PcImage @arguments)
         if ($PassThru -or $WhatIfPreference) { return $results }
-        Write-MediaSummary $results 'Converted' " to $($format.ToUpperInvariant())" $folder
+        Write-MediaSummary $results 'Converted' " to $($format.ToUpperInvariant())" $folder $ReplaceOriginal
     }
 }
 
-# The summary of Convert-PcImage's rows: "<Verb> 3 images<Target> in <folder> (4.1 MB -> 690 KB).", what was skipped
-# or not written (-SkipLarger), and the notes, each once with how many images it is about.
-function Write-MediaSummary($Results, [string]$Verb, [string]$To, [string]$Folder) {
-    $done = @($Results | Where-Object Status -eq 'Converted')
+# The summary of Convert-PcImage's rows: "<Verb> 3 images<Target> in <folder> (4.1 MB -> 690 KB).", or with
+# -ReplaceOriginal "Replaced 3 images (…); originals in the Recycle Bin.", what was skipped or not written (-SkipLarger),
+# and the notes, each once with how many images it is about.
+function Write-MediaSummary($Results, [string]$Verb, [string]$To, [string]$Folder, [bool]$Replace) {
+    $done = @($Results | Where-Object Status -in 'Converted', 'Replaced')
     $skipped = @($Results | Where-Object Status -eq 'Skipped')
     $larger = @($Results | Where-Object Status -eq 'Larger')
     if ($done) {
@@ -842,14 +855,26 @@ function Write-MediaSummary($Results, [string]$Verb, [string]$To, [string]$Folde
         $after = ($done | Measure-Object Length -Sum).Sum
         $where = if ($Folder) { " in $Folder" } else { '' }
         $noun = if ($done.Count -eq 1) { 'image' } else { 'images' }
-        Write-Host "$Verb $($done.Count) $noun$To$where ($(Format-MediaSize $before) -> $(Format-MediaSize $after))."
+        if ($Replace) { Write-Host "Replaced $($done.Count) $noun$($To -replace '^ to ', ' with ') ($(Format-MediaSize $before) -> $(Format-MediaSize $after)); originals in the Recycle Bin." }
+        else { Write-Host "$Verb $($done.Count) $noun$To$where ($(Format-MediaSize $before) -> $(Format-MediaSize $after))." }
     }
     if ($skipped) { Write-Host "Skipped $($skipped.Count) (already there)." }
-    if ($larger) { Write-Host "Not written: $($larger.Count) (not smaller than the original: $(($larger | ForEach-Object Name) -join ', '))." }
+    if ($larger -and $Replace) {
+        Write-Host "Skipped $($larger.Count) (would be bigger, original kept): $(($larger | ForEach-Object { [IO.Path]::GetFileName($_.Source) }) -join ', ')."
+    } elseif ($larger) { Write-Host "Not written: $($larger.Count) (not smaller than the original: $(($larger | ForEach-Object Name) -join ', '))." }
     foreach ($group in $done | Where-Object Note | ForEach-Object { $_.Note -split '; ' } | Group-Object) {
         $count = if ($group.Count -gt 1) { " ($($group.Count) images)" } else { '' }
         Write-Host "  $($group.Name)$count"
     }
+}
+
+# Where results go: -Destination, else the other panel's folder; with -ReplaceOriginal next to each source ($null).
+function Get-MediaFolder([string]$Destination, [bool]$Replace) {
+    if ($Replace) {
+        if ($Destination) { throw '-ReplaceOriginal writes next to each file: give no -Destination.' }
+        return $null
+    }
+    if ($Destination) { Resolve-MediaPath $Destination } else { Get-MediaDestination }
 }
 
 # The format an image keeps when resized or compressed (Convert-PcImage's names), by extension.
@@ -896,7 +921,7 @@ Contain|Cover|Stretch; images do not grow unless -Upscale. They are turned uprig
 and, as TIFF, its metadata (-StripMetadata: none). New files are written: by default into the other panel's folder
 (else next to each image) as name_1920.jpg, name_50pct.png, name_1280x720.webp (-NamePattern; [N] is the name). A
 source is never overwritten; an existing file is asked about (-Force: overwritten). -WhatIf lists the planned sizes;
--PassThru returns the rows. Without paths, the selection. Video comes later (#238).
+-PassThru returns the rows. Without paths, the selection. -ReplaceOriginal puts each result in its image's place (the image to the Recycle Bin; not when the result would be bigger, nor on drives without a Recycle Bin). Video comes later (#238).
 #>
 function Resize-MediaItem {
     [CmdletBinding(SupportsShouldProcess)]
@@ -920,6 +945,7 @@ function Resize-MediaItem {
         [switch]$StripMetadata,
         [string]$Destination,
         [string]$NamePattern,
+        [switch]$ReplaceOriginal,
         [switch]$Recurse,
         [switch]$Force,
         [switch]$PassThru
@@ -937,12 +963,13 @@ function Resize-MediaItem {
         elseif ($MaxSide) { "$MaxSide" }
         elseif ($Width -and $Height) { "${Width}x$Height" }
         elseif ($Width) { "w$Width" } else { "h$Height" }
+        $folder = Get-MediaFolder $Destination $ReplaceOriginal
         $groups = Group-MediaImage $paths $given -Recurse:$Recurse 'Resize-MediaItem'
         if (-not $groups.Count) { return }
-        $folder = if ($Destination) { Resolve-MediaPath $Destination } else { Get-MediaDestination }
         $tool = if ($groups.Contains('Webp') -or $groups.Contains('Avif')) { Confirm-MediaTool } else { Get-MediaTool }
         $results = foreach ($format in $groups.Keys) {
-            $arguments = @{ LiteralPath = $groups[$format].ToArray(); Format = $format; Fit = $Fit; NamePattern = $(if ($NamePattern) { $NamePattern } else { "[N]_$suffix" }) }
+            $arguments = @{ LiteralPath = $groups[$format].ToArray(); Format = $format; Fit = $Fit; NamePattern = $(if ($NamePattern) { $NamePattern } elseif ($ReplaceOriginal) { '[N]' } else { "[N]_$suffix" }) }
+            if ($ReplaceOriginal) { $arguments.ReplaceOriginal = $true }
             if ($Scale) { $arguments.Scale = $percent }
             if ($MaxSide) { $arguments.MaxSide = $MaxSide }
             if ($Width) { $arguments.Width = $Width }
@@ -957,7 +984,7 @@ function Resize-MediaItem {
         }
         $results = @($results)
         if ($PassThru -or $WhatIfPreference) { return $results }
-        Write-MediaSummary $results 'Resized' '' $folder
+        Write-MediaSummary $results 'Resized' '' $folder $ReplaceOriginal
     }
 }
 
@@ -971,7 +998,7 @@ far smaller, lossy); GIF needs -Palette; TIFF is written again zip-compressed. A
 original is not written (the summary says so). Metadata is kept where the format holds it (-StripMetadata: none).
 New files: by default into the other panel's folder (else next to each image) as name_q75.jpg, name_2MB.jpg,
 name_opt.png, name_256c.png (-NamePattern). BMP and HEIC are errors (Convert-MediaItem -Format png / avif). Needs
-ffmpeg for WebP, AVIF, PNG and GIF. Without paths, the selection. Video comes later (#238).
+ffmpeg for WebP, AVIF, PNG and GIF. Without paths, the selection. -ReplaceOriginal puts each result in its image's place (the image to the Recycle Bin; not when the result would be bigger, nor on drives without a Recycle Bin). Video comes later (#238).
 #>
 function Compress-MediaItem {
     [CmdletBinding(SupportsShouldProcess)]
@@ -989,6 +1016,7 @@ function Compress-MediaItem {
         [switch]$StripMetadata,
         [string]$Destination,
         [string]$NamePattern,
+        [switch]$ReplaceOriginal,
         [switch]$Recurse,
         [switch]$Force,
         [switch]$PassThru
@@ -1010,7 +1038,7 @@ function Compress-MediaItem {
             $groups.Remove($format)
         }
         if (-not $groups.Count) { return }
-        $folder = if ($Destination) { Resolve-MediaPath $Destination } else { Get-MediaDestination }
+        $folder = Get-MediaFolder $Destination $ReplaceOriginal
         $tool = if (@($groups.Keys | Where-Object { $_ -in 'Webp', 'Avif', 'Png', 'Gif' })) { Confirm-MediaTool } else { Get-MediaTool }
         $quality = if ($Quality) { $Quality } else { 75 }
         $results = foreach ($format in $groups.Keys) {
@@ -1025,7 +1053,8 @@ function Compress-MediaItem {
                 }
                 'Tiff' { 'opt' }
             }
-            $arguments.NamePattern = if ($NamePattern) { $NamePattern } else { "[N]_$suffix" }
+            $arguments.NamePattern = if ($NamePattern) { $NamePattern } elseif ($ReplaceOriginal) { '[N]' } else { "[N]_$suffix" }
+            if ($ReplaceOriginal) { $arguments.ReplaceOriginal = $true }
             if ($StripMetadata) { $arguments.StripMetadata = $true }
             if ($Force) { $arguments.Force = $true }
             if ($folder) { $arguments.Destination = $folder }
@@ -1034,7 +1063,7 @@ function Compress-MediaItem {
         }
         $results = @($results)
         if ($PassThru -or $WhatIfPreference) { return $results }
-        Write-MediaSummary $results 'Reduced' '' $folder
+        Write-MediaSummary $results 'Reduced' '' $folder $ReplaceOriginal
         $lossless = @($results | Where-Object { $_.Format -eq 'Png' -and -not $Palette -and ($_.Status -eq 'Larger' -or ($_.Length -and $_.Length -gt 0.8 * $_.SourceLength)) })
         if ($lossless) { Write-Host '  PNG stays lossless: -Palette 256, or Convert-MediaItem -Format webp, makes it far smaller.' }
     }

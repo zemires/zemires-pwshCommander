@@ -521,5 +521,89 @@ describe('plugins', () => {
         expect(await evaluate("@(Get-Process ffmpeg -ErrorAction Ignore | Where-Object { $_.Parent.Id -eq $PID }).Count")).toBe('0')
       }, 120000)
     })
+
+    // The originals these tests replace go to the machine's Recycle Bin (small test images and a short clip).
+    describe('-ReplaceOriginal (#235)', () => {
+      let k = 0
+      /** A fresh folder with a noisy 400×300 JPEG at quality 98 (as photo.jpeg, read-only, an old date) and a flat PNG. */
+      const fresh = async (): Promise<string> => {
+        const d = join(root, `replace-${++k}`)
+        mkdirSync(d, { recursive: true })
+        const script = [
+          'Add-Type -AssemblyName PresentationCore, WindowsBase',
+          '$r = [Random]::new(9); $px = [byte[]]::new(400 * 300 * 3); $r.NextBytes($px)',
+          '$noisy = [Windows.Media.Imaging.BitmapSource]::Create(400, 300, 96, 96, [Windows.Media.PixelFormats]::Bgr24, $null, $px, 1200)',
+          '$jpg = [Windows.Media.Imaging.JpegBitmapEncoder]::new(); $jpg.QualityLevel = 98; $jpg.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($noisy))',
+          `$f = [IO.File]::Create(${q(join(d, 'photo.jpeg'))}); $jpg.Save($f); $f.Dispose()`,
+          '$flat = [Windows.Media.Imaging.BitmapSource]::Create(200, 200, 96, 96, [Windows.Media.PixelFormats]::Bgr24, $null, [byte[]]::new(120000), 600)',
+          '$png = [Windows.Media.Imaging.PngBitmapEncoder]::new(); $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($flat))',
+          `$f = [IO.File]::Create(${q(join(d, 'tiny.png'))}); $png.Save($f); $f.Dispose()`,
+          `$i = Get-Item ${q(join(d, 'photo.jpeg'))}; $i.LastWriteTime = [datetime]'2020-01-02T03:04:05'; $i.Attributes = 'ReadOnly, Archive'`,
+        ].join('; ')
+        expect(await evaluate(`try { ${script}; 'ok' } catch { $_.Exception.Message }`)).toBe('ok')
+        return d
+      }
+      const rows = async (command: string): Promise<Record<string, unknown>[]> =>
+        JSON.parse(await evaluate(`${command} | Select-Object Status, Name, Width, Height, SourceLength, Length, Note | ConvertTo-Json -Compress -AsArray`))
+      const pctmp = (dir: string): string[] => readdirSync(dir).filter((n) => n.includes('.pctmp'))
+
+      it('NoRecycleBin refuses network shares and drives without one', async () => {
+        expect(await evaluate("[PwshCommander.Bridge.MediaReplace]::NoRecycleBin('\\\\server\\share\\a.jpg')")).toMatch(/^a\.jpg is on a network share, which has no Recycle Bin: not replaced/)
+        expect(await evaluate(`[string]::IsNullOrEmpty([PwshCommander.Bridge.MediaReplace]::NoRecycleBin(${q(join(root, 'x.jpg'))}))`)).toBe('True')
+        expect(await evaluate('[PwshCommander.Bridge.MediaReplace]::DurationMatches(60, 60.9), [PwshCommander.Bridge.MediaReplace]::DurationMatches(60, 62), [PwshCommander.Bridge.MediaReplace]::DurationMatches(600, 611)')).toBe('True\r\nFalse\r\nTrue')
+      })
+
+      it('Resize-MediaItem replaces in place: same name and extension, dates and attributes kept, a summary', async () => {
+        const d = await fresh()
+        const plan = await rows(`Resize-MediaItem ${q(join(d, 'photo.jpeg'))} -MaxSide 100 -ReplaceOriginal -WhatIf`)
+        expect(plan).toMatchObject([{ Status: 'WhatIf', Name: 'photo.jpeg', Width: 100, Height: 75 }])
+        const said = await evaluate(`Resize-MediaItem ${q(join(d, 'photo.jpeg'))} -MaxSide 100 -ReplaceOriginal *>&1`)
+        expect(said).toMatch(/^Replaced 1 image \(.* -> .*\); originals in the Recycle Bin\.$/)
+        expect(readdirSync(d).sort()).toEqual(['photo.jpeg', 'tiny.png'])
+        const [info] = JSON.parse(await evaluate(`Get-MediaInfo ${q(join(d, 'photo.jpeg'))} | Select-Object Width, Height | ConvertTo-Json -Compress -AsArray`))
+        expect(info).toEqual({ Width: 100, Height: 75 })
+        expect(await evaluate(`$i = Get-Item ${q(join(d, 'photo.jpeg'))}; $i.LastWriteTime.ToString('s'); "$($i.Attributes)"`)).toBe('2020-01-02T03:04:05\r\nReadOnly, Archive')
+      }, 60000)
+
+      it('a result that is not smaller is not written; a new format keeps its own extension; -Destination is refused', async () => {
+        const d = await fresh()
+        const [kept] = await rows(`Convert-MediaItem ${q(join(d, 'tiny.png'))} -Format bmp -ReplaceOriginal -PassThru`)
+        expect(kept).toMatchObject({ Status: 'Larger', Name: 'tiny.bmp' })
+        expect(await evaluate(`Convert-MediaItem ${q(join(d, 'tiny.png'))} -Format bmp -ReplaceOriginal *>&1`)).toBe('Skipped 1 (would be bigger, original kept): tiny.png.')
+        expect(readdirSync(d).sort()).toEqual(['photo.jpeg', 'tiny.png'])
+        const [png] = await rows(`Convert-MediaItem ${q(join(d, 'photo.jpeg'))} -Format jpg -Quality 50 -ReplaceOriginal -PassThru`)
+        // Same format (JPEG): photo.jpeg stays .jpeg.
+        expect(png).toMatchObject({ Status: 'Replaced', Name: 'photo.jpeg' })
+        const [gif] = await rows(`Convert-MediaItem ${q(join(d, 'photo.jpeg'))} -Format gif -MaxSide 40 -ReplaceOriginal -PassThru`)
+        expect(gif).toMatchObject({ Status: 'Replaced', Name: 'photo.gif', Width: 40, Height: 30 })
+        expect(readdirSync(d).sort()).toEqual(['photo.gif', 'tiny.png'])
+        expect(pctmp(d)).toEqual([])
+        expect(await evaluate(`try { Compress-MediaItem ${q(join(d, 'photo.gif'))} -Palette 8 -ReplaceOriginal -Destination ${q(root)} } catch { $_.Exception.Message }`)).toBe(
+          '-ReplaceOriginal writes next to each file: give no -Destination.',
+        )
+        expect(await evaluate(`try { Convert-PcImage ${q(join(d, 'tiny.png'))} -Format Bmp -ReplaceOriginal -Destination ${q(root)} } catch { $_.Exception.Message }`)).toBe(
+          '-ReplaceOriginal writes each result next to its image: give no -Destination.',
+        )
+      }, 60000)
+
+      it.skipIf(!hasFfmpeg)('video: replaced when it probes with the expected length; else the original is kept', async () => {
+        const d = join(root, 'replace-av')
+        mkdirSync(d, { recursive: true })
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25', '-t', '3', '-c:v', 'libx264', '-crf', '5', 'clip.mp4'], { cwd: d })
+        const before = statSync(join(d, 'clip.mp4')).size
+        // A wrong expected length: the result is checked and the original kept.
+        const ff = await evaluate('(Get-MediaTool).FfmpegPath')
+        const wrong = await evaluate(
+          `"$(Invoke-PcFfmpeg ${q(join(d, 'clip.mp4'))} ${q(join(d, 'clip.mp4'))} -Arguments '-c:v','libx264','-crf','40' -Duration 00:01:00 -FfmpegPath ${q(ff)} -ReplaceOriginal 2>&1)"`,
+        )
+        expect(wrong).toBe('The result for clip.mp4 is 0:03 long, not 1:00, so the original is kept.')
+        expect(statSync(join(d, 'clip.mp4')).size).toBe(before)
+        expect(pctmp(d)).toEqual([])
+        const said = await evaluate(`Convert-MediaItem ${q(join(d, 'clip.mp4'))} -Format mp4 -Crf 40 -ReplaceOriginal *>&1`)
+        expect(said).toMatch(/^Replaced 1 file with MP4 \(.* -> .*\) in \d+:\d\d; originals in the Recycle Bin\.$/m)
+        expect(statSync(join(d, 'clip.mp4')).size).toBeLessThan(before)
+        expect(readdirSync(d)).toEqual(['clip.mp4'])
+      }, 60000)
+    })
   })
 })

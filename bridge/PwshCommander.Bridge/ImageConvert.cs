@@ -10,7 +10,10 @@ namespace PwshCommander.Bridge;
 /// <summary>One image Convert-PcImage wrote, skipped, or (with -WhatIf) would write.</summary>
 public sealed class PcImageResult
 {
-    /// <summary>Converted, Skipped (the target exists and the answer was Skip), Larger (-SkipLarger: not written) or WhatIf.</summary>
+    /// <summary>
+    /// Converted, Replaced (-ReplaceOriginal: the original in the Recycle Bin), Skipped (the target exists and the answer
+    /// was Skip), Larger (-SkipLarger, -ReplaceOriginal: not written) or WhatIf.
+    /// </summary>
     public string Status { get; init; } = "";
     public string Source { get; init; } = "";
     /// <summary>The image written (or that would be).</summary>
@@ -167,6 +170,14 @@ public sealed class ConvertPcImageCommand : PSCmdlet
     [ValidateRange(2, 256)]
     public int Palette { get; set; }
 
+    /// <summary>
+    /// The result takes the image's place (next to it; a new format keeps its own extension) and the image goes to the
+    /// Recycle Bin, once the result is written, decodes and is smaller (else a Larger row, the image untouched). Refused
+    /// where there is no Recycle Bin (API 1.12).
+    /// </summary>
+    [Parameter]
+    public SwitchParameter ReplaceOriginal { get; set; }
+
     [Parameter]
     public SwitchParameter Force { get; set; }
 
@@ -222,6 +233,15 @@ public sealed class ConvertPcImageCommand : PSCmdlet
         var f => f,
     };
 
+    /// <summary>The extensions a format is written with.</summary>
+    private static string[] Spellings(string format) => format switch
+    {
+        "Jpeg" => ["jpg", "jpeg", "jfif"],
+        "Tiff" => ["tif", "tiff"],
+        "Heic" => ["heic", "heif", "hif"],
+        _ => [Extension(format)],
+    };
+
     protected override void EndProcessing()
     {
         Format = new[] { "Jpeg", "Png", "Tiff", "Bmp", "Gif", "Heic", "Webp", "Avif" }.First(f => string.Equals(f, Format, StringComparison.OrdinalIgnoreCase));
@@ -239,6 +259,8 @@ public sealed class ConvertPcImageCommand : PSCmdlet
         var policy = Policy ?? new OverwritePolicy();
         if (Force) policy.Force = true;
         policy.Stopping = () => Stopping;
+        if (ReplaceOriginal && !string.IsNullOrEmpty(Destination)) Refuse("-ReplaceOriginal writes each result next to its image: give no -Destination.");
+        var sources = new HashSet<string>(_sources, StringComparer.OrdinalIgnoreCase);
         string? dest = null;
         if (!string.IsNullOrEmpty(Destination))
         {
@@ -254,17 +276,26 @@ public sealed class ConvertPcImageCommand : PSCmdlet
             try
             {
                 var name = NamePattern.Replace("[N]", System.IO.Path.GetFileNameWithoutExtension(src), StringComparison.OrdinalIgnoreCase);
-                var target = System.IO.Path.Combine(dest ?? System.IO.Path.GetDirectoryName(src)!, name + "." + Extension(Format));
-                if (string.Equals(target, src, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException($"Would replace the image itself: {src} (choose another format, folder or name).");
+                // Replacing in the same format keeps the image's own spelling of the extension (photo.jpeg stays .jpeg).
+                var own = System.IO.Path.GetExtension(src).TrimStart('.');
+                var ext = ReplaceOriginal && Spellings(Format).Contains(own, StringComparer.OrdinalIgnoreCase) ? own : Extension(Format);
+                var target = System.IO.Path.Combine(dest ?? System.IO.Path.GetDirectoryName(src)!, name + "." + ext);
+                var itself = string.Equals(target, src, StringComparison.OrdinalIgnoreCase);
+                if (itself && !ReplaceOriginal)
+                    throw new IOException($"Would replace the image itself: {src} (choose another format, folder or name, or -ReplaceOriginal).");
                 if (!targets.Add(target)) throw new IOException($"Another image is already written to {target}.");
-                if (!ShouldProcess(target, $"Convert {src} to {Format}"))
+                if (ReplaceOriginal)
+                {
+                    if (!itself && sources.Contains(target)) throw new IOException($"Would write over {System.IO.Path.GetFileName(target)}, which is replaced too: convert them one at a time.");
+                    if (MediaReplace.NoRecycleBin(src) is { } why) throw new IOException(why);
+                }
+                if (!ShouldProcess(target, ReplaceOriginal ? $"Replace {src} by its {Format} (the original to the Recycle Bin)" : $"Convert {src} to {Format}"))
                 {
                     jobs.Add(new ImageJob(src, target, true));
                     continue;
                 }
                 if (Directory.Exists(target)) throw new IOException("A folder has that name: " + target);
-                if (File.Exists(target))
+                if (!itself && File.Exists(target))
                 {
                     var choice = policy.Decide(target, ItemFacts.Of(new FileInfo(src)), ItemFacts.Of(new FileInfo(target)));
                     if (choice == OverwriteChoice.Cancel)
@@ -293,7 +324,7 @@ public sealed class ConvertPcImageCommand : PSCmdlet
     internal sealed record Options(
         string Format, int Quality, double Scale, int MaxSide, int Width, int Height, string Fit, bool Upscale,
         Color Background, string BackgroundName, bool Strip, string? Ffmpeg,
-        long TargetSize = 0, bool SkipLarger = false, bool Optimize = false, int Palette = 0);
+        long TargetSize = 0, bool SkipLarger = false, bool Optimize = false, int Palette = 0, bool Replace = false);
 
     /// <summary>
     /// Converts on STA threads (WIC through WPF wants them) and reports here, on the pipeline thread, in the order
@@ -302,7 +333,7 @@ public sealed class ConvertPcImageCommand : PSCmdlet
     private void Run(List<ImageJob> jobs)
     {
         var options = new Options(Format, Quality, Scale, MaxSide, Width, Height, Fit, Upscale, _background, Background, StripMetadata, FfmpegPath,
-            TargetSize, SkipLarger, Optimize, Palette);
+            TargetSize, SkipLarger || ReplaceOriginal, Optimize, Palette, ReplaceOriginal);
         var queue = new BlockingCollection<(int Index, ImageJob Job)>();
         for (var i = 0; i < jobs.Count; i++) queue.Add((i, jobs[i]));
         queue.CompleteAdding();
@@ -519,14 +550,33 @@ public sealed class ConvertPcImageCommand : PSCmdlet
                         Engine = engine, Note = string.Join("; ", notes),
                     };
                 }
-                var info = new FileInfo(src);
-                File.SetCreationTime(part, info.CreationTime);
-                File.SetLastWriteTime(part, info.LastWriteTime);
-                File.Move(part, target, overwrite: true);
-                temps.Remove(part);
+                if (o.Replace)
+                {
+                    // Only a result that reads back takes the original's place.
+                    if (written2 == 0) throw new IOException($"Nothing was written for {System.IO.Path.GetFileName(src)}: the original is kept.");
+                    try { Decode(part); }
+                    catch (Exception ex) when (Media.NoCodec(ex) && !string.IsNullOrEmpty(o.Ffmpeg))
+                    {
+                        Ffmpeg(o.Ffmpeg, ["-i", part, "-frames:v", "1", "-f", "null", "-"], token);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        throw new IOException($"The result for {System.IO.Path.GetFileName(src)} does not read back, so the original is kept: {ex.Message}", ex);
+                    }
+                    token.ThrowIfCancellationRequested();
+                    MediaReplace.Replace(part, src, target, () => temps.Remove(part));
+                }
+                else
+                {
+                    var info = new FileInfo(src);
+                    File.SetCreationTime(part, info.CreationTime);
+                    File.SetLastWriteTime(part, info.LastWriteTime);
+                    File.Move(part, target, overwrite: true);
+                    temps.Remove(part);
+                }
                 return new PcImageResult
                 {
-                    Status = "Converted", Source = src, Path = target, Format = o.Format,
+                    Status = o.Replace ? "Replaced" : "Converted", Source = src, Path = target, Format = o.Format,
                     SourceWidth = sw, SourceHeight = sh, SourceLength = srcLength,
                     Width = bmp.PixelWidth, Height = bmp.PixelHeight, Length = new FileInfo(target).Length,
                     Engine = engine, Note = string.Join("; ", notes),
