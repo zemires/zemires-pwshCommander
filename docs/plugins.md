@@ -1439,12 +1439,12 @@ facts in columns and explains them (epic #243).
   panel's folder are resolved first, the job loads the plugin again, the jobs dropdown shows its progress and
   `Receive-Job` its summary.
 - **Item menu and palette**: media files in file-system panels get one block after Delete, between separators:
-  **Convert…** (images, video and audio), **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p · 720p · Custom… and
+  **Convert…** (images, video and audio; **Ctrl+Shift+M** in file-system panels), **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p · 720p · Custom… and
   **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) · Custom… (images; videos get 1080p, 720p and the three
   levels), then Rotate ▸, Remove metadata and Extract audio (see Extras). Each quick entry types its command
   (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes new files next to the originals. The command palette has the same as
   `media-resize-50` … `media-reduce-strong` ("Resize: 50 %", "Reduce size: medium (quality 75)"), `media-convert`,
-  `media-resize-custom` and `media-reduce-custom`.
+  `media-resize-custom` and `media-reduce-custom`. Ctrl+Shift+M (`Set-PcKey … -Provider FileSystem`) opens Convert… for the selection; with no media selected it says to select images, video or audio.
 - **Dialogs** (`Show-MediaDialog Convert|Resize|Reduce`, for the selection): Convert… asks for the format (image
   formats for images; containers and audio formats for video, audio formats for audio; images and video together are
   refused), the size (`50%`, `1920` for the longest side, `1280x720`, `1280x`), fit, upscale, quality or the video

@@ -2174,6 +2174,7 @@ function Start-MediaJob([string]$Command, $Bound, [string[]]$Files, [string]$Fol
         function Add-PcCommand { }
         function Add-PcMenuItem { }
         function Add-PcPrompt { }
+        function Set-PcKey { }
         function Register-PcFolderInfo { }
         function Register-PcColumn { }
         function Register-PcDescriber { }
@@ -2845,6 +2846,8 @@ foreach ($entry in $mediaResize + $mediaReduce) {
 # extension. (The agent needs no entry of its own: "Ask the agent…" sends the selection, and agent.md is sent.)
 Add-PcCommand media-convert { Show-MediaDialog Convert } -Title 'Convert…' -Silent -Provider FileSystem
 Add-PcMenuItem 'Convert…' media-convert -Extension ($script:MediaImageExtensions + $script:MediaVideoExtensions + $script:MediaAudioExtensions) -Provider FileSystem -After 'Delete'
+# Ctrl+Shift+M (M for media; Ctrl+M is Multi-rename): Convert… for the selection, shown next to it in the menu.
+Set-PcKey Ctrl+Shift+M media-convert -Provider FileSystem
 Add-PcMenuItem -Separator -Provider FileSystem -After 'Delete'
 $anchor = @{ After = 'Convert…' }
 foreach ($entry in $mediaResize) {

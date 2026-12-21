@@ -661,12 +661,13 @@ describe('plugins', () => {
       }
       const typed = async (): Promise<string> => evaluate('(Get-History -Count 1).CommandLine')
 
-      it('puts Convert… and Custom… in the menu and the palette', async () => {
+      it('puts Convert… and Custom… in the menu and the palette; Ctrl+Shift+M opens Convert…', async () => {
         const { def } = await reload()
         const convert = def.menu.find((m) => m.title === 'Convert…')
         expect(convert).toMatchObject({ action: 'media-convert', scope: { provider: ['FileSystem'] } })
         expect(convert?.ext).toEqual(expect.arrayContaining(['jpg', 'mp4', 'mp3']))
         expect(def.commands.find((c) => c.name === 'media-convert')).toMatchObject({ title: 'Convert…', script: 'Show-MediaDialog Convert', silent: true })
+        expect(def.keys.filter((k) => k.chord === 'Ctrl+Shift+M')).toMatchObject([{ action: 'media-convert', scope: { provider: ['FileSystem'] } }])
         expect(def.commands.find((c) => c.name === 'media-resize-custom')).toMatchObject({ title: 'Resize…', silent: true })
         expect(def.commands.find((c) => c.name === 'media-reduce-custom')).toMatchObject({ title: 'Reduce size…', script: 'Show-MediaDialog Reduce' })
       }, 30000)
