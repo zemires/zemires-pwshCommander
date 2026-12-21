@@ -13,7 +13,7 @@ describe('plugins', () => {
   usePluginSession()
 
   describe('documented sample plugin', () => {
-    const sample = resolve(testsDir, '../docs/plugin-sample/Checksums')
+    const sample = resolve(testsDir, '../docs/plugin-sample/Hashes')
 
     it('every shipped and sample plugin passes Test-PcPlugin', async () => {
       const folders = [resolve(testsDir, '../resources/plugins'), resolve(testsDir, '../docs/plugin-sample')]
@@ -359,16 +359,16 @@ describe('plugins', () => {
     }, 60000)
 
     it('loads without problems and adds its command, key, menu entries and toolbar button', async () => {
-      const copy = join(userDir, 'Checksums')
+      const copy = join(userDir, 'Hashes')
       cpSync(sample, copy, { recursive: true })
       try {
         const { def, plugins } = await reload()
-        expect(plugins.find((p) => p.name === 'Checksums')).toMatchObject({ status: 'ok', version: '1.0.0', source: 'user' })
-        expect(def.errors.filter((e) => e.includes('Checksums'))).toEqual([])
-        expect(def.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['checksums-show', 'checksums-copy', 'checksums-verify']))
-        expect(def.keys).toEqual(expect.arrayContaining([expect.objectContaining({ chord: 'Ctrl+Shift+H', action: 'checksums-show' })]))
-        expect(def.menu.map((m) => m.title)).toEqual(expect.arrayContaining(['Checksum (SHA256)', 'Verify checksums']))
-        expect(def.toolbar?.map((t) => t.title)).toContain('Checksums')
+        expect(plugins.find((p) => p.name === 'Hashes')).toMatchObject({ status: 'ok', version: '1.0.0', source: 'user' })
+        expect(def.errors.filter((e) => e.includes('Hashes'))).toEqual([])
+        expect(def.commands.map((c) => c.name)).toEqual(expect.arrayContaining(['hashes-show', 'hashes-copy', 'hashes-verify']))
+        expect(def.keys).toEqual(expect.arrayContaining([expect.objectContaining({ chord: 'Ctrl+Shift+H', action: 'hashes-show' })]))
+        expect(def.menu.map((m) => m.title)).toEqual(expect.arrayContaining(['Hash (SHA256)', 'Verify hashes']))
+        expect(def.toolbar?.map((t) => t.title)).toContain('Hashes')
 
         const file = join(root, 'hello.txt')
         writeFileSync(file, 'hello')

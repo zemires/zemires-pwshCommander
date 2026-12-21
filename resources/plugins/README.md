@@ -47,6 +47,10 @@ stage, unstage, discard, diff, log, blame and commit, and the Changes list (Ctrl
 bridge's `Get-PcGitRoot`, `Get-PcGitStatus`, `Show-PcViewer` and the deferred decorations (plugin API 1.7), and
 registers nothing without git.
 
+`Checksums` is script only and lives here as source: "Create checksum files…" for the selection (`.sha256`,
+`.md5`, `.sha1` or `.sha512`; one per file or one for all), "Verify checksums" with the result in a list, and
+"Compare files by checksum" for two files. It is built on the bridge's `Get-PcFileHash` (plugin API 1.5).
+
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
 checks this folder and the samples.
