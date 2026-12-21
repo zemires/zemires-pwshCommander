@@ -9,6 +9,7 @@ import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
 import type { AgentView, Focus } from '../lib/agent'
 import type { ToolbarIcon } from '../lib/toolbar'
+import type { JumpTarget } from '../lib/driveJump'
 import type { DropHover } from '../lib/drop'
 import type { ExplainAnswer, ExplainItem } from '../lib/explain'
 import type { UsageState } from '../lib/usage'
@@ -81,6 +82,10 @@ export interface MenuItem {
   heading?: boolean
   /** A muted line (loading, an error): not selectable, hidden while filtering. */
   note?: boolean
+  /** The drive menu: the drive its keys open (lib/driveJump.ts); a menu with these types drive names. */
+  jump?: JumpTarget
+  /** The drive menu: the shortest keys that open the row, shown faintly at the right. */
+  keys?: string
   run: () => void
 }
 

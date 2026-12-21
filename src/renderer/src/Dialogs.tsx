@@ -4,6 +4,7 @@ import { store, type Dialog, type MenuItem } from './store'
 import { useStore } from './useStore'
 import { formatBytes } from './lib/entries'
 import { filterRows } from './lib/hotlist'
+import { jumpBack, jumpKey, jumpMatches } from './lib/driveJump'
 import { Viewer } from './Viewer'
 import { ExplainView } from './Explain'
 import { viewerRequest } from './store/viewer'
@@ -446,6 +447,10 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
   }
   // Items can change while open (the hotlist fills in): keep the cursor off headings and inside the list.
   const current = selectable(items[index]) ? index : nearest(Math.min(index, items.length - 1), 1, nearest(Math.min(index, items.length - 1), -1, -1))
+  // The drive menu (rows with a jump target): a disk's letter opens it, other keys type a drive's name.
+  const [typed, setTyped] = useState('')
+  const targets = useMemo(() => (d.items.some((i) => i.jump) ? items.map((i) => i.jump) : null), [d.items, items])
+  const typedHits = useMemo(() => new Set(targets && typed ? jumpMatches(targets, typed) : []), [targets, typed])
 
   useEffect(() => {
     if (d.filter) filterRef.current?.focus()
@@ -455,6 +460,17 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
   useEffect(() => {
     listRef.current?.querySelector('li.is-current')?.scrollIntoView({ block: 'nearest' })
   }, [current])
+
+  // A row's label, with the typed part of a drive's name marked.
+  const labelText = (i: MenuItem, n: number): React.ReactNode =>
+    typedHits.has(n) ? (
+      <>
+        <mark className="menu-typed">{i.label.slice(0, typed.length)}</mark>
+        {i.label.slice(typed.length)}
+      </>
+    ) : (
+      i.label
+    )
 
   const choose = (i: MenuItem | undefined): void => {
     if (!selectable(i)) return
@@ -474,13 +490,19 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
         else if (e.key === 'PageUp') setIndex(nearest(Math.max(0, current - 10), 1, current))
         else if (e.key === 'Enter') choose(items[current])
         else if (e.key === 'Escape') {
-          // The first Esc clears the filter, the next closes.
+          // The first Esc clears the filter (or the typed drive name), the next closes.
           if (d.filter && filter) {
             setFilter('')
             setIndex(0)
-          } else close()
+          } else if (typed) setTyped('')
+          else close()
+        } else if (targets && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key.length === 1 || (e.key === 'Backspace' && typed))) {
+          const r = e.key === 'Backspace' ? jumpBack(targets, typed) : jumpKey(targets, typed, e.key, e.shiftKey)
+          setTyped(r.typed)
+          if (r.cursor != null) setIndex(r.cursor)
+          if (r.open != null) choose(items[r.open])
         } else if (!d.filter && e.key.length === 1) {
-          // Drive menu: press the drive letter.
+          // A menu with no filter (the toolbar style): the first letter of a row picks it.
           const hit = items.find((i) => i.label.toLowerCase().startsWith(e.key.toLowerCase()))
           if (hit) choose(hit)
           return
@@ -526,16 +548,17 @@ function Menu({ d, close }: { d: Of<'menu'>; close: () => void }): React.JSX.Ele
                       </svg>
                     )}
                   </span>
-                  <span className="menu-text">{i.label}</span>
+                  <span className="menu-text">{labelText(i, n)}</span>
                   {i.detail && <span className="menu-detail">{i.detail}</span>}
                 </span>
               ) : (
                 <span className="menu-label">
-                  <span className="menu-text">{i.label}</span>
+                  <span className="menu-text">{labelText(i, n)}</span>
                   {i.detail && <span className="menu-detail">{i.detail}</span>}
                 </span>
               )}
               {i.hint && <kbd>{i.hint}</kbd>}
+              {i.keys && <kbd className="menu-keys">{i.keys}</kbd>}
             </li>
           ),
         )}
