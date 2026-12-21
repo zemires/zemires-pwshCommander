@@ -1447,7 +1447,7 @@ facts in columns and explains them (epic #243).
 - **Item menu and palette**: media files in file-system panels get one block after Delete, between separators:
   **Convert…** (images, video and audio; **Ctrl+Shift+M** in file-system panels), **Resize ▸** 50 % · 25 % · Max 1920 · Max 1280 · 1080p · 720p · Custom… and
   **Reduce size ▸** Light (q85) · Medium (q75) · Strong (q60) · Custom… (images; videos get 1080p, 720p and the three
-  levels), then Rotate ▸, Remove metadata and Extract audio (see Extras); the F3 viewer's "⋯" button (Shift+F10)
+  levels), then Rotate ▸, Remove metadata, Extract audio and Contact sheet (see Extras); the F3 viewer's "⋯" button (Shift+F10)
   shows them for the viewed file. Each quick entry types its command
   (`Resize-MediaItem $selPaths -MaxSide 1920`) with no dialog and writes new files next to the originals. The command palette has the same as
   `media-resize-50` … `media-reduce-strong` ("Resize: 50 %", "Reduce size: medium (quality 75)"), `media-convert`,
@@ -1568,12 +1568,22 @@ facts in columns and explains them (epic #243).
     MP3 → mp3, Opus → opus, FLAC → flac, PCM → wav; others encoded as AAC into m4a); `-AudioCodec`, `-AudioBitrate`,
     `-Start`/`-End` and `-StripMetadata` as for Convert. The video stays; audio files and videos without sound are
     errors.
+  - **`New-MediaContactSheet [-LiteralPath] <paths> [-Count 16] [-Columns 4] [-TileWidth 320] [-Format jpg|png]
+    [-NoCaption]`** draws contact sheets. Each video gets `name_sheet.jpg`: `-Count` frames (2–100), each in the
+    middle of its equal part of the video (ffmpeg, upright), `-Columns` across, `-TileWidth` pixels wide, its time
+    under it and a line above with the name, duration, size and length. Images (in the order given) make one sheet
+    together, `<folder>_sheet.jpg`, each fitted in a 4:3 cell with its name under it (read by Windows as for
+    Convert-PcImage; no ffmpeg needed). JPEG at quality 90 or PNG, drawn by System.Drawing; a sheet over 120
+    megapixels is an error. Written next to the video or the first image (`-Destination`, `-NamePattern` with [N]
+    the video's or folder's name) with the overwrite questions (`-Force`); `-WhatIf`, `-PassThru` (Width, Height),
+    `-AsJob`. Audio is an error.
   - **Item menu and palette**: **Rotate ▸** 90° right · 90° left · 180° · Flip horizontal · Flip vertical (images and
     videos in a container they keep, after Reduce size; palette `media-rotate-right`, `media-rotate-left`,
     `media-rotate-180`, `media-flip-horizontal`, `media-flip-vertical`) turns **in place** (`-ReplaceOriginal`: the
     original to the Recycle Bin; lossless for JPEG and video). **Remove metadata** (`media-strip`; JPEG, PNG, WebP,
     TIFF, HEIC, AVIF, video and audio) writes clean copies next to the originals. **Extract audio**
-    (`media-extract-audio`; videos) writes the sound next to each video.
+    (`media-extract-audio`; videos) writes the sound next to each video. **Contact sheet** (`media-contact-sheet`;
+    images and videos) makes one sheet per video and one for the selected images.
 
 ### Checking a plugin: `Test-PcPlugin`
 

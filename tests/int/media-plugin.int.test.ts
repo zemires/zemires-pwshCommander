@@ -2,8 +2,9 @@
 // Get-MediaTool and the hint when ffmpeg is missing (#232); Convert-MediaItem on the bridge's Convert-PcImage (#233).
 // The ffprobe and ffmpeg cases need ffmpeg on PATH and are skipped without.
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { q } from '../../src/renderer/src/lib/ps'
@@ -1434,7 +1435,44 @@ describe('plugins', () => {
           const errors = await evaluate(`Export-MediaAudio ${q(join(av, 'tone.mp3'))}, ${q(join(av, 'mute.mp4'))} -Destination ${q(dst)} 2>&1 | ForEach-Object { "$_" }`)
           expect(errors.split(/\r?\n/)).toEqual(['Already audio: tone.mp3 (Convert-MediaItem -Format mp3 changes its format).', 'mute.mp4: No audio.'])
         }, 60000)
+
+        it('New-MediaContactSheet: a grid of frames per video, the plan with -WhatIf; audio is an error', async () => {
+          const dst = out()
+          const sheet = async (command: string): Promise<Record<string, unknown>[]> =>
+            JSON.parse(await evaluate(`${command} | Select-Object Status, Name, Width, Height, Note | ConvertTo-Json -Compress -AsArray`))
+          expect(await sheet(`New-MediaContactSheet ${q(join(av, 'clip.mp4'))} -Destination ${q(dst)} -WhatIf`)).toEqual([
+            { Status: 'WhatIf', Name: 'clip_sheet.jpg', Width: null, Height: null, Note: '16 frames, 4 across' },
+          ])
+          expect(readdirSync(dst)).toEqual([])
+          // 6 frames, 3 across, 160 wide (gap 4): 3 × 164 + 4 wide; each frame 160 × 120.
+          const [row] = await sheet(`New-MediaContactSheet ${q(join(av, 'clip.mp4'))}, ${q(join(av, 'mute.mp4'))} -Count 6 -Columns 3 -TileWidth 160 -Destination ${q(dst)} -PassThru`)
+          expect(row).toMatchObject({ Status: 'Converted', Name: 'clip_sheet.jpg', Width: 496, Note: '6 frames, 3 across' })
+          expect(row.Height as number).toBeGreaterThan(2 * 120 + 12)
+          expect(probe(join(dst, 'clip_sheet.jpg'), 'stream=width,height')).toBe(`496,${row.Height}`)
+          expect(readdirSync(dst).sort()).toEqual(['clip_sheet.jpg', 'mute_sheet.jpg'])
+          const said = await evaluate(`New-MediaContactSheet ${q(join(av, 'clip.mp4'))} -Count 4 -NoCaption -Format png -Destination ${q(dst)} *>&1`)
+          expect(said).toMatch(/^Contact sheet: .*clip_sheet\.png \(4 frames, 4 across, 1320 × \d+\)\.$/)
+          expect(await evaluate(`"$(New-MediaContactSheet ${q(join(av, 'tone.mp3'))} -Destination ${q(dst)} 2>&1)"`)).toBe('Audio has no pictures for a contact sheet: tone.mp3.')
+          expect(readdirSync(tmpdir()).filter((n) => n.startsWith('pc-media-sheet-'))).toEqual([])
+        }, 90000)
       })
+
+      it('New-MediaContactSheet: the selected images on one sheet named after their folder, upright, next to them', async () => {
+        const dir = out()
+        for (const n of ['plain.jpg', 'gps.jpg', 'text.png']) copyFileSync(join(src, n), join(dir, n))
+        const name = `${basename(dir)}_sheet.jpg`
+        const [row] = JSON.parse(
+          await evaluate(
+            `New-MediaContactSheet ${['plain.jpg', 'gps.jpg', 'text.png'].map((n) => q(join(dir, n))).join(', ')} -TileWidth 64 -Columns 2 -PassThru | Select-Object Status, Name, Width, Height, Note | ConvertTo-Json -Compress -AsArray`,
+          ),
+        )
+        // 2 × (64 + 4) + 4 wide; two rows of 48-high cells.
+        expect(row).toMatchObject({ Status: 'Converted', Name: name, Width: 140, Note: '3 images, 2 across' })
+        expect((await look(join(dir, name))).size).toBe(`140x${row.Height}`)
+        expect(readdirSync(dir).sort()).toEqual([name, 'gps.jpg', 'plain.jpg', 'text.png'])
+        // Again with -Force: written over without a question.
+        expect(await evaluate(`(New-MediaContactSheet ${q(join(dir, 'plain.jpg'))} -Force -PassThru).Status`)).toBe('Converted')
+      }, 60000)
 
       it('puts Rotate ▸, Remove metadata and Extract audio in the item menu, after Reduce size, and in the palette', async () => {
         const { def } = loaded
@@ -1459,8 +1497,12 @@ describe('plugins', () => {
         expect(titles.indexOf('Rotate:90° right')).toBe(titles.indexOf('Reduce size:Custom…') + 1)
         expect(titles.indexOf(':Remove metadata')).toBe(titles.indexOf('Rotate:Flip vertical') + 1)
         expect(titles.indexOf(':Extract audio')).toBe(titles.indexOf(':Remove metadata') + 1)
+        expect(titles.indexOf(':Contact sheet')).toBe(titles.indexOf(':Extract audio') + 1)
+        expect(def.commands.find((c) => c.name === 'media-contact-sheet')).toMatchObject({ title: 'Contact sheet', script: 'New-MediaContactSheet $selPaths' })
+        expect(def.menu.find((m) => m.title === 'Contact sheet')?.ext).toEqual(expect.arrayContaining(['jpg', 'png', 'mp4', 'mkv']))
+        expect(def.menu.find((m) => m.title === 'Contact sheet')?.ext).not.toContain('mp3')
         // The menu's own separator closes the block.
-        expect(titles[titles.indexOf(':Extract audio') + 1]).toBe(':-')
+        expect(titles[titles.indexOf(':Contact sheet') + 1]).toBe(':-')
       })
     })
 
@@ -1484,7 +1526,7 @@ describe('plugins', () => {
         for (const bullet of agentMd().split(/\n(?=- )/)) {
           let cmd: string | null = null
           for (const [, span] of bullet.matchAll(/`([^`]+)`/g)) {
-            const named = /^((?:Get|Convert|Resize|Compress|Remove|Set|Export)-Media\w+)/.exec(span)
+            const named = /^((?:Get|Convert|Resize|Compress|Remove|Set|Export|New)-Media\w+)/.exec(span)
             if (named) {
               cmd = named[1]
               wanted.set(cmd, wanted.get(cmd) ?? new Set<string>())
@@ -1492,7 +1534,7 @@ describe('plugins', () => {
             for (const [, p] of span.matchAll(/(?:^|[\s|/[])-([A-Za-z]\w*)/g)) for (const c of cmd ? [cmd] : all) want(c, p)
           }
         }
-        expect([...wanted.keys()]).toEqual(expect.arrayContaining(['Get-MediaInfo', ...all, 'Remove-MediaMetadata', 'Set-MediaOrientation', 'Export-MediaAudio']))
+        expect([...wanted.keys()]).toEqual(expect.arrayContaining(['Get-MediaInfo', ...all, 'Remove-MediaMetadata', 'Set-MediaOrientation', 'Export-MediaAudio', 'New-MediaContactSheet']))
         const missing = JSON.parse(
           await evaluate(
             `$w = ConvertFrom-Json ${q(JSON.stringify(Object.fromEntries([...wanted].map(([c, p]) => [c, [...p]]))))} -AsHashtable; ` +

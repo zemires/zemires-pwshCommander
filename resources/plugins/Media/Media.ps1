@@ -111,9 +111,9 @@ function Find-MediaExecutable([string]$Name) {
 # Default display sets of the objects, set once per session.
 function Initialize-MediaTypeData {
     if ($script:MediaTypeDataReady) { return }
-    Update-TypeData -TypeName Media.Info -DefaultDisplayPropertySet Name, Kind, Format, Width, Height, Duration, VideoCodec, AudioCodec -Force
-    Update-TypeData -TypeName Media.Tool -DefaultDisplayPropertySet Available, Version, FfmpegPath, FfprobePath -Force
-    Update-TypeData -TypeName Media.Preset -DefaultDisplayPropertySet Name, Source, For, Settings -Force
+    Update-TypeData -TypeName Media.Info -DefaultDisplayPropertySet Name, Kind, Format, Width, Height, Duration, VideoCodec, AudioCodec -Force -WhatIf:$false
+    Update-TypeData -TypeName Media.Tool -DefaultDisplayPropertySet Available, Version, FfmpegPath, FfprobePath -Force -WhatIf:$false
+    Update-TypeData -TypeName Media.Preset -DefaultDisplayPropertySet Name, Source, For, Settings -Force -WhatIf:$false
     $script:MediaTypeDataReady = $true
 }
 
@@ -2153,6 +2153,228 @@ function Export-MediaAudio {
     }
 }
 
+# ---------------------------------------------------------------- contact sheets (#242)
+
+# The most pixels a contact sheet may have (GDI+ cannot hold much more in one bitmap).
+$script:MediaSheetMaxPixels = 120000000
+
+# Draws a contact sheet into $Path (.jpg at quality 90, or .png): $Tiles (Path, Caption) in a grid of $Columns cells
+# of $CellWidth × $CellHeight, each picture fitted and centred in its cell, its caption under it, $Header above all.
+function Save-MediaSheet($Tiles, [int]$Columns, [int]$CellWidth, [int]$CellHeight, [string]$Header, [bool]$Captions, [string]$Path) {
+    Add-Type -AssemblyName System.Drawing
+    $gap = [Math]::Max(4, [int]($CellWidth / 40))
+    $font = [Drawing.Font]::new('Segoe UI', [float][Math]::Max(11, $CellWidth / 26), [Drawing.GraphicsUnit]::Pixel)
+    $headFont = [Drawing.Font]::new('Segoe UI Semibold', [float]($font.Size * 1.3), [Drawing.GraphicsUnit]::Pixel)
+    $rows = [int][Math]::Ceiling($Tiles.Count / $Columns)
+    $captionHeight = if ($Captions) { [int][Math]::Ceiling($font.GetHeight()) + 2 } else { 0 }
+    $headHeight = if ($Header) { [int][Math]::Ceiling($headFont.GetHeight()) + $gap } else { 0 }
+    $width = $Columns * ($CellWidth + $gap) + $gap
+    $height = $gap + $headHeight + $rows * ($CellHeight + $captionHeight + $gap)
+    if ([long]$width * $height -gt $script:MediaSheetMaxPixels) {
+        $font.Dispose(); $headFont.Dispose()
+        throw "The sheet would be $width × $height pixels: give fewer pictures, a smaller -TileWidth or more -Columns."
+    }
+    $sheet = [Drawing.Bitmap]::new($width, $height, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $g = [Drawing.Graphics]::FromImage($sheet)
+    $format = [Drawing.StringFormat]::new()
+    try {
+        $g.Clear([Drawing.Color]::FromArgb(24, 22, 20))
+        $g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $g.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+        $format.Trimming = [Drawing.StringTrimming]::EllipsisCharacter
+        $format.FormatFlags = [Drawing.StringFormatFlags]::NoWrap
+        $text = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(200, 196, 190))
+        $bright = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(236, 233, 228))
+        if ($Header) { $g.DrawString($Header, $headFont, $bright, [Drawing.RectangleF]::new($gap, $gap, $width - 2 * $gap, $headHeight), $format) }
+        for ($i = 0; $i -lt $Tiles.Count; $i++) {
+            $x = $gap + ($i % $Columns) * ($CellWidth + $gap)
+            $y = $gap + $headHeight + [Math]::Floor($i / $Columns) * ($CellHeight + $captionHeight + $gap)
+            $picture = [Drawing.Image]::FromFile($Tiles[$i].Path)
+            try {
+                $scale = [Math]::Min($CellWidth / $picture.Width, $CellHeight / $picture.Height)
+                $w = [int][Math]::Round($picture.Width * $scale); $h = [int][Math]::Round($picture.Height * $scale)
+                $g.DrawImage($picture, [int]($x + ($CellWidth - $w) / 2), [int]($y + ($CellHeight - $h) / 2), $w, $h)
+            } finally { $picture.Dispose() }
+            if ($Captions -and $Tiles[$i].Caption) {
+                $g.DrawString($Tiles[$i].Caption, $font, $text, [Drawing.RectangleF]::new($x, $y + $CellHeight + 1, $CellWidth, $captionHeight), $format)
+            }
+        }
+        $text.Dispose(); $bright.Dispose()
+        if ([IO.Path]::GetExtension($Path) -eq '.png') { $sheet.Save($Path, [Drawing.Imaging.ImageFormat]::Png) }
+        else {
+            $codec = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+            $parameters = [Drawing.Imaging.EncoderParameters]::new(1)
+            $parameters.Param[0] = [Drawing.Imaging.EncoderParameter]::new([Drawing.Imaging.Encoder]::Quality, [long]90)
+            $sheet.Save($Path, $codec, $parameters)
+            $parameters.Dispose()
+        }
+    } finally { $format.Dispose(); $g.Dispose(); $sheet.Dispose(); $font.Dispose(); $headFont.Dispose() }
+    [pscustomobject]@{ Width = $width; Height = $height }
+}
+
+# The frames of a video for its sheet, in $Work: $Count pictures $TileWidth wide, evenly spread (each in the middle
+# of its part, so neither the black first frame nor the credits), upright; Path and Caption (its time) for each.
+function Get-MediaSheetFrames([string]$File, $Info, [int]$Count, [int]$TileWidth, [string]$Work, $Tool) {
+    $seconds = $Info.Duration.TotalSeconds
+    $name = [IO.Path]::GetFileName($File)
+    for ($i = 0; $i -lt $Count; $i++) {
+        Write-Progress -Activity "Contact sheet: $name" -Status "Frame $($i + 1) of $Count" -PercentComplete (100 * $i / $Count)
+        $at = [TimeSpan]::FromSeconds($seconds * ($i + 0.5) / $Count)
+        $frame = Join-Path $Work ('{0:000}.png' -f $i)
+        $result = Invoke-MediaProcess $Tool.FfmpegPath @(
+            '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-ss', (Format-MediaSeconds $at), '-i', $File,
+            '-map', '0:v:0', '-frames:v', '1', '-vf', "scale=${TileWidth}:-2", '-an', '-sn', $frame)
+        # A seek past the last key frame of a short or odd file can give nothing; that frame is left out.
+        if ($result.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $frame)) { continue }
+        [pscustomobject]@{ Path = $frame; Caption = Format-MediaClock $at }
+    }
+    Write-Progress -Activity "Contact sheet: $name" -Completed
+}
+
+# One sheet (made in $Work, then moved over with the app's overwrite questions): its result row.
+function Complete-MediaSheet($Tiles, [int]$Columns, [int]$CellWidth, [int]$CellHeight, [string]$Header, [bool]$Captions, [string]$Into, [string]$From, [string]$Note, [string]$Work, [bool]$Force) {
+    $made = Join-Path $Work ([IO.Path]::GetFileName($Into))
+    $size = Save-MediaSheet $Tiles $Columns $CellWidth $CellHeight $Header $Captions $made
+    $folder = [IO.Path]::GetDirectoryName($Into)
+    Move-PcItem -LiteralPath $made -Destination $folder -Force:$Force
+    # An overwrite answered "skip" leaves the sheet where it was made.
+    $status = if (Test-Path -LiteralPath $made) { 'Skipped' } else { 'Converted' }
+    [pscustomobject]@{
+        # (Not $source: the selection variables are AllScope.)
+        Status = $status; Source = $From; Path = $Into; Name = [IO.Path]::GetFileName($Into)
+        Width = $size.Width; Height = $size.Height; Note = $(if ($status -eq 'Skipped') { 'exists' } else { $Note })
+    }
+}
+
+<#
+.SYNOPSIS
+Makes contact sheets: a grid of frames of a video, or of the selected images, as one picture.
+.DESCRIPTION
+Each video gets a sheet of -Count frames (16), evenly spread through it, -Columns (4) across, each -TileWidth (320)
+pixels wide, with its time under it and a line above with the name, duration, size and length. Images (in the order
+given) make one sheet together, each fitted in a 4:3 cell with its name under it, named after their folder; images in
+other folders go on the first one's sheet. -NoCaption leaves out the names, times and the line above. -Format jpg
+(default, quality 90) or png. New files: by default next to the video or the first image (-Destination $target: the
+other panel) as name_sheet.jpg (-NamePattern; [N] is the video's or the folder's name), with the app's overwrite
+questions (-Force: none). -WhatIf lists the plan; -PassThru returns the rows. Without paths, the selection; folders
+give their media files (-Recurse: also below). -AsJob runs it as a background job. Videos need ffmpeg.
+#>
+function New-MediaContactSheet {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Position = 0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('PSPath', 'FullName', 'Path')]
+        [string[]]$LiteralPath,
+        # Frames per video.
+        [ValidateRange(2, 100)]
+        [int]$Count = 16,
+        [ValidateRange(1, 20)]
+        [int]$Columns = 4,
+        # The width of each picture, in pixels.
+        [ValidateRange(64, 1920)]
+        [int]$TileWidth = 320,
+        [ValidateSet('jpg', 'png')]
+        [string]$Format = 'jpg',
+        [switch]$NoCaption,
+        [string]$Destination,
+        [string]$NamePattern,
+        [switch]$Recurse,
+        [switch]$Force,
+        [switch]$PassThru,
+        [switch]$AsJob
+    )
+    begin { $paths = [Collections.Generic.List[string]]::new(); $given = $false }
+    process { if ($null -ne $LiteralPath) { $given = $true; $paths.AddRange([string[]]$LiteralPath) } }
+    end {
+        $folder = Get-MediaFolder $Destination $false
+        $videos = [Collections.Generic.List[string]]::new()
+        $images = [Collections.Generic.List[string]]::new()
+        foreach ($file in @(Get-MediaInput $paths $given -Recurse:$Recurse 'New-MediaContactSheet')) {
+            switch (Get-MediaKind $file) {
+                'video' { $videos.Add($file) }
+                'image' { $images.Add($file) }
+                default { Write-Error -Message "Audio has no pictures for a contact sheet: $([IO.Path]::GetFileName($file))." -TargetObject $file }
+            }
+        }
+        if (-not $videos.Count -and -not $images.Count) { return }
+        if ($AsJob) {
+            $all = @($videos) + @($images)
+            Start-MediaJob 'New-MediaContactSheet' $PSBoundParameters $all $folder "Contact sheet: $(Format-MediaJobNoun $all)"
+            return
+        }
+        $pattern = if ($NamePattern) { $NamePattern } else { '[N]_sheet' }
+        $captions = -not $NoCaption
+        $sheetName = { param([string]$Base, [string]$Dir) Join-Path $(if ($folder) { $folder } else { $Dir }) "$($pattern -replace '\[N\]', ($Base -replace '\$', '$$$$')).$Format" }
+        Add-Type -AssemblyName System.Drawing
+        $results = [Collections.Generic.List[object]]::new()
+        $work = Join-Path ([IO.Path]::GetTempPath()) "pc-media-sheet-$([guid]::NewGuid().ToString('N'))"
+        try {
+            if ($videos.Count) { $tool = Confirm-MediaTool }
+            foreach ($file in $videos) {
+                $name = [IO.Path]::GetFileName($file)
+                try {
+                    $info = Read-MediaProbe $file 'video' $tool
+                    if ($info.Kind -ne 'video' -or -not $info.Width) { throw 'No picture.' }
+                    if (-not $info.Duration -or $info.Duration.TotalSeconds -le 0) { throw 'Its duration is not known.' }
+                    $into = & $sheetName ([IO.Path]::GetFileNameWithoutExtension($file)) ([IO.Path]::GetDirectoryName($file))
+                    $note = "$Count frames, $Columns across"
+                    if ($WhatIfPreference) {
+                        $results.Add([pscustomobject]@{ Status = 'WhatIf'; Source = $file; Path = $into; Name = [IO.Path]::GetFileName($into); Width = $null; Height = $null; Note = $note })
+                        continue
+                    }
+                    $dir = Join-Path $work ([guid]::NewGuid().ToString('N'))
+                    $null = New-Item -ItemType Directory -Path $dir
+                    $tiles = @(Get-MediaSheetFrames $file $info $Count $TileWidth $dir $tool)
+                    if (-not $tiles) { throw 'ffmpeg gave no frames.' }
+                    $first = [Drawing.Image]::FromFile($tiles[0].Path)
+                    try { $cellWidth = $first.Width; $cellHeight = $first.Height } finally { $first.Dispose() }
+                    $wide = if ($info.Rotation -in 90, 270) { "$($info.Height)×$($info.Width)" } else { "$($info.Width)×$($info.Height)" }
+                    $header = "$name  ·  $(Format-MediaClock $info.Duration)  ·  $wide  ·  $(Format-MediaSize $info.Length)"
+                    $results.Add((Complete-MediaSheet $tiles ([Math]::Min($Columns, $tiles.Count)) $cellWidth $cellHeight $header $captions $into $file $note $dir $Force))
+                } catch [PwshCommander.Bridge.OverwriteCancelledException] { throw }
+                catch { Write-Error -Message "${name}: $($_.Exception.Message)" -TargetObject $file }
+            }
+            if ($images.Count) {
+                $dir = [IO.Path]::GetDirectoryName($images[0])
+                $base = [IO.Path]::GetFileName($dir.TrimEnd('\'))
+                if (-not $base) { $base = 'images' }
+                $into = & $sheetName $base $dir
+                $across = [Math]::Min($Columns, $images.Count)
+                $note = "$($images.Count) images, $across across"
+                if ($WhatIfPreference) {
+                    $results.Add([pscustomobject]@{ Status = 'WhatIf'; Source = $dir; Path = $into; Name = [IO.Path]::GetFileName($into); Width = $null; Height = $null; Note = $note })
+                } else {
+                    $thumbs = Join-Path $work 'images'
+                    $null = New-Item -ItemType Directory -Path $thumbs -Force
+                    $tiles = [Collections.Generic.List[object]]::new()
+                    for ($i = 0; $i -lt $images.Count; $i++) {
+                        $image = $images[$i]
+                        Write-Progress -Activity 'Contact sheet' -Status "$($i + 1) of $($images.Count): $([IO.Path]::GetFileName($image))" -PercentComplete (100 * $i / $images.Count)
+                        $arguments = @{ LiteralPath = $image; Format = 'Png'; MaxSide = $TileWidth; Destination = $thumbs; NamePattern = ('{0:00000}' -f $i); Force = $true }
+                        try {
+                            $row = Convert-PcImage @arguments -ErrorAction Stop
+                            if ($row.Path -and (Test-Path -LiteralPath $row.Path)) { $tiles.Add([pscustomobject]@{ Path = $row.Path; Caption = [IO.Path]::GetFileName($image) }) }
+                        } catch { Write-Error -Message "$([IO.Path]::GetFileName($image)): $($_.Exception.Message)" -TargetObject $image }
+                    }
+                    Write-Progress -Activity 'Contact sheet' -Completed
+                    if ($tiles.Count) {
+                        $header = "$base  ·  $($tiles.Count) $(if ($tiles.Count -eq 1) { 'image' } else { 'images' })"
+                        $results.Add((Complete-MediaSheet $tiles.ToArray() ([Math]::Min($Columns, $tiles.Count)) $TileWidth ([int]($TileWidth * 3 / 4)) $header $captions $into $dir $note $thumbs $Force))
+                    }
+                }
+            }
+        } finally {
+            if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction Ignore }
+        }
+        if ($PassThru -or $WhatIfPreference) { return $results.ToArray() }
+        foreach ($row in $results) {
+            if ($row.Status -eq 'Converted') { Write-Host "Contact sheet: $($row.Path) ($($row.Note), $($row.Width) × $($row.Height))." }
+            else { Write-Host "Skipped $($row.Name) (already there)." }
+        }
+    }
+}
+
 # ---------------------------------------------------------------- jobs (#236)
 
 # -AsJob: the command again in a thread job (the jobs dropdown shows its progress), on the files and the folder
@@ -2880,6 +3102,8 @@ Add-PcCommand media-strip { Remove-MediaMetadata $selPaths } -Title 'Remove meta
 Add-PcMenuItem 'Remove metadata' media-strip -Extension $mediaClean -Provider FileSystem -After 'Rotate'
 Add-PcCommand media-extract-audio { Export-MediaAudio $selPaths } -Title 'Extract audio' -Provider FileSystem
 Add-PcMenuItem 'Extract audio' media-extract-audio -Extension $script:MediaVideoExtensions -Provider FileSystem -After 'Remove metadata'
+Add-PcCommand media-contact-sheet { New-MediaContactSheet $selPaths } -Title 'Contact sheet' -Provider FileSystem
+Add-PcMenuItem 'Contact sheet' media-contact-sheet -Extension ($script:MediaImageExtensions + $script:MediaVideoExtensions) -Provider FileSystem -After 'Extract audio'
 
 Add-PcCommand media-info { Get-MediaInfo $selPaths | Format-List } -Title 'Media info' -Provider FileSystem
 Add-PcCommand media-install-ffmpeg { winget install --id Gyan.FFmpeg --exact --source winget; Get-MediaTool -Refresh } -Title 'Install ffmpeg (winget)'
