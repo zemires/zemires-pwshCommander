@@ -111,8 +111,8 @@ public static class FolderWalk
         : @"\\?\" + dir;
 
     /// <summary>
-    /// Reads one folder's entries: each file and each subfolder that is no reparse point (junctions and folder
-    /// links are not followed). False when the folder cannot be opened.
+    /// Reads one folder's entries: each file and each subfolder that is no junction or folder link (those are not
+    /// followed; the folders of a cloud root are reparse points too, but no links). False when the folder cannot be opened.
     /// </summary>
     internal static bool Read(string dir, IntPtr buf, Action<UsageFile> file, Action<string> folder)
     {
@@ -127,13 +127,13 @@ public static class FolderWalk
             {
                 var p = buf + off;
                 // FILE_FULL_DIR_INFO: NextEntryOffset 0, EndOfFile 40, AllocationSize 48, FileAttributes 56,
-                // FileNameLength 60, FileName 68.
+                // FileNameLength 60, EaSize 64 (of a reparse point: its tag), FileName 68.
                 var next = Marshal.ReadInt32(p, 0);
                 var attr = Marshal.ReadInt32(p, 56);
                 var name = Marshal.PtrToStringUni(p + 68, Marshal.ReadInt32(p, 60) / 2);
                 if ((attr & AttrDirectory) != 0)
                 {
-                    if (name != "." && name != ".." && (attr & AttrReparsePoint) == 0) folder(name);
+                    if (name != "." && name != ".." && ((attr & AttrReparsePoint) == 0 || !IsLinkTag(Marshal.ReadInt32(p, 64)))) folder(name);
                 }
                 else file(new UsageFile(name, Marshal.ReadInt64(p, 48), Marshal.ReadInt64(p, 40), attr));
                 if (next == 0) break;
@@ -142,6 +142,9 @@ public static class FolderWalk
         }
         return true;
     }
+
+    /// <summary>A reparse tag that names another place (the name surrogate bit: junction, symbolic link), or an unknown one.</summary>
+    private static bool IsLinkTag(int tag) => tag == 0 || (tag & 0x20000000) != 0;
 
     /// <summary>One folder's files (not below), or null when it cannot be read.</summary>
     public static List<UsageFile>? Files(string dir)

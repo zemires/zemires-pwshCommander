@@ -228,8 +228,13 @@ public static class Plugins
         if (!ValidName.IsMatch(name)) return Skip(name, $"Name '{name}' may only hold letters, digits, '.', '_' and '-'.", m);
 
         // Links are not followed (a junction loop would never end), unreadable folders are passed over.
-        var files = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        var motw = Directory.EnumerateFiles(dir, "*", files).FirstOrDefault(f => ArchivePath.ReadMotw(f) is not null);
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        var files = new System.IO.Enumeration.FileSystemEnumerable<string>(dir, (ref System.IO.Enumeration.FileSystemEntry e) => e.ToFullPath(), options)
+        {
+            ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !e.IsDirectory,
+            ShouldRecursePredicate = CloudFiles.MayEnter,
+        };
+        var motw = files.FirstOrDefault(f => ArchivePath.ReadMotw(f) is not null);
         if (motw is not null)
             return Skip(name, $"downloaded files are blocked (Mark of the Web): Get-ChildItem -LiteralPath {Engine.Quote(dir)} -Recurse | Unblock-File", m);
 

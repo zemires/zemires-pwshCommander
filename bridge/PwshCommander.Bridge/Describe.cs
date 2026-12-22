@@ -276,7 +276,7 @@ internal static partial class Describe
             f.Bytes("Size", fi.Length);
             f.Time("Created", fi.CreationTimeUtc);
             f.Time("Modified", fi.LastWriteTimeUtc);
-            f.Row("Attributes", AttributeText(fi.Attributes));
+            f.Row("Attributes", AttributeText(fi.Attributes, CloudFiles.IsLink(fi)));
             f.Row("Owner", Owner(fi));
             Zone(f, fi.FullName);
         }
@@ -586,7 +586,7 @@ internal static partial class Describe
         f.Describer = "folder";
         f.Time("Created", di.CreationTimeUtc);
         f.Time("Modified", di.LastWriteTimeUtc);
-        f.Row("Attributes", AttributeText(di.Attributes & ~FileAttributes.Directory));
+        f.Row("Attributes", AttributeText(di.Attributes, CloudFiles.IsLink(di)));
         f.Row("Owner", Owner(di));
         long files = 0, dirs = 0, size = 0;
         (string Name, DateTime Time)? newest = null, oldest = null;
@@ -597,7 +597,7 @@ internal static partial class Describe
         var walk = new System.IO.Enumeration.FileSystemEnumerable<(bool Dir, string Rel, long Len, DateTime Time)>(di.FullName,
             (ref System.IO.Enumeration.FileSystemEntry e) => (e.IsDirectory, Path.Join(e.Directory[di.FullName.TrimEnd('\\').Length..].TrimStart('\\'), e.FileName.ToString()), e.IsDirectory ? 0 : e.Length, e.LastWriteTimeUtc.UtcDateTime), opts)
         {
-            ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0,
+            ShouldRecursePredicate = CloudFiles.MayEnter,
         };
         var tree = new List<(string, long)>();
         foreach (var e in walk)
@@ -639,7 +639,8 @@ internal static partial class Describe
         if (budget < 512) return "";
         var picked = new List<FileInfo>();
         FileInfo[] top;
-        try { top = di.GetFiles(); }
+        // Not the online-only files of a cloud folder: reading one would download it.
+        try { top = di.GetFiles().Where(x => !CloudFiles.NeedsDownload((int)x.Attributes)).ToArray(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
         foreach (var pattern in WellKnown)
         {
@@ -730,7 +731,7 @@ internal static partial class Describe
         catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException) { return null; }
     }
 
-    private static string? AttributeText(FileAttributes a)
+    private static string? AttributeText(FileAttributes a, bool link)
     {
         var names = new List<string>();
         if ((a & FileAttributes.ReadOnly) != 0) names.Add("read-only");
@@ -738,7 +739,7 @@ internal static partial class Describe
         if ((a & FileAttributes.System) != 0) names.Add("system");
         if ((a & FileAttributes.Compressed) != 0) names.Add("compressed");
         if ((a & FileAttributes.Encrypted) != 0) names.Add("encrypted (EFS)");
-        if ((a & FileAttributes.ReparsePoint) != 0) names.Add("link");
+        if (link) names.Add("link");
         if ((a & FileAttributes.Offline) != 0) names.Add("offline");
         if ((a & FileAttributes.SparseFile) != 0) names.Add("sparse");
         if (((int)a & 0x400000) != 0) names.Add("online only (cloud)"); // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS

@@ -227,6 +227,22 @@ public static class CloudFiles
         catch { return false; }
     }
 
+    /// <summary>
+    /// Whether an item is a junction or symbolic link, which a walk does not enter. The reparse attribute alone does
+    /// not say so: every folder of a cloud root (OneDrive…) has it too, but no link target. One whose target cannot
+    /// be read counts as a link.
+    /// </summary>
+    internal static bool IsLink(FileSystemInfo item)
+    {
+        if ((item.Attributes & FileAttributes.ReparsePoint) == 0) return false;
+        try { return item.LinkTarget is not null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    /// <summary>Whether a FileSystemEnumerable enters a folder: any but a link (its ShouldRecursePredicate).</summary>
+    internal static bool MayEnter(ref System.IO.Enumeration.FileSystemEntry e) =>
+        (e.Attributes & FileAttributes.ReparsePoint) == 0 || !IsLink(e.ToFileSystemInfo());
+
     /// <summary>The on-demand root a full path is in (the deepest), or null.</summary>
     public static PcCloudRoot? RootOf(string path)
     {
@@ -437,7 +453,7 @@ public sealed class SetPcCloudStateCommand : PSCmdlet
         foreach (var c in children)
         {
             if (Stopping) return;
-            if (c.LinkTarget is not null) continue;
+            if (CloudFiles.IsLink(c)) continue;
             Apply(c);
             if (c is DirectoryInfo d) Walk(d);
         }

@@ -169,7 +169,7 @@ public sealed class NetworkProvider : NavigationCmdletProvider
             var isDir = fsi is DirectoryInfo;
             var child = Join(parts) + "\\" + fsi.Name;
             Write(fsi, child, isDir, nameOnly);
-            if (recurse && isDir && (fsi.Attributes & FileAttributes.ReparsePoint) == 0)
+            if (recurse && isDir && !CloudFiles.IsLink(fsi))
                 Children(Split(child), true, nameOnly);
         }
     }

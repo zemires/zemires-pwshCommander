@@ -22,7 +22,7 @@ public abstract class PcArchiveCmdlet : PSCmdlet
         // Ctrl+C sets Stopping; operations end between files and still write a consistent archive.
         var policy = Overwrites;
         policy.Stopping = () => Stopping;
-        var ops = new ArchiveOps { Stopping = () => Stopping, Overwrites = policy };
+        var ops = new ArchiveOps { Stopping = () => Stopping, Overwrites = policy, Warn = WriteWarning };
         ops.Progress = (item, done, total) =>
         {
             // Every file would flood the host; the app redraws bars at most every 120 ms anyway.
