@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // window.pc for the Tauri prototype (docs/design/plans/2026-12-16-tauri-prototype.md).
 // Members are ported task by task into `ported`; every other member is a stub that warns once.
 import { Channel, invoke } from '@tauri-apps/api/core'

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { goesIntoArchive, isArchiveName, PACK_FORMATS, packExtension, withPackExtension } from '@shared/archives'
 import type { DriveInfo, OverwriteAnswer } from '@shared/protocol'
 import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'

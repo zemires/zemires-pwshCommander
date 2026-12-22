@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! The agent's Rust side. The conversation, providers and system prompt run in the
 //! page (src/renderer/src/agent, through platform/agent.ts); here are only what must not be in the page or
 //! needs the disk: keys (secrets.rs), HTTP with the key put in (http.rs), the script library (scripts.rs) and

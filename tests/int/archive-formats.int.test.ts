@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Integration test (pnpm test:int): archives other than zip (7z, RAR, the tar family, single compressed files):
 // which files are archives, listing, viewing and unpacking. Writing them: archive-write.int.test.ts.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'

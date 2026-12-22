@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The directory hotlist (Ctrl+D): the user's folders (config.hotlist), entries plugins and keys.ps1 add
 // (Add-PcHotlistItem), and common folders the bridge finds (hotlistFolders op). Pure: the store adds the actions.
 

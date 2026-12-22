@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The F3 viewer's hex mode (#164): rows of 16 bytes, offsets, the values at the cursor, and the cache of blocks
 // read from the bridge (readRange). Pure apart from the cache's requests, so it is tested without a DOM.
 

@@ -1,3 +1,7 @@
+<!--
+  SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+  Copyright (c) zemires GmbH, CH-Baden
+-->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- The Azure plugin's binary module (Az: drive). net8.0-windows because the bridge it references targets it. -->

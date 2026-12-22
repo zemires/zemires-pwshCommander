@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The agent's replies as Markdown: CommonMark + GFM through react-markdown, rendered as React elements
 // (raw HTML in a reply is skipped, never injected). Fenced code and inline PowerShell statements are
 // highlighted with highlight.js, loaded lazily as for the F3 viewer (highlight.js escapes the text).

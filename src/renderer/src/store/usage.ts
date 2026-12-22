@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import type { UsageEvent } from '@shared/protocol'
 import { UP } from '../lib/entries'
 import { insideRoot, levelView, newUsage, nextUsageSort, type UsageState } from '../lib/usage'

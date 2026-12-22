@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+  Copyright (c) zemires GmbH, CH-Baden
+-->
 <!-- The Svc: drive's items (Services.Item): the panel's format view (table) and F3 / Format-List (list). -->
 <Configuration>
   <ViewDefinitions>

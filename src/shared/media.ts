@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Media files the F3 viewer shows (shared by the renderer and the pcmedia: protocol, src-tauri/src/media.rs).
 
 export const MEDIA_SCHEME = 'pcmedia'

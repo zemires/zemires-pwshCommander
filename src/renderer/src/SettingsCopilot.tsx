@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Settings → Agent for a GitHub Copilot provider (#125): the runtime (downloaded on demand) and the GitHub
 // sign-in, in place of the URL and key fields. The runtime keeps the sign-in in its own folder
 // (%LOCALAPPDATA%\pwshCommander\copilot); nothing here goes into config.json.

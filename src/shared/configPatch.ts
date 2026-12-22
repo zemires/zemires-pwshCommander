@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // What the page may write into config.json (saveConfig): one set of rules, which src-tauri/src/guard.rs
 // repeats in Rust against src-tauri/config-defaults.json. Pure, unit-tested in configPatch.test.ts.
 

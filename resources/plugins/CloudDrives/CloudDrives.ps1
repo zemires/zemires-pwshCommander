@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # CloudDrives: cloud folders (OneDrive, Dropbox, Google Drive for desktop, other Cloud Files providers) in the
 # drive menu, and where files can stay online only (Files On-Demand) a Cloud column and the commands
 # "Always keep on this device", "Free up space" and "Stop always keeping". Script only, shipped and on by default.

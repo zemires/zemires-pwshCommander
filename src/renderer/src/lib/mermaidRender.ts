@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The Mermaid renderer (#189), imported lazily by Mermaid.tsx so mermaid (and each diagram type, which mermaid
 // loads on first use) is its own chunk. Diagrams render to SVG text with `securityLevel: 'strict'`: no scripts, no
 // click callbacks, no HTML or image labels, nothing fetched. Colours are CSS variables (`--mermaid-<name>`) that

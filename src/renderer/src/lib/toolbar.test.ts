@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { describe, expect, it } from 'vitest'
 import { mergeConfig } from '@shared/config'
 import { ACTION_ICONS, TOOLBAR_ICONS, isAiIcon, tidyToolbar, toolbarIcon, toolbarIconError, toolbarTip } from './toolbar'

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Generates the PowerShell that UI actions run. Everything the UI does is a visible, re-runnable
 // command in the user's session, so keep these short and idiomatic.
 

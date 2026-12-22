@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { describe, expect, it, vi } from 'vitest'
 import { AGENT_DOCKS, AGENT_LIMITS, PROVIDER_DEFAULTS } from '@shared/agent'
 import { DEFAULT_CONFIG, SELECTION_COLORS, SYNTAX_THEMES, TOOLBAR_STYLES } from '@shared/config'

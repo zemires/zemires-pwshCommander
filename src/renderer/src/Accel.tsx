@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { accelKey, mnemonic } from './lib/accel'
 
 /** A label with its accelerator letter underlined: `<Mn>Find &text</Mn>`, or `<Mn k="o">{label}</Mn>`. */

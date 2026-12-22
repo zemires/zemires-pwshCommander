@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Real cloud folders (Windows Cloud Files API) for tests, as OneDrive's: every folder in one is a reparse point.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'

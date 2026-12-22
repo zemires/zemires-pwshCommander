@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Processes: the Proc: drive (shipped plugin, docs/plugins.md "Shipped: Processes").
 #
 # Proc:\ lists the processes as a tree by parent: a process with children is a folder. Items are named

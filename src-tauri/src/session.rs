@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! One hosted pwsh: a ConPTY running pwsh.exe plus the named-pipe server its bridge connects back to.
 //! A port of tests/session.ts (the Electron build's session); the protocol is src/shared/protocol.ts (newline-delimited JSON).
 use std::collections::HashMap;

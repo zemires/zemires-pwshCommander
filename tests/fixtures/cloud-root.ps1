@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Makes -Path a real cloud folder (Windows Cloud Files API) with -Items (separated by ;, folders end in \, parents
 # first): folders are placeholders as OneDrive's are, files are online-only placeholders of 100 bytes.
 # No provider runs for it, so listing works while reading such a file fails: a test sees whether something tried to

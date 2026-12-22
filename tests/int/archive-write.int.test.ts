@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Integration test (pnpm test:int): creating archives other than zip, and changing the tar family.
 // Reading them: archive-formats.int.test.ts.
 import { execFileSync } from 'node:child_process'

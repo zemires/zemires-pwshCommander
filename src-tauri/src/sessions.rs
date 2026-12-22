@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! The window's pwsh sessions (terminal tabs) and the commands the renderer calls for them
 //! (the Electron build's main process: createSession, IPC.start … IPC.dialogRequest).
 use std::collections::HashMap;

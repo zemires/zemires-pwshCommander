@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // GitHub Copilot (#125): its runtime runs the tool loop; the page runs the tools. A fake runtime stands in for
 // the Rust side (src-tauri/src/agent/copilot): it streams parts and waits for tool results as the runtime does.
 import { describe, expect, it } from 'vitest'

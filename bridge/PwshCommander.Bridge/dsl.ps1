@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # pwshCommander key-mapping DSL (keys.ps1 and plugins): Set-PcKey, Add-PcCommand, Add-PcMenuItem…
 # Dot-sourced by init.ps1 (the main session), pool.ps1 (every listing runspace) and the administrator helper,
 # so plugins can call these functions everywhere; only the main session publishes the result (__pcPublishKeys).

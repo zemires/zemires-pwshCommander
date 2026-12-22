@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Integration test (pnpm test:int): the viewer’s media and bytes: extraction and decoding, EXIF, raw previews, icons, thumbnails, file heads, the hex view.
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'

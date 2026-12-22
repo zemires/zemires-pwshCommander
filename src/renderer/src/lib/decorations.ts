@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Deferred decorations (API 1.7; #41, #197): what a listing's -Folder columns, colour rules and folder infos found,
 // arriving after the listing as a decorate event, and how a reload keeps the last ones until the new ones come.
 

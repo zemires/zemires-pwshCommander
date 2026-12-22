@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Drops in the Tauri build come from the app's own OLE drop target (src-tauri/src/drop_target.rs, #88), not from
 // WebView2: Rust posts each step of a drag as a web message ({pcDrag, …}, src/shared/drop.ts) and the page answers
 // with the string `pcDropEffect:<bits>` (a string: wry's message handler, registered first, fails on an object, and

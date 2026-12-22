@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { describe, expect, it } from 'vitest'
 import { filterRows, hotlistIcon, hotlistRows, inHotlist, PROVIDER_FOLDERS, termRank, toggleHotlist } from './hotlist'
 import { TOOLBAR_ICONS } from './toolbar'

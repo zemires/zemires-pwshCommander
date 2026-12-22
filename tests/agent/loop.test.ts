@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AgentEvent, ChatMessage, StreamPart, ToolCall } from '../../src/shared/agent'
 import { AgentChat, type ToolRunner } from '../../src/renderer/src/agent/loop'

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The agent: one conversation, the configured provider and its key, the system prompt. It runs in the page
 // (platform/agent.ts wires it to window.pc). Tools run in the store: a tool call goes out as an AgentEvent
 // ({t:'tool'}) and its result comes back through toolResult(). Keys, network and files are behind Rust

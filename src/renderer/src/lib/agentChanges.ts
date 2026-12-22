@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The agent's changing tools, pure: arguments, the PowerShell each one types, risk tags, the card's state and
 // the result sent back to the model. store/agent.ts shows the card and runs it. Unit-tested in
 // agentChanges.test.ts.

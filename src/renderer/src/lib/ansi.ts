@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // PSReadLine colours (ANSI escape sequences) as CSS, for highlighting code in the terminal's colours.
 // The 16 base colours become `var(--ansi-N)`, set from the terminal theme (App.tsx), so the F3 viewer can use
 // darker ones on a light theme; 256-colour and true-colour sequences become their RGB value.

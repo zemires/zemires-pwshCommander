@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Renders the zemires mark (src/renderer/src/design-system/assets/zemires_icon.svg, cyan variant)
 # into resources/icon.ico (16-256 px, PNG entries) and resources/icon.png (512 px).
 # The shapes are simple, so they are drawn directly instead of needing an SVG rasterizer.

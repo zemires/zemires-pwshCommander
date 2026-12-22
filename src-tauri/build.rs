@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The app's commands are declared here, so each one gets a permission (allow-<name>) and a window may call
 // only those its capability lists: capabilities/main.json for the app window, capabilities/viewer.json for
 // F3 viewer windows (src/viewer.rs). A command missing here is refused at run time; lib.rs's test keeps this

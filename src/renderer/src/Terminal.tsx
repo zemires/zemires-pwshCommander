@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { useEffect, useRef } from 'react'
 import { Terminal as XTerm, type ILink } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'

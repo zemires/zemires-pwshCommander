@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The mark of each agent provider kind, shown in the agent pane's status line. Filled 24×24 paths in
 // currentColor (one colour, like the rest of the UI: cyan stays the only accent). Brand marks identify the
 // provider only. Sources: Simple Icons 16.41.0 (CC0-1.0: Claude, Ollama, GitHub Copilot) and Lobe Icons 1.107.0 (MIT,

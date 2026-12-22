@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The user's keys.ps1: an overlay that loads after the app's default keys.ps1. Creating it (a template, plus
 // the key and command settings config.json held before keys.ps1 existed) and recognizing the full copies of
 // the default that earlier versions created.

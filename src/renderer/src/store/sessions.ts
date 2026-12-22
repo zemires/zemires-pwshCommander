@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { keepListPlace, listActionMap } from '../lib/listActions'
 import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
 import { shouldAskUpdate, updateText, type UpdateState } from '@shared/update'

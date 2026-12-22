@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // A small fake of Azure Resource Manager and the Blob service for the Azure plugin's integration tests, served on
 // 127.0.0.1 (the plugin honours PWSHCMD_AZURE_ARM_URL only on loopback). ARM lives under /arm, the blob service of
 // account <a> under /blob/<a>/. Every request must carry `Authorization: Bearer test-token`; blob requests also

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { THUMB_MAX, THUMB_MIN } from '@shared/ipc'
 import type { Entry, FileStyle, FormatColumn, PluginColumn } from '@shared/protocol'

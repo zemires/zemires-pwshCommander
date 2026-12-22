@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 <#
 .SYNOPSIS
     Runs the viewer's camera raw preview reader (#166, RawPreview.cs) over a folder of real raw files.

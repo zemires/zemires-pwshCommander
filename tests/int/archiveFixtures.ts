@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Archives for the integration tests, written byte by byte so entry names, links and flags can be anything (Zip Slip
 // names, duplicates, a password flag), plus a few made once with Windows' tar.exe, which we cannot write ourselves.
 import { mkdirSync, writeFileSync } from 'node:fs'

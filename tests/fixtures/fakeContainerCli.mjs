@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // A fake docker / podman CLI for the Containers plugin's integration tests. Run as
 //   node fakeContainerCli.mjs <docker|podman> <args…>
 // from a docker.cmd / podman.cmd the test writes into a folder of its own (`writeFakeContainerCli`). It answers

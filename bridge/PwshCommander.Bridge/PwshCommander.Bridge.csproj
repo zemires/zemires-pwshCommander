@@ -1,3 +1,7 @@
+<!--
+  SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+  Copyright (c) zemires GmbH, CH-Baden
+-->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Loaded into the user's pwsh process (PS 7.4+ runs on net8+), so target net8.0. -->

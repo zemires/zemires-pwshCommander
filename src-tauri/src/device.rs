@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! Company-device hint (#58): is this Windows joined to an Active Directory domain or to Microsoft Entra ID? Read
 //! locally from netapi32, nothing is sent anywhere. The page asks a user in Personal mode once per join (store
 //! `initLicence`), remembering the answer by `key` in config.json (`companyDevice`).

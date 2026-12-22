@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Server-sent events (the streaming format of the chat APIs), parsed from a fetch body.
 
 export interface SseEvent {

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Files dropped on a panel: which of them can go to the destination folder. Pure, unit-tested in lib.test.ts.
 
 export interface DropPlan {

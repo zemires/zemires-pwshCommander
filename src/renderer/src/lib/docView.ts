@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Text files the F3 viewer can also show rendered (#169): Markdown as a document, CSV/TSV as a table. Pure.
 
 export type DocKind = 'markdown' | 'csv' | 'tsv'

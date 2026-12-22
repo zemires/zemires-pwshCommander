@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Drops on the window (#88): our own OLE drop target, in place of WebView2's.
 //
 // WebView2's own drop handling cannot take the new Outlook's attachments and mails: they come with CF_HDROP that the

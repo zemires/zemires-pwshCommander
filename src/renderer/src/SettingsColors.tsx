@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Settings → General → File colours (#197): the Set-PcColor rules in effect (keys.ps1 and plugins), each drawn in
 // its own style, and the way to add one (the colour dialog, which appends to the user's keys.ps1).
 import type { PcColorRule } from '@shared/protocol'

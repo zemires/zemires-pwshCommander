@@ -1,3 +1,6 @@
+; SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+; Copyright (c) zemires GmbH, CH-Baden
+
 ; Installer hooks (bundle.windows.nsis.installerHooks), after the Electron build's installer.nsh.
 ; pwshCommander hosts PowerShell 7 (pwsh.exe on PATH, 7.4.6 or later: the bridge targets .NET 8 and is compiled
 ; against System.Management.Automation 7.4.x, whose reference assembly has version 7.4.6.500; an older pwsh

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { asksCompanyDevice, isDate, toDate, usagePatch, type DeviceJoin, type LicenceInfo, type Usage } from '@shared/licence'
 import type { Dialog } from './types'
 import type { Store } from './index'

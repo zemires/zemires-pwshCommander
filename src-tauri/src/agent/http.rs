@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! The agent's HTTP requests (the `fetch` of src/renderer/src/agent/providers, run in the page by platform/agent.ts).
 //! The page never holds a key: a header value carries `{{pc-secret:<provider id>}}`, replaced here with the
 //! stored key, and only for a request to that provider's own endpoint (its configured origin). The key is

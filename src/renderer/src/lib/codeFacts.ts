@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The code describer's facts, computed in the page from the text the bridge read (#174 PR 5, design §3.4): the
 // language, code / comment / blank lines, and the classes, functions and imports found by patterns. Approximate:
 // no parser, so strings that look like comments and unusual layouts can be miscounted.

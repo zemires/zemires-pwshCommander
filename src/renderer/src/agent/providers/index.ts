@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import type { AgentProvider } from '@shared/agent'
 import { anthropicProvider } from './anthropic'
 import { openAiProvider } from './openai'

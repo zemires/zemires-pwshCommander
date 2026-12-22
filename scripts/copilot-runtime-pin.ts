@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Writes src-tauri/copilot-runtime.json, the GitHub Copilot runtime the app downloads on demand (#125), from the
 // copilot-sdk crate in Cargo.lock: its cli-version-in-process.txt names the runtime version and each platform's
 // SHA-256; the size and URL come from that GitHub release. Run after updating the crate:

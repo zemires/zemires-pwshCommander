@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Git: in folders of a Git work tree, a Git column (git's two letters: index, work tree), names coloured by their
 # state and the branch in the panel's status line. Script only, shipped and on by default; nothing is registered
 # when git is not installed (Reload plugins after installing it).

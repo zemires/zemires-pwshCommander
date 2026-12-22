@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Settings → Agent for GitHub Copilot: texts for its runtime and sign-in state. Pure.
 import { megabytes, type CopilotRuntime, type CopilotStatus } from '@shared/agent'
 

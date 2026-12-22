@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Which files are archives, by their names. The bridge's ArchiveFormats.cs has the same list (an integration test
 // compares them) and decides by a file's content what it can do with it.
 

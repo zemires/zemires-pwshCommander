@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # PSScriptAnalyzer settings for the repository's PowerShell (scripts/lint-ps.ps1, CI's `pwsh-lint` job; the
 # PowerShell extension for VS Code picks this file up too). Parse errors, errors and warnings fail; information
 # (positional parameters) does not. The rules left out conflict with how the code is built on purpose.

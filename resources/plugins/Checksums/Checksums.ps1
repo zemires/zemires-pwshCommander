@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Checksums: checksum files (issue #35), shipped with pwshCommander.
 #
 #   "Create checksum files…" (checksums-create; palette, item menu after Pack…): a dialog for the selection (folders

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # pwshCommander default key mappings and item context menu.
 #
 # This is the app's default, replaced on every update: do not edit it. Your own changes go in

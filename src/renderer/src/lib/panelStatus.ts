@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The panel's status line: counts and sizes of what the panel shows and what is selected, in words.
 
 import type { Entry } from '@shared/protocol'

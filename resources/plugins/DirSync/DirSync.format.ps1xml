@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+  Copyright (c) zemires GmbH, CH-Baden
+-->
 <!-- Compare-PcFolder's items (PwshCommander.Bridge.CompareItem): the result list's columns and Format-Table. -->
 <Configuration>
   <ViewDefinitions>

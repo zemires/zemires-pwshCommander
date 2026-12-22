@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PcToolbarItem } from '@shared/protocol'
 import { ACTION_TITLES, store } from './store'

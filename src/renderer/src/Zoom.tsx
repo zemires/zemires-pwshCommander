@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The F3 viewer's zoom (#169): a slider in the bar, Ctrl+wheel over the content.
 import { useEffect, useRef } from 'react'
 import { clampZoom, stepZoom, ZOOM_MAX, ZOOM_MIN, zoomLabel } from './lib/zoom'

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The agent's read-only tools, the pure part: arguments as the model wrote them → checked values, and the
 // results → the plain text the model reads. store/agent.ts runs them. Errors thrown here carry a message
 // for the model; the store sends it back as "Error: …".

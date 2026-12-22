@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { useEffect, useState } from 'react'
 import type { WindowAction } from '@shared/ipc'
 import { JobsButton } from './Jobs'

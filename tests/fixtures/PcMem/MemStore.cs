@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Test fixture (not shipped): a tiny binary-module provider "PcMem" with an in-memory tree, drive Mem:, and its
 // content store (PcMemStore, registered in Start). Built with `dotnet build` of PcMem.csproj by the integration tests, once, before
 // the test files start (tests/int/globalSetup.ts, buildMemStoreProject in tests/int/helpers.ts). The tree is static: every runspace of the process shares it, like a provider in a module

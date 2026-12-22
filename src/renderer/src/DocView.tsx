@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Rendered views of text files in the F3 viewer (#169): Markdown as a document (the agent pane's renderer: no raw
 // HTML, no images loaded, links open in the browser), CSV/TSV as a table (only the rows in view are drawn), and
 // font files as a sample sheet. The viewer keeps the source a key (R) away.

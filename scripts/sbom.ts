@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Software bill of materials (#146): the parts that ship with pwshCommander, as SPDX 2.3 (ISO/IEC 5962's
 // format) and CycloneDX 1.6 (ECMA-424) JSON. Pure: scripts/notices.ts gathers the components (the same set as
 // THIRD_PARTY_NOTICES.txt) and writes the files; tests/sbom.test.ts covers these builders.

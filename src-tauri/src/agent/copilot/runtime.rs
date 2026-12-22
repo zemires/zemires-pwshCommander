@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! GitHub Copilot's runtime, downloaded on demand (docs/design/plans/2026-12-17-copilot-provider.md, Task 2b).
 //!
 //! The installer does not carry it (about 118 MB to download, 218 MB unpacked): a user who sets up a Copilot

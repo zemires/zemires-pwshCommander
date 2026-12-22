@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Font-dependent sizes of the file list. One place, so virtualization and CSS always agree.
 
 export interface ListMetrics {

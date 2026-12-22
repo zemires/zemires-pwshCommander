@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // A small fake of Amazon S3 for the S3 plugin's integration tests, served on 127.0.0.1 (the plugin honours
 // PWSHCMD_AWS_TEST_URL only on loopback). Path style: /<bucket>/<key>. Every request must be signed with SigV4 by one
 // of `KEYS` (header signing, or a presigned query); the payload's SHA-256 must match x-amz-content-sha256.

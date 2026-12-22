@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Helpers for the agent's Markdown (rendered by react-markdown with GFM in AgentMarkdown.tsx).
 
 /** A Verb-Noun command at the start (`Get-ChildItem`, `Set-PcKey`). */

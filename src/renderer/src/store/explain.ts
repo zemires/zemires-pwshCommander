@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { isLoopback, ownsLoop, visionKinds, type AgentConfig, type AgentProvider, type ExplainRequest, type ImagePart, type ToolCall } from '@shared/agent'
 import type { Described } from '@shared/protocol'
 import { itemProvider, joinPath, splitPath, UP } from '../lib/entries'

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Plugin packages: a session of its own per test file (usePluginSession), started with temporary shipped and user
 // plugin folders holding Sample, Rooted, Probe (shipped) and Broken (user). Its state is exported as live bindings.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'

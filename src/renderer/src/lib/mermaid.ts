@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Mermaid diagrams in rendered Markdown (#189): the pure parts. The renderer itself (lib/mermaidRender.ts, which
 // imports mermaid) is loaded only when a document has a diagram; Mermaid.tsx draws the block.
 

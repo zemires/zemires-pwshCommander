@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The F3 viewer: text (highlighted, with find) and media. Shown in a dialog (Dialogs.tsx) or, moved out with
 // its detach button, in a window of its own (ViewerWindow.tsx). It imports no store, so that window can use it.
 import { useEffect, useMemo, useRef, useState } from 'react'

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Media: facts about images, video and audio, and the ffmpeg the conversions use (epic #243; this part #232),
 # shipped with pwshCommander.
 #

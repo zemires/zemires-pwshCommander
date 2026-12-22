@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import type { ProgressBar } from '@shared/protocol'
 import { store } from './store'
 import { useStore } from './useStore'

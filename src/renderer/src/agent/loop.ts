@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The agent loop: one conversation, the model asked again after each round of tool calls.
 // Tools run in the renderer (ToolRunner); this module only keeps the history and drives the provider.
 

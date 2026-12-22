@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DialogPreview, PcDialogField, PcDialogValues } from '@shared/protocol'
 import { store, type Dialog } from './store'

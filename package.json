@@ -19,6 +19,7 @@
     "test:int": "pnpm bridge && vitest run --config vitest.int.config.ts",
     "lint": "oxlint",
     "lint:ps": "pwsh -NoProfile -File scripts/lint-ps.ps1",
+    "headers": "node scripts/headers.ts",
     "notices": "node scripts/notices.ts"
   },
   "devDependencies": {

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! The explain viewer's cache (#174, design §8): finished explanations as JSON, one file per key, in
 //! `%LOCALAPPDATA%\pwshCommander\explain`. The page computes the key (SHA-256 of what decides the answer) and never
 //! names a path; the cache holds at most MAX_ENTRIES files and MAX_BYTES together, the oldest removed first.

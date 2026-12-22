@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The page's build (the renderer), which `tauri dev` serves and `tauri build` bundles (src-tauri/tauri.conf.json).
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'

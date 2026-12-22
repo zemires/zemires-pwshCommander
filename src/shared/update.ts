@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Automatic updates: pure helpers used by the renderer (the updater itself is src-tauri/src/updater.rs).
 
 /** What the app shows about updates (top-bar chip, About dialog). */

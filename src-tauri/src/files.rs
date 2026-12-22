@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! The user's files in %APPDATA%\pwshCommander (formerly src/main/configFiles.ts in the Electron build): config.json, session.json and the
 //! user's keys.ps1. What the page may write into config.json is checked here (guard::config_patch), and the
 //! user's keys.ps1 is created here (ensure_keys), never from text the page sends: it runs in every session.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The directory hotlist (Ctrl+D) and adding or removing the current folder (hotlistAdd).
 import type { HotlistItemsResult } from '@shared/protocol'
 import { hotlistRows, inHotlist, toggleHotlist as toggledList } from '../lib/hotlist'
