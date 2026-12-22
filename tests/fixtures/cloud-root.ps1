@@ -1,8 +1,8 @@
-# Makes -Path a real cloud folder (Windows Cloud Files API) whose files are online-only placeholders:
-#   cloud.txt, sub\deep.txt, sub\pack.zip
-# No provider runs for it, so listing works while reading a file fails: a test sees whether something tried to
+# Makes -Path a real cloud folder (Windows Cloud Files API) with -Items (separated by ;, folders end in \, parents
+# first): folders are placeholders as OneDrive's are, files are online-only placeholders of 100 bytes.
+# No provider runs for it, so listing works while reading such a file fails: a test sees whether something tried to
 # download one. -Unregister makes it an ordinary folder again (before deleting it).
-param([Parameter(Mandatory)][string]$Path, [switch]$Unregister)
+param([Parameter(Mandatory)][string]$Path, [string]$Items = '', [switch]$Unregister)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -80,8 +80,7 @@ public static class CloudRoot
 '@
 if ($Unregister) { [CloudRoot]::CfUnregisterSyncRoot($Path); return }
 [CloudRoot]::Register($Path)
-[CloudRoot]::Add($Path, 'cloud.txt', $false)
-[CloudRoot]::Add($Path, 'sub', $true)
-$sub = Join-Path $Path 'sub'
-[CloudRoot]::Add($sub, 'deep.txt', $false)
-[CloudRoot]::Add($sub, 'pack.zip', $false)
+foreach ($item in $Items.Split(';', [StringSplitOptions]::RemoveEmptyEntries)) {
+    $full = Join-Path $Path $item.TrimEnd('\')
+    [CloudRoot]::Add((Split-Path $full), (Split-Path $full -Leaf), $item.EndsWith('\'))
+}

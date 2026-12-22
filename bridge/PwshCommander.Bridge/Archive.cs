@@ -249,12 +249,13 @@ internal sealed class ArchiveOps : IDisposable
     private readonly HashSet<string> _write = new(StringComparer.OrdinalIgnoreCase);
     public Action<string, int, int>? Progress; // current item, done, total
     public Func<bool> Stopping = () => false;
+    public Action<string>? Warn;
     /// <summary>Existing files and entries at the destination: asked about, unless -Force (see Overwrite).</summary>
     public OverwritePolicy Overwrites = new();
 
     /// <summary>A file or folder to transfer, with its path relative to the destination folder.</summary>
-    // Entries of an archive carry the archive's Mark of the Web (Motw).
-    private sealed record Item(string Rel, bool IsDir, DateTimeOffset Time, Func<Stream>? Open, string? FsPath, string? Motw = null, long? Size = null);
+    // Entries of an archive carry the archive's Mark of the Web (Motw). Link: a junction or folder link, not followed.
+    private sealed record Item(string Rel, bool IsDir, DateTimeOffset Time, Func<Stream>? Open, string? FsPath, string? Motw = null, long? Size = null, bool Link = false);
 
     /// <summary>Declare the archives that will be written before any is opened (one handle per file).</summary>
     public void WillWrite(string zip) => _write.Add(System.IO.Path.GetFullPath(zip));
@@ -310,9 +311,10 @@ internal sealed class ArchiveOps : IDisposable
                 var r = rel + "/" + fsi.Name;
                 if (fsi is DirectoryInfo d)
                 {
-                    items.Add(new Item(r, true, d.LastWriteTime, null, d.FullName));
                     // Never follow junctions or folder symlinks (loops, double counting).
-                    if ((d.Attributes & FileAttributes.ReparsePoint) == 0) Walk(d, r);
+                    var link = CloudFiles.IsLink(d);
+                    items.Add(new Item(r, true, d.LastWriteTime, null, d.FullName, Link: link));
+                    if (!link) Walk(d, r);
                 }
                 else if (skip is null || !string.Equals(fsi.FullName, skip, StringComparison.OrdinalIgnoreCase))
                     items.Add(FileItem(r, (FileInfo)fsi));
@@ -382,7 +384,9 @@ internal sealed class ArchiveOps : IDisposable
                     if (Stopping()) return;
                     if (!it.IsDir) Progress?.Invoke(it.Rel, done, total);
                     var wrote = destZip is not null ? WriteToZip(Zip(destZip), destZip, destInner, it) : WriteToFs(dest, it);
-                    if (wrote) written.Add(it);
+                    // A link's content was not transferred: a move leaves the link where it is.
+                    if (it.Link && move) Warn?.Invoke($"Not moved (junction or link): {it.FsPath}");
+                    if (wrote && !it.Link) written.Add(it);
                     else skipped = true;
                     if (!it.IsDir) done++;
                 }

@@ -136,7 +136,7 @@ internal sealed class FileSystemStore : IPcContentStore
     /// <summary>A junction or folder symlink: transfers do not follow it.</summary>
     public static bool IsLink(string path)
     {
-        try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+        try { return CloudFiles.IsLink(new DirectoryInfo(path)); }
         catch { return false; }
     }
 
@@ -198,11 +198,16 @@ internal sealed class FileSystemStore : IPcContentStore
     public long? FolderSize(string path, CancellationToken ct)
     {
         long total = 0;
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (var f in new DirectoryInfo(path).EnumerateFiles("*", options))
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        var lengths = new System.IO.Enumeration.FileSystemEnumerable<long>(path, (ref System.IO.Enumeration.FileSystemEntry e) => e.Length, options)
+        {
+            ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !e.IsDirectory,
+            ShouldRecursePredicate = CloudFiles.MayEnter,
+        };
+        foreach (var length in lengths)
         {
             ct.ThrowIfCancellationRequested();
-            total += f.Length;
+            total += length;
         }
         return total;
     }

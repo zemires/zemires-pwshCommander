@@ -268,7 +268,7 @@ public static class PcDescribers
         {
             var fi = new FileInfo(file);
             if (fi.Length > MaxFile) return new(null, [$"{leaf}: larger than {MaxFile / 1024} KB."]);
-            if (fi.Attributes.HasFlag(FileAttributes.ReparsePoint)) return new(null, [$"{leaf}: a link; not loaded."]);
+            if (CloudFiles.IsLink(fi)) return new(null, [$"{leaf}: a link; not loaded."]);
             return Parse(File.ReadAllText(file), System.IO.Path.GetFileNameWithoutExtension(file), leaf, $"{source} ({fi.Name})", version);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -361,7 +361,7 @@ public sealed class ComparePcFolderCommand : PSCmdlet
         return d;
     }
 
-    private static bool IsLink(FileSystemInfo f) => (f.Attributes & FileAttributes.ReparsePoint) != 0;
+    private static bool IsLink(FileSystemInfo f) => CloudFiles.IsLink(f);
 
     private void Walk(string left, string right, string rel, int depth)
     {

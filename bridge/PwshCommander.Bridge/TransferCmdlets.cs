@@ -220,6 +220,9 @@ public abstract class PcTransferBase : PSCmdlet
 
     private sealed record Work(string Src, string Dst, bool IsDir, long Size);
 
+    /// <summary>Junctions and folder links the walks so far did not follow: a move must not delete a folder holding one.</summary>
+    protected int LinksNotFollowed { get; private set; }
+
     private static readonly EnumerationOptions Children = new() { RecurseSubdirectories = false, IgnoreInaccessible = false, AttributesToSkip = 0 };
 
     /// <summary>
@@ -316,8 +319,12 @@ public abstract class PcTransferBase : PSCmdlet
             {
                 work.Add(new Work(d.FullName, target, true, 0));
                 // Junctions and folder symlinks are not followed (loops, double counting).
-                if ((d.Attributes & FileAttributes.ReparsePoint) == 0) Walk(d, target, work);
-                else WriteWarning($"Not followed (junction or link): {d.FullName}");
+                if (!CloudFiles.IsLink(d)) Walk(d, target, work);
+                else
+                {
+                    LinksNotFollowed++;
+                    WriteWarning($"Not followed (junction or link): {d.FullName}");
+                }
             }
             else work.Add(new Work(fsi.FullName, target, false, ((FileInfo)fsi).Length));
             if (work.Count % 500 == 0) Report($"Counting… {work.Count} items", fsi.Name, 0);
@@ -446,7 +453,10 @@ public sealed class MovePcItemCommand : PcTransferCmdlet
         catch (IOException) when (!SameVolume(src, dst))
         {
             // Another volume: copy, then remove what was copied completely.
-            if (CopyTrees([(src, dst)]).Contains(src) && !Stopping) Directory.Delete(src, recursive: true);
+            var links = LinksNotFollowed;
+            if (!CopyTrees([(src, dst)]).Contains(src) || Stopping) return;
+            if (LinksNotFollowed == links) Directory.Delete(src, recursive: true);
+            else WriteWarning($"Copied, but not deleted, because of the junctions or links in it: {src}");
         }
     }
 

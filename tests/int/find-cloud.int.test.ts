@@ -1,17 +1,15 @@
 // Integration test (pnpm test:int): Find-PcItem in a cloud folder (OneDrive…) with online-only files.
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { q } from '../../src/renderer/src/lib/ps'
 import { dir, s, useBridgeSession } from './bridgeSession'
-import { testsDir } from './helpers'
+import { useCloudRoots } from './cloudRoot'
 
 describe('Find-PcItem in a cloud folder', () => {
   useBridgeSession()
   let root = ''
-  const fixture = (...args: string[]): void =>
-    void execFileSync('pwsh', ['-NoProfile', '-File', resolve(testsDir, 'fixtures/cloud-root.ps1'), root, ...args], { stdio: 'pipe' })
+  const cloudRoot = useCloudRoots()
 
   /** Names found (relative to the root), warnings, and the files whose content could not be read. */
   const find = async (args: string): Promise<{ found: string[]; warnings: string[]; read: string[] }> => {
@@ -26,17 +24,12 @@ describe('Find-PcItem in a cloud folder', () => {
   }
 
   beforeAll(() => {
-    root = join(dir, 'cloud')
-    mkdirSync(root)
-    fixture()
+    root = cloudRoot(join(dir, 'cloud'), ['cloud.txt', 'sub\\', 'sub\\deep.txt', 'sub\\pack.zip'])
     writeFileSync(join(root, 'sub', 'local.txt'), 'needle')
     mkdirSync(join(dir, 'elsewhere'))
     writeFileSync(join(dir, 'elsewhere', 'linked.txt'), 'needle')
     symlinkSync(join(dir, 'elsewhere'), join(root, 'junction'), 'junction')
   }, 60000)
-  afterAll(() => {
-    if (root) fixture('-Unregister')
-  })
 
   it('finds online-only files by name in all subfolders without reading them; junctions are not entered', async () => {
     expect(await find('*.txt')).toEqual({ found: ['cloud.txt', 'sub\\deep.txt', 'sub\\local.txt'], warnings: [], read: [] })
