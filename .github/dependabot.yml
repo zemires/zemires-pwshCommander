@@ -1,5 +1,7 @@
 # Dependabot: weekly version updates, grouped to keep the PR count low.
 # Dependencies are pinned to exact versions (no ^ / ~), so Dependabot raises the pinned version.
+# It cannot run `pnpm notices`: a PR that changes something shipped (most cargo PRs, bundled npm packages) fails
+# CI's notices check until resources/THIRD_PARTY_NOTICES.txt is regenerated on its branch.
 version: 2
 updates:
   - package-ecosystem: npm # pnpm (pnpm-lock.yaml)
@@ -12,11 +14,50 @@ updates:
       npm-minor-patch:
         update-types: [minor, patch]
 
-  - package-ecosystem: nuget
-    directory: /bridge/PwshCommander.Bridge
+  - package-ecosystem: cargo
+    directory: /src-tauri
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 5
+    groups:
+      # Tauri's crates depend on each other's versions. The first matching group takes a crate.
+      tauri:
+        patterns: ['tauri', 'tauri-*']
+        update-types: [minor, patch]
+      cargo-minor-patch:
+        update-types: [minor, patch]
+        exclude-patterns:
+          # PRs of their own: 0.x crates that break in a minor version and guard the stored keys and licences.
+          - aes-gcm
+          - p256
+          # Moves src-tauri/copilot-runtime.json too (node scripts/copilot-runtime-pin.ts); test it signed in.
+          - copilot-sdk
+    ignore:
+      # They must be the versions wry uses: raise them by hand with Tauri.
+      - dependency-name: windows
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: windows-core
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: webview2-com
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+
+  - package-ecosystem: nuget
+    directories:
+      - /bridge/PwshCommander.Bridge
+      - /plugins/Azure/PwshCommander.Azure
+      - /plugins/Azure/PwshCommander.Azure.Tests
+      - /plugins/S3/PwshCommander.S3
+      - /plugins/S3/PwshCommander.S3.Tests
+      - /tests/fixtures/PcMem
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # One PR for all projects: they must reference the same version.
+      powershell:
+        patterns: [System.Management.Automation, System.Drawing.Common]
+      nuget-tests:
+        patterns: [Microsoft.NET.Test.Sdk, Microsoft.Extensions.TimeProvider.Testing, 'xunit*']
     ignore:
       # Compile-time references only (ExcludeAssets=runtime): the hosting pwsh provides them.
       # They must stay at the oldest supported PowerShell 7.4 / .NET 8 line. A patch bump can raise the
@@ -24,6 +65,9 @@ updates:
       - dependency-name: System.Management.Automation
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: System.Drawing.Common
+        update-types: [version-update:semver-major]
+      # 11.x has no net8.0 target.
+      - dependency-name: Microsoft.Extensions.TimeProvider.Testing
         update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions # actions are pinned to commit SHAs
