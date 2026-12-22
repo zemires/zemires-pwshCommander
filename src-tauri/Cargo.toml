@@ -56,7 +56,7 @@ image = { version = "=0.25.10", default-features = false, features = ["png"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls", "stream", "form"] }
 futures-util = { version = "=0.3.34", default-features = false }
 url = "=2.5.9"
-aes-gcm = "=0.10.3"
+aes-gcm = "=0.11.1"
 base64 = "=0.23.1"
 # GitHub Copilot (src/agent/copilot): the SDK without its bundled runtime (local-runtime: no download or embedding at
 # build time); the runtime is downloaded on demand, checked against copilot-runtime.json, and runs as a child process.

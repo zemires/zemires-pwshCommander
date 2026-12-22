@@ -180,7 +180,7 @@ function LicenceKey({ onRegistered }: { onRegistered: () => void }): React.JSX.E
           <button
             type="button"
             className="btn"
-            onClick={() => (confirmRemove ? void store.removeLicence().catch((e: unknown) => setError(String(e))) : setConfirmRemove(true))}
+            onClick={() => (confirmRemove ? void store.removeLicence().catch((e: Error) => setError(e.message)) : setConfirmRemove(true))}
             onBlur={() => setConfirmRemove(false)}
           >
             {confirmRemove ? 'Remove: click again' : 'Remove licence key'}
