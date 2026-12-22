@@ -116,7 +116,8 @@ internal sealed class Thumbs
         var hr = Shell(file, bucket, SIIGBF_THUMBNAILONLY, png);
         if (hr == 0) return png;
         pending = hr == ExtractionPending;
-        if (!pending && OwnIcon.Contains(ext) && Shell(file, bucket, SIIGBF_ICONONLY, png) == 0) return png;
+        // (Not of an online-only cloud file: its own icon is in its content, which would be downloaded, #268.)
+        if (!pending && OwnIcon.Contains(ext) && !CloudFiles.NeedsDownload((int)info.Attributes) && Shell(file, bucket, SIIGBF_ICONONLY, png) == 0) return png;
         return Icon(ext, bucket);
     }
 

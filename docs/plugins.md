@@ -1514,13 +1514,14 @@ facts in columns and explains them (epic #243).
   and the selection; the format list's first entry then means the preset's) and end with **Save as preset (name)**,
   which puts `Save-MediaPreset … ;` before the line OK types.
 
-- **`Get-MediaInfo [-LiteralPath] <paths> [-Recurse]`** returns one object per media file: Kind (`image`, `video`,
+- **`Get-MediaInfo [-LiteralPath] <paths> [-Recurse] [-Force]`** returns one object per media file: Kind (`image`, `video`,
   `audio`), Format, Width, Height, Duration, FrameRate, VideoCodec, AudioCodec, Bitrate (bits/s), Length (bytes),
   Rotation (clockwise degrees to show it upright), Hdr, HasAlpha, PixelFormat, BitsPerPixel, Frames, AudioChannels,
   SampleRate, AudioStreams, SubtitleStreams, HasExif, HasGps, Orientation (EXIF), ColorTransfer, Container, Engine
   and Path. It takes files from the pipeline (`Get-ChildItem *.jpg | Get-MediaInfo`), a folder gives its media
   files (`-Recurse`: also below it), and without paths it uses the selection. A file it cannot read is an error,
-  and the others go on.
+  and the others go on. Online-only files of a cloud folder (OneDrive…) are skipped with a warning that counts them;
+  `-Force` reads them too, which downloads them.
 - **Images are read by Windows** (WIC: PNG, JPEG, GIF, TIFF, BMP, ICO, and HEIC, WebP, AVIF or JPEG XL with their
   Windows extensions), so they need nothing installed. **Video, audio**, and images Windows cannot read are read by
   **ffprobe**.
@@ -1535,6 +1536,8 @@ facts in columns and explains them (epic #243).
   first 2000 files). They are `-Folder` columns, so the listing never waits: images are read by Windows, the rest
   by ffprobe, 6 at a time, for at most 6 seconds per folder; files not read by then fill in on a later listing. The
   facts are kept for the session by path, size and time, so a reload costs nothing and a changed file is read again.
+  An online-only file of a cloud folder has no values, so showing a folder never downloads its files; they appear
+  once the file is on the device.
 - **Explain** (#240): Ctrl+Shift+F3 on a video or audio file uses the plugin's describer `media-ffprobe`: ffprobe's
   facts (container, duration, bit rate, each stream, bits per pixel, HDR, rotation, subtitles, encoder; a location
   in the metadata only as "in the metadata") and ffprobe's JSON without location tags as the model's material,

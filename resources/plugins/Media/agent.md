@@ -3,9 +3,10 @@ Commands for images, video and audio files on disk. Paths are files or folders (
 `-Destination` says otherwise (`-Destination $target`: the other panel's folder); they never overwrite the source. All take `-WhatIf` (a plan: new names, sizes,
 notes; nothing written), `-PassThru` (rows instead of the summary line) and `-AsJob` (a background job).
 
-- `Get-MediaInfo [[-LiteralPath] <paths>] [-Recurse]`: facts per file (Kind, Format, Width, Height, Duration,
+- `Get-MediaInfo [[-LiteralPath] <paths>] [-Recurse] [-Force]`: facts per file (Kind, Format, Width, Height, Duration,
   FrameRate, VideoCodec, AudioCodec, Bitrate, Length in bytes, Rotation, Hdr, HasAlpha, AudioStreams,
-  SubtitleStreams, HasGps). Read-only: run it first to know what you are working with.
+  SubtitleStreams, HasGps). Read-only: run it first to know what you are working with. Online-only cloud files are
+  skipped with a warning; `-Force` downloads them, so use it only when the user agrees.
 - `Convert-MediaItem <paths> -Format <f>`: another format. Images: jpg png tif bmp gif heic webp avif. Video: mp4 mkv
   webm mov; audio: mp3 m4a opus flac wav. Streams the new container takes are copied (fast, lossless); the rest is
   encoded (H.264/AAC for mp4, VP9/Opus for webm). Video options: `-VideoCodec h264|hevc|av1|vp9|copy`, `-Crf <n>`,

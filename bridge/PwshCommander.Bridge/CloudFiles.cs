@@ -208,6 +208,25 @@ public static class CloudFiles
         return PcCloudFileState.Available;
     }
 
+    /// <summary>
+    /// Whether reading a file with these attributes would download it (#268): any "not on the device" attribute, also
+    /// on a pinned file the provider has not fetched yet (<see cref="StateOf"/> says AlwaysKeep), or unpinned (freeing
+    /// it up was asked). What reads content for a listing (columns, icons) leaves such files alone.
+    /// </summary>
+    public static bool NeedsDownload(int attributes) =>
+        (attributes & (RecallOnDataAccess | RecallOnOpen | Offline)) != 0 || (attributes & (Pinned | Unpinned)) == Unpinned;
+
+    /// <summary>Whether <paramref name="path"/> is a file whose content is not on the device (false for a folder or a missing file).</summary>
+    internal static bool IsOnlineOnlyFile(string path)
+    {
+        try
+        {
+            var a = File.GetAttributes(path);
+            return (a & FileAttributes.Directory) == 0 && NeedsDownload((int)a);
+        }
+        catch { return false; }
+    }
+
     /// <summary>The on-demand root a full path is in (the deepest), or null.</summary>
     public static PcCloudRoot? RootOf(string path)
     {
