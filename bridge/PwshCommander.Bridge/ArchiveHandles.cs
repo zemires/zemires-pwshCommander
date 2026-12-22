@@ -77,7 +77,7 @@ internal sealed class ZipHandle : IArchiveHandle
     public Stream Open(ArchiveItem item)
     {
         var ms = new MemoryStream();
-        using (var s = _index[KeyOf(item)].Entry.Open()) s.CopyTo(ms);
+        using (var s = ZipReader.Content(_index[KeyOf(item)].Entry)) s.CopyTo(ms);
         ms.Position = 0;
         return ms;
     }

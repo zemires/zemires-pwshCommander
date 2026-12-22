@@ -217,7 +217,10 @@ internal sealed class ZipReader(string file) : IArchiveReader
 
     public List<ArchiveItem> ReadItems() => _za.Entries.Select(Item).ToList();
 
-    public Stream Open(ArchiveItem item) => _za.Entries[item.Index].Open();
+    /// <summary>An entry's content with its checksum: ZipArchive itself checks it only in newer versions of .NET.</summary>
+    internal static Stream Content(ZipArchiveEntry e) => new CrcStream(e.Open(), e.Crc32, e.FullName);
+
+    public Stream Open(ArchiveItem item) => Content(_za.Entries[item.Index]);
 
     public IArchiveWalk Walk() => new Walker(_za);
 
@@ -225,7 +228,7 @@ internal sealed class ZipReader(string file) : IArchiveReader
     {
         private int _at = -1;
         public int Next() => ++_at < za.Entries.Count ? _at : -1;
-        public Stream Open() => za.Entries[_at].Open();
+        public Stream Open() => Content(za.Entries[_at]);
         public void Dispose() { }
     }
 

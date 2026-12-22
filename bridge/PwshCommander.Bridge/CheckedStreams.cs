@@ -19,7 +19,7 @@ internal abstract class ReadOnlyStream : Stream
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }
 
-/// <summary>Content whose CRC-32 the archive states: reading it to its end fails when they differ. SharpCompress does not check a 7z's.</summary>
+/// <summary>Content whose CRC-32 the archive states: reading it to its end fails when they differ. SharpCompress does not check a 7z's, and .NET a zip's only in newer versions.</summary>
 internal sealed class CrcStream(Stream inner, uint expected, string name) : ReadOnlyStream
 {
     private uint _crc = uint.MaxValue;
