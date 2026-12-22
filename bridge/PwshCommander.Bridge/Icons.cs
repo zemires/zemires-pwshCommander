@@ -60,6 +60,13 @@ internal sealed class Icons
             var result = new Dictionary<string, string>();
             foreach (var (key, path, kind) in reqs)
             {
+                // A file's own icon is in its content: an online-only cloud file gets its type's instead of being
+                // downloaded (#268), not kept here, so its own can come once it is on the device.
+                if (kind == "path" && CloudFiles.IsOnlineOnlyFile(path))
+                {
+                    result[key] = Extract(path, "ext");
+                    continue;
+                }
                 if (!_cache.TryGetValue(key, out var url))
                 {
                     url = Extract(path, kind);

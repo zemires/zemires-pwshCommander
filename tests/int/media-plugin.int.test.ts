@@ -43,6 +43,30 @@ describe('plugins', () => {
     const info = async (paths: string[]): Promise<Record<string, unknown>[]> =>
       JSON.parse(await evaluate(`Get-MediaInfo ${paths.map(q).join(', ')} | Select-Object ${FIELDS} | ConvertTo-Json -Compress -AsArray`))
 
+    const MEDIA = ['Resolution', 'Duration', 'Codec', 'FPS']
+
+    /** Lists a folder and waits for the decorate event that answers it; the media columns' cells by file name. */
+    const mediaCells = async (path: string): Promise<{ l: Listing; cells: Record<string, Record<string, string>> }> => {
+      const events: DecorateEvent[] = []
+      const on = (e: BridgeEvent): void => void (e.t === 'decorate' && events.push(e))
+      s.on('event', on)
+      try {
+        const l = await s.request('list', { path })
+        const cells: Record<string, Record<string, string>> = {}
+        if (!l.decorate) return { l, cells }
+        const deadline = Date.now() + 20000
+        let e: DecorateEvent | undefined
+        while (!(e = events.find((x) => x.ids.includes(l.decorate!))) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+        expect(e).toBeTruthy()
+        for (const name of MEDIA) {
+          if (e!.columns[name]) cells[name] = Object.fromEntries(e!.columns[name].map(([i, t]) => [l.items[i].n, t]))
+        }
+        return { l, cells }
+      } finally {
+        s.off('event', on)
+      }
+    }
+
     beforeAll(async () => {
       base = join(root, 'media')
       mkdirSync(base, { recursive: true })
@@ -143,6 +167,95 @@ describe('plugins', () => {
       expect(tone).toMatchObject({ Kind: 'audio', Format: 'FLAC', Seconds: 2, AudioCodec: 'flac', VideoCodec: null, Width: null })
     }, 60000)
 
+    describe('online-only files (#268)', () => {
+      // FILE_ATTRIBUTE_OFFLINE stands for a placeholder: NTFS keeps it on any file, while the recall attributes come
+      // only from a provider (CloudFiles.NeedsDownload covers them below). The files are readable, so a value shown
+      // for one means that its content was read.
+      const OFFLINE = 0x1000
+      let dir = ''
+      const setAttributes = async (name: string, attributes: number): Promise<void> =>
+        void (await evaluate(`[IO.File]::SetAttributes(${q(join(dir, name))}, [IO.FileAttributes]${attributes})`))
+      const cached = (name: string): Promise<string> =>
+        evaluate(`@((Get-MediaColumnCache).Keys | Where-Object { $_ -like ${q(join(dir, name) + '|*')} }).Count`)
+
+      beforeAll(async () => {
+        dir = join(root, 'online-only')
+        mkdirSync(dir, { recursive: true })
+        for (const n of ['local.png', 'cloud.png', 'forced.png']) copyFileSync(join(base, 'alpha.png'), join(dir, n))
+        for (const n of ['cloud.png', 'forced.png']) await setAttributes(n, OFFLINE)
+      }, 30000)
+
+      it('CloudFiles.NeedsDownload: any recall attribute, also on a pinned file not downloaded yet', async () => {
+        const needs = (a: number): Promise<string> => evaluate(`[PwshCommander.Bridge.CloudFiles]::NeedsDownload(${a})`)
+        for (const a of [0x400020, 0x40020, 0x1020, 0x100020, 0x480020]) expect(await needs(a), a.toString(16)).toBe('True')
+        for (const a of [0x20, 0x80020, 0x80]) expect(await needs(a), a.toString(16)).toBe('False')
+      }, 30000)
+
+      it('the columns read nothing of them, and show the value once the file is local', async () => {
+        expect((await mediaCells(dir)).cells).toEqual({ Resolution: { 'local.png': '4×3' } })
+        expect(await cached('cloud.png')).toBe('0')
+        await setAttributes('cloud.png', 0x20)
+        expect((await mediaCells(dir)).cells).toEqual({ Resolution: { 'local.png': '4×3', 'cloud.png': '4×3' } })
+      }, 60000)
+
+      it('Get-MediaInfo skips them with a warning; -Force reads them and fills the column cache', async () => {
+        const run = (args: string): Promise<string> =>
+          evaluate(`$r = @(Get-MediaInfo ${args} 3>&1); "$(@($r | Where-Object Kind).Name -join ',')|$(@($r | Where-Object { $_ -is [Management.Automation.WarningRecord] }) -join ';')"`)
+        const forced = q(join(dir, 'forced.png'))
+        expect(await run(`${forced}, ${q(join(dir, 'local.png'))}`)).toBe('local.png|Skipped 1 online-only file (use -Force to download it).')
+        expect(await cached('forced.png')).toBe('0')
+        expect(await evaluate(`$w = $null; Get-Item ${forced}, ${forced} | Get-MediaInfo -WarningVariable w -WarningAction SilentlyContinue; "$w"`)).toBe('Skipped 2 online-only files (use -Force to download them).')
+        expect(await run(`${forced} -Force`)).toBe('forced.png|')
+        expect(await cached('forced.png')).toBe('1')
+        // Without paths, -Force goes with the selection.
+        s.setSelection({ dir, provider: 'FileSystem', selected: [join(dir, 'forced.png')], cursor: null }, none)
+        expect(await run('-Force')).toBe('forced.png|')
+        s.setSelection({ dir, provider: 'FileSystem', selected: [], cursor: null }, none)
+      }, 60000)
+
+      it('gives them their type\'s icon, not the one in the file', async () => {
+        // An icon file (one PNG frame) looks like its picture; online-only it looks like any .ico.
+        const png = readFileSync(join(base, 'alpha.png'))
+        const head = Buffer.alloc(22)
+        head.writeUInt16LE(1, 2)
+        head.writeUInt16LE(1, 4)
+        head.set([4, 3, 0, 0], 6)
+        head.writeUInt16LE(1, 10)
+        head.writeUInt16LE(32, 12)
+        head.writeUInt32LE(png.length, 14)
+        head.writeUInt32LE(22, 18)
+        writeFileSync(join(dir, 'own.ico'), Buffer.concat([head, png]))
+        const path = join(dir, 'own.ico')
+        const icons = async (): Promise<Record<string, string>> =>
+          (await s.request('icons', { items: [{ key: 'own', path, kind: 'path' }, { key: '.ico', path, kind: 'ext' }] })) as Record<string, string>
+        await setAttributes('own.ico', OFFLINE)
+        const online = await icons()
+        expect(online.own).toBe(online['.ico'])
+        await setAttributes('own.ico', 0x20)
+        expect((await icons()).own).not.toBe(online['.ico'])
+      }, 30000)
+
+      it('Read-MediaImage and Get-MediaProbe refuse them without -Force', async () => {
+        const forced = q(join(dir, 'forced.png'))
+        expect(await evaluate(`try { Read-MediaImage ${forced} } catch { "$_" }`)).toMatch(/online-only/)
+        expect(await evaluate(`try { Get-MediaProbe ${forced} $null } catch { "$_" }`)).toMatch(/online-only/)
+        expect(await evaluate(`(Read-MediaImage ${forced} -Force).Width`)).toBe('4')
+      }, 30000)
+
+      it.skipIf(!hasFfmpeg)('ffprobe does not run on them for the columns; commands on the file itself read it', async () => {
+        // A folder of its own: the kinds a folder holds are remembered for 2 seconds.
+        dir = join(root, 'online-only-audio')
+        mkdirSync(dir, { recursive: true })
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '2', '-c:a', 'flac', 'tone.flac'], { cwd: dir })
+        await setAttributes('tone.flac', OFFLINE)
+        expect((await mediaCells(dir)).cells.Duration ?? {}).toEqual({})
+        expect(await cached('tone.flac')).toBe('0')
+        expect((await s.request('describe', { path: join(dir, 'tone.flac'), maxBytes: 65536 })).facts.summary).toMatch(/^Audio, flac, 0:02/)
+        expect(await evaluate(`(Convert-MediaItem ${q(join(dir, 'tone.flac'))} -Format wav -WhatIf).Status`)).toBe('WhatIf')
+        await setAttributes('tone.flac', 0x20)
+        expect((await mediaCells(dir)).cells.Duration).toEqual({ 'tone.flac': '0:02' })
+      }, 60000)
+    })
     /** Answers the app's overwrite questions while run() runs. */
     async function answering<T>(answer: OverwriteAnswer, run: () => Promise<T>): Promise<{ result: T; asked: string[] }> {
       const asked: string[] = []
@@ -1086,29 +1199,6 @@ describe('plugins', () => {
         const d = join(root, name)
         mkdirSync(d, { recursive: true })
         return d
-      }
-      const MEDIA = ['Resolution', 'Duration', 'Codec', 'FPS']
-
-      /** Lists a folder and waits for the decorate event that answers it; the media columns' cells by file name. */
-      const mediaCells = async (path: string): Promise<{ l: Listing; cells: Record<string, Record<string, string>> }> => {
-        const events: DecorateEvent[] = []
-        const on = (e: BridgeEvent): void => void (e.t === 'decorate' && events.push(e))
-        s.on('event', on)
-        try {
-          const l = await s.request('list', { path })
-          const cells: Record<string, Record<string, string>> = {}
-          if (!l.decorate) return { l, cells }
-          const deadline = Date.now() + 20000
-          let e: DecorateEvent | undefined
-          while (!(e = events.find((x) => x.ids.includes(l.decorate!))) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
-          expect(e).toBeTruthy()
-          for (const name of MEDIA) {
-            if (e!.columns[name]) cells[name] = Object.fromEntries(e!.columns[name].map(([i, t]) => [l.items[i].n, t]))
-          }
-          return { l, cells }
-        } finally {
-          s.off('event', on)
-        }
       }
       const shown = (l: Listing): string[] => (l.columns ?? []).map((c) => c.name).filter((n) => MEDIA.includes(n))
 

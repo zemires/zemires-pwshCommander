@@ -1,9 +1,11 @@
 # Media: facts about images, video and audio, and the ffmpeg the conversions use (epic #243; this part #232),
 # shipped with pwshCommander.
 #
-#   Get-MediaInfo [-LiteralPath] <paths> [-Recurse]: one Media.Info object per media file (folders: the media files
+#   Get-MediaInfo [-LiteralPath] <paths> [-Recurse] [-Force]: one Media.Info object per media file (folders: the media files
 #   in them). Images are read by Windows (WIC, WPF's BitmapDecoder: no dependency); video, audio, and images WIC
 #   cannot read, by ffprobe. Without paths it takes $selPaths. A file it cannot read is an error; the rest go on.
+#   Online-only cloud files are skipped with a warning; -Force downloads them (#268: the readers Read-MediaImage and
+#   Get-MediaProbe refuse them without -Force; the columns never pass it, commands that need the content always do).
 #   Get-MediaTool [-Refresh]: ffmpeg and ffprobe (PATH, then winget's Links and Packages folders), their version
 #   and encoders; cached for the session. ffmpeg is not shipped (size; GPL builds conflict with our licensing):
 #   "Install ffmpeg (winget)" in the palette types the winget line.
@@ -165,8 +167,19 @@ function Get-MediaQuery($Metadata, [string[]]$Query) {
     }
 }
 
-# Facts about an image, read by Windows (WIC) without decoding its pixels.
-function Read-MediaImage([string]$Path) {
+# Whether reading a file would download it: an online-only file of a cloud folder (OneDrive…), by its attributes.
+function Test-MediaOnlineOnly([IO.FileInfo]$File) {
+    $File.Exists -and [PwshCommander.Bridge.CloudFiles]::NeedsDownload([int]$File.Attributes)
+}
+
+# Throws for an online-only file: what every reader of content does first without -Force (#268).
+function Assert-MediaLocal([string]$Path) {
+    if (Test-MediaOnlineOnly $Path) { throw 'It is online-only: reading it would download it (-Force does).' }
+}
+
+# Facts about an image, read by Windows (WIC) without decoding its pixels. -Force: also an online-only file.
+function Read-MediaImage([string]$Path, [switch]$Force) {
+    if (-not $Force) { Assert-MediaLocal $Path }
     Add-Type -AssemblyName PresentationCore, WindowsBase
     $stream = [IO.File]::OpenRead($Path)
     try {
@@ -195,7 +208,9 @@ function Read-MediaImage([string]$Path) {
 }
 
 # ffprobe's view of a file (format and streams) as a hashtable: tags may hold keys that differ only in case.
-function Get-MediaProbe([string]$Path, $Tool) {
+# -Force: also of an online-only file.
+function Get-MediaProbe([string]$Path, $Tool, [switch]$Force) {
+    if (-not $Force) { Assert-MediaLocal $Path }
     $result = Invoke-MediaProcess $Tool.FfprobePath @('-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '-i', $Path)
     if ($result.ExitCode -ne 0) { throw "ffprobe cannot read it: $(($result.Error -split "`r?`n")[-1])" }
     $result.Output | ConvertFrom-Json -AsHashtable
@@ -207,8 +222,9 @@ function Get-MediaVideoStream($Json) {
 }
 
 # Facts about any media file, read by ffprobe. $Kind is what the extension says; $Json a probe already read.
-function Read-MediaProbe([string]$Path, [string]$Kind, $Tool, $Json) {
-    $json = if ($Json) { $Json } else { Get-MediaProbe $Path $Tool }
+# -Force: also about an online-only file.
+function Read-MediaProbe([string]$Path, [string]$Kind, $Tool, $Json, [switch]$Force) {
+    $json = if ($Json) { $Json } else { Get-MediaProbe $Path $Tool -Force:$Force }
     $format = $json['format']
     $streams = @($json['streams'])
     $video = Get-MediaVideoStream $json
@@ -324,6 +340,11 @@ PixelFormat, BitsPerPixel, Frames, AudioChannels, SampleRate, AudioStreams, Subt
 Orientation (EXIF), ColorTransfer, Container, Engine (WIC or ffprobe) and Path. Images are read by Windows; video,
 audio and images Windows cannot read need ffmpeg. Folders give their media files (-Recurse: also below them).
 Without paths, the selection ($selPaths).
+Files of a cloud folder (OneDrive…) that are online-only are skipped, and a warning says how many: reading one
+downloads it. -Force reads them too.
+.EXAMPLE
+Get-MediaInfo D:\OneDrive\Photos -Recurse -Force
+Also the online-only files, which are downloaded.
 #>
 function Get-MediaInfo {
     [CmdletBinding()]
@@ -331,11 +352,14 @@ function Get-MediaInfo {
         [Parameter(Position = 0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
         [Alias('PSPath', 'FullName', 'Path')]
         [string[]]$LiteralPath,
-        [switch]$Recurse
+        [switch]$Recurse,
+        # Also reads online-only files of a cloud folder, which downloads them.
+        [switch]$Force
     )
     begin {
         Initialize-MediaTypeData
         $given = $false
+        $skipped = 0
     }
     process {
         if ($null -eq $LiteralPath) { return }
@@ -344,18 +368,21 @@ function Get-MediaInfo {
             try { $files = @(Get-MediaFile $path -Recurse:$Recurse) }
             catch { Write-Error -Message $_.Exception.Message -TargetObject $path; continue }
             foreach ($file in $files) {
+                if (-not $Force -and (Test-MediaOnlineOnly $file)) { $skipped++; continue }
                 $kind = Get-MediaKind $file
                 try {
                     $info = $null
                     if ($kind -eq 'image') {
-                        try { $info = Read-MediaImage $file }
+                        try { $info = Read-MediaImage $file -Force:$Force }
                         catch {
                             $tool = Get-MediaTool
                             if (-not $tool.Available) { $tool = Get-MediaTool -Refresh }
                             if (-not $tool.Available) { throw "Windows cannot read this image ($($_.Exception.InnerException.Message ?? $_.Exception.Message)), ffmpeg could. $(Get-MediaToolHint)" }
                         }
                     }
-                    if (-not $info) { $info = Read-MediaProbe $file $kind (Confirm-MediaTool) }
+                    if (-not $info) { $info = Read-MediaProbe $file $kind (Confirm-MediaTool) -Force:$Force }
+                    # Read on purpose: the columns show it too, without reading it again.
+                    if ($Force) { (Get-MediaColumnCache)[(Get-MediaColumnKey $file)] = $info }
                     $info
                 } catch {
                     Write-Error -Message "$([IO.Path]::GetFileName($file)): $($_.Exception.Message)" -TargetObject $file
@@ -364,10 +391,11 @@ function Get-MediaInfo {
         }
     }
     end {
+        if ($skipped) { Write-Warning "Skipped $skipped online-only $(if ($skipped -eq 1) { 'file (use -Force to download it)' } else { 'files (use -Force to download them)' })." }
         if ($given) { return }
         $selection = Get-Variable -Name selPaths -Scope Global -ValueOnly -ErrorAction Ignore
         if (-not $selection) { throw 'Get-MediaInfo: give the files (or select them in the panel).' }
-        Get-MediaInfo -LiteralPath $selection -Recurse:$Recurse
+        Get-MediaInfo -LiteralPath $selection -Recurse:$Recurse -Force:$Force
     }
 }
 
@@ -573,7 +601,7 @@ function Get-MediaCut($Info, $Options) {
 function New-MediaPlan([string]$Path, [string]$Format, [hashtable]$Options, $Tool) {
     $name = [IO.Path]::GetFileName($Path)
     $container = $script:MediaContainers[$Format]
-    $json = Get-MediaProbe $Path $Tool
+    $json = Get-MediaProbe $Path $Tool -Force
     $info = Read-MediaProbe $Path (Get-MediaKind $Path) $Tool $json
     $streams = @($json['streams'])
     $video = Get-MediaVideoStream $json
@@ -809,7 +837,7 @@ $script:MediaAnimationLong = 30
 # 75): the plan Invoke-PcFfmpeg takes, as New-MediaPlan's. No audio, subtitles or metadata.
 function New-MediaAnimationPlan([string]$Path, [string]$Format, [hashtable]$Options, $Tool) {
     $name = [IO.Path]::GetFileName($Path)
-    $json = Get-MediaProbe $Path $Tool
+    $json = Get-MediaProbe $Path $Tool -Force
     $info = Read-MediaProbe $Path (Get-MediaKind $Path) $Tool $json
     $video = Get-MediaVideoStream $json
     if (-not $video) { throw 'No video to animate.' }
@@ -1790,7 +1818,7 @@ $script:MediaPlainTags = @('major_brand', 'minor_version', 'compatible_brands', 
 # telemetry), no global or track tags but each track's language, and bit-exact (no encoder tag). Empty: nothing to
 # remove.
 function New-MediaStripPlan([string]$Path, $Tool) {
-    $json = Get-MediaProbe $Path $Tool
+    $json = Get-MediaProbe $Path $Tool -Force
     $info = Read-MediaProbe $Path (Get-MediaKind $Path) $Tool $json
     $out = [Collections.Generic.List[string]]::new()
     $out.AddRange([string[]]@('-map', '0', '-map', '-0:d?', '-c', 'copy', '-map_metadata', '-1', '-fflags', '+bitexact'))
@@ -1865,7 +1893,7 @@ function Get-MediaTransform([int]$Rotate, [string]$Flip) {
 # How Set-MediaOrientation turns a video without re-encoding: its rotation set (the turn added to the one it has),
 # streams copied. $null when it must be encoded again (a mirror, an ffmpeg before 7, a mirrored display matrix).
 function New-MediaTurnPlan([string]$Path, $Tool, [int]$Rotate, [string]$Flip) {
-    $json = Get-MediaProbe $Path $Tool
+    $json = Get-MediaProbe $Path $Tool -Force
     $info = Read-MediaProbe $Path (Get-MediaKind $Path) $Tool $json
     $video = Get-MediaVideoStream $json
     if (-not $video) { throw 'No video to turn.' }
@@ -2143,7 +2171,7 @@ function Export-MediaAudio {
             if ($into -eq 'auto') {
                 if ($AudioCodec -and $AudioCodec -ne 'copy') { $into = @{ aac = 'm4a'; opus = 'opus'; mp3 = 'mp3'; flac = 'flac' }[$AudioCodec] }
                 else {
-                    try { $json = Get-MediaProbe $file $tool }
+                    try { $json = Get-MediaProbe $file $tool -Force }
                     catch { Write-Error -Message "$([IO.Path]::GetFileName($file)): $($_.Exception.Message)" -TargetObject $file; continue }
                     $audio = @($json['streams']) | Where-Object { $_['codec_type'] -eq 'audio' } | Select-Object -First 1
                     if (-not $audio) { Write-Error -Message "$([IO.Path]::GetFileName($file)): No audio." -TargetObject $file; continue }
@@ -2326,7 +2354,7 @@ function New-MediaContactSheet {
             foreach ($file in $videos) {
                 $name = [IO.Path]::GetFileName($file)
                 try {
-                    $info = Read-MediaProbe $file 'video' $tool
+                    $info = Read-MediaProbe $file 'video' $tool -Force
                     if ($info.Kind -ne 'video' -or -not $info.Width) { throw 'No picture.' }
                     if (-not $info.Duration -or $info.Duration.TotalSeconds -le 0) { throw 'Its duration is not known.' }
                     $into = & $sheetName ([IO.Path]::GetFileNameWithoutExtension($file)) ([IO.Path]::GetDirectoryName($file))
@@ -2782,6 +2810,11 @@ function Get-MediaColumnCache {
     , $cache
 }
 
+# A file's key in that cache.
+function Get-MediaColumnKey([IO.FileInfo]$File) {
+    '{0}|{1}|{2}' -f $File.FullName, $File.Length, $File.LastWriteTimeUtc.Ticks
+}
+
 # ffprobe for the columns, or $null. A missing one is looked for again at most once a minute (after an install).
 function Get-MediaColumnProbe {
     $tool = Get-MediaTool
@@ -2822,6 +2855,7 @@ function Complete-MediaProbe([hashtable]$Entry) {
 # The facts of a folder's media files among $Names (the first 2000), name → Media.Info: from the cache, else read
 # (images by Windows, the rest and what Windows cannot read by ffprobe, $MediaProbeParallel at a time). The columns
 # of one listing share one window of $MediaColumnSeconds; files not read by then stay empty until a later listing.
+# Online-only files of a cloud folder are left out, and not cached: reading one downloads it (#268).
 function Get-MediaColumnInfo([string]$Folder, [string[]]$Names) {
     $cache = Get-MediaColumnCache
     $result = @{}
@@ -2831,8 +2865,8 @@ function Get-MediaColumnInfo([string]$Folder, [string[]]$Names) {
         if (-not $kind) { continue }
         $path = [IO.Path]::Combine($Folder, $name)
         $file = [IO.FileInfo]::new($path)
-        if (-not $file.Exists) { continue }
-        $key = '{0}|{1}|{2}' -f $path, $file.Length, $file.LastWriteTimeUtc.Ticks
+        if (-not $file.Exists -or (Test-MediaOnlineOnly $file)) { continue }
+        $key = Get-MediaColumnKey $file
         $known = $null
         if ($cache.TryGetValue($key, [ref]$known)) {
             if ($known) { $result[$name] = $known }
@@ -2870,7 +2904,10 @@ function Get-MediaColumnInfo([string]$Folder, [string[]]$Names) {
     try {
         while ([Environment]::TickCount64 -lt $deadline) {
             while ($probe.Count -and $running.Count -lt $script:MediaProbeParallel) {
-                $running.Add((Start-MediaProbe $ffprobe $probe.Dequeue()))
+                $entry = $probe.Dequeue()
+                # (Freed up since the check above.)
+                if (Test-MediaOnlineOnly $entry.Path) { continue }
+                $running.Add((Start-MediaProbe $ffprobe $entry))
             }
             if ($running.Count -eq 0) { break }
             $done = @($running | Where-Object { $_.Process.HasExited })
@@ -2994,7 +3031,7 @@ function Get-MediaExplainFacts([string]$Path) {
             Markdown = Get-MediaToolHint
         }
     }
-    $json = Get-MediaProbe $Path $tool
+    $json = Get-MediaProbe $Path $tool -Force
     $kind = Get-MediaKind $Path
     if (-not $kind) { $kind = 'video' }
     $info = Read-MediaProbe $Path $kind $tool $json
