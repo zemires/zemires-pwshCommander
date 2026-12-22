@@ -4,9 +4,10 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { FIXTURE_TIME, save, SOLID_7Z, TAR_XZ, TREE, TREE_FORMATS, writeRar4, writeTar, writeTarGz } from './archiveFixtures'
+import { FIXTURE_TIME, type FixtureEntry, save, SOLID_7Z, TAR_XZ, TREE, TREE_FORMATS, writeRar4, writeRar5, writeTar, writeTarGz } from './archiveFixtures'
 import { dir, s, useBridgeSession } from './bridgeSession'
 import { q } from '../../src/renderer/src/lib/ps'
+import * as ps from '../../src/renderer/src/lib/ps'
 
 const typed = (script: string) => s.request('run', { kind: 'typed', script })
 
@@ -167,5 +168,145 @@ describe('PwshSession + bridge', () => {
       await typed(`[PwshCommander.Bridge.ArchiveFormats].Assembly.GetType('PwshCommander.Bridge.ArchiveCache').GetMethod('CloseCopies').Invoke($null, @())`)
       await expect.poll(() => lines(copies), { timeout: 10000 }).toEqual(['0'])
     }, 20000)
+
+    it('finds names and text in every format, and leaves files under other names alone', async () => {
+      const root = join(dir, 'findin')
+      for (const f of TREE_FORMATS) f.make(join(root, `f${f.ext}`))
+      writeTarGz(join(root, 'app.jar'), TREE)
+      const found = (args: string) => lines(`(Find-PcItem -Path ${q(root)} ${args} -SearchArchive).FullName`)
+      const all = (name: string) => TREE_FORMATS.map((f) => join(root, `f${f.ext}`, 'src', name)).sort()
+      expect((await found("-Name 'a.txt'")).sort()).toEqual(all('a.txt'))
+      expect((await found("-Name '*.txt' -Text 'beta'")).sort()).toEqual(all('sub\\b.txt'))
+      expect(await found("-Name 'b.txt' -Depth 2")).toEqual([])
+      // An archive opened under another name can be searched itself.
+      expect(await lines(`(Find-PcItem -Path ${q(join(root, 'app.jar'))} -Name 'b.txt').FullName`)).toEqual([join(root, 'app.jar', 'src', 'sub', 'b.txt')])
+    }, 60000)
+
+    it('decodes a solid archive once for a text search', async () => {
+      const file = save(join(dir, 'findonce', 'one.7z'), SOLID_7Z)
+      const decodes = `[PwshCommander.Bridge.ArchiveFormats].Assembly.GetType('PwshCommander.Bridge.ArchiveReaders').GetField('Decodes').GetValue($null)`
+      const before = Number((await lines(decodes))[0])
+      expect(await lines(`(Find-PcItem -Path ${q(file)} -Name '*.txt' -Text 'a').FullName`)).toHaveLength(2)
+      expect(Number((await lines(decodes))[0]) - before).toBe(1)
+    })
+
+    it('explains archives and their entries, naming the format', async () => {
+      const file = save(join(dir, 'explain', 'x.7z'), SOLID_7Z)
+      const whole = await s.request('describe', { path: file, maxBytes: 65536 })
+      expect(whole.facts.summary).toMatch(/7z archive.*2 files.*unpacked/)
+      expect(whole.text).toContain('a.txt')
+      const entry = await s.request('describe', { path: join(file, 'src', 'a.txt'), maxBytes: 65536 })
+      expect(entry.facts.summary).toContain('in a 7z archive')
+      expect(entry.text).toBe('alpha')
+      expect((await s.request('describe', { path: join(file, 'src'), maxBytes: 65536 })).facts.summary).toContain('Folder in a 7z archive')
+    }, 60000)
+
+    const decodes = async (): Promise<number> =>
+      Number((await lines(`[PwshCommander.Bridge.ArchiveFormats].Assembly.GetType('PwshCommander.Bridge.ArchiveReaders').GetField('Decodes').GetValue($null)`))[0])
+    const text = (...p: string[]): string => readFileSync(join(...p), 'utf8')
+
+    it.each(TREE_FORMATS)('unpacks $ext, whole and one folder out of it', async ({ ext, make }) => {
+      const file = make(join(dir, 'unpack', `backup${ext}`))
+      const out = join(dir, 'unpack', `out${ext}`)
+      expect((await typed(ps.unpackCmd(q(file), out)))?.success).toBe(true)
+      expect([text(out, 'src', 'a.txt'), text(out, 'src', 'sub', 'b.txt')]).toEqual(['alpha', 'beta'])
+      expect((await typed(ps.archiveCopyCmd(q(join(file, 'src', 'sub')), join(out, 'one'), false)))?.success).toBe(true)
+      expect(text(out, 'one', 'sub', 'b.txt')).toBe('beta')
+      // Into a folder named after the archive, without its whole extension.
+      expect((await typed(ps.unpackCmd(q(file), join(out, 'subs'), false, true)))?.success).toBe(true)
+      expect(text(out, 'subs', ext === '.v5.rar' ? 'backup.v5' : 'backup', 'src', 'a.txt')).toBe('alpha')
+    }, 30000)
+
+    it('unpacks a single compressed file', async () => {
+      const file = save(join(dir, 'unpack', 'readme.md.gz'), gzipSync('read me'))
+      expect((await typed(ps.unpackCmd(q(file), join(dir, 'unpack', 'single'))))?.success).toBe(true)
+      expect(text(dir, 'unpack', 'single', 'readme.md')).toBe('read me')
+    })
+
+    it('unpacks in a job and as administrator, where the libraries load anew', async () => {
+      const file = save(join(dir, 'unpack', 'job.7z'), SOLID_7Z)
+      await typed(ps.jobCmd('Unpack', q(file), join(dir, 'unpack', 'job')))
+      await expect.poll(() => existsSync(join(dir, 'unpack', 'job', 'src', 'sub', 'b.txt')), { timeout: 20000 }).toBe(true)
+      expect((await typed(ps.adminCmd(ps.unpackCmd(q(file), join(dir, 'unpack', 'admin')))))?.success).toBe(true)
+      expect(text(dir, 'unpack', 'admin', 'src', 'a.txt')).toBe('alpha')
+    }, 60000)
+
+    const HOSTILE: FixtureEntry[] = [
+      { name: '../esc1.txt', text: 'x' },
+      { name: 'ok/../../esc2.txt', text: 'x' },
+      { name: 'C:/esc3.txt', text: 'x' },
+      { name: '/esc4.txt', text: 'x' },
+      { name: 'good.txt:ads', text: 'x' },
+      { name: 'good.txt', text: 'fine' },
+    ]
+    it.each([
+      ['tar', writeTar],
+      ['tar.gz', writeTarGz],
+      ['v4.rar', writeRar4],
+      ['v5.rar', writeRar5],
+    ] as const)('refuses hostile names in a .%s, unpacks the rest and keeps the Mark of the Web', async (ext, write) => {
+      const base = join(dir, 'evil', ext)
+      const file = write(join(base, `evil.${ext}`), HOSTILE)
+      await typed(`Set-Content -LiteralPath ${q(file)} -Stream Zone.Identifier -Value "[ZoneTransfer]\`r\`nZoneId=3"`)
+      const out = join(base, 'a', 'out')
+      expect((await typed(ps.unpackCmd(q(file), out)))?.success).toBe(false)
+      expect(text(out, 'good.txt')).toBe('fine')
+      expect(text(out, 'good.txt:Zone.Identifier')).toContain('ZoneId=3')
+      expect(existsSync(join(out, 'good.txt:ads'))).toBe(false)
+      const outside = [base, join(base, 'a'), 'C:\\'].flatMap((d) => ['esc1.txt', 'esc2.txt', 'esc3.txt', 'esc4.txt'].map((n) => join(d, n)))
+      expect(outside.filter((f) => existsSync(f))).toEqual([])
+    }, 30000)
+
+    it('unpacks hard links as copies, also alone, and skips symbolic links with a warning', async () => {
+      const file = writeTarGz(join(dir, 'links', 'l.tar.gz'), [
+        { name: 'd/orig.txt', text: 'shared' },
+        { name: 'd/hard.txt', type: 'hardlink', link: 'd/orig.txt' },
+        { name: 'd/soft.txt', type: 'symlink', link: '../../../etc/passwd' },
+      ])
+      const out = join(dir, 'links', 'out')
+      const warned = join(dir, 'links', 'warn.txt')
+      expect((await typed(`${ps.unpackCmd(q(file), out)} -WarningVariable w; $w | Set-Content ${q(warned)}`))?.success).toBe(true)
+      expect(text(out, 'd', 'hard.txt')).toBe('shared')
+      expect(existsSync(join(out, 'd', 'soft.txt'))).toBe(false)
+      expect(readFileSync(warned, 'utf8')).toContain('soft.txt')
+      expect((await typed(ps.archiveCopyCmd(q(join(file, 'd', 'hard.txt')), join(out, 'alone'), false)))?.success).toBe(true)
+      expect(text(out, 'alone', 'hard.txt')).toBe('shared')
+      expect((await s.request('read', { path: join(file, 'd', 'hard.txt') })).text).toBe('shared')
+    }, 30000)
+
+    it('decodes a solid archive once when unpacking it, a compressed tar at most twice', async () => {
+      const seven = save(join(dir, 'once', 'o.7z'), SOLID_7Z)
+      let before = await decodes()
+      await typed(ps.unpackCmd(q(seven), join(dir, 'once', 'a')))
+      expect((await decodes()) - before).toBe(1)
+      const tgz = writeTarGz(join(dir, 'once', 'o.tar.gz'), [...TREE, { name: 'top.txt', text: 't' }])
+      before = await decodes()
+      await typed(ps.unpackCmd(q(tgz), join(dir, 'once', 'b')))
+      expect(text(dir, 'once', 'b', 'top.txt')).toBe('t')
+      expect((await decodes()) - before).toBeLessThanOrEqual(2)
+    }, 30000)
+
+    it('fails on a truncated archive and leaves no file that is only half there', async () => {
+      // Random text does not compress, so the cut is inside big.txt.
+      const big = Array.from({ length: 200_000 }, () => Math.random().toString(36).slice(2, 7)).join('')
+      const whole = writeTarGz(join(dir, 'cut', 'whole.tar.gz'), [{ name: 'first.txt', text: 'first' }, { name: 'big.txt', text: big }])
+      // Listed whole, then cut to the same name: as if the download had stopped.
+      const cut = save(join(dir, 'cut', 'cut.tar'), readFileSync(writeTar(join(dir, 'cut', 'w.tar'), [{ name: 'first.txt', text: 'first' }, { name: 'big.txt', text: big }])).subarray(0, 300_000))
+      const cutGz = save(join(dir, 'cut', 'cut.tar.gz'), readFileSync(whole).subarray(0, 300_000))
+      for (const f of [cut, cutGz]) {
+        const out = `${f}.out`
+        expect((await typed(ps.unpackCmd(q(f), out)))?.success).toBe(false)
+        expect(existsSync(join(out, 'big.txt'))).toBe(false)
+      }
+    }, 30000)
+
+    it('refuses to move out of an archive that cannot be changed, and says to copy', async () => {
+      const file = save(join(dir, 'ro', 'r.7z'), SOLID_7Z)
+      const err = join(dir, 'ro', 'err.txt')
+      expect((await typed(ps.archiveCopyCmd(q(join(file, 'src')), join(dir, 'ro', 'out'), true)))?.success).toBe(false)
+      await typed(`"$($Error[0])" | Set-Content ${q(err)}`)
+      expect(readFileSync(err, 'utf8')).toMatch(/read-only.*copy/i)
+      expect(existsSync(join(dir, 'ro', 'out', 'src'))).toBe(false)
+    })
   })
 })

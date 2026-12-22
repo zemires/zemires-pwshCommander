@@ -4,7 +4,7 @@ namespace PwshCommander.Bridge;
 /// An archive's entries by name (ignoring case, as Windows would on disk). Of several entries with one name the last
 /// one counts, as when unpacking. Folders may exist only through the names of the entries below them.
 /// </summary>
-internal sealed class ArchiveIndex
+internal sealed class ArchiveIndex : IArchiveView
 {
     public string File { get; }
     public ArchiveFormat Format { get; }
