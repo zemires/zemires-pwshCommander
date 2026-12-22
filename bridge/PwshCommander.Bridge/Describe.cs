@@ -138,7 +138,7 @@ internal static partial class Describe
         if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0)
         {
             f.Provider = "Archive";
-            ZipItem(lister, media, f, zip, ArchivePath.Inner(inner), maxBytes);
+            ArchiveEntryFacts(lister, media, f, zip, ArchivePath.Inner(inner), maxBytes);
         }
         else if (Path.IsPathFullyQualified(path) && File.Exists(path))
         {
@@ -309,7 +309,7 @@ internal static partial class Describe
         if (ImageExt.Contains(ext)) ImageFacts(media, f, fi.FullName);
         else if (MediaExt.Contains(ext)) MediaFacts(f, fi.FullName);
         else if (OfficeExt.Contains(ext)) OfficeFacts(f, fi.FullName, ext, maxBytes);
-        else if (ext.Equals("zip", StringComparison.OrdinalIgnoreCase) || (magic?.StartsWith("ZIP") == true && ext.Length == 0)) ArchiveFacts(f, fi.FullName);
+        else if (ArchiveFormats.IsArchiveName(fi.Name) || (magic?.StartsWith("ZIP") == true && ext.Length == 0)) ArchiveFacts(f, fi.FullName);
         else if (ExecutableExt.Contains(ext) || magic == "Windows executable (PE)") ExecutableFacts(lister, f, fi.FullName, magic == "Windows executable (PE)");
         else if (DataExt.Contains(ext) && (text is not null || IsSqlite(head))) DataFacts(f, fi, ext, head, maxBytes);
         else if (text is not null && IsLog(fi)) LogFacts(f, fi, maxBytes);
@@ -318,46 +318,53 @@ internal static partial class Describe
             CodeFacts(f, fi.FullName, fi.Length <= MaxBytesLimit ? File.ReadAllText(fi.FullName) : f.Text, generic);
     }
 
-    /// <summary>An entry of a zip archive: its own rows, then the describers on an extracted copy when small enough.</summary>
-    private static void ZipItem(Lister lister, Func<Media> media, Facts f, string zip, string inner, int maxBytes)
+    /// <summary>How long the facts wait for an archive that takes long to read.</summary>
+    private static readonly TimeSpan ArchiveWait = TimeSpan.FromSeconds(50);
+
+    private static string Label(ArchiveFormat format) => (format.Kind == ArchiveKind.Rar ? "RAR" : format.Name) + " archive";
+
+    /// <summary>An entry of an archive: its own rows, then the describers on an extracted copy when small enough.</summary>
+    private static void ArchiveEntryFacts(Lister lister, Func<Media> media, Facts f, string zip, string inner, int maxBytes)
     {
-        using (var za = Archive.OpenRead(zip))
+        var index = ArchiveCache.Index(zip, ArchiveWait);
+        var where = "in a " + Label(index.Format);
+        var entry = index.FindFile(inner);
+        if (entry is null)
         {
-            var entry = za.Entries.FirstOrDefault(e => string.Equals(e.FullName.Replace('\\', '/'), inner, StringComparison.OrdinalIgnoreCase));
-            if (entry is null)
-            {
-                // A folder inside the archive (explicit or implied by its entries).
-                var prefix = inner + "/";
-                var under = za.Entries.Where(e => e.FullName.Replace('\\', '/').StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
-                if (under.Count == 0) throw new InvalidOperationException("Not found in the archive: " + f.Path);
-                f.Kind = "folder";
-                f.Describer = "folder";
-                var files = under.Where(e => !e.FullName.EndsWith('/')).ToList();
-                f.Row("Files", files.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
-                f.Bytes("Size", files.Sum(e => e.Length));
-                f.Bytes("Compressed", files.Sum(e => e.CompressedLength));
-                ExtensionTable(f, files.Select(e => (Path.GetExtension(e.Name), e.Length)));
-                f.Summary = Join("Folder in a zip archive", $"{files.Count:N0} files", Size(files.Sum(e => e.Length)));
-                f.Text = Tree(files.Select(e => (e.FullName[prefix.Length..], e.Length)));
-                return;
-            }
-            var zi = new FileInfo(zip);
-            f.Stamp = $"{zi.Length}|{zi.LastWriteTimeUtc.Ticks}|{entry.Crc32:x8}";
-            f.Bytes("Size", entry.Length);
-            f.Bytes("Compressed", entry.CompressedLength);
-            f.Time("Modified", entry.LastWriteTime.UtcDateTime);
-            f.Row("CRC-32", entry.Crc32.ToString("X8"));
-            if (entry.IsEncrypted) f.Row("Encrypted", "yes");
-            Zone(f, zip, "Archive's zone");
-            if (entry.Length > LocalLimit || entry.IsEncrypted)
-            {
-                f.Summary = Join(RegisteredType(Path.GetExtension(inner).TrimStart('.')) ?? "File", "in a zip archive", Size(entry.Length));
-                f.Notes.Add(entry.IsEncrypted ? "The entry is encrypted: its content was not read." : $"Over {Size(LocalLimit)}: only the archive's facts are shown.");
-                return;
-            }
+            // A folder inside the archive (explicit or implied by its entries).
+            if (!index.IsFolder(inner)) throw new InvalidOperationException("Not found in the archive: " + f.Path);
+            f.Kind = "folder";
+            f.Describer = "folder";
+            var files = index.Under(inner).Where(e => !e.IsFolder).ToList();
+            var size = files.Sum(e => Math.Max(0, e.Size));
+            f.Row("Files", files.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+            f.Bytes("Size", size);
+            if (files.Count > 0 && files.All(e => e.Packed >= 0)) f.Bytes("Compressed", files.Sum(e => e.Packed));
+            ExtensionTable(f, files.Select(e => (Path.GetExtension(e.Name), Math.Max(0, e.Size))));
+            f.Summary = Join("Folder " + where, $"{files.Count:N0} files", Size(size));
+            f.Text = Tree(files.Select(e => (e.Name[(inner.Length + 1)..], Math.Max(0, e.Size))));
+            return;
+        }
+        var zi = new FileInfo(zip);
+        f.Stamp = $"{zi.Length}|{zi.LastWriteTimeUtc.Ticks}|{entry.Crc ?? (uint)entry.Index:x8}";
+        if (entry.Size >= 0) f.Bytes("Size", entry.Size);
+        if (entry.Packed >= 0) f.Bytes("Compressed", entry.Packed);
+        if (entry.Time is { } time) f.Time("Modified", time.UtcDateTime);
+        if (entry.Crc is { } crc) f.Row("CRC-32", crc.ToString("X8"));
+        if (entry.Encrypted) f.Row("Encrypted", "yes");
+        Zone(f, zip, "Archive's zone");
+        var link = entry.Kind == ArchiveItemKind.Skipped;
+        // Without a stated size, the archive's own tells: a compressed file that small is worth unpacking.
+        if (Math.Max(entry.Size, entry.Size < 0 ? zi.Length : 0) > LocalLimit || entry.Encrypted || link)
+        {
+            f.Summary = Join(RegisteredType(Path.GetExtension(inner).TrimStart('.')) ?? "File", where, entry.Size >= 0 ? Size(entry.Size) : null);
+            f.Notes.Add(link ? "A link or device: it has no content in the archive."
+                : entry.Encrypted ? "The entry is encrypted: its content was not read."
+                : $"Over {Size(LocalLimit)}: only the archive's facts are shown.");
+            return;
         }
         DiskFile(lister, media, f, new FileInfo(Media.Local(f.Path)), maxBytes, false);
-        f.Summary = Join(f.Summary, "in a zip archive");
+        f.Summary = Join(f.Summary, where);
     }
 
     /// <summary>A file or folder of a content store (Az:, S3:, Drop:…).</summary>
@@ -482,43 +489,44 @@ internal static partial class Describe
         };
     }
 
-    /// <summary>A zip archive: what is in it, the largest entries, executables and encrypted entries.</summary>
+    /// <summary>An archive: what is in it, the largest entries, executables and encrypted entries.</summary>
     private static void ArchiveFacts(Facts f, string zip)
     {
         f.Describer = "archive";
         try
         {
-            using var za = Archive.OpenRead(zip);
-            var entries = za.Entries.Take(200_000).ToList();
-            var files = entries.Where(e => !e.FullName.EndsWith('/') && !e.FullName.EndsWith('\\')).ToList();
+            var index = ArchiveCache.Index(zip, ArchiveWait);
+            var entries = index.Items.Take(200_000).ToList();
+            var files = entries.Where(e => !e.IsFolder).ToList();
             var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var e in entries)
             {
-                var name = e.FullName.Replace('\\', '/').TrimEnd('/');
-                for (var i = name.IndexOf('/'); i > 0; i = name.IndexOf('/', i + 1)) folders.Add(name[..i]);
-                if (e.FullName.EndsWith('/')) folders.Add(name);
+                for (var i = e.Name.IndexOf('/'); i > 0; i = e.Name.IndexOf('/', i + 1)) folders.Add(e.Name[..i]);
+                if (e.IsFolder) folders.Add(e.Name);
             }
-            var total = files.Sum(e => e.Length);
-            var packed = files.Sum(e => e.CompressedLength);
+            // Solid archives and single compressed files do not say everything.
+            var sized = files.All(e => e.Size >= 0);
+            var total = files.Sum(e => Math.Max(0, e.Size));
+            var packed = files.All(e => e.Packed >= 0) ? files.Sum(e => e.Packed) : new FileInfo(zip).Length;
             f.Row("Files", files.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
             f.Row("Folders", folders.Count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
-            f.Bytes("Unpacked size", total);
-            if (total > 0) f.Row("Compression", $"{100.0 * packed / total:0}% of the unpacked size");
-            var encrypted = files.Count(e => e.IsEncrypted);
+            if (sized) f.Bytes("Unpacked size", total);
+            if (sized && total > 0) f.Row("Compression", $"{100.0 * packed / total:0}% of the unpacked size");
+            var encrypted = files.Count(e => e.Encrypted);
             if (encrypted > 0) f.Row("Encrypted entries", encrypted.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
             var runnable = files.Where(e => RunnableExt.Contains(Path.GetExtension(e.Name).TrimStart('.'))).ToList();
-            if (runnable.Count > 0) f.Row("Executables inside", $"{runnable.Count}: " + string.Join(", ", runnable.Take(5).Select(e => e.Name)) + (runnable.Count > 5 ? ", …" : ""));
-            var largest = files.OrderByDescending(e => e.Length).Take(5).ToList();
+            if (runnable.Count > 0) f.Row("Executables inside", $"{runnable.Count}: " + string.Join(", ", runnable.Take(5).Select(e => ArchivePath.Leaf(e.Name))) + (runnable.Count > 5 ? ", …" : ""));
+            var largest = files.OrderByDescending(e => e.Size).Take(5).ToList();
             if (largest.Count > 1)
             {
                 f.Markdown.Append("**Largest entries**\n\n| Entry | Size |\n|---|---:|\n");
-                foreach (var e in largest) f.Markdown.Append($"| {Cell(e.FullName)} | {Size(e.Length)} |\n");
+                foreach (var e in largest) f.Markdown.Append($"| {Cell(e.Name)} | {Size(e.Size)} |\n");
                 f.Markdown.Append('\n');
             }
-            f.Summary = Join("ZIP archive", $"{files.Count:N0} files", Size(total) + " unpacked");
-            f.Text = Tree(files.Select(e => (e.FullName, e.Length)));
+            f.Summary = Join(index.Format.Kind == ArchiveKind.Zip ? "ZIP archive" : Label(index.Format), $"{files.Count:N0} files", sized ? Size(total) + " unpacked" : null);
+            f.Text = Tree(files.Select(e => (e.Name, Math.Max(0, e.Size))));
         }
-        catch (InvalidDataException ex) { f.Notes.Add("Not a readable zip archive: " + ex.Message); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { f.Notes.Add("Not a readable archive: " + ex.Message); }
     }
 
     /// <summary>Programs and scripts: version info, the PE header, the Authenticode signature.</summary>

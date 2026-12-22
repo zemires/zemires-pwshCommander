@@ -40,7 +40,7 @@ internal sealed class Media
         {
             try
             {
-                var file = Local(path);
+                var file = Local(path, TimeSpan.FromSeconds(280));
                 if (raw == "preview")
                 {
                     // A camera raw (#166): its embedded JPEG; a file without one this reader knows (X3F) goes to

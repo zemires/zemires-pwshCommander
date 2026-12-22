@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Compression;
 using System.Management.Automation;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -56,7 +55,7 @@ public sealed class FindPcItemCommand : PSCmdlet
     [Parameter]
     public SwitchParameter NotContaining { get; set; }
 
-    /// <summary>Also look inside zip archives found on the way (online-only ones of a cloud folder only with -Text, which downloads them).</summary>
+    /// <summary>Also look inside archives (zip, 7z, RAR, tar…) found on the way (online-only ones of a cloud folder only with -Text, which downloads them).</summary>
     [Parameter]
     public SwitchParameter SearchArchive { get; set; }
 
@@ -119,7 +118,12 @@ public sealed class FindPcItemCommand : PSCmdlet
             }
             if (ArchivePath.TrySplit(full, out var zip, out var inner))
             {
-                SearchZip(zip, ArchivePath.Inner(inner), Depth);
+                SearchArchiveFile(zip, ArchivePath.Inner(inner), Depth);
+            }
+            else if (System.IO.File.Exists(full))
+            {
+                // Any other file named itself (opened as an archive in the panel): its content decides.
+                SearchArchiveFile(full, "", Depth);
             }
             else if (System.IO.Directory.Exists(full))
             {
@@ -136,7 +140,7 @@ public sealed class FindPcItemCommand : PSCmdlet
     {
         WriteProgress(new ProgressRecord(2, "Find", "Done") { RecordType = ProgressRecordType.Completed });
         if (_onlineArchives > 0)
-            WriteWarning($"Not searched inside {_onlineArchives} online-only zip {(_onlineArchives == 1 ? "archive (it" : "archives (they")} would be downloaded).");
+            WriteWarning($"Not searched inside {_onlineArchives} online-only {(_onlineArchives == 1 ? "archive (it" : "archives (they")} would be downloaded).");
     }
 
     private static readonly EnumerationOptions Children = new()
@@ -172,11 +176,11 @@ public sealed class FindPcItemCommand : PSCmdlet
                 // Junctions and symlinked folders: listed, never entered (no loops, no double results).
                 if (levels != 0 && !CloudFiles.IsLink(e)) subdirs.Add((DirectoryInfo)e);
             }
-            else if (SearchArchive && levels != 0 && e.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            else if (SearchArchive && levels != 0 && ArchiveFormats.IsArchiveName(e.Name))
             {
                 // A search by name never downloads: only a text search opens an online-only archive.
                 if (_text is null && CloudFiles.NeedsDownload((int)e.Attributes)) _onlineArchives++;
-                else SearchZip(e.FullName, "", levels - 1);
+                else SearchArchiveFile(e.FullName, "", levels - 1);
             }
         }
         foreach (var d in subdirs) Walk(d, levels - 1);
@@ -224,30 +228,26 @@ public sealed class FindPcItemCommand : PSCmdlet
     /// <summary>UTF-16 text with a byte order mark has NUL bytes but is still text.</summary>
     private static bool LooksUtf16(byte[] b, int n) => n >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF);
 
-    private void SearchZip(string zip, string prefix, int levels)
+    private void SearchArchiveFile(string zip, string prefix, int levels)
     {
         if (Stopping) return;
         Progress(zip);
         try
         {
-            using var za = Archive.OpenRead(zip);
+            var index = ArchiveCache.Index(zip);
             var start = prefix.Length == 0 ? "" : prefix + "/";
-            if (prefix.Length > 0 && !za.Entries.Any(e => e.FullName.Replace('\\', '/').StartsWith(start, StringComparison.OrdinalIgnoreCase)))
+            if (!index.IsFolder(prefix))
                 throw new DirectoryNotFoundException("Not found in the archive: " + ArchivePath.Virtual(zip, prefix));
-            // Folders exist explicitly ("x/") or only through the names of the entries below them.
-            var dirs = new SortedDictionary<string, ZipArchiveEntry?>(StringComparer.OrdinalIgnoreCase);
-            var files = new List<(string Name, ZipArchiveEntry Entry)>();
-            foreach (var e in za.Entries)
+            // Folders exist explicitly or only through the names of the entries below them.
+            var dirs = new SortedDictionary<string, ArchiveItem?>(StringComparer.OrdinalIgnoreCase);
+            var files = new List<(string Name, ArchiveItem Item)>();
+            foreach (var e in index.Items)
             {
-                var name = e.FullName.Replace('\\', '/');
-                if (!name.StartsWith(start, StringComparison.OrdinalIgnoreCase)) continue;
-                var rel = name[start.Length..];
-                var isDir = rel.EndsWith('/');
-                rel = rel.TrimEnd('/');
+                if (!e.Name.StartsWith(start, StringComparison.OrdinalIgnoreCase)) continue;
+                var rel = e.Name[start.Length..];
                 if (rel.Length == 0) continue;
-                var parts = rel.Split('/');
-                for (var i = 1; i < parts.Length; i++) dirs.TryAdd(string.Join('/', parts[..i]), null);
-                if (isDir) dirs[rel] = e;
+                for (var i = rel.IndexOf('/'); i >= 0; i = rel.IndexOf('/', i + 1)) dirs.TryAdd(rel[..i], null);
+                if (e.IsFolder) dirs[rel] = e;
                 else files.Add((rel, e));
             }
             bool Within(string rel) => levels < 0 || rel.Count(c => c == '/') <= levels;
@@ -255,20 +255,40 @@ public sealed class FindPcItemCommand : PSCmdlet
             {
                 if (Stopping) return;
                 if (Within(rel) && Matches(ArchivePath.Leaf(rel), true))
-                    Emit(EntryObject(zip, start + rel, ArchivePath.Leaf(rel), true, 0, entry?.LastWriteTime));
+                    Emit(EntryObject(zip, start + rel, ArchivePath.Leaf(rel), true, 0, entry?.Time));
             }
-            foreach (var (rel, entry) in files.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+            var named = files.Where(f => Within(f.Name) && Matches(ArchivePath.Leaf(f.Name), false)).ToList();
+            if (_text is not null) named = WithText(index, zip, named);
+            foreach (var (rel, entry) in named.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
             {
                 if (Stopping) return;
-                var leaf = ArchivePath.Leaf(rel);
-                if (Within(rel) && Matches(leaf, false) && ContentMatches(entry.Open, ArchivePath.Virtual(zip, start + rel)))
-                    Emit(EntryObject(zip, start + rel, leaf, false, entry.Length, entry.LastWriteTime));
+                Emit(EntryObject(zip, start + rel, ArchivePath.Leaf(rel), false, entry.Size, entry.Time));
             }
         }
         catch (Exception ex)
         {
             WriteError(new ErrorRecord(ex, "FindPcItemArchive", ErrorCategory.ReadError, zip));
         }
+    }
+
+    /// <summary>The files whose content matches, read in one pass over the archive (links and devices have none).</summary>
+    private List<(string Name, ArchiveItem Item)> WithText(ArchiveIndex index, string zip, List<(string Name, ArchiveItem Item)> files)
+    {
+        var hits = new HashSet<int>();
+        var readable = new List<ArchiveItem>();
+        foreach (var (_, item) in files)
+        {
+            if (item.Kind == ArchiveItemKind.Skipped) continue;
+            if (item.Encrypted)
+                WriteError(new ErrorRecord(new NotSupportedException(ArchiveReaders.PasswordMessage), "FindPcItemRead", ErrorCategory.ReadError, ArchivePath.Virtual(zip, item.Name)));
+            else readable.Add(item);
+        }
+        using var reader = index.OpenReader();
+        ArchiveReaders.ReadInOrder(reader, readable, (item, open) =>
+        {
+            if (ContentMatches(open, ArchivePath.Virtual(zip, item.Name))) hits.Add(item.Index);
+        }, () => Stopping);
+        return files.Where(f => hits.Contains(f.Item.Index)).ToList();
     }
 
     private static readonly PSMemberSet StandardMembers = new("PSStandardMembers",
@@ -282,7 +302,7 @@ public sealed class FindPcItemCommand : PSCmdlet
         o.TypeNames.Insert(0, "PwshCommander.ArchiveEntry");
         o.Properties.Add(new PSNoteProperty("Mode", isDir ? "d----" : "-a---"));
         o.Properties.Add(new PSNoteProperty("LastWriteTime", time?.LocalDateTime));
-        o.Properties.Add(new PSNoteProperty("Length", isDir ? null : length));
+        o.Properties.Add(new PSNoteProperty("Length", isDir || length < 0 ? null : length));
         o.Properties.Add(new PSNoteProperty("Name", name));
         o.Properties.Add(new PSNoteProperty("FullName", ArchivePath.Virtual(zip, inner)));
         o.Properties.Add(new PSNoteProperty("Archive", zip));
