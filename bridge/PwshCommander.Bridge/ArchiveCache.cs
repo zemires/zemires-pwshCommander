@@ -111,24 +111,138 @@ internal static class ArchiveCache
         catch (Exception ex) when (ArchiveReaders.Translate(ex) is { } better) { throw better; }
     }
 
-    /// <summary>The content of a file in an archive.</summary>
-    public static Stream Content(ArchiveIndex index, ArchiveItem item, TimeSpan? wait)
+    // ------------------------------------------------------------------ decoded copies
+
+    private const int MaxCopies = 4;
+    /// <summary>How long a decoded copy (and the archive it came from) stays open after its last use.</summary>
+    private static readonly TimeSpan Idle = TimeSpan.FromSeconds(20);
+
+    private sealed class Copy
     {
-        var reader = index.OpenReader();
+        public required string Key;
+        public required Task<FileStream> Task;
+        public long Used = Environment.TickCount64;
+        public void Drop() => Task.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); }, TaskScheduler.Default);
+    }
+
+    /// <summary>A pass over an archive that stopped after a file: the next one further on continues it.</summary>
+    private sealed class Pass(string key, IArchiveReader reader) : IDisposable
+    {
+        public string Key { get; } = key;
+        public IArchiveWalk Walk { get; } = reader.Walk();
+        public int At { get; set; } = -1;
+        public void Dispose()
+        {
+            Walk.Dispose();
+            reader.Dispose();
+        }
+    }
+
+    private static readonly List<Copy> Copies = new();
+    private static Pass? _pass;
+    private static Timer? _timer;
+
+    /// <summary>
+    /// The content of a file in an archive as a seekable stream: a decoded copy in a temporary file, kept for a while.
+    /// It is what the viewer reads ranges from. With wait, an <see cref="ArchiveBusyException"/> when decoding takes
+    /// longer; it goes on in the background.
+    /// </summary>
+    public static FileStream Content(ArchiveIndex index, ArchiveItem item, TimeSpan? wait)
+    {
+        item = item.Target ?? item;
+        var archive = Key(index.File);
+        var key = $"{archive}|{item.Index}";
+        Copy copy;
+        lock (Copies)
+        {
+            Copies.RemoveAll(c => c.Key == key && c.Task.IsFaulted);
+            copy = Copies.Find(c => c.Key == key)!;
+            if (copy is null)
+            {
+                while (Copies.Count >= MaxCopies)
+                {
+                    var oldest = Copies.MinBy(c => c.Used)!;
+                    Copies.Remove(oldest);
+                    oldest.Drop();
+                }
+                copy = new Copy
+                {
+                    Key = key,
+                    Task = Task.Factory.StartNew(() => Decode(index, archive, item), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default),
+                };
+                Copies.Add(copy);
+            }
+            copy.Used = Environment.TickCount64;
+            _timer ??= new Timer(_ => Sweep(Idle));
+            _timer.Change(Idle, Idle);
+        }
+        var file = Wait(copy.Task, wait);
+        copy.Used = Environment.TickCount64;
+        return new FileStream(file.Name, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+    }
+
+    private static FileStream Decode(ArchiveIndex index, string archive, ArchiveItem item)
+    {
+        var copy = TempCopy.Create();
         try
         {
-            using var s = new OwningStream(reader.Open(item.Target ?? item), reader);
-            var copy = TempCopy.Create();
-            s.CopyTo(copy);
-            copy.Position = 0;
+            if (!index.Sequential)
+            {
+                using var reader = index.OpenReader();
+                using var s = reader.Open(item);
+                s.CopyTo(copy);
+            }
+            else
+            {
+                var pass = Interlocked.Exchange(ref _pass, null);
+                if (pass is not null && (pass.Key != archive || pass.At >= item.Index))
+                {
+                    pass.Dispose();
+                    pass = null;
+                }
+                pass ??= new Pass(archive, index.OpenReader());
+                try
+                {
+                    while (pass.At != item.Index)
+                        if ((pass.At = pass.Walk.Next()) < 0) throw new InvalidDataException("The archive ends before " + item.Name);
+                    using (var s = pass.Walk.Open()) s.CopyTo(copy);
+                }
+                catch
+                {
+                    pass.Dispose();
+                    throw;
+                }
+                Interlocked.Exchange(ref _pass, pass)?.Dispose();
+            }
+            copy.Flush();
             return copy;
         }
-        catch
+        catch (Exception ex)
         {
-            reader.Dispose();
+            copy.Dispose();
+            if (ArchiveReaders.Translate(ex) is { } better) throw better;
             throw;
         }
     }
+
+    private static void Sweep(TimeSpan idle)
+    {
+        lock (Copies)
+        {
+            var before = Environment.TickCount64 - (long)idle.TotalMilliseconds;
+            foreach (var c in Copies.Where(c => c.Used <= before && c.Task.IsCompleted).ToList())
+            {
+                Copies.Remove(c);
+                c.Drop();
+            }
+            if (Copies.Count > 0) return;
+            _timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+        Interlocked.Exchange(ref _pass, null)?.Dispose();
+    }
+
+    /// <summary>Drops the decoded copies now (tests).</summary>
+    public static void CloseCopies() => Sweep(TimeSpan.Zero);
 
     internal static T Wait<T>(Task<T> task, TimeSpan? wait)
     {

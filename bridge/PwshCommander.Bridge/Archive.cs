@@ -187,8 +187,10 @@ internal static class Archive
     {
         var index = ArchiveCache.Index(zip, ReadWait);
         var item = FileIn(index, inner);
-        using var s = ArchiveCache.Content(index, item, ReadWait);
-        var size = item.Size >= 0 ? item.Size : s.Length;
+        // Entries that open directly are read only as far as needed; the others are decoded once and kept.
+        using var reader = index.Sequential ? null : index.OpenReader();
+        using var s = reader?.Open(item.Target ?? item) ?? ArchiveCache.Content(index, item, ReadWait);
+        var size = reader is null ? s.Length : item.Size;
         var buf = new byte[(int)Math.Min(size, maxBytes)];
         var read = s.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
         return Lister.Head(ArchivePath.Virtual(zip, inner), size, buf, read);

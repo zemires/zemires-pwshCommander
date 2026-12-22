@@ -670,7 +670,7 @@ internal sealed class Lister : IDisposable
     public object ReadRange(string path, long offset, int length)
     {
         RangeRead.Check(offset, length);
-        if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0) return RangeRead.FromZip(zip, inner, offset, length);
+        if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0) return RangeRead.FromArchive(zip, inner, offset, length);
         var (full, store, storePath) = Path.IsPathFullyQualified(path) ? (path, null, null) : ResolveTarget(path);
         if (store is not null)
         {
@@ -699,12 +699,17 @@ internal sealed class Lister : IDisposable
         long size;
         if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0)
         {
-            using var za = Archive.OpenRead(zip);
-            var e = za.Entries.FirstOrDefault(x => string.Equals(x.FullName.Replace('\\', '/'), inner, StringComparison.OrdinalIgnoreCase))
-                ?? throw new InvalidOperationException("Not a file: " + path);
-            size = e.Length;
-            using var s = e.Open();
-            r = ByteFind.Search(s, size, patterns, ignoreCase, from, back, budget);
+            // The app gives up after 15 s, and the search needs some of them.
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var wait = TimeSpan.FromSeconds(12);
+            var index = ArchiveCache.Index(zip, wait);
+            var item = Archive.FileIn(index, inner);
+            var isZip = index.Format.Kind == ArchiveKind.Zip;
+            using var reader = isZip ? index.OpenReader() : null;
+            using var s = reader?.Open(item) ?? ArchiveCache.Content(index, item, wait - clock.Elapsed > TimeSpan.Zero ? wait - clock.Elapsed : TimeSpan.Zero);
+            size = isZip ? item.Size : s.Length;
+            var left = TimeSpan.FromSeconds(14) - clock.Elapsed;
+            r = ByteFind.Search(s, size, patterns, ignoreCase, from, back, left < budget ? left : budget);
         }
         else
         {

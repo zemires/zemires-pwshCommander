@@ -66,8 +66,22 @@ internal static class RangeRead
         }
     }
 
+    /// <summary>How long a range waits for its file to be decoded (the app gives up after 30 s).</summary>
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(25);
+
+    /// <summary>Bytes of a file in an archive (inner: its name there).</summary>
+    public static object FromArchive(string file, string inner, long offset, int length)
+    {
+        var index = ArchiveCache.Index(file, Wait);
+        var item = Archive.FileIn(index, inner);
+        if (index.Format.Kind == ArchiveKind.Zip) return FromZip(file, inner, offset, length);
+        using var s = ArchiveCache.Content(index, item, Wait);
+        var buf = new byte[(int)Math.Clamp(s.Length - offset, 0, length)];
+        return Reply(ArchivePath.Virtual(file, inner), s.Length, offset, buf, buf.Length == 0 ? 0 : FromStream(s, offset, buf));
+    }
+
     /// <summary>Bytes of a zip entry (inner: its name inside the archive).</summary>
-    public static object FromZip(string zip, string inner, long offset, int length)
+    private static object FromZip(string zip, string inner, long offset, int length)
     {
         var info = new FileInfo(zip);
         // The archive as it is now: a rewritten zip (other length or time) is opened again.

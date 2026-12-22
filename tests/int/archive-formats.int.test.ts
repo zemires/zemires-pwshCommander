@@ -1,10 +1,10 @@
 // Integration test (pnpm test:int): archives other than zip (7z, RAR, the tar family, single compressed files):
 // which files are archives, listing, viewing and unpacking. Writing them: archive-write.int.test.ts.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { FIXTURE_TIME, save, TAR_XZ, TREE, TREE_FORMATS, writeRar4, writeTar, writeTarGz } from './archiveFixtures'
+import { FIXTURE_TIME, save, SOLID_7Z, TAR_XZ, TREE, TREE_FORMATS, writeRar4, writeTar, writeTarGz } from './archiveFixtures'
 import { dir, s, useBridgeSession } from './bridgeSession'
 import { q } from '../../src/renderer/src/lib/ps'
 
@@ -70,7 +70,7 @@ describe('PwshSession + bridge', () => {
 
     it('reads every stream of an xz file, not only the first', async () => {
       const file = save(join(dir, 'list', 'two.xz'), Buffer.concat([TAR_XZ, Buffer.alloc(4), TAR_XZ]))
-      // A tar that ends after its first part: the content is named .xz, so it is read as what it holds.
+      // The decoded length: a tar reader would stop at the first tar's end and hide the difference.
       const one = await lines(
         `$s = [PwshCommander.Bridge.ArchiveFormats].Assembly.GetType('PwshCommander.Bridge.SharpStreams').GetMethod('ReadXz').Invoke($null, @([IO.File]::OpenRead(${q(file)}))); $m = [IO.MemoryStream]::new(); $s.CopyTo($m); $s.Dispose(); $m.Length / 512`,
       )
@@ -110,5 +110,62 @@ describe('PwshSession + bridge', () => {
       expect(await names(file)).toEqual(['p.txt'])
       await expect(s.request('read', { path: join(file, 'p.txt') })).rejects.toThrow('Password-protected archives are not supported yet')
     })
+
+    const range = async (path: string, offset: number, length: number): Promise<string> =>
+      Buffer.from((await s.request('readRange', { path, offset, length })).data, 'base64').toString()
+
+    it.each([
+      ['tar.gz', (f: string) => writeTarGz(f, TREE)],
+      ['7z', (f: string) => save(f, SOLID_7Z)],
+      ['rar', (f: string) => writeRar4(f, TREE)],
+    ] as const)('views the bytes of a file in a .%s: any range, find, a local copy', async (ext, make) => {
+      const file = make(join(dir, 'view', `v.${ext}`))
+      const a = join(file, 'src', 'a.txt')
+      expect(await range(a, 3, 100)).toBe('ha')
+      expect(await range(a, 0, 3)).toBe('alp')
+      const hit = await s.request('findBytes', { path: a, patterns: [Buffer.from('ph').toString('base64')], ignoreCase: false, from: 0, back: false })
+      expect(hit).toMatchObject({ offset: 2, size: 5 })
+      const local = (await s.request('media', { path: join(file, 'src', 'sub', 'b.txt'), decode: false })).path
+      expect(readFileSync(local, 'utf8')).toBe('beta')
+      // Stepping back to an earlier file.
+      expect(await range(a, 0, 5)).toBe('alpha')
+    })
+
+    it('lets the archive be renamed and deleted right after viewing', async () => {
+      const file = writeTarGz(join(dir, 'view', 'free.tar.gz'), TREE)
+      expect(await range(join(file, 'src', 'a.txt'), 0, 5)).toBe('alpha')
+      const seven = save(join(dir, 'view', 'free.7z'), SOLID_7Z)
+      expect(await range(join(seven, 'src', 'a.txt'), 0, 5)).toBe('alpha')
+      for (const f of [file, seven]) {
+        renameSync(f, f + '.moved')
+        rmSync(f + '.moved')
+        expect(existsSync(f)).toBe(false)
+      }
+    })
+
+    it('refuses to extract an entry for viewing outside its folder', async () => {
+      const file = writeTar(join(dir, 'view', 'evil.tar'), [{ name: '../../out.txt', text: 'x' }])
+      await expect(s.request('media', { path: `${file}\\..\\..\\out.txt`, decode: false })).rejects.toThrow(/Unsafe path/)
+    })
+
+    it('says that a slow archive is still being read, and has it the next time', async () => {
+      // Big enough that decoding takes longer than the wait of 1 ms.
+      const file = writeTarGz(join(dir, 'view', 'slow.tar.gz'), [{ name: 'big.txt', text: 'x'.repeat(60_000_000) }, { name: 'end.txt', text: 'end' }])
+      await typed(`$env:PWSHCMD_ARCHIVE_WAIT_MS = '1'`)
+      try {
+        await expect(s.request('list', { path: file })).rejects.toThrow(/Still reading the archive/)
+        await expect.poll(() => names(file).catch(() => []), { timeout: 15000 }).toEqual(['big.txt', 'end.txt'])
+        await expect(range(join(file, 'end.txt'), 0, 3)).rejects.toThrow(/Still reading the archive/)
+        await expect.poll(() => range(join(file, 'end.txt'), 0, 3).catch(() => ''), { timeout: 15000 }).toBe('end')
+      } finally {
+        await typed(`Remove-Item Env:PWSHCMD_ARCHIVE_WAIT_MS`)
+      }
+    }, 60000)
+
+    it('leaves no decoded copies behind', async () => {
+      const copies = `@(Get-ChildItem (Join-Path ([IO.Path]::GetTempPath()) 'pwshCommander\\copies') -File -ErrorAction Ignore).Count`
+      await typed(`[PwshCommander.Bridge.ArchiveFormats].Assembly.GetType('PwshCommander.Bridge.ArchiveCache').GetMethod('CloseCopies').Invoke($null, @())`)
+      await expect.poll(() => lines(copies), { timeout: 10000 }).toEqual(['0'])
+    }, 20000)
   })
 })

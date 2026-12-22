@@ -69,9 +69,13 @@ internal sealed class Media
         return tcs.Task;
     }
 
-    /// <summary>The path itself for a file on disk; an extracted copy for an entry of a zip archive.</summary>
-    internal static string Local(string path)
+    /// <summary>
+    /// The path itself for a file on disk; an extracted copy for a file in an archive. wait: how long a compressed tar
+    /// or solid archive may take (<see cref="ArchiveBusyException"/>), by default 50 s.
+    /// </summary>
+    internal static string Local(string path, TimeSpan? wait = null)
     {
+        wait ??= TimeSpan.FromSeconds(50);
         if (!ArchivePath.TrySplit(path, out var zip, out var inner) || inner.Length == 0)
         {
             if (!File.Exists(path)) throw new FileNotFoundException("Not a file: " + path);
@@ -81,13 +85,12 @@ internal sealed class Media
         var dir = Path.Combine(TempRoot, "view", Hash($"{zip}|{zipInfo.Length}|{zipInfo.LastWriteTimeUtc.Ticks}"));
         var target = ArchivePath.SafeJoin(dir, ArchivePath.Inner(inner));
         if (File.Exists(target)) return target;
-        using var za = Archive.OpenRead(zip);
-        var name = ArchivePath.Inner(inner);
-        var entry = za.Entries.FirstOrDefault(e => string.Equals(e.FullName.Replace('\\', '/'), name, StringComparison.OrdinalIgnoreCase))
-            ?? throw new FileNotFoundException("Not a file: " + path);
+        var index = ArchiveCache.Index(zip, wait);
+        var item = Archive.FileIn(index, inner);
+        using var reader = index.Sequential ? null : index.OpenReader();
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var part = target + ".part";
-        using (var src = entry.Open())
+        using (var src = reader?.Open(item.Target ?? item) ?? ArchiveCache.Content(index, item, wait))
         using (var dst = File.Create(part))
             src.CopyTo(dst);
         File.Move(part, target, overwrite: true);
