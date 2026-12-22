@@ -1,3 +1,4 @@
+import { goesIntoArchive, isArchiveName, PACK_FORMATS, packExtension, withPackExtension } from '@shared/archives'
 import type { DriveInfo, OverwriteAnswer } from '@shared/protocol'
 import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'
 import { storeOps, type TransferSide } from '../lib/transfer'
@@ -32,6 +33,22 @@ export function maskDialog(this: Store, select: boolean): void {
   })
 }
 
+/** The archives the panels show; opened with Open as archive they may have any name (app.jar). */
+export function shownArchives(this: Store): string[] {
+  return [this.state.left.archive, this.state.right.archive].filter(Boolean)
+}
+
+/** Whether a typed destination is an archive or a folder in one. sources: what goes there. */
+export function isArchiveTarget(this: Store, to: string, sources: readonly string[] = []): boolean {
+  return goesIntoArchive(sources, to, this.shownArchives())
+}
+
+/** Why the archive a panel shows cannot be changed, or null when it can (or the panel shows none). */
+export function archiveReadOnly(this: Store, side: Side): string | null {
+  const p = this.state[side]
+  return p.provider !== 'Archive' || p.archiveWrite ? null : `${p.archive.split(/[\\/]/).pop()} is read-only`
+}
+
 export function transfer(this: Store, kind: 'copy' | 'move'): void {
   const names = this.targets()
   if (names.length === 0) return
@@ -57,6 +74,10 @@ export function transfer(this: Store, kind: 'copy' | 'move'): void {
     })
   }
   if (destPanel.pcDrive) return this.flash(`${destPanel.pcDrive.name}: files cannot be copied or moved into a plugin drive`)
+  const from = kind === 'move' && this.archiveReadOnly(side)
+  if (from) return this.flash(`${from}: copy with F5 instead of moving`)
+  const into = this.archiveReadOnly(other(side))
+  if (into) return this.flash(into)
   this.transferDialog(kind, names, this.pathsArg(names), src, destPanel.path, destPanel, (script) =>
     this.runOnSelection(side, script),
   )
@@ -147,7 +168,9 @@ export async function pasteFiles(this: Store): Promise<void> {
   if (paths.length === 0) return this.pasteToCommandLine()
   const side = this.state.active
   const p = this.state[side]
-  if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Files can only be pasted into a folder or a zip archive')
+  if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Files can only be pasted into a folder or an archive')
+  const readOnly = this.archiveReadOnly(side)
+  if (readOnly) return this.flash(readOnly)
   const cut = clip.cut === true
   const plan = planDrop(paths, p.path)
   if (plan.paths.length === 0) return this.flash(`Already here: nothing to ${cut ? 'move' : 'copy'}`)
@@ -156,7 +179,7 @@ export async function pasteFiles(this: Store): Promise<void> {
   // existing files are asked about one by one (with "Overwrite all").
   const arg = ps.pathsArg(plan.names, plan.paths, false, Infinity)
   const script =
-    p.provider === 'Archive' || ps.isArchivePath(p.path)
+    p.provider === 'Archive'
       ? ps.archiveCopyCmd(arg, p.path, cut)
       : cut
         ? ps.moveCmd(arg, p.path)
@@ -177,7 +200,13 @@ export function dropFiles(this: Store, side: Side, paths: string[], intoName: st
   if (p.provider !== 'FileSystem' && p.provider !== 'Archive') {
     if (virtual) window.pc.dropFinish(virtual.id, 'none')
     this.activate(side)
-    return this.flash('Files can only be dropped on a folder or a zip archive')
+    return this.flash('Files can only be dropped on a folder or an archive')
+  }
+  const readOnly = this.archiveReadOnly(side)
+  if (readOnly) {
+    if (virtual) window.pc.dropFinish(virtual.id, 'none')
+    this.activate(side)
+    return this.flash(readOnly)
   }
   const dest = intoName ? joinPath(p.path, intoName) : p.path
   this.activate(side)
@@ -206,7 +235,7 @@ export function dropFiles(this: Store, side: Side, paths: string[], intoName: st
  * destination; then the app hands the source's data object to the session, where the drop is the folder
  * `Drop:\<id>` (bridge Drops.cs), and one typed Copy-PcItem copies its items out: overwrite questions, progress,
  * Ctrl+C and a Mark of the Web as for any copy. Move-PcItem when the source agreed to a move (it waits for the
- * outcome, or allows nothing else). A zip is no destination: the archive cmdlets take paths on disk only.
+ * outcome, or allows nothing else). An archive is no destination: the archive cmdlets take paths on disk only.
  */
 export function dropVirtual(this: Store, drop: VirtualDrop, dest: string): void {
   let submitted = false
@@ -233,9 +262,9 @@ export function dropVirtual(this: Store, drop: VirtualDrop, dest: string): void 
 }
 
 export async function copyVirtual(this: Store, drop: VirtualDrop, to: string, force: boolean): Promise<void> {
-  if (ps.isArchivePath(to)) {
+  if (this.isArchiveTarget(to)) {
     window.pc.dropFinish(drop.id, 'none')
-    return this.flash('Attachments can be saved into a folder, not into a zip archive')
+    return this.flash('Attachments can be saved into a folder, not into an archive')
   }
   let names: string[]
   try {
@@ -270,8 +299,8 @@ export function transferDialog(
   // Copy-PcItem/Move-PcItem: files, and content-store drives on either side.
   const fs = srcSide.provider === 'FileSystem' || ops === 'store'
   const srcProvider = srcSide.provider
-  // Into or out of a zip archive: the bridge's archive cmdlets, whose destination is always a folder.
-  const archive = (to: string): boolean => srcProvider === 'Archive' || ps.isArchivePath(to)
+  // Into or out of an archive: the bridge's archive cmdlets, whose destination is always a folder.
+  const archive = (to: string): boolean => srcProvider === 'Archive' || this.isArchiveTarget(to, names)
   const viaArchive = ops === 'archive'
   this.openDialog({
     kind: 'input',
@@ -332,7 +361,7 @@ export function permanentDelete(this: Store, shift: boolean): boolean {
 export function remove(this: Store, permanent: boolean): void {
   const names = this.targets()
   if (names.length === 0) return
-  const blocked = driveOpBlocked(this.panel().pcDrive, 'remove')
+  const blocked = driveOpBlocked(this.panel().pcDrive, 'remove') ?? this.archiveReadOnly(this.state.active)
   if (blocked) return this.flash(blocked)
   const side = this.state.active
   this.removeDialog(permanent, names, this.pathsArg(names), this.panel().provider, (script) => this.runOnSelection(side, script))
@@ -353,7 +382,7 @@ export function removeDialog(this: Store, permanent: boolean, names: string[], a
   })
 }
 
-/** Alt+F5: pack the selection into a zip archive, proposed in the other panel's folder. */
+/** Alt+F5: pack the selection into an archive (.zip proposed, the format dropdown changes the extension) in the other panel's folder. */
 export function pack(this: Store): void {
   const side = this.state.active
   const p = this.panel()
@@ -361,16 +390,30 @@ export function pack(this: Store): void {
   if (names.length === 0) return
   if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Only files and folders can be packed')
   const o = this.panel(other(side))
-  // Never propose a zip inside a zip: then the archive goes next to the source.
+  // Never propose an archive inside an archive: then the archive goes next to the source.
   const dir = o.provider === 'FileSystem' ? o.path : p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : p.path
   const items = p.entries.filter((e) => e !== UP && names.includes(e.n))
   const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
   const arg = this.pathsArg(names)
+  // A compressed file without a container holds one file.
+  const file = items.length === 1 && !items[0].d ? items[0].n : undefined
+  const formats = PACK_FORMATS.filter((f) => file !== undefined || !f.single)
   this.openDialog({
     kind: 'input',
     title: `Pack ${what}`,
-    label: 'Into zip archive (added to if it exists)',
+    label: 'Into archive',
     value: joinPath(/^[a-z]:$/i.test(dir) ? dir + '\\' : dir, ps.packName(items, p.path)),
+    choice: {
+      label: 'Format',
+      key: 'f',
+      none: 'Cannot be created',
+      options: formats.map((f) => ({ value: f.ext, label: f.label })),
+      of: (to) => {
+        const ext = packExtension(to.trim())
+        return formats.some((f) => f.ext === ext) ? ext : ''
+      },
+      apply: (to, ext) => withPackExtension(to.trim(), ext, file),
+    },
     option: { label: 'Replace existing entries without asking', checked: false },
     onSubmit: (to, force) => {
       to = to.trim()
@@ -392,7 +435,7 @@ export function pack(this: Store): void {
 }
 
 /**
- * Alt+F6: unpack. Selected zip files are unpacked into the other panel's folder; inside an archive
+ * Alt+F6: unpack. Selected archives are unpacked into the other panel's folder; inside an archive
  * the selected entries are copied out there.
  */
 export function unpack(this: Store): void {
@@ -414,10 +457,10 @@ export function unpack(this: Store): void {
       onJob: (to, force) => to.trim() && this.runOnSelection(side, ps.jobCmd('Extract', arg, to.trim(), force)),
     })
   }
-  const zips = names.filter((n) => /\.zip$/i.test(n))
-  if (p.provider !== 'FileSystem' || zips.length === 0) return this.flash('Select zip archives to unpack')
-  if (zips.length < names.length) return this.flash('Only zip archives can be unpacked: deselect the other items')
-  const what = zips.length === 1 ? `"${zips[0]}"` : `${zips.length} archives`
+  const archives = names.filter(isArchiveName)
+  if (p.provider !== 'FileSystem' || archives.length === 0) return this.flash('Select archives to unpack')
+  if (archives.length < names.length) return this.flash('Only archives can be unpacked: deselect the other items')
+  const what = archives.length === 1 ? `"${archives[0]}"` : `${archives.length} archives`
   this.openDialog({
     kind: 'input',
     title: `Unpack ${what}`,
@@ -425,7 +468,7 @@ export function unpack(this: Store): void {
     value: dest,
     option: { label: ps.OVERWRITE_OPTION, checked: false },
     option2: {
-      label: zips.length === 1 ? `Into subfolder "${ps.unpackSubfolder(zips[0])}"` : 'Each into a subfolder named after its archive',
+      label: archives.length === 1 ? `Into subfolder "${ps.unpackSubfolder(archives[0])}"` : 'Each into a subfolder named after its archive',
       checked: false,
       key: 's',
     },
@@ -433,10 +476,10 @@ export function unpack(this: Store): void {
       to = to.trim()
       if (!to) return
       // One archive into its own folder: the cursor goes to that folder in the panel that shows it.
-      if (sub && zips.length === 1) {
+      if (sub && archives.length === 1) {
         for (const s of [other(side), side]) {
           if (samePath(this.state[s].path, to)) {
-            this.pendingFocus[s] = ps.unpackSubfolder(zips[0])
+            this.pendingFocus[s] = ps.unpackSubfolder(archives[0])
             break
           }
         }
@@ -454,7 +497,7 @@ export function unpack(this: Store): void {
 export function find(this: Store): void {
   const side = this.state.active
   const p = this.state[side]
-  if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Find searches file-system folders and zip archives')
+  if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Find searches file-system folders and archives')
   this.openDialog({
     kind: 'find',
     title: 'Find files',

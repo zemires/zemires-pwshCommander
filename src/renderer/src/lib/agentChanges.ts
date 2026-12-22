@@ -4,6 +4,7 @@
 
 import * as ps from './ps'
 import type { AgentView } from './agent'
+import { goesIntoArchive, isInsideArchive } from '@shared/archives'
 import { validScriptName } from '@shared/agent'
 
 export const CHANGE_LIMITS = { scriptChars: 20_000, paths: 1000, renames: 200, outputChars: 8000, arguments: 2000, description: 1000 } as const
@@ -216,7 +217,7 @@ export function buildChange(a: ChangeArgs, resolve: (p: string) => string, scrip
       const paths = ps.pathsArg([], full, false, Infinity)
       const move = a.name === 'move_items'
       const title = `${move ? 'Move' : 'Copy'} ${itemsText(full)} to ${dest}`
-      if ([...full, dest].some(ps.isArchivePath)) return { ...none, title, script: ps.archiveCopyCmd(paths, dest, move, a.force) }
+      if (full.some(isInsideArchive) || goesIntoArchive(full, dest)) return { ...none, title, script: ps.archiveCopyCmd(paths, dest, move, a.force) }
       const fs = [...full, dest].every(isFsPath)
       const script = move ? ps.moveCmd(paths, dest, a.force, fs) : ps.copyCmd(paths, dest, a.force, fs)
       return { ...none, title, script, job: fs ? ps.jobCmd(move ? 'Move' : 'Copy', paths, dest, a.force) : null }
@@ -224,7 +225,7 @@ export function buildChange(a: ChangeArgs, resolve: (p: string) => string, scrip
     case 'rename_items': {
       const lines = a.items.map(({ path, newName }) => {
         const full = resolve(path)
-        return ps.isArchivePath(full) ? ps.archiveRenameCmd(full, newName) : ps.renameCmd(full, newName)
+        return isInsideArchive(full) ? ps.archiveRenameCmd(full, newName) : ps.renameCmd(full, newName)
       })
       const rows = a.items.map(({ path, newName }): [string, string] => [leaf(path), newName])
       const title = a.items.length === 1 ? `Rename ${rows[0][0]} to ${rows[0][1]}` : `Rename ${a.items.length} items`
@@ -233,7 +234,7 @@ export function buildChange(a: ChangeArgs, resolve: (p: string) => string, scrip
     case 'delete_items': {
       const full = a.paths.map(resolve)
       const paths = ps.pathsArg([], full, false, Infinity)
-      if (full.some(ps.isArchivePath)) return { ...none, title: `Delete ${itemsText(full)} permanently (in the archive)`, script: ps.archiveRemoveCmd(paths) }
+      if (full.some(isInsideArchive)) return { ...none, title: `Delete ${itemsText(full)} permanently (in the archive)`, script: ps.archiveRemoveCmd(paths) }
       const fs = full.every(isFsPath)
       const permanent = a.permanent || !fs
       const title = `Delete ${itemsText(full)} ${permanent ? 'permanently' : '(to the Recycle Bin)'}`
@@ -241,7 +242,7 @@ export function buildChange(a: ChangeArgs, resolve: (p: string) => string, scrip
     }
     case 'new_folder': {
       const full = resolve(a.path)
-      return { ...none, title: `Create folder ${full}`, script: ps.isArchivePath(full) ? ps.archiveMkdirCmd(full) : ps.mkdirCmd(full) }
+      return { ...none, title: `Create folder ${full}`, script: isInsideArchive(full) ? ps.archiveMkdirCmd(full) : ps.mkdirCmd(full) }
     }
   }
 }

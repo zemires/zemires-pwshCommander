@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_IN_TERMINAL, defaultKeymap, keymapFromDef } from '../../src/renderer/src/lib/keys'
 import { q } from '../../src/renderer/src/lib/ps'
+import { ARCHIVE_EXTENSIONS } from '../../src/shared/archives'
 import { toolbarIconError } from '../../src/renderer/src/lib/toolbar'
 import { bridgeDir, waitFor } from './helpers'
 import { dir, s, startupKeys, useBridgeSession } from './bridgeSession'
@@ -33,7 +34,7 @@ describe('PwshSession + bridge', () => {
       expect(def.commands.map((c) => c.name)).toEqual(['zip', 'color-items'])
       expect(def.menu.map((m) => m.title)).not.toContain('Open in new terminal')
       const extract = def.menu.find((m) => m.title === 'Extract here')
-      expect(extract).toMatchObject({ target: 'file', ext: ['zip'] })
+      expect(extract).toMatchObject({ target: 'file', ext: ARCHIVE_EXTENSIONS.filter((e) => e.lastIndexOf('.') === 0).map((e) => e.slice(1)).sort() })
       expect(extract?.script).toContain('Expand-PcArchive')
       expect(def.menu.find((m) => m.title === 'Calculate size')).toMatchObject({ target: 'dir', action: 'toggleSelectSize' })
       const bar = def.toolbar ?? []

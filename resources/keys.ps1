@@ -45,7 +45,7 @@
 # $other / $otherPaths (other panel), $target (other panel's folder), $source (this panel's folder).
 # Functions you define in this file can be called from them.
 #
-# UI actions: cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith parent root switchPanel
+# UI actions: cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith openArchive parent root switchPanel
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
 #   deselectAll reread view viewWindow explain edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd
@@ -66,6 +66,7 @@ Set-PcKey Enter open
 Set-PcKey Shift+Enter openWith
 Set-PcKey Backspace parent
 Set-PcKey Ctrl+PageUp parent -InTerminal
+Set-PcKey Ctrl+PageDown openArchive             # any file that is an archive inside: docx, jar, apk…
 Set-PcKey 'Ctrl+\' root
 Set-PcKey Tab switchPanel
 Set-PcKey Shift+Tab switchPanel
@@ -122,8 +123,8 @@ Set-PcKey Del delete
 Set-PcKey Shift+F8 deletePermanent          # always the other way
 Set-PcKey Shift+Del deletePermanent
 Set-PcKey Alt+F7 find
-Set-PcKey Alt+F5 pack                       # selection into a zip archive
-Set-PcKey Alt+F6 unpack                     # selected zip archives (or entries inside one)
+Set-PcKey Alt+F5 pack                       # selection into an archive
+Set-PcKey Alt+F6 unpack                     # selected archives (or entries inside one)
 Set-PcKey Ctrl+C clipboardCopy              # selection onto the Windows clipboard
 Set-PcKey Ctrl+X clipboardCut               # ... to be moved when pasted
 Set-PcKey Ctrl+Shift+C copyPaths -InTerminal # full paths as text, one per line (terminal: its selection, if any)
@@ -182,11 +183,11 @@ Add-PcMenuItem 'Rename' rename
 Add-PcMenuItem 'Delete' delete
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Calculate size' -Directory toggleSelectSize
-Add-PcMenuItem 'Extract here' -Extension zip {
+Add-PcMenuItem 'Extract here' -Extension 7z,bz2,gz,rar,tar,tbz,tbz2,tgz,txz,tzst,xz,zip,zst {
     # Existing files are asked about (-Force overwrites them).
     Expand-PcArchive -LiteralPath $selPaths -DestinationPath $source
 }
-Add-PcMenuItem 'Unpack…' -Extension zip unpack
+Add-PcMenuItem 'Unpack…' -Extension 7z,bz2,gz,rar,tar,tbz,tbz2,tgz,txz,tzst,xz,zip,zst unpack
 Add-PcMenuItem 'Pack…' pack
 Add-PcMenuItem 'Ask the agent…' -Prompt 'About the selected items: ' -Edit
 Add-PcMenuItem -Separator

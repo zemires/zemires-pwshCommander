@@ -20,6 +20,7 @@ const NOTICES: [string, string][] = [
   ['React', 'MIT'],
   ['xterm.js', 'MIT'],
   ["ConPTY (conpty.dll, OpenConsole.exe), from Microsoft's Windows Terminal", 'MIT'],
+  ['SharpCompress (7z, RAR, bzip2, xz and zstd archives), © 2014 Adam Hathcock; RAR decoder based on UnRAR', 'MIT; UnRAR terms'],
   ['highlight.js', 'BSD-3-Clause'],
   ['react-markdown, remark-gfm, unified, micromark and their packages', 'MIT'],
   ['@ungap/structured-clone', 'ISC'],

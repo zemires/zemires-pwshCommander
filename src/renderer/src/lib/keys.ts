@@ -74,6 +74,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Shift+Enter': 'openWith',
   Backspace: 'parent',
   'Ctrl+PageUp': 'parent',
+  'Ctrl+PageDown': 'openArchive',
   'Ctrl+\\': 'root',
   Tab: 'switchPanel',
   'Shift+Tab': 'switchPanel',

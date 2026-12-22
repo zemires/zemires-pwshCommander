@@ -21,8 +21,10 @@ export interface Panel {
   path: string
   provider: string
   parent: string | null
-  /** The zip file when the panel shows a folder inside an archive (provider "Archive"), else ''. */
+  /** The archive file when the panel shows a folder inside one (provider "Archive"), else ''. */
   archive: string
+  /** Whether that archive can be changed (7z, RAR… and archives under another name cannot). */
+  archiveWrite: boolean
   /** A plugin drive's name, operations and refresh interval (Register-PcDrive), else null. */
   pcDrive: PcDriveInfo | null
   /** A content-store drive (Listing.content): copy, move, view and size work like on files. */
@@ -113,6 +115,8 @@ export type Dialog =
       label: string
       value: string
       select?: [number, number]
+      /** A dropdown under the input that follows its text and changes it (Alt+<key> focuses it). of: the option the text stands for, '' for none. */
+      choice?: { label: string; key: string; none: string; options: { value: string; label: string }[]; of: (v: string) => string; apply: (v: string, option: string) => string }
       /** A checkbox under the input (Alt+O toggles it); its state is passed to onSubmit/onJob. */
       option?: { label: string; checked: boolean }
       /** A second checkbox (Alt+<key> toggles it; key is a letter of the label); its state is the third argument. */
@@ -343,6 +347,7 @@ export const emptyPanel = (): Panel => ({
   provider: '',
   parent: null,
   archive: '',
+  archiveWrite: true,
   pcDrive: null,
   content: false,
   columns: [],

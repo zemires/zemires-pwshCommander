@@ -258,6 +258,9 @@ export function valuesAt(bytes: Uint8Array): HexValue[] {
 /** The bridge's readRange, as the hex view reaches it. */
 export type FetchRange = (offset: number, length: number) => Promise<{ size: number; offset: number; bytes: Uint8Array }>
 
+/** The size to begin with: a file whose size is not known (-1) counts as one byte, so its first block is read, which says it. */
+export const startSize = (size: number): number => (size < 0 ? 1 : size)
+
 /**
  * Blocks of the viewed file, read on demand: `want` names the blocks in view (newest call first), at most
  * IN_FLIGHT requests run, CACHE_BLOCKS stay (least recently used goes). `changed` runs when a block arrives, a

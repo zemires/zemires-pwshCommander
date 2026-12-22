@@ -23,6 +23,7 @@ import {
   rowCount,
   scrollHeight,
   scrollTopFor,
+  startSize,
   toBase64,
   valuesAt,
   type FetchRange,
@@ -79,7 +80,7 @@ export function HexView({
 }): React.JSX.Element {
   const rowPx = Math.max(6, Math.round(ROW_PX * zoom))
   const [, redraw] = useReducer((n: number) => n + 1, 0)
-  const cache = useMemo(() => new BlockCache(fetch, redraw, initialSize), [fetch, initialSize])
+  const cache = useMemo(() => new BlockCache(fetch, redraw, startSize(initialSize)), [fetch, initialSize])
   useEffect(() => () => cache.dispose(), [cache])
   const size = cache.size
   const rows = rowCount(size)

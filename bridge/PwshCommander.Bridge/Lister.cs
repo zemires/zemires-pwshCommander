@@ -378,8 +378,10 @@ internal sealed class Lister : IDisposable
     public object List(string path, bool format = false)
     {
         path = Paths.Plain(path);
-        // A folder inside a zip archive (or the archive itself, opened like a folder).
+        // A folder inside an archive (or the archive itself, opened like a folder).
         if (ArchivePath.TrySplit(path, out var zip, out var inner)) return Archive.List(zip, inner);
+        // Another file, opened as an archive (Ctrl+PageDown): its content decides.
+        if (Path.IsPathFullyQualified(path) && File.Exists(path.TrimEnd('\\'))) return Archive.List(path.TrimEnd('\\'), "");
         var result = Run(ListScript, path);
         if (result.Count == 0) throw new InvalidOperationException("Path not found: " + path);
         var r = result[0];
@@ -671,7 +673,7 @@ internal sealed class Lister : IDisposable
     public object ReadRange(string path, long offset, int length)
     {
         RangeRead.Check(offset, length);
-        if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0) return RangeRead.FromZip(zip, inner, offset, length);
+        if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0) return RangeRead.FromArchive(zip, inner, offset, length);
         var (full, store, storePath) = Path.IsPathFullyQualified(path) ? (path, null, null) : ResolveTarget(path);
         if (store is not null)
         {
@@ -700,12 +702,17 @@ internal sealed class Lister : IDisposable
         long size;
         if (ArchivePath.TrySplit(path, out var zip, out var inner) && inner.Length > 0)
         {
-            using var za = Archive.OpenRead(zip);
-            var e = za.Entries.FirstOrDefault(x => string.Equals(x.FullName.Replace('\\', '/'), inner, StringComparison.OrdinalIgnoreCase))
-                ?? throw new InvalidOperationException("Not a file: " + path);
-            size = e.Length;
-            using var s = e.Open();
-            r = ByteFind.Search(s, size, patterns, ignoreCase, from, back, budget);
+            // The app gives up after 15 s, and the search needs some of them.
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var wait = TimeSpan.FromSeconds(12);
+            var index = ArchiveCache.Index(zip, wait);
+            var item = Archive.FileIn(index, inner);
+            var isZip = index.Format.Kind == ArchiveKind.Zip;
+            using var reader = isZip ? index.OpenReader() : null;
+            using var s = reader?.Open(item) ?? ArchiveCache.Content(index, item, wait - clock.Elapsed > TimeSpan.Zero ? wait - clock.Elapsed : TimeSpan.Zero);
+            size = isZip ? item.Size : s.Length;
+            var left = TimeSpan.FromSeconds(14) - clock.Elapsed;
+            r = ByteFind.Search(s, size, patterns, ignoreCase, from, back, left < budget ? left : budget);
         }
         else
         {
@@ -858,6 +865,7 @@ internal sealed class Lister : IDisposable
     }
 
     /// <summary>The viewer's reply for the first bytes of a file: text, or binary = true.</summary>
+    /// <summary>The reply to a read: the start of a file (len -1: longer, and not known).</summary>
     internal static object Head(string full, long len, byte[] buf, int read)
     {
         var binary = false;
@@ -869,7 +877,7 @@ internal sealed class Lister : IDisposable
             using var sr = new StreamReader(ms, detectEncodingFromByteOrderMarks: true);
             text = sr.ReadToEnd();
         }
-        return new { path = full, size = len, truncated = len > read, binary, text };
+        return new { path = full, size = len, truncated = len < 0 || len > read, binary, text };
     }
 
     /// <summary>

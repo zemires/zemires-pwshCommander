@@ -2,6 +2,7 @@ import { joinPath, samePath, UP } from '../lib/entries'
 import { cycleFocus as cycleFocusStop, nextFocus } from '../lib/agent'
 import { bindingLabel, keyHints } from '../lib/keys'
 import type { PcBinding } from '@shared/protocol'
+import { isArchiveName } from '@shared/archives'
 import { TOOLBAR_STYLES, type ToolbarStyle } from '@shared/config'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
@@ -25,8 +26,9 @@ export const ACTION_TITLES: Record<string, string> = {
   clipboardCut: 'Cut to clipboard (move when pasted)',
   copyPaths: 'Copy full paths as text',
   paste: 'Paste files (or text to the command line)',
-  pack: 'Pack into zip archive',
-  unpack: 'Unpack zip archives',
+  pack: 'Pack into an archive',
+  unpack: 'Unpack archives',
+  openArchive: 'Open as archive',
   rename: 'Rename in place',
   toggleSelectSize: 'Select and calculate folder size',
   mkdir: 'New folder',
@@ -155,8 +157,8 @@ export function createActions(s: Store): Record<string, () => void> {
       const e = s.cursorEntry()
       if (!e) return
       if (e === UP) return s.actions.parent()
-      // Folders, and zip archives, which open like folders.
-      if (e.d || (p.provider === 'FileSystem' && /\.zip$/i.test(e.n))) return void s.load(s.state.active, joinPath(p.path, e.n))
+      // Folders, and archives, which open like folders.
+      if (e.d || (p.provider === 'FileSystem' && isArchiveName(e.n))) return void s.load(s.state.active, joinPath(p.path, e.n))
       if (p.provider === 'Archive') return void s.run(ps.archiveOpenCmd(joinPath(p.path, e.n)))
       if (p.provider !== 'FileSystem') return s.actions.view()
       const { script, terminal } = ps.openCmd(e.n, samePath(p.path, s.shellLocation) ? null : p.path)
@@ -169,6 +171,15 @@ export function createActions(s: Store): Record<string, () => void> {
       if (!e || e === UP || e.d) return
       const path = joinPath(s.panel().path, e.n)
       s.run(s.panel().provider === 'Archive' ? ps.archiveOpenCmd(path) : `Invoke-Item -LiteralPath ${ps.q(path)}`)
+    },
+    // Any file whose content is an archive (a docx or jar is a zip); the bridge says no to the others.
+    openArchive: () => {
+      const p = s.panel()
+      const e = s.cursorEntry()
+      if (!e || e === UP) return
+      if (p.provider === 'Archive' && !e.d) return s.flash('An archive inside an archive cannot be opened: copy it out first (F5)')
+      if (p.provider !== 'FileSystem' && !e.d) return s.flash('Only files on disk can be opened as archives')
+      void s.load(s.state.active, joinPath(p.path, e.n))
     },
     parent: () => {
       const p = s.panel()
@@ -210,7 +221,7 @@ export function createActions(s: Store): Record<string, () => void> {
     delete: () => s.remove(s.permanentDelete(false)),
     deletePermanent: () => s.remove(s.permanentDelete(true)),
     mkdir: () => {
-      const blocked = driveOpBlocked(s.panel().pcDrive, 'newItem')
+      const blocked = driveOpBlocked(s.panel().pcDrive, 'newItem') ?? s.archiveReadOnly(s.state.active)
       if (blocked) return s.flash(blocked)
       const side = s.state.active
       s.openDialog({
@@ -231,7 +242,7 @@ export function createActions(s: Store): Record<string, () => void> {
     rename: () => {
       const e = s.cursorEntry()
       if (!e || e === UP) return
-      const blocked = driveOpBlocked(s.panel().pcDrive, 'rename')
+      const blocked = driveOpBlocked(s.panel().pcDrive, 'rename') ?? s.archiveReadOnly(s.state.active)
       if (blocked) return s.flash(blocked)
       s.setPanel(s.state.active, { renaming: true })
     },

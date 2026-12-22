@@ -269,7 +269,7 @@ Add-PcCommand reg-export { reg export … } -Provider Registry                 #
 ```
 
 - **`-Provider`** names the panel's provider: `FileSystem`, `Registry`, `Certificate`, `Environment`,
-  `Archive` (inside a zip), `Network`, `PcScript` (plugin drives), … Several names: any of them.
+  `Archive` (inside an archive), `Network`, `PcScript` (plugin drives), … Several names: any of them.
 - **`-Path`** is a wildcard (`*`, `?`, case-insensitive, `/` or `\`) matched against the panel's folder **or
   any folder above it**: `-Path 'C:\Users\me\OneDrive'` covers that folder and everything below it,
   `-Path 'Bookmarks:\'` (or `'Bookmarks:\*'`) a whole drive, `-Path '*\node_modules'` every such folder.
@@ -290,7 +290,7 @@ Add-PcCommand reg-export { reg export … } -Provider Registry                 #
 #### UI action ids
 
 ```
-cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith parent root switchPanel
+cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith openArchive parent root switchPanel
 toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow explain explainFactsOnly edit copy copyHere move rename
 mkdir delete deletePermanent pack unpack drivesLeft drivesRight find openInOther swapPanels back forward
@@ -326,12 +326,12 @@ them:
 
 | Command | What it does |
 | --- | --- |
-| `Show-PcList [-InputObject] <items> [-Title <string>] [-Actions <hashtable[]>] [-Id <string>]` | Shows files, folders, zip entries or other items in the list popup, where the panel keys work on them. Also from the pipeline. `-Actions`: keys for that list only; `-Id` (API 1.5): shows them in place of the open list of that id (see List actions below). |
+| `Show-PcList [-InputObject] <items> [-Title <string>] [-Actions <hashtable[]>] [-Id <string>]` | Shows files, folders, archive entries or other items in the list popup, where the panel keys work on them. Also from the pipeline. `-Actions`: keys for that list only; `-Id` (API 1.5): shows them in place of the open list of that id (see List actions below). |
 | `Select-PcItem [-InputObject] <items or names> [-Other] [-Add] [-Cursor]` | Sets the active (or `-Other`) panel's selection: `gci \| ? Length -gt 100MB \| Select-PcItem`. `-Cursor` (API 1.17) puts the cursor on the first item in the panel's folder instead, the selection unchanged; a file not listed yet (one your command just wrote) gets it at the next prompt's listing; an item elsewhere does nothing. |
 | `Find-PcItem [-Path] [-Name] [-Exclude] [-Regex] [-Depth] [-Text] [-CaseSensitive] [-WholeWord] [-TextRegex] [-NotContaining] [-SearchArchive] [-File] [-Directory]` | Searches like Alt+F7, results as FileInfo/DirectoryInfo. Online-only cloud files are found by name without a download; `-Text` downloads those it reads. |
 | `Copy-PcItem`, `Move-PcItem` `[-LiteralPath] <string[]> [-Destination] <string> [-Force]` | Copy and move files with the app's overwrite questions. Without `-Force`, an existing target is asked about in the app. |
-| `Compress-PcArchive [-LiteralPath] [-DestinationPath] [-Force]`, `Expand-PcArchive [-LiteralPath] [-DestinationPath] [-Subfolder] [-Force]` | Zip and unzip. `-Subfolder` unpacks each archive into a folder named after it (`backup.zip` → `backup\`). |
-| `Copy-PcArchiveItem`, `Move-PcArchiveItem`, `Remove-PcArchiveItem`, `Rename-PcArchiveItem`, `New-PcArchiveFolder`, `Invoke-PcArchiveItem` | Work inside zip archives, with paths such as `C:\a.zip\dir\file.txt`. |
+| `Compress-PcArchive [-LiteralPath] [-DestinationPath] [-Force]`, `Expand-PcArchive [-LiteralPath] [-DestinationPath] [-Subfolder] [-Force]` | Pack and unpack. The extension chooses the format: `.zip`, `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.zst` (created or added to), `.7z` (created only), and `.gz`, `.bz2`, `.zst` for a single file. `.rar` and `.xz`/`.tar.xz` can only be unpacked. `-Subfolder` unpacks each archive into a folder named after it (`backup.zip` → `backup\`). |
+| `Copy-PcArchiveItem`, `Move-PcArchiveItem`, `Remove-PcArchiveItem`, `Rename-PcArchiveItem`, `New-PcArchiveFolder`, `Invoke-PcArchiveItem` | Work inside archives (any format to copy out of; zip and the tar family, except `.tar.xz`, to change), with paths such as `C:\a.zip\dir\file.txt`. |
 | `Register-PcDrive`, `Copy-PcDriveItem` | A drive listed by the plugin's scriptblocks, and copying out of it: see Drives below. |
 | `Show-PcDialog -Title -Fields [-Preview] -Command [-Items] [-Job] [-OkLabel]` | A form drawn by the app, with a live preview; on OK the command the plugin builds is typed: see Dialogs below. |
 | `Register-PcColumn [-Name] <string> -Provider <string[]> [-Path <string[]>] [-Tag <string[]>] -Value <scriptblock> \| -Folder <scriptblock> [-Width <1-60>] [-Align Left\|Right]` | Adds a column to the panels: see Columns below (`-Folder`, `-Tag`: API 1.7). |
@@ -424,7 +424,7 @@ account), `ProcessId` (0 when not running), `ServiceType`, `CanStop`, `CanPauseA
 
 #### Multi-rename: `Rename-PcItems` (API 1.5)
 
-`Rename-PcItems` renames files and folders (FileSystem only, not inside zip archives) the way Total Commander's
+`Rename-PcItems` renames files and folders (FileSystem only, not inside archives) the way Total Commander's
 multi-rename tool does. The paths' order (arguments, then the pipeline: `gci *.jpg | Rename-PcItems -NameMask
 'img_[C]' -CounterDigits 3`) is the counter's order.
 
@@ -849,7 +849,7 @@ function Get-PcLineCount($Item) {
 Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Align Right -Value { param($Item) Get-PcLineCount $Item }
 ```
 
-- The column shows after Ext in the panels' normal view (not in the PowerShell format view, not inside zip
+- The column shows after Ext in the panels' normal view (not in the PowerShell format view, not inside
   archives), in folders of the `-Provider`s and, with `-Path`, only where the folder or a folder above it matches one
   of the wildcards (`*`, `?`; `[` and `]` are plain characters).
 - `-Value` gets each item (a `FileInfo`/`DirectoryInfo` on disk, the provider's item elsewhere) and returns the
@@ -968,7 +968,7 @@ the instructions for the model. No code runs.
 name: invoice                         # default: the file's name
 extension: [pdf, xml]                 # without the dot
 path: ['*\Invoices\*']              # wildcards against the full path
-provider: [FileSystem]                # FileSystem, Archive (zip entries), Azure, S3, PcScript, Registry…
+provider: [FileSystem]                # FileSystem, Archive (archive entries), Azure, S3, PcScript, Registry…
 kind: File                            # File, Folder or Item
 priority: 10                          # -1000…1000, default 0
 maxBytes: 32768                       # the most of the file's text the model gets (1024…1048576)

@@ -19,7 +19,7 @@ Remember the speed of two blue panels and a function-key bar? pwshCommander brin
 
 Two panels on top, a live `pwsh` terminal below. Every click and every key in the UI becomes an ordinary PowerShell command: copy, move, rename, delete, pack, open. You see it echoed, it lands in your history, and you can repeat it, tweak it or script it. No hidden magic, no second-class command line: **the file manager *is* your shell.**
 
-And because the panels are driven by PowerShell, they browse anything PowerShell can: your disks, zip archives, network shares, but also the registry (`HKCU:`), certificates (`Cert:`), environment variables (`Env:`) and every other PowerShell drive.
+And because the panels are driven by PowerShell, they browse anything PowerShell can: your disks, archives (zip, 7z, RAR, tar…), network shares, but also the registry (`HKCU:`), certificates (`Cert:`), environment variables (`Env:`) and every other PowerShell drive.
 
 Need a hand? Open the **built-in AI agent**. It sees your panels, your selection and your terminal, explains the error you just hit, finds files, and writes PowerShell for you, which runs only after you have read and approved it. Bring your own model: OpenAI, Azure OpenAI, Anthropic, Ollama, any OpenAI-compatible endpoint, or your GitHub Copilot subscription.
 
@@ -86,13 +86,13 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 
 ### View, find and archive
 
-- **Zip archives as folders**: Enter on a `.zip` opens it like a folder, sub folders included. Copy, move, delete, rename and new folder work into, out of and inside archives. **Alt+F5** packs the selection into a zip (it proposes a name in the other panel's folder), and **Alt+F6** unpacks the selected archives, into a subfolder named after the archive if you like. Shift+Enter in either dialog runs it as a background job.
-- **Media viewer**: F3 shows images (PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, and HEIC/HEIF, TIFF and JPEG XL through the Windows codecs), **camera raws** (RAF, DNG, NEF, CR2/CR3, ARW, ORF, RW2 and more: the embedded preview at once, full resolution with F), plays video (MP4, MOV, WebM, MKV) and audio (MP3, WAV, FLAC, OGG, M4A…), also from inside zip archives and cloud storage. **I** shows the photo's info: camera, lens, exposure, film simulation, colour profile and location. PgUp/PgDn step to the previous/next file.
+- **Archives as folders**: Enter on a `.zip`, `.7z`, `.rar`, `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst` or a single `.gz`/`.bz2`/`.xz`/`.zst` opens it like a folder, and **Ctrl+PgDn** opens any file that is an archive inside, such as a `.docx` or `.jar`. Copy, move, delete, rename and new folder work into, out of and inside zip and tar archives (not `.tar.xz`); 7z and RAR archives, and those opened with Ctrl+PgDn, are read-only. **Alt+F5** packs the selection into a new zip, 7z or tar archive, by the extension you type (it proposes a zip in the other panel's folder), and **Alt+F6** unpacks the selected archives, into a subfolder named after the archive if you like. Shift+Enter in either dialog runs it as a background job.
+- **Media viewer**: F3 shows images (PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, and HEIC/HEIF, TIFF and JPEG XL through the Windows codecs), **camera raws** (RAF, DNG, NEF, CR2/CR3, ARW, ORF, RW2 and more: the embedded preview at once, full resolution with F), plays video (MP4, MOV, WebM, MKV) and audio (MP3, WAV, FLAC, OGG, M4A…), also from inside archives and cloud storage. **I** shows the photo's info: camera, lens, exposure, film simulation, colour profile and location. PgUp/PgDn step to the previous/next file.
 - **Documents in the viewer**: PDFs, Markdown rendered (with **Mermaid diagrams**), CSV/TSV as a table, and fonts as a sample sheet; R switches to the source. Ctrl+wheel zooms everything.
 - **Hex view** (3, or Ctrl+Q): any file, however large, with go to offset, the values under the cursor and search for bytes or text.
 - **Syntax highlighting in the viewer**: F3 colors PowerShell, C#, TypeScript/JavaScript, JSON, XML/HTML, YAML, Markdown, Python and about twenty more languages, chosen by the file's extension. Ctrl+F searches inside the text.
 - **F3 on a folder** shows its pictures as a gallery, and Alt+F3 opens any view in its own window. The item menu ("⋯", Shift+F10) works inside the viewer too.
-- **Find files** (Alt+F7): a Total Commander-style dialog searches by name masks or regex, by text (whole word, case, regex, NOT containing), with a subfolder depth, and inside zip archives. It runs `Find-PcItem` in the terminal and shows the results in a result list; they are also kept in `$found`, ready for `$found | Copy-Item …`.
+- **Find files** (Alt+F7): a Total Commander-style dialog searches by name masks or regex, by text (whole word, case, regex, NOT containing), with a subfolder depth, and inside archives. It runs `Find-PcItem` in the terminal and shows the results in a result list; they are also kept in `$found`, ready for `$found | Copy-Item …`.
 
 ### Make it yours
 

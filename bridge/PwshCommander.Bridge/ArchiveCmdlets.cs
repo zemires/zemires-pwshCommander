@@ -51,8 +51,10 @@ public abstract class PcArchiveCmdlet : PSCmdlet
         {
             using var ops = NewOps(activity);
             body(ops);
+            ops.Complete((target, ex) => Fail(target, ex));
         }
-        // Cancel in the overwrite question: what was written so far stays, the command fails ($? false).
+        // Cancel in the overwrite question: what was written so far stays (an archive other than zip is left as it was,
+        // see IArchiveHandle), the command fails ($? false).
         catch (OverwriteCancelledException ex) { WriteError(new ErrorRecord(ex, "PcArchiveCancelled", ErrorCategory.OperationStopped, null)); }
         catch (Exception ex) { Fail(activity, ex); }
         finally { Done(activity); }
@@ -248,7 +250,7 @@ public sealed class ExpandPcArchiveCommand : PcArchiveTransferCmdlet
     /// <summary>The folder -Subfolder unpacks an archive into: its file name without the extension.</summary>
     internal static string SubfolderName(string zip)
     {
-        var name = System.IO.Path.GetFileNameWithoutExtension(zip).Trim().TrimEnd('.');
+        var name = ArchiveFormats.BaseName(zip).Trim().TrimEnd('.');
         return name.Length > 0 ? name : "archive";
     }
 }

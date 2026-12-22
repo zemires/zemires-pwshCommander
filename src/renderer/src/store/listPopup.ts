@@ -1,4 +1,5 @@
 import type { ListAction, ListItem } from '@shared/protocol'
+import { isArchiveName } from '@shared/archives'
 import { itemProvider, splitPath } from '../lib/entries'
 import type { CursorModel, CursorMove } from '../lib/cursor'
 import * as cursorModel from '../lib/cursor'
@@ -62,10 +63,10 @@ export function listTargets(this: Store): ListItem[] {
   return c ? [c] : []
 }
 
-/** What the commands treat an item as: a zip entry, a file-system item, or the list's provider. */
+/** What the commands treat an item as: an archive's entry, a file-system item, or the list's provider. */
 export function listProvider(this: Store, items: ListItem[]): string {
   const l = this.state.list
-  const kinds = new Set(items.map((it) => itemProvider(it.p, l?.provider ?? '')))
+  const kinds = new Set(items.map((it) => itemProvider(it.p, l?.provider ?? '', this.shownArchives())))
   if (kinds.size === 1) return [...kinds][0]
   return kinds.has('Archive') && kinds.has('FileSystem') && kinds.size === 2 ? 'Archive' : ''
 }
@@ -151,12 +152,12 @@ export function listAction(this: Store, action: string): boolean {
       return true
     case 'view': {
       if (!cur?.p || cur.d) return true
-      this.viewPath(cur.p, itemProvider(cur.p, l.provider), cur.s, l.find)
+      this.viewPath(cur.p, itemProvider(cur.p, l.provider, this.shownArchives()), cur.s, l.find)
       return true
     }
     case 'viewWindow': {
       if (!cur?.p || cur.d) return true
-      this.viewPath(cur.p, itemProvider(cur.p, l.provider), cur.s, l.find, true)
+      this.viewPath(cur.p, itemProvider(cur.p, l.provider, this.shownArchives()), cur.s, l.find, true)
       return true
     }
     case 'explain':
@@ -164,7 +165,7 @@ export function listAction(this: Store, action: string): boolean {
       return true
     case 'edit': {
       if (!cur?.p || cur.d) return true
-      if (itemProvider(cur.p, l.provider) !== 'FileSystem') {
+      if (itemProvider(cur.p, l.provider, this.shownArchives()) !== 'FileSystem') {
         this.flash('Only files on disk can be edited')
         return true
       }
@@ -242,14 +243,14 @@ export async function listShellMenu(this: Store, x: number, y: number, extended 
   await this.shellMenuFor(items.map((it) => it.p), x, y, extended, verb)
 }
 
-/** Enter: a folder (or zip file) opens in the active panel; a file opens like Enter in a panel. */
+/** Enter: a folder (or archive) opens in the active panel; a file opens like Enter in a panel. */
 export function listOpen(this: Store): void {
   const l = this.state.list
   const it = l?.items[l.cursor]
   if (!l || !it) return
   if (!it.p) return this.flash('This item has no path')
-  const provider = itemProvider(it.p, l.provider)
-  if (it.d || (provider === 'FileSystem' && /\.zip$/i.test(it.p))) {
+  const provider = itemProvider(it.p, l.provider, this.shownArchives())
+  if (it.d || (provider === 'FileSystem' && isArchiveName(it.p))) {
     this.closeList()
     this.setFocus('panel')
     void this.load(this.state.active, it.p)

@@ -153,6 +153,7 @@ export async function load(
       provider: l.provider,
       parent: l.parent,
       archive: l.archive ?? '',
+      archiveWrite: l.archiveOps?.write ?? true,
       pcDrive: l.pcDrive ?? null,
       content: l.content ?? false,
       columns: l.columns ?? [],
@@ -337,6 +338,7 @@ export async function reload(this: Store, side: Side, opts: { keepOnError?: bool
       parent: l.parent,
       provider: l.provider,
       archive: l.archive ?? '',
+      archiveWrite: l.archiveOps?.write ?? true,
       pcDrive: l.pcDrive ?? null,
       content: l.content ?? false,
       columns: l.columns ?? [],
@@ -568,7 +570,7 @@ export function calcDirSize(this: Store, side: Side, index: number): void {
 }
 
 /**
- * Enter on a .lnk file (#134): a shortcut to a folder (or zip) opens it in the active panel; a missing target
+ * Enter on a .lnk file (#134): a shortcut to a folder (or an archive) opens it in the active panel; a missing target
  * flashes; anything else, or a shortcut the bridge cannot read, runs open (the usual Invoke-Item).
  * navigate runs just before the panel goes there (the list popup closes).
  */

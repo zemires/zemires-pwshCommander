@@ -24,6 +24,15 @@
       <PrivateAssets>all</PrivateAssets>
       <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
+    <!-- 7z, RAR and the bzip2, xz and zstd streams. The one assembly shipped next to the bridge (copied below); its
+         version is in the third-party notices and the SBOM (scripts/notices.ts reads it here). -->
+    <PackageReference Include="SharpCompress" Version="0.50.12" GeneratePathProperty="true">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(PkgSharpCompress)/lib/net8.0/SharpCompress.dll" Link="SharpCompress.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

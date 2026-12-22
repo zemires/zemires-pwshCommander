@@ -1,7 +1,7 @@
 // Third-party notices: `node scripts/notices.ts` writes resources/THIRD_PARTY_NOTICES.txt (bundled next to the
 // exe, opened from the About dialog): the license files of the npm packages bundled into the page, of the Rust
 // crates the app is built from (cargo metadata, so it needs cargo), and of the parts that are neither (font,
-// ConPTY), plus a WebView2 note. `--check` only compares; ci.yml and release.yml run it.
+// ConPTY, SharpCompress), plus a WebView2 note. `--check` only compares; ci.yml and release.yml run it.
 // `--sbom <dir> [--version <v>]` writes the same parts as an SBOM instead (#146, scripts/sbom.ts):
 // pwshCommander-<v>.spdx.json and pwshCommander-<v>.cdx.json; release.yml attaches them to the release.
 // tests/notices.test.ts makes every new devDependency say whether it is bundled into the app.
@@ -256,6 +256,68 @@ const SIMPLE_ICONS_NOTE = `The Claude and Ollama marks come from Simple Icons (h
 public domain under CC0 1.0 Universal. The marks are trademarks of their owners and identify their
 services only.`
 
+// SharpCompress ships next to the bridge (7z, RAR, bzip2, xz, zstd). Its package holds no license file: this is
+// LICENSE.txt of its repository, and the paragraph UnRAR's license asks to be passed on with its decoder.
+const SHARPCOMPRESS_LICENSE = `The MIT License (MIT)
+
+Copyright (c) 2014  Adam Hathcock
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+SharpCompress's RAR decoder is based on the UnRAR source code by Alexander
+Roshal, whose terms are:
+
+   UnRAR source code may be used in any software to handle
+   RAR archives without limitations free of charge, but cannot be
+   used to develop RAR (WinRAR) compatible archiver and to
+   re-create RAR compression algorithm, which is proprietary.
+   Distribution of modified UnRAR source code in separate form
+   or as a part of other software is permitted, provided that
+   full text of this paragraph, starting from "UnRAR source code"
+   words, is included in license, or in documentation if license
+   is not available, and in source code comments of resulting package.`
+
+/** The version of a NuGet package the bridge is built with and ships. */
+function nugetVersion(root: string, name: string): string {
+  const csproj = readFileSync(join(root, 'bridge', 'PwshCommander.Bridge', 'PwshCommander.Bridge.csproj'), 'utf8')
+  const m = new RegExp(`Include="${name}" Version="([^"]+)"`).exec(csproj)
+  if (!m) throw new Error(`notices: no ${name} in PwshCommander.Bridge.csproj`)
+  return m[1]
+}
+
+/** The NuGet packages whose assemblies ship with the bridge, for the SBOM. */
+export function nugetComponents(root: string): SbomComponent[] {
+  const version = nugetVersion(root, 'SharpCompress')
+  return [
+    {
+      ref: `nuget:SharpCompress@${version}`,
+      name: 'SharpCompress',
+      version,
+      license: 'MIT',
+      purl: `pkg:nuget/SharpCompress@${version}`,
+      repository: 'https://github.com/adamhathcock/sharpcompress',
+      type: 'library',
+      deps: [],
+    },
+  ]
+}
+
 /** The notices text (LF line ends). Crates sharing a license text get it once. */
 export function buildNotices(root: string): string {
   const parts: string[] = []
@@ -276,6 +338,7 @@ export function buildNotices(root: string): string {
   const font = clean(readFileSync(join(root, 'src/renderer/src/design-system/fonts/StackSansText-OFL.txt'), 'utf8'))
   parts.push(section('Stack Sans Text (font)', 'OFL-1.1', font))
   parts.push(section("ConPTY (conpty.dll, OpenConsole.exe, from Microsoft's Windows Terminal, shipped with node-pty)", 'MIT', CONPTY_LICENSE))
+  parts.push(section(`SharpCompress ${nugetVersion(root, 'SharpCompress')} (SharpCompress.dll: 7z, RAR, bzip2, xz and zstd archives)`, 'MIT', SHARPCOMPRESS_LICENSE))
   parts.push(section(`Lobe Icons ${LOBE_ICONS_VERSION} (OpenAI and Azure AI Foundry marks in the agent pane)`, 'MIT', LOBE_ICONS_LICENSE))
   parts.push(section(`Simple Icons ${SIMPLE_ICONS_VERSION} (Claude and Ollama marks in the agent pane)`, 'CC0-1.0', SIMPLE_ICONS_NOTE))
 
@@ -402,6 +465,7 @@ export function sbomInput(root: string, version: string): SbomInput {
     }),
   )
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { license: string }
+  const nuget = nugetComponents(root)
   return {
     app: {
       name: 'pwshCommander',
@@ -415,10 +479,11 @@ export function sbomInput(root: string, version: string): SbomInput {
       ...BUNDLED.map((n) => `npm:${rootKey(root, n)}`),
       ...direct.map((d) => `cargo:${d}`),
       conpty.ref,
+      ...nuget.map((c) => c.ref),
       font.ref,
       ...icons.map((c) => c.ref),
     ],
-    components: [...npm, ...rust, conpty, font, ...icons],
+    components: [...npm, ...rust, conpty, ...nuget, font, ...icons],
   }
 }
 

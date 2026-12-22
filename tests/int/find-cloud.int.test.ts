@@ -40,7 +40,7 @@ describe('Find-PcItem in a cloud folder', () => {
     const r = await find('* -File -SearchArchive')
     expect(r.found).toEqual(['cloud.txt', 'sub\\deep.txt', 'sub\\local.txt', 'sub\\pack.zip'])
     expect(r.read).toEqual([])
-    expect(r.warnings).toEqual(['Not searched inside 1 online-only zip archive (it would be downloaded).'])
+    expect(r.warnings).toEqual(['Not searched inside 1 online-only archive (it would be downloaded).'])
   }, 30000)
 
   it('a text search reads online-only files, which downloads them, but only those whose name matches', async () => {

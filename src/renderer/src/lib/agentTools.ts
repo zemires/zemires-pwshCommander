@@ -94,7 +94,7 @@ function itemLine(name: string, dir: boolean, size: number, time: number, attrs 
 export function formatListing(l: Listing, max: number): string {
   const dirs = l.items.filter((e) => e.d).sort((a, b) => a.n.localeCompare(b.n))
   const files = l.items.filter((e) => !e.d).sort((a, b) => a.n.localeCompare(b.n))
-  const kind = l.archive ? 'zip archive' : l.provider
+  const kind = l.archive ? `${l.archiveFormat ?? 'zip'} archive${l.archiveOps?.write === false ? ', read-only' : ''}` : l.provider
   const counts = l.items.length ? `${plural(dirs.length, 'folder')}, ${plural(files.length, 'file')}` : 'empty'
   const errors = l.errors ? ` (${plural(l.errors, 'item')} could not be read)` : ''
   const shown = [...dirs, ...files].slice(0, max)
@@ -104,9 +104,10 @@ export function formatListing(l: Listing, max: number): string {
 }
 
 export function formatFileHead(h: FileHead): string {
-  if (h.binary || h.text === null) return `${h.path} is a binary file (${h.size} bytes).`
+  const bytes = h.size < 0 ? 'size not known' : `${h.size} bytes`
+  if (h.binary || h.text === null) return `${h.path} is a binary file (${bytes}).`
   const cut = h.truncated ? ', only the beginning is shown' : ''
-  return `${h.path} (${h.size} bytes${cut})\n\n${h.text}`
+  return `${h.path} (${bytes}${cut})\n\n${h.text}`
 }
 
 export function formatFind(r: { items: FindHit[]; more: boolean }): string {
