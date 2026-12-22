@@ -35,7 +35,7 @@ const NOTICES: [string, string][] = [
 ]
 
 function openNotices(): void {
-  window.pc.openNotices('app').catch((e: unknown) => store.flash(`Cannot open the notices: ${String(e)}`))
+  window.pc.openNotices('app').catch((e: Error) => store.flash(`Cannot open the notices: ${e.message}`))
 }
 
 export function About({ close }: { close: () => void }): React.JSX.Element {

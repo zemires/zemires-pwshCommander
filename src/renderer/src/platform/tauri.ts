@@ -1,7 +1,7 @@
 // window.pc for the Tauri prototype (docs/design/plans/2026-12-16-tauri-prototype.md).
 // Members are ported task by task into `ported`; every other member is a stub that warns once.
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { createTauriAgent } from './agent'
+import { asError, createTauriAgent } from './agent'
 import { createNativeDrops, type WebviewMessaging } from './nativeDrops'
 import { mergeConfig } from '@shared/config'
 import { parseLastPaths, type LastPaths, type PcApi, type ViewerContent } from '@shared/ipc'
@@ -19,7 +19,10 @@ export interface Transport {
 }
 
 export const tauriTransport: Transport = {
-  invoke: (cmd, args, headers) => invoke(cmd, args, headers ? { headers } : undefined),
+  invoke: (cmd, args, headers) =>
+    invoke<never>(cmd, args, headers ? { headers } : undefined).catch((e: unknown) => {
+      throw asError(e)
+    }),
   channel: (onmessage) => {
     const c = new Channel<never>()
     c.onmessage = onmessage
