@@ -256,6 +256,76 @@ describe('plugins', () => {
         expect((await mediaCells(dir)).cells.Duration).toEqual({ 'tone.flac': '0:02' })
       }, 60000)
     })
+
+    describe('TypeScript is not video (.ts, .mts)', () => {
+      const SOURCE = "import { defineConfig } from 'vitest/config'\n".repeat(60)
+      const folder = (name: string): string => {
+        const d = join(root, name)
+        mkdirSync(d, { recursive: true })
+        return d
+      }
+      /** Transport stream packets: the sync byte 0x47 every `size` bytes, from `lead` on. */
+      const packets = (size: number, lead: number): Buffer => {
+        const b = Buffer.alloc(size * 8, 0xff)
+        for (let i = lead; i < b.length; i += size) b[i] = 0x47
+        return b
+      }
+      const shown = (l: Listing): string[] => (l.columns ?? []).map((c) => c.name).filter((n) => MEDIA.includes(n))
+
+      it('Test-MediaTransportStream: packets of 188 or 192 bytes, also cut mid-packet; not source, short or missing files', async () => {
+        const d = folder('ts-check')
+        const files: [string, Buffer | string, string][] = [
+          ['dvb.ts', packets(188, 0), 'True'],
+          ['camera.mts', packets(192, 4), 'True'],
+          ['cut.ts', packets(188, 100), 'True'],
+          ['source.ts', SOURCE, 'False'],
+          ['short.ts', 'G', 'False'],
+          ['empty.ts', '', 'False'],
+        ]
+        for (const [name, content, expected] of files) {
+          writeFileSync(join(d, name), content)
+          expect(await evaluate(`Test-MediaTransportStream ${q(join(d, name))}`), name).toBe(expected)
+        }
+        expect(await evaluate(`Test-MediaTransportStream ${q(join(d, 'missing.ts'))}`)).toBe('False')
+      }, 30000)
+
+      it('a folder of source files gets no media columns, one with a transport stream does', async () => {
+        const code = folder('ts-code')
+        for (const n of ['vite.config.ts', 'index.mts']) writeFileSync(join(code, n), SOURCE)
+        const l = await s.request('list', { path: code })
+        expect(shown(l)).toEqual([])
+        expect(l.tags ?? []).not.toContain('media-video')
+
+        const mixed = folder('ts-mixed')
+        writeFileSync(join(mixed, 'a.ts'), SOURCE)
+        writeFileSync(join(mixed, 'z.ts'), packets(188, 0))
+        expect(shown(await s.request('list', { path: mixed }))).toEqual(MEDIA)
+      }, 30000)
+
+      it('an online-only .ts is not read, so it brings no columns', async () => {
+        const d = folder('ts-cloud')
+        const file = join(d, 'cloud.ts')
+        writeFileSync(file, packets(188, 0))
+        await evaluate(`[IO.File]::SetAttributes(${q(file)}, [IO.FileAttributes]0x1000)`)
+        expect(await evaluate(`Test-MediaTransportStream ${q(file)}`)).toBe('False')
+        expect(shown(await s.request('list', { path: d }))).toEqual([])
+      }, 30000)
+
+      it.skipIf(!hasFfmpeg)('next to a real .ts, which has its values, ffprobe does not run on source files', async () => {
+        const d = folder('ts-real')
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25', '-t', '2', '-c:v', 'libx264', 'clip.ts'], { cwd: d })
+        writeFileSync(join(d, 'code.ts'), SOURCE)
+        expect((await mediaCells(d)).cells.Resolution).toEqual({ 'clip.ts': '320×240' })
+        // Files the cache does not know yet, with a stand-in for ffprobe's start that counts.
+        writeFileSync(join(d, 'new.ts'), SOURCE)
+        writeFileSync(join(d, 'new.mp4'), 'x')
+        const started = (name: string): Promise<string> =>
+          evaluate(`& { $seen = @{ N = 0 }; function Start-MediaProbe { $seen.N++; throw 'counted' }; try { $null = Get-MediaColumnInfo ${q(d)} ${name} } catch { }; $seen.N }`)
+        expect(await started('new.mp4')).toBe('1')
+        expect(await started('new.ts')).toBe('0')
+      }, 60000)
+    })
+
     /** Answers the app's overwrite questions while run() runs. */
     async function answering<T>(answer: OverwriteAnswer, run: () => Promise<T>): Promise<{ result: T; asked: string[] }> {
       const asked: string[] = []
