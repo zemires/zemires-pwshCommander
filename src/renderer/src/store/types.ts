@@ -115,6 +115,8 @@ export type Dialog =
       label: string
       value: string
       select?: [number, number]
+      /** A dropdown under the input that follows its text and changes it (Alt+<key> focuses it). of: the option the text stands for, '' for none. */
+      choice?: { label: string; key: string; none: string; options: { value: string; label: string }[]; of: (v: string) => string; apply: (v: string, option: string) => string }
       /** A checkbox under the input (Alt+O toggles it); its state is passed to onSubmit/onJob. */
       option?: { label: string; checked: boolean }
       /** A second checkbox (Alt+<key> toggles it; key is a letter of the label); its state is the third argument. */

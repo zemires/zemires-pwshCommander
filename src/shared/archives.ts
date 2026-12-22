@@ -61,3 +61,52 @@ export function goesIntoArchive(sources: readonly string[], dest: string, shown:
 export function archiveBaseName(name: string): string {
   return NAME.test(name) ? name.replace(NAME, '') : name.replace(/\.[^.\\/]*$/, '')
 }
+
+export interface PackFormat {
+  ext: string
+  label: string
+  /** Other extensions of the same format. */
+  aliases?: readonly string[]
+  /** A compressed file without a container: it holds one file. */
+  single?: boolean
+}
+
+/** The formats a new archive can have, as the pack dialog lists them (the bridge's CanCreate; an integration test compares them). */
+export const PACK_FORMATS: readonly PackFormat[] = [
+  { ext: '.zip', label: 'ZIP (.zip)' },
+  { ext: '.7z', label: '7-Zip (.7z)' },
+  { ext: '.tar', label: 'Tar, not compressed (.tar)' },
+  { ext: '.tar.gz', label: 'Tar + gzip (.tar.gz)', aliases: ['.tgz'] },
+  { ext: '.tar.bz2', label: 'Tar + bzip2 (.tar.bz2)', aliases: ['.tbz2', '.tbz'] },
+  { ext: '.tar.zst', label: 'Tar + Zstandard (.tar.zst)', aliases: ['.tzst'] },
+  { ext: '.gz', label: 'gzip, one file (.gz)', single: true },
+  { ext: '.bz2', label: 'bzip2, one file (.bz2)', single: true },
+  { ext: '.zst', label: 'Zstandard, one file (.zst)', single: true },
+]
+
+/** The format (its PACK_FORMATS ext) an archive created under this name gets; '' when it cannot be created (.rar). */
+export function packExtension(name: string): string {
+  const ext = NAME.exec(name)?.[0].toLowerCase()
+  if (ext === undefined) return '.zip'
+  return PACK_FORMATS.find((f) => f.ext === ext || f.aliases?.includes(ext))?.ext ?? ''
+}
+
+/**
+ * The archive's path with another format's extension. file: the name of the one file that is packed, which a single
+ * compressed file keeps whole (notes.zip ↔ notes.txt.gz), since it stores no other name.
+ */
+export function withPackExtension(path: string, ext: string, file?: string): string {
+  const at = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) + 1
+  const leaf = path.slice(at)
+  if (!leaf) return path
+  const single = (e: string): boolean => PACK_FORMATS.some((f) => f.ext === e && f.single)
+  let base = leaf.replace(NAME, '')
+  if (file) {
+    const stem = file.replace(/(.)\.[^.]*$/, '$1')
+    if (single(ext) && base === stem && packExtension(file + ext) === ext) base = file
+    else if (!single(ext) && base === file && single(packExtension(leaf))) base = stem
+  }
+  // a.tar.zip as .gz: a.tar.gz would be another format.
+  while (NAME.test(base) && packExtension(base + ext) !== ext) base = base.replace(NAME, '')
+  return path.slice(0, at) + base + ext
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { archiveBaseName, isArchiveName, isArchivePath, isInsideArchive } from './archives'
+import { archiveBaseName, isArchiveName, isArchivePath, isInsideArchive, packExtension, withPackExtension } from './archives'
 
 describe('archives', () => {
   it('knows archives by their names', () => {
@@ -22,5 +22,41 @@ describe('archives', () => {
     expect(archiveBaseName('my.data.ZIP')).toBe('my.data')
     expect(archiveBaseName('readme.md.gz')).toBe('readme.md')
     expect(archiveBaseName('app.jar')).toBe('app')
+  })
+})
+
+describe('the format of a new archive', () => {
+  it.each([
+    ['D:\\t\\a.zip', '.zip'],
+    ['a.TGZ', '.tar.gz'],
+    ['a.tar.bz2', '.tar.bz2'],
+    ['a.7z', '.7z'],
+    ['a.txt.gz', '.gz'],
+    // Any other name becomes a zip.
+    ['a.cbz', '.zip'],
+    ['a', '.zip'],
+    // Read, but not created.
+    ['a.rar', ''],
+    ['a.tar.xz', ''],
+  ])('%s is %s', (name, ext) => expect(packExtension(name)).toBe(ext))
+
+  it.each([
+    ['D:\\t\\my.data.zip', '.7z', 'D:\\t\\my.data.7z'],
+    ['D:\\t.zip\\a.tar.gz', '.zip', 'D:\\t.zip\\a.zip'],
+    ['a.tgz', '.tar.zst', 'a.tar.zst'],
+    ['a.rar', '.7z', 'a.7z'],
+    ['my.data', '.tar', 'my.data.tar'],
+    ['a.cbz', '.7z', 'a.cbz.7z'],
+    ['D:\\t\\', '.7z', 'D:\\t\\'],
+    // Not a.tar.gz, which is another format.
+    ['a.tar.zip', '.gz', 'a.gz'],
+  ])('%s as %s is %s', (name, ext, to) => expect(withPackExtension(name, ext)).toBe(to))
+
+  it('keeps the whole name of a single compressed file, and only there', () => {
+    expect(withPackExtension('D:\\t\\notes.zip', '.gz', 'notes.txt')).toBe('D:\\t\\notes.txt.gz')
+    expect(withPackExtension('D:\\t\\notes.txt.gz', '.zst', 'notes.txt')).toBe('D:\\t\\notes.txt.zst')
+    expect(withPackExtension('D:\\t\\notes.txt.gz', '.7z', 'notes.txt')).toBe('D:\\t\\notes.7z')
+    expect(withPackExtension('other.zip', '.gz', 'notes.txt')).toBe('other.gz')
+    expect(withPackExtension('a.zip', '.gz', 'a.tar')).toBe('a.gz')
   })
 })

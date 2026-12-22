@@ -1,4 +1,4 @@
-import { goesIntoArchive, isArchiveName } from '@shared/archives'
+import { goesIntoArchive, isArchiveName, PACK_FORMATS, packExtension, withPackExtension } from '@shared/archives'
 import type { DriveInfo, OverwriteAnswer } from '@shared/protocol'
 import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'
 import { storeOps, type TransferSide } from '../lib/transfer'
@@ -382,7 +382,7 @@ export function removeDialog(this: Store, permanent: boolean, names: string[], a
   })
 }
 
-/** Alt+F5: pack the selection into an archive (.zip proposed) in the other panel's folder. */
+/** Alt+F5: pack the selection into an archive (.zip proposed, the format dropdown changes the extension) in the other panel's folder. */
 export function pack(this: Store): void {
   const side = this.state.active
   const p = this.panel()
@@ -395,11 +395,25 @@ export function pack(this: Store): void {
   const items = p.entries.filter((e) => e !== UP && names.includes(e.n))
   const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
   const arg = this.pathsArg(names)
+  // A compressed file without a container holds one file.
+  const file = items.length === 1 && !items[0].d ? items[0].n : undefined
+  const formats = PACK_FORMATS.filter((f) => file !== undefined || !f.single)
   this.openDialog({
     kind: 'input',
     title: `Pack ${what}`,
-    label: 'Into archive (.zip, .7z, .tar, .tar.gz, .tar.bz2, .tar.zst)',
+    label: 'Into archive',
     value: joinPath(/^[a-z]:$/i.test(dir) ? dir + '\\' : dir, ps.packName(items, p.path)),
+    choice: {
+      label: 'Format',
+      key: 'f',
+      none: 'Cannot be created',
+      options: formats.map((f) => ({ value: f.ext, label: f.label })),
+      of: (to) => {
+        const ext = packExtension(to.trim())
+        return formats.some((f) => f.ext === ext) ? ext : ''
+      },
+      apply: (to, ext) => withPackExtension(to.trim(), ext, file),
+    },
     option: { label: 'Replace existing entries without asking', checked: false },
     onSubmit: (to, force) => {
       to = to.trim()

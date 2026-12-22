@@ -114,7 +114,7 @@ Several things are declared in more than one place; tests catch most mismatches,
 - A public `*-Pc*` command or UI action id: its line in `docs/plugins.md` (integration tests); plugin API changes also update `docs/plugin-sample` and their tests.
 - A store module export that is not a method: `NOT_METHODS` in `store/index.ts` (unit test).
 - A toolbar icon name: `TOOLBAR_ICONS` and the default keys.ps1 header (unit test).
-- An archive extension: `ArchiveFormats.cs`, `src/shared/archives.ts` (an integration test) and the `-Extension` lists in `resources/keys.ps1`.
+- An archive extension: `ArchiveFormats.cs`, `src/shared/archives.ts` (`ARCHIVE_EXTENSIONS`, and `PACK_FORMATS` for the ones that can be created; an integration test) and the `-Extension` lists in `resources/keys.ps1`.
 - A shipped dependency or font: `pnpm notices`, and `NOTICES` in `About.tsx`.
 
 ## Design system

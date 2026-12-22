@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { FIXTURE_TIME, type FixtureEntry, save, SOLID_7Z, TAR_XZ, TREE, TREE_FORMATS, writeRar4, writeRar5, writeTar, writeTarGz } from './archiveFixtures'
 import { dir, s, useBridgeSession } from './bridgeSession'
-import { ARCHIVE_EXTENSIONS } from '../../src/shared/archives'
+import { ARCHIVE_EXTENSIONS, PACK_FORMATS } from '../../src/shared/archives'
 import { q } from '../../src/renderer/src/lib/ps'
 import * as ps from '../../src/renderer/src/lib/ps'
 
@@ -29,6 +29,13 @@ describe('PwshSession + bridge', () => {
       expect(exts).toEqual([...ARCHIVE_EXTENSIONS])
       expect(exts).toHaveLength(17)
       expect(exts.indexOf('.tar.gz')).toBeLessThan(exts.indexOf('.gz'))
+    })
+
+    it('offers the formats that can be created in the pack dialog', async () => {
+      const made = await lines(
+        `[PwshCommander.Bridge.ArchiveFormats].GetField('All', [Reflection.BindingFlags]'NonPublic, Static').GetValue($null) | Where-Object CanCreate | ForEach-Object { "$($_.Extensions[0]) $($_.SingleFile)" }`,
+      )
+      expect(PACK_FORMATS.map((f) => `${f.ext} ${f.single ? 'True' : 'False'}`).sort()).toEqual(made.sort())
     })
 
     it('takes a folder named like an archive for a folder', async () => {

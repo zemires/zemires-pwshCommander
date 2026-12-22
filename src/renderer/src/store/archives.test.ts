@@ -130,3 +130,36 @@ describe('archives in the panels', () => {
     expect(store.isArchiveTarget('D:\\t\\app.jars')).toBe(false)
   })
 })
+
+describe('the pack dialog', () => {
+  const choice = () => {
+    const d = store.state.dialog
+    if (d?.kind !== 'input' || !d.choice) throw new Error('no choice')
+    return { d, c: d.choice }
+  }
+
+  it('offers the formats, and the name follows the chosen one', () => {
+    show(disk('C:\\a', 'x.txt', 'y.txt'), disk('D:\\t'))
+    store.set({ left: { ...store.state.left, selected: new Set(['x.txt', 'y.txt']) } })
+    store.actions.pack()
+    const { d, c } = choice()
+    expect(c.options.map((o) => o.value)).toEqual(['.zip', '.7z', '.tar', '.tar.gz', '.tar.bz2', '.tar.zst'])
+    expect(c.of(d.value)).toBe('.zip')
+    expect(c.apply(d.value, '.tar.gz')).toBe('D:\\t\\a.tar.gz')
+    // A single compressed file holds one file only.
+    expect(c.of('D:\\t\\a.gz')).toBe('')
+  })
+
+  it('offers the single compressed files for one file, not for a folder', () => {
+    show(disk('C:\\a', 'x.txt'), disk('D:\\t'))
+    store.actions.pack()
+    const { d, c } = choice()
+    expect(c.options.map((o) => o.value)).toContain('.gz')
+    expect(c.apply(d.value, '.gz')).toBe('D:\\t\\x.txt.gz')
+    submit(c.apply(d.value, '.7z'))
+    expect(sent()).toBe("Compress-PcArchive -LiteralPath 'C:\\a\\x.txt' -DestinationPath 'D:\\t\\x.7z'")
+    show({ ...disk('C:\\a'), entries: [{ ...file('sub'), d: true }] }, disk('D:\\t'))
+    store.actions.pack()
+    expect(choice().c.options.map((o) => o.value)).not.toContain('.gz')
+  })
+})

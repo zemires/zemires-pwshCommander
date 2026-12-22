@@ -312,6 +312,7 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
   const ref = useRef<HTMLInputElement>(null)
   const [option, setOption] = useState(d.option?.checked ?? false)
   const [option2, setOption2] = useState(d.option2?.checked ?? false)
+  const [chosen, setChosen] = useState(() => d.choice?.of(d.value) ?? '')
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -339,6 +340,8 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
       onKeyDown={(e) => {
         // Alt+O: the checkbox, without leaving the input.
         if (handleAccel(e)) return
+        // The open dropdown has the keys: Esc closes only its list.
+        if ((e.target as HTMLElement).closest('select:open')) return
         if (e.key === 'Escape') close()
         else if (e.key === 'Enter' && e.shiftKey && canJob) {
           e.preventDefault()
@@ -348,8 +351,38 @@ function Input({ d, close }: { d: Of<'input'>; close: () => void }): React.JSX.E
     >
       <label className="dialog-label">
         {d.label}
-        <input ref={ref} className="input" defaultValue={d.value} spellCheck={false} />
+        <input ref={ref} className="input" defaultValue={d.value} spellCheck={false} onChange={(e) => d.choice && setChosen(d.choice.of(e.target.value))} />
       </label>
+      {d.choice && (
+        <label className="dialog-choice" title={`Alt+${d.choice.key.toUpperCase()}`}>
+          <Mn k={d.choice.key}>{d.choice.label}</Mn>
+          <select
+            className="input"
+            data-accel={d.choice.key}
+            value={chosen}
+            onChange={(e) => {
+              const el = ref.current
+              if (!el || !d.choice) return
+              el.value = d.choice.apply(el.value, e.target.value)
+              setChosen(d.choice.of(el.value))
+              // Once the list has closed (it takes the focus back): Enter then confirms the dialog.
+              setTimeout(() => el.focus())
+            }}
+          >
+            {!chosen && (
+              <option value="" disabled>
+                {d.choice.none}
+              </option>
+            )}
+            {d.choice.options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <kbd>Alt+{d.choice.key.toUpperCase()}</kbd>
+        </label>
+      )}
       {d.option && (
         <label className="dialog-check" title="Alt+O">
           <input type="checkbox" className="checkbox" checked={option} data-accel="o" onChange={(e) => setOption(e.target.checked)} />
