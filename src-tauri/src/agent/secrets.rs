@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
+use aes_gcm::aead::{Aead, Generate, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -69,7 +69,7 @@ impl Secrets {
                     .map_err(|_| "Local State has a key of another length".to_string())?
             }
             None if create => {
-                let k: [u8; 32] = Aes256Gcm::generate_key(OsRng).into();
+                let k: [u8; 32] = Generate::generate();
                 let mut wrapped = DPAPI.to_vec();
                 wrapped.extend(dpapi::protect(&k)?);
                 let os_crypt = state
@@ -110,9 +110,10 @@ impl Secrets {
             return None;
         }
         let (nonce, data) = rest.split_at(12);
+        let nonce = Nonce::try_from(nonce).ok()?;
         let key = self.key(false).ok()?;
         let plain = Aes256Gcm::new(&key.into())
-            .decrypt(Nonce::from_slice(nonce), data)
+            .decrypt(&nonce, data)
             .ok()?;
         String::from_utf8(plain).ok()
     }
@@ -126,7 +127,7 @@ impl Secrets {
             }
         } else {
             let key = self.key(true)?;
-            let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+            let nonce = Nonce::generate();
             let data = Aes256Gcm::new(&key.into())
                 .encrypt(&nonce, value.as_bytes())
                 .map_err(|_| "Could not encrypt the key".to_string())?;
@@ -271,6 +272,21 @@ mod tests {
             first
         );
         assert_eq!(Secrets::new(d).get("a").as_deref(), Some("1"));
+    }
+
+    /// A fixed value made outside this crate (Node's crypto, AES-256-GCM: key 0..32, nonce 100..112): keys that
+    /// earlier versions stored must stay readable when aes-gcm changes.
+    #[test]
+    fn reads_a_value_stored_by_earlier_versions() {
+        let d = temp_dir("fixed");
+        std::fs::write(
+            d.join("secrets.json"),
+            r#"{"p":"djEwZGVmZ2hpamtsbW5vO3DzAAuGO7NcBzmHqAAtDqNCSG1TzeFgBBBGDG+U"}"#,
+        )
+        .unwrap();
+        let s = Secrets::new(d);
+        *s.key.lock().unwrap() = Some(std::array::from_fn(|i| i as u8));
+        assert_eq!(s.get("p").as_deref(), Some("sk-from-before"));
     }
 
     #[test]
