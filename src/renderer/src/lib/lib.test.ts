@@ -41,7 +41,8 @@ import { accelKey, mnemonic } from './accel'
 import { fontStack, formatColumns, listMetrics } from './layout'
 import { mergeConfig } from '@shared/config'
 import { formatDuration, isJobActive, jobStatus } from './jobs'
-import { jobCmd, isArchivePath, packCmd, packName, archiveCopyCmd, unpackCmd, unpackSubfolder, findAndShowCmd, findCmd, type FindOptions } from './ps'
+import { isArchivePath } from '@shared/archives'
+import { jobCmd, packCmd, packName, archiveCopyCmd, unpackCmd, unpackSubfolder, findAndShowCmd, findCmd, type FindOptions } from './ps'
 import { adminCmd, isAdminCmd, findListTitle, viewerFindText, clipboardCmd } from './ps'
 import { parseLastPaths, parseSort } from '@shared/ipc'
 import { languageFor } from './languages'
@@ -221,6 +222,10 @@ describe('list popup (Show-PcList)', () => {
   it('tells zip entries from files, the zip file itself included', () => {
     expect(itemProvider('C:\\b.zip\\x.txt', 'Archive')).toBe('Archive')
     expect(itemProvider('C:\\b.zip', 'Archive')).toBe('FileSystem')
+    expect(itemProvider('C:\\b.tar.gz\\x.txt', 'Archive')).toBe('Archive')
+    // An archive under another name counts when a panel shows it.
+    expect(itemProvider('C:\\app.jar\\x.txt', 'Archive', ['C:\\app.jar'])).toBe('Archive')
+    expect(itemProvider('C:\\app.jar', 'Archive', ['C:\\app.jar'])).toBe('FileSystem')
     expect(itemProvider('\\\\srv\\share\\x', '')).toBe('FileSystem')
     expect(itemProvider('Microsoft.PowerShell.Core\\Registry::HKEY_CURRENT_USER\\x', 'Registry')).toBe('Registry')
   })
@@ -469,6 +474,7 @@ describe('zip archives', () => {
     expect(unpackSubfolder('backup.zip')).toBe('backup')
     expect(unpackSubfolder('my.data.ZIP')).toBe('my.data')
     expect(unpackSubfolder('.zip')).toBe('archive')
+    expect(unpackSubfolder('backup.tar.gz')).toBe('backup')
   })
 
   it('gives files inside archives their extension icon', () => {

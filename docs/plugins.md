@@ -290,7 +290,7 @@ Add-PcCommand reg-export { reg export … } -Provider Registry                 #
 #### UI action ids
 
 ```
-cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith parent root switchPanel
+cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith openArchive parent root switchPanel
 toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow explain explainFactsOnly edit copy copyHere move rename
 mkdir delete deletePermanent pack unpack drivesLeft drivesRight find openInOther swapPanels back forward

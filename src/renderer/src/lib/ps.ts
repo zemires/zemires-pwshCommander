@@ -1,6 +1,8 @@
 // Generates the PowerShell that UI actions run. Everything the UI does is a visible, re-runnable
 // command in the user's session, so keep these short and idiomatic.
 
+import { archiveBaseName } from '@shared/archives'
+
 const QUOTES = new Set(["'", '‘', '’', '‚', '‛'])
 
 /** Single-quoted PowerShell literal (also escapes typographic quotes, which PowerShell honours). */
@@ -64,7 +66,7 @@ export function deleteCmd(paths: string, permanent: boolean, fileSystem: boolean
   return `Remove-Item -LiteralPath ${paths} -Recurse -Force`
 }
 
-/** Pack/Unpack/Extract: zip archives (Compress-PcArchive, Expand-PcArchive, Copy-PcArchiveItem out of one). */
+/** Pack/Unpack/Extract: archives (Compress-PcArchive, Expand-PcArchive, Copy-PcArchiveItem out of one). */
 export type JobOp = 'Copy' | 'Move' | 'Recycle' | 'Delete' | 'Pack' | 'Unpack' | 'Extract'
 
 /**
@@ -79,14 +81,9 @@ export function jobCmd(op: JobOp, paths: string, dest?: string, force = false, s
 export const CLEAR_JOBS =
   "Get-Job | Where-Object State -in 'Completed','Failed','Stopped' | Remove-Job; [PwshCommander.Bridge.Jobs]::Sync(@(Get-Job))"
 
-// ---------------------------------------------------------------- zip archives
+// ---------------------------------------------------------------- archives
 // Paths into archives continue after the archive's name (C:\dir\backup.zip\sub\file.txt). Operations
 // that touch one use the bridge's *-PcArchiveItem cmdlets, which also handle plain file-system paths.
-
-/** A path that is, or goes through, a .zip file. */
-export function isArchivePath(path: string): boolean {
-  return /\.zip(\\|\/|$)/i.test(path)
-}
 
 export function archiveCopyCmd(paths: string, dest: string, move: boolean, force = false): string {
   return `${move ? 'Move' : 'Copy'}-PcArchiveItem -LiteralPath ${paths} -Destination ${q(dest)}${forceFlag(force)}`
@@ -117,9 +114,9 @@ export function unpackCmd(paths: string, dest: string, force = false, subfolder 
   return `Expand-PcArchive -LiteralPath ${paths} -DestinationPath ${q(dest)}${subfolder ? ' -Subfolder' : ''}${forceFlag(force)}`
 }
 
-/** The folder Expand-PcArchive -Subfolder unpacks a zip into (ExpandPcArchiveCommand.SubfolderName). */
-export function unpackSubfolder(zip: string): string {
-  const name = zip.replace(/\.[^.\\/]*$/, '').trim().replace(/\.+$/, '')
+/** The folder Expand-PcArchive -Subfolder unpacks an archive into (ExpandPcArchiveCommand.SubfolderName). */
+export function unpackSubfolder(archive: string): string {
+  const name = archiveBaseName(archive).trim().replace(/\.+$/, '')
   return name || 'archive'
 }
 

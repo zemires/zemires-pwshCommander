@@ -21,8 +21,10 @@ export interface Panel {
   path: string
   provider: string
   parent: string | null
-  /** The zip file when the panel shows a folder inside an archive (provider "Archive"), else ''. */
+  /** The archive file when the panel shows a folder inside one (provider "Archive"), else ''. */
   archive: string
+  /** Whether that archive can be changed (7z, RAR… and archives under another name cannot). */
+  archiveWrite: boolean
   /** A plugin drive's name, operations and refresh interval (Register-PcDrive), else null. */
   pcDrive: PcDriveInfo | null
   /** A content-store drive (Listing.content): copy, move, view and size work like on files. */
@@ -343,6 +345,7 @@ export const emptyPanel = (): Panel => ({
   provider: '',
   parent: null,
   archive: '',
+  archiveWrite: true,
   pcDrive: null,
   content: false,
   columns: [],

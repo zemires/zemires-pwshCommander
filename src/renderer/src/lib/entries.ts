@@ -1,3 +1,4 @@
+import { isBelowArchive, isInsideArchive } from '@shared/archives'
 import type { DateFormat, Entry, FormatColumn } from '@shared/protocol'
 import { dateTimeFormatter, formatWidth } from './dateFormat'
 
@@ -26,11 +27,12 @@ export function splitPath(p: string): [string, string] {
 }
 
 /**
- * What a Show-PcList item is for the commands: "Archive" for a path that continues past a .zip file (an
- * entry; the zip file itself is a file), "FileSystem" for a drive or UNC path, else the list's provider.
+ * What a Show-PcList item is for the commands: "Archive" for a path that continues past an archive's name (an
+ * entry; the archive itself is a file), "FileSystem" for a drive or UNC path, else the list's provider. shown: the
+ * archives the panels show, which may have any name (app.jar).
  */
-export function itemProvider(path: string, listProvider: string): string {
-  if (/\.zip[\\/]/i.test(path)) return 'Archive'
+export function itemProvider(path: string, listProvider: string, shown: readonly string[] = []): string {
+  if (isInsideArchive(path) || (isBelowArchive(path, shown) && !shown.some((a) => samePath(a, path)))) return 'Archive'
   if (/^([a-z]:[\\/]|\\\\)/i.test(path)) return 'FileSystem'
   return listProvider === 'Archive' || listProvider === 'FileSystem' ? '' : listProvider
 }

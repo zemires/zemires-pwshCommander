@@ -25,7 +25,7 @@ const object = (properties: Record<string, unknown>, required: string[] = []): R
 const SCRIPT_NAME = 'The file name without .ps1, Verb-Noun with an approved verb, e.g. Rename-PhotoByDate (letters, digits, - and _).'
 const SCRIPT_DESCRIPTION = 'One or two sentences for scripts.md: what it does and its parameters.'
 
-const PATH = 'A folder or file: absolute, or relative to the active panel. Any PowerShell provider path (C:\\x, HKCU:\\Software, Network:\\server), or a path inside a zip archive (C:\\a\\b.zip\\sub).'
+const PATH = 'A folder or file: absolute, or relative to the active panel. Any PowerShell provider path (C:\\x, HKCU:\\Software, Network:\\server), or a path inside an archive (C:\\a\\b.zip\\sub).'
 
 export const READ_TOOLS: ToolSpec[] = [
   {
@@ -43,7 +43,7 @@ export const READ_TOOLS: ToolSpec[] = [
   },
   {
     name: 'read_file',
-    description: 'Reads the beginning of a text file (also an entry inside a zip archive). Binary files are reported, not shown.',
+    description: 'Reads the beginning of a text file (also an entry inside an archive). Binary files are reported, not shown.',
     parameters: object(
       { path: str(PATH), maxBytes: int(`Bytes to read (default ${TOOL_LIMITS.readBytes.def}, at most ${TOOL_LIMITS.readBytes.max}).`) },
       ['path'],
@@ -53,7 +53,7 @@ export const READ_TOOLS: ToolSpec[] = [
   {
     name: 'find_items',
     description:
-      'Searches files and folders by name and/or content with Find-PcItem (fast, skips binary files for text search, can search inside zip archives). Results are full paths; the user can see the same search with Find-PcItem in the terminal.',
+      'Searches files and folders by name and/or content with Find-PcItem (fast, skips binary files for text search, can search inside archives). Results are full paths; the user can see the same search with Find-PcItem in the terminal.',
     parameters: object({
       paths: strings('Folders to search (default: the active panel\'s folder).'),
       names: strings('Name masks, e.g. ["*.log", "report*"]. A mask without wildcards matches inside names. Default: all.'),
@@ -65,7 +65,7 @@ export const READ_TOOLS: ToolSpec[] = [
       caseSensitive: bool('Match text case-sensitively.'),
       wholeWord: bool('Match text as a whole word.'),
       notContaining: bool('Only files NOT containing text.'),
-      archives: bool('Also search inside zip archives.'),
+      archives: bool('Also search inside archives.'),
       files: bool('Only files.'),
       dirs: bool('Only folders.'),
       max: int(`Most results (default ${TOOL_LIMITS.findMax.def}, at most ${TOOL_LIMITS.findMax.max}).`),
@@ -149,7 +149,7 @@ export const CHANGE_TOOLS: ToolSpec[] = [
   {
     name: 'copy_items',
     description:
-      'Copies files and folders (Copy-PcItem: asks the user before overwriting unless force; folders merge). Into zip archives too. Destination: an existing folder receives the items; for one item a new path is its new name.',
+      'Copies files and folders (Copy-PcItem: asks the user before overwriting unless force; folders merge). Into archives too. Destination: an existing folder receives the items; for one item a new path is its new name.',
     parameters: object({ paths: strings(PATHS), destination: str(PATH), force: bool('Overwrite existing files without asking (only when the user asked for it).') }, ['paths', 'destination']),
     changes: true,
   },
@@ -177,13 +177,13 @@ export const CHANGE_TOOLS: ToolSpec[] = [
   },
   {
     name: 'delete_items',
-    description: 'Deletes items: to the Recycle Bin by default, permanently only when the user says so. Inside zip archives always permanently.',
+    description: 'Deletes items: to the Recycle Bin by default, permanently only when the user says so. Inside archives always permanently.',
     parameters: object({ paths: strings(PATHS), permanent: bool('Delete permanently instead of to the Recycle Bin.') }, ['paths']),
     changes: true,
   },
   {
     name: 'new_folder',
-    description: 'Creates a folder (also inside a zip archive).',
+    description: 'Creates a folder (also inside an archive).',
     parameters: object({ path: str(PATH) }, ['path']),
     changes: true,
   },

@@ -56,7 +56,7 @@ export function explain(this: Store): void {
   const l = this.state.list
   if (l) {
     const items = this.listPathTargets()
-    if (items.length > 0) this.openExplain(items.map((it) => ({ path: it.p, provider: itemProvider(it.p, l.provider) })))
+    if (items.length > 0) this.openExplain(items.map((it) => ({ path: it.p, provider: itemProvider(it.p, l.provider, this.shownArchives()) })))
     return
   }
   const p = this.panel()
@@ -496,7 +496,7 @@ export function explainStep(this: Store, delta: 1 | -1): void {
       const it = l.items[i]
       if (it.p && (folders || !it.d)) {
         this.setList({ cursor: i, selected: new Set() })
-        this.openExplain([{ path: it.p, provider: itemProvider(it.p, l.provider) }])
+        this.openExplain([{ path: it.p, provider: itemProvider(it.p, l.provider, this.shownArchives()) }])
         return
       }
     }

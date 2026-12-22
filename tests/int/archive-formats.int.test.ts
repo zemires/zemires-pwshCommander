@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { FIXTURE_TIME, type FixtureEntry, save, SOLID_7Z, TAR_XZ, TREE, TREE_FORMATS, writeRar4, writeRar5, writeTar, writeTarGz } from './archiveFixtures'
 import { dir, s, useBridgeSession } from './bridgeSession'
+import { ARCHIVE_EXTENSIONS } from '../../src/shared/archives'
 import { q } from '../../src/renderer/src/lib/ps'
 import * as ps from '../../src/renderer/src/lib/ps'
 
@@ -24,9 +25,8 @@ describe('PwshSession + bridge', () => {
   describe('archive formats', () => {
     it('knows the archive extensions, longer ones first', async () => {
       const exts = await lines('[PwshCommander.Bridge.ArchiveFormats]::Extensions')
-      expect([...exts].sort()).toEqual(
-        ['.zip', '.tar', '.tar.gz', '.tgz', '.tar.bz2', '.tbz2', '.tbz', '.tar.zst', '.tzst', '.tar.xz', '.txz', '.7z', '.rar', '.gz', '.bz2', '.zst', '.xz'].sort(),
-      )
+      expect(exts).toEqual([...ARCHIVE_EXTENSIONS])
+      expect(exts).toHaveLength(17)
       expect(exts.indexOf('.tar.gz')).toBeLessThan(exts.indexOf('.gz'))
     })
 

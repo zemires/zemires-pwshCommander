@@ -15,6 +15,7 @@ describe('shortcuts (#134)', () => {
 
   it('opens a zip target like a folder', () => {
     expect(shortcutStep({ target: 'C:\\b\\backup.ZIP', kind: 'file' })).toEqual({ kind: 'load', path: 'C:\\b\\backup.ZIP' })
+    expect(shortcutStep({ target: 'C:\\b\\x.tar.gz', kind: 'file' })).toEqual({ kind: 'load', path: 'C:\\b\\x.tar.gz' })
   })
 
   it('opens other targets with the shortcut itself', () => {

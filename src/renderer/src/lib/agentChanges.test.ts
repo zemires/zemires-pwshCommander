@@ -96,6 +96,17 @@ describe('buildChange', () => {
     )
   })
 
+  it('treats an archive itself as the file it is: Recycle Bin, plain rename and copy', () => {
+    expect(buildChange({ name: 'delete_items', paths: ['E:\\b.zip', 'E:\\c.tar.gz'], permanent: false }, id).script).toBe(
+      "Remove-ItemToRecycleBin -LiteralPath 'E:\\b.zip','E:\\c.tar.gz'",
+    )
+    expect(buildChange({ name: 'rename_items', items: [{ path: 'E:\\b.7z', newName: 'c.7z' }] }, id).script).toBe("Rename-Item -LiteralPath 'E:\\b.7z' -NewName 'c.7z'")
+    expect(buildChange({ name: 'rename_items', items: [{ path: 'E:\\b.tar\\x', newName: 'y' }] }, id).script).toBe("Rename-PcArchiveItem -LiteralPath 'E:\\b.tar\\x' -NewName 'y'")
+    expect(buildChange({ name: 'copy_items', paths: ['E:\\b.7z'], destination: 'F:\\d', force: false }, id).script).toBe("Copy-PcItem -LiteralPath 'E:\\b.7z' -Destination 'F:\\d'")
+    expect(buildChange({ name: 'copy_items', paths: ['E:\\b.7z'], destination: 'F:\\d\\c.7z', force: false }, id).script).toBe("Copy-PcItem -LiteralPath 'E:\\b.7z' -Destination 'F:\\d\\c.7z'")
+    expect(buildChange({ name: 'copy_items', paths: ['a.txt'], destination: 'F:\\c.tar.gz', force: false }, id).script).toMatch(/^Copy-PcArchiveItem/)
+  })
+
   it('renames with a from → to table', () => {
     const c = buildChange(
       {

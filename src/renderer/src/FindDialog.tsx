@@ -101,7 +101,7 @@ export function FindDialog({ d, close }: Props): React.JSX.Element {
           />
           <Mn>&Only search in selected folders/files</Mn>
         </label>
-        {check('archives', 'Search &zip archives')}
+        {check('archives', 'Search archives (&zip, 7z, tar…)')}
         <label className="find-check">
           <Mn>Search in s&ubfolders</Mn>
           <select data-accel="u" className="input find-depth" value={o.depth} onChange={(e) => set('depth', Number(e.target.value))}>

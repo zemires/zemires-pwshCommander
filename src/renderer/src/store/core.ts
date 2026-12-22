@@ -213,8 +213,8 @@ export class StoreCore {
   }
 
   /**
-   * Keep pwsh's location on the active panel's directory (silent, coalesced in the bridge). Inside a
-   * zip archive, which pwsh cannot enter, that is the folder holding the archive.
+   * Keep pwsh's location on the active panel's directory (silent, coalesced in the bridge). Inside an
+   * archive, which pwsh cannot enter, that is the folder holding the archive.
    */
   syncShell(): void {
     const p = this.panel()
