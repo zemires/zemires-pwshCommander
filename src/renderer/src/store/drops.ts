@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Drags over the window from the app's own drop target (src-tauri/src/drop_target.rs, #88): what is under the
 // pointer, the effect to answer, the panel's or terminal's feedback (state.dropHover) and, at the drop, the copy.
 import type { NativeDrag } from '@shared/drop'

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! Licence keys (#56): a business licence registers a copy, checked offline. Nothing is sent anywhere, and
 //! nothing is limited without one (COMMERCIAL.md); the page shows what this module says.
 //!

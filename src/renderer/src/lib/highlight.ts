@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Syntax highlighting for the F3 viewer and the agent pane (highlight.js core with a chosen set of languages).
 // Both import this module lazily, so it stays out of the startup bundle.
 import hljs from 'highlight.js/lib/core'

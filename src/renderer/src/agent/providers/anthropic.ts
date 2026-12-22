@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Claude: Anthropic's Messages API with streaming and tool use.
 
 import { checkEndpoint, type AgentProvider, type ChatMessage, type StreamPart, type ToolCall } from '@shared/agent'

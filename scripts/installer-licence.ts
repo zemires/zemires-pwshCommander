@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The installer's licence page (#59): `node scripts/installer-licence.ts` writes out/installer-licence.txt from
 // COMMERCIAL.md (the summary) and LICENSE (PolyForm Noncommercial), as plain text, since NSIS cannot show
 // Markdown. tauri.conf.json's beforeBuildCommand runs it and `bundle.licenseFile` points at the file, so every

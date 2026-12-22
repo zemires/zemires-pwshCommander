@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Automatic updates for the Tauri build, the port of the Electron build's updater on tauri-plugin-updater.
 //
 // The feed is the release workflow's `latest.json` (version, installer URL, its minisign signature) next to

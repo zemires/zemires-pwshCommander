@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The agent in the Tauri build. The conversation runs in the page with AgentService (src/renderer/src/agent)
 // (loop, providers, SSE, system prompt). Rust holds what the page must not: the keys, which it puts into
 // requests itself (a header carries secretToken(id) instead), the HTTP calls and the agent's files (src-tauri/src/agent).

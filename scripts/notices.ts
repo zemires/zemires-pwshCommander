@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Third-party notices: `node scripts/notices.ts` writes resources/THIRD_PARTY_NOTICES.txt (bundled next to the
 // exe, opened from the About dialog): the license files of the npm packages bundled into the page, of the Rust
 // crates the app is built from (cargo metadata, so it needs cargo), and of the parts that are neither (font,

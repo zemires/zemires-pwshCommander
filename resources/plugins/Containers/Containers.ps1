@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Containers: Docker or Podman as the drive Container:\ (docs/plugins.md, "Shipped: Containers"). Script only,
 # shipped and on by default; it registers nothing unless docker or podman is on PATH (Reload plugins after
 # installing one). $env:PWSHCMD_CONTAINER_CLI picks one: docker, podman, or the full path of either.

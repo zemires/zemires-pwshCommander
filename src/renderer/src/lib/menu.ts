@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The item context menu: which of keys.ps1's Add-PcMenuItem entries apply to the clicked items.
 import type { Entry, PcMenuItem } from '@shared/protocol'
 import { splitExt } from './entries'

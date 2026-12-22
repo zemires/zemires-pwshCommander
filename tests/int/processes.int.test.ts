@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Integration test (pnpm test:int): the shipped Processes plugin and Get-PcProcess.
 import { cpSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'

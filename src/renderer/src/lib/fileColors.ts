@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // File colours from Set-PcColor rules (#197, phase 1): compiled once per keys.ps1 load, matched per item in the
 // page, so a listing never waits for them. Register-PcColor's script styles (Entry.st, from decorate events) are
 // laid over the result.

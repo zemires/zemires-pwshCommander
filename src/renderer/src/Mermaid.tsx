@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // A Mermaid diagram in a rendered Markdown document (#189). The renderer loads lazily, and a diagram renders only
 // once it comes near the view, so a long document with many diagrams opens at once. Until then, and when the
 // diagram fails, its source shows (`children`: the code block), the error under it.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Business mode (#57): how the user uses pwshCommander, and where a business evaluation stands. Honour-based, no
 // DRM (COMMERCIAL.md): nothing is limited and nothing is sent anywhere; the app only says so. Pure, unit-tested
 // in licence.test.ts.

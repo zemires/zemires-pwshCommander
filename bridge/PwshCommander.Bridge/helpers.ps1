@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Functions the UI's generated commands use, loaded into the user's session (init.ps1) and into the
 # administrator helper (Invoke-PcAdmin), so a command retried as administrator runs the same way.
 

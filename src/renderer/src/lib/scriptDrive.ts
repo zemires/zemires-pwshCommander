@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 /** Plugin drives (Register-PcDrive, provider "PcScript") in the renderer: the drive menu and their operations. Pure. */
 import type { DriveInfo, PcDriveInfo, PcDriveOp } from '@shared/protocol'
 import { TOOLBAR_ICONS, toolbarIcon, type ToolbarIcon } from './toolbar'

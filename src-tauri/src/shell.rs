@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! Windows integration (the Electron build's main process: icons, shellMenu, startDrag, browsePath, openUrl, openConfig/
 //! openKeys/openPlugins, openNotices, about) and the clipboard text the page cannot read in WebView2.
 //! The plugins are called from Rust, so the page gets no plugin permissions and every argument is checked

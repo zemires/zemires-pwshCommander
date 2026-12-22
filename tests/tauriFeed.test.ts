@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { buildElectronFeed, buildFeed, feedName, installerVersion } from '../scripts/tauri-feed'

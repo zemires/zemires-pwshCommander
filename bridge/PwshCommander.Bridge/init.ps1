@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # pwshCommander session bootstrap.
 # Started by the app as:  pwsh -NoLogo -NoExit -Command ". '<this file>'"
 # It is DOT-SOURCED at global scope on purpose: every function and scriptblock below binds to the

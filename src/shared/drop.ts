@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Drags over the window, from the app's own OLE drop target (src-tauri/src/drop_target.rs, #88): WebView2 takes no
 // drops, so the page gets these messages instead of HTML drag events and answers each enter/over with the effect it
 // wants. Pure, unit-tested in drop.test.ts.

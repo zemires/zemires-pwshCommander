@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Services: the Svc: drive (shipped plugin, docs/plugins.md "Shipped: Services").
 #
 # Svc:\ lists the Windows services, one item per service, named by its service name (Svc:\Spooler).

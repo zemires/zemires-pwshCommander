@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Wire protocol between the app (src-tauri/src/session.rs; tests/session.ts in the integration tests) and the PwshCommander.Bridge module
 // running inside pwsh. Newline-delimited JSON over a per-session named pipe.
 

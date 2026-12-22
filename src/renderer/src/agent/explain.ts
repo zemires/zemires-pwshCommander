@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The explain viewer's model run (#174, docs/design/specs/2026-12-18-explain-viewer-design.md §4): apart from the
 // agent pane's conversation. One call; with parts, one per part and then a combining call (§4.3); with read tools,
 // the model may read files of the project before it answers (§4.1). Pure apart from the provider and the tool runner.

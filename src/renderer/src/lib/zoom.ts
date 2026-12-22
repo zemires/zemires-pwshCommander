@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Zoom in the F3 viewer: text, rendered documents, the hex view and media (#169). Pure.
 
 export const ZOOM_MIN = 0.25

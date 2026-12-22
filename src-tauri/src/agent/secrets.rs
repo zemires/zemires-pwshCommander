@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! The agent's API keys and tokens: %APPDATA%\pwshCommander\secrets.json (formerly src/main/agent/secrets.ts in the Electron build).
 //! Written in Electron's safeStorage format, so both builds read each other's keys: each value is base64 of
 //! `v10` + a 12-byte nonce + AES-256-GCM ciphertext and tag. The AES key is Chromium's, in the `Local State`

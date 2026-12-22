@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // pcmedia: serves local files to the media viewer (F3 on images, video, audio), as the Electron build
 // did. WebView2 reaches a custom scheme at http://pcmedia.localhost/<encodeURIComponent(path)>;
 // the query (?v=…, a new one per open) is ignored. Range requests answer 206, so video and audio seek.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Dates in the user's Windows regional format: the bridge sends the culture's short date and time
 // patterns (Get-Culture, user overrides included) in its hello; .NET custom format strings are compiled
 // once into a formatter, since the file list formats every visible row.

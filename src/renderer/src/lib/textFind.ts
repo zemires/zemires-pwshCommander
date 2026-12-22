@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 /** Find in the F3 viewer: pure helpers, the DOM side lives in `Dialogs.tsx`. */
 
 /** At most this many matches are highlighted; the counter shows "limit+". */

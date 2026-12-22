@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! F3 viewers in windows of their own (#84, Alt+F3), as Electron main's openViewerWindow: the app's page with
 //! `#viewer`, which renders only the viewer (ViewerWindow.tsx). A viewer window holds no session: its
 //! capability (capabilities/viewer.json) allows only its content, reading its own file again through the

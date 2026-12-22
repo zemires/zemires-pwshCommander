@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // A drag source's data object with virtual files, as classic Outlook offers attachments: FileGroupDescriptorW and
 // FileContents (an IStream, HGLOBAL or a compound file per item), for the Drop: drive's integration test
 // (tests/int/drops.int.test.ts). Compiled with Add-Type in a pwsh of its own (dropSource.ps1),

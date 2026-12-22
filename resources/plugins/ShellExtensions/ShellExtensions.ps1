@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # ShellExtensions: open the selection in other programs. Script only, shipped and on by default
 # (Settings → Plugins turns it off).
 #   Ctrl+T  terminalHere  a new terminal window in the selected folders

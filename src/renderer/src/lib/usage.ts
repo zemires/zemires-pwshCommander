@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The disk usage view (#33): the walk's data for the shown folder, sorting by size, bars and percentages. Pure, so it
 // is unit-tested; store/usage.ts talks to the bridge.
 import type { Entry, UsageEvent, UsageLevel, UsageNode } from '@shared/protocol'

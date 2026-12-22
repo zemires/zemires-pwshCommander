@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Runs PSScriptAnalyzer over the repository's PowerShell (every tracked .ps1, .psm1 and .psd1) with
 # PSScriptAnalyzerSettings.psd1, and fails when it finds anything. `pnpm lint:ps`; CI's `pwsh-lint` job runs it with
 # -Annotate, which also writes each finding as a GitHub annotation on the file and line.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // User configuration: %APPDATA%\pwshCommander\config.json, merged over these defaults.
 // Key mappings, commands and the item menu live in keys.ps1 (resources/keys.ps1 is the default).
 

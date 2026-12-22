@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import type { DecorateEvent, Entry, Listing, PcMenuItem } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import { applyDecorate, carryOver, remapEntries, unionTags } from '../lib/decorations'

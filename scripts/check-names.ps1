@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Checks that nothing a user sees names Tauri (docs/design/plans/2026-12-17-installer-switch.md): the
 # installer's file name and version info, and the app exe as the installer holds it (name, version info).
 # With -Install it also installs into a temporary folder, silently, checks the Apps entry, the shortcuts and

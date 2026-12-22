@@ -1,4 +1,9 @@
 /*
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+ * Copyright (c) zemires GmbH, CH-Baden
+ */
+
+/*
  * zemires Design System tokens.
  * Source: "zemires Design System" (claude.ai artifact N6JTekjGEbEtnnuzfgxaVw, project/tokens.css).
  * Dark is the default theme; light applies via data-theme="light" / "zem-light", the .zem-light class,

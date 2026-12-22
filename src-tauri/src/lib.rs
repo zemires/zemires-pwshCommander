@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! pwshCommander's app: the window, its commands and the Windows integration (see CLAUDE.md, Architecture).
 pub mod agent;
 pub mod device;

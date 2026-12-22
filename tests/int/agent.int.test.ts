@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Integration test (pnpm test:int): the agent’s bridge ops: find, help, capabilities, script checks, the last error.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

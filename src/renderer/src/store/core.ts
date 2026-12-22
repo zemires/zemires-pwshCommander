@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import type { HotlistFolder, PanelSnapshot, PcBinding } from '@shared/protocol'
 import { DEFAULT_CONFIG } from '@shared/config'
 import { type LastPaths, THUMB_DEFAULT } from '@shared/ipc'

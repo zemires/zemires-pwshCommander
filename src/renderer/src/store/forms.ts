@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Plugin forms (Show-PcDialog). The bridge keeps the dialog; the app shows it once no other dialog is open and
 // sends its preview, OK and close to the session that showed it (`dialogRequest`), which may not be the active one.
 import type { DialogPreview, PcDialogValues } from '@shared/protocol'

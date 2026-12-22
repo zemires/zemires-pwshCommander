@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Checks that the built app (src-tauri/target/release, which the installer packs) carries the shipped plugins in
 # plugins/ next to the exe: every file under resources/plugins, and the plugins that must ship whatever that folder
 # holds. Run after `pnpm build` (CI and the release workflow do).

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // A panel's gallery view (#163): its entries as tiles. Everything else stays the panel's: the cursor and selection
 // (store), keys, menus, rename in place, drag out and drops in, quick filter and search.
 import { useLayoutEffect } from 'react'

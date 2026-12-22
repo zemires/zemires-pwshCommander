@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The F3 viewer's hex mode (#164): offset | 16 bytes | their characters, read in blocks through the bridge's
 // readRange op, so a file of any size opens at once. A byte cursor (arrows, PgUp/PgDn, Home/End, Ctrl+Home/End,
 // a click; Shift extends a selection), Ctrl+G to go to an offset, Ctrl+C / Ctrl+Shift+C copy the selection as hex

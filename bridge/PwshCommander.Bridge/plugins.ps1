@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # pwshCommander: statement-by-statement loader for keys.ps1 and plugins, and the plugin loader.
 # Dot-sourced by init.ps1 (the main session), pool.ps1 (every listing runspace) and the administrator helper,
 # after dsl.ps1. Errors go to $__pcKeys.errors (__pcResetKeys creates it).

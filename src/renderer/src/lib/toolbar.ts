@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The title bar's toolbar (keys.ps1 Add-PcToolbarItem): its icons and what each button shows.
 // Icons are stroked paths on a 24×24 grid, drawn like the other title bar buttons.
 

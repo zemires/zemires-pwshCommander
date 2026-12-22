@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import type { DateFormat, DialogEvent, DiskSpace, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'

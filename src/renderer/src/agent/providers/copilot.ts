@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // GitHub Copilot (#125): its runtime runs the tool loop and keeps the conversation, so it is not a ChatProvider.
 // Rust hosts the runtime (src-tauri/src/agent/copilot); the page sends a turn and answers each tool call the
 // runtime asks for. These types are the bridge between AgentChat.sendOwned and the Tauri commands.

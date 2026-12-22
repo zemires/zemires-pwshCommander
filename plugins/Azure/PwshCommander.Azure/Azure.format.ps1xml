@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+  Copyright (c) zemires GmbH, CH-Baden
+-->
 <!-- The table view of Az: items (PwshCommander.Azure.Item): Get-ChildItem in the terminal and the panel's format
      view. One view for every level; a column a kind does not have stays empty. -->
 <Configuration>

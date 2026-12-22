@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The tools the agent may call. Main offers them to the model; the renderer runs them (lib/agentTools.ts
 // parses the arguments and formats the results, store/agent.ts runs them). Read-only tools run without asking.
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! The GitHub Copilot provider (#125; docs/design/plans/2026-12-17-copilot-provider.md).
 //!
 //! Copilot has no plain chat API for other apps: GitHub's runtime (Copilot SDK) runs the tool loop and keeps the

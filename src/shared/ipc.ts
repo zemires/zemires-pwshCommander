@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import type { BridgeEvent, BridgeOp, BridgeOps, FileHead, IconRequest, OverwriteAnswer, PanelSnapshot, PsColors } from './protocol'
 import type { Config, SyntaxTheme } from './config'
 import type { MediaKind } from './media'

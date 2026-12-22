@@ -28,6 +28,7 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Please r
    pnpm test:int
    ```
 
-4. Pull requests are squash-merged once CI is green.
+4. New source files start with the licence header: `pnpm headers` adds it, and `pnpm test` checks it. `LicenseRef-Commercial` in it means the commercial licence in [COMMERCIAL.md](COMMERCIAL.md).
+5. Pull requests are squash-merged once CI is green.
 
 See [CLAUDE.md](CLAUDE.md) for the architecture and the conventions of this repository, and [docs/architecture/](docs/architecture/) for each area in detail.

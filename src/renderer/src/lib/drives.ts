@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 /** Drive menu (Ctrl+D / Alt+F1/F2): which folder a chosen drive opens. Pure, for tests. */
 
 /** The drive name a path is on ("c" for `C:\x`, "hkcu" for `HKCU:\Software`), lower case; '' for UNC and other paths. */

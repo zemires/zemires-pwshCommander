@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The agent's system prompt from its parts. Pure: the Tauri build runs it in the page (platform/agent.ts).
 
 import type { Capabilities } from '@shared/agent'

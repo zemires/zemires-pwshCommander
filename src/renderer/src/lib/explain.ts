@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The explain viewer (#174, docs/design/specs/2026-12-18-explain-viewer-design.md): the facts of a `describe`
 // reply as the dialog shows them. Pure, unit-tested.
 import type { Described, FactRow } from '@shared/protocol'

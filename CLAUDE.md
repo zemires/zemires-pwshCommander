@@ -141,6 +141,7 @@ Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are 
 ## Conventions
 
 - Licensing: source-available under PolyForm Noncommercial 1.0.0 (`LICENSE`, with the `Required Notice` line) plus a commercial licence (`COMMERCIAL.md`: prices, who needs one). Keep README's License section, `COMMERCIAL.md`, the About dialog's copyright line and `package.json` `license` in step; the installer's licence page is generated from COMMERCIAL.md and LICENSE. External contributions need the CLA (`CONTRIBUTING.md`).
+- Every source file starts with the licence and copyright header (SPDX line, then zemires GmbH): run `pnpm headers` after adding a file (`scripts/headers.ts`; `tests/headers.test.ts` checks it). Not in `docs/` (sample plugins), generated files, or the user's keys.ps1 template.
 - Design specs go in `docs/design/specs/` and implementation plans in `docs/design/plans/` (`YYYY-MM-DD-<topic>.md`), never `docs/superpowers/`; this overrides the default locations of the brainstorming and writing-plans skills.
 - Pin exact dependency versions (no `^` / `~`).
 - `node-pty` (integration tests, and its bundled ConPTY files) ships N-API prebuilds, so no compiler is needed.

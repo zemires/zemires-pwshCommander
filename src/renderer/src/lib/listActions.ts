@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Show-PcList -Actions: keys for one list popup, laid over the keymap while it is open.
 import type { ListAction, ListItem } from '@shared/protocol'
 import { normalizeChord } from './keys'

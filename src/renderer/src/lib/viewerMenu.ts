@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The item menu in the F3 viewer dialog: the viewed file's own right-click menu, run on that file alone.
 import type { Entry, PcBinding } from '@shared/protocol'
 import { joinPath, samePath, UP } from './entries'

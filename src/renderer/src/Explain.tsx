@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The explain viewer (#174): what the selected files are. The facts the bridge's `describe` op gathered, per target,
 // then the agent's explanation, streamed (docs/design/specs/2026-12-18-explain-viewer-design.md).
 import { useEffect, useRef, useState } from 'react'

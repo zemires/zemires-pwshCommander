@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Dialog accelerators: Alt+<letter> acts on the control whose label has that letter underlined, as in Windows.
 import type { KeyLike } from './keys'
 

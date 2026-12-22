@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Key chords, the Total Commander default keymap, and the keymap keys.ps1 defines.
 import type { PcBinding, PcKey, PcScope } from '@shared/protocol'
 import { isScoped, type KeyContext, sameScope, scopeMatches } from './scope'

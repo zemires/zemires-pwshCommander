@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The names of a font file for the F3 viewer's font preview (#169): its `name` table, read in pieces through the
 // viewer's byte reads, so a large font is never read whole. TrueType/OpenType (sfnt) and WOFF (zlib tables); WOFF2
 // compresses its tables together with Brotli, so it gives no names (the preview still shows it). Pure.

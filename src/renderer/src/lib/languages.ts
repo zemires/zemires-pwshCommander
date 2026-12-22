@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // File name → highlight.js language id (kept apart from highlight.ts so it loads without highlight.js).
 
 const BY_EXT: Record<string, string> = {

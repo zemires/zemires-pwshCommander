@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Signs one file of the Tauri build with Azure Artifact Signing, as electron-builder does for the Electron build
 # (same account, profile and timestamp). tauri build calls it through bundle.windows.signCommand for the app,
 # the uninstaller and the installer; the release workflow passes that setting, so local builds stay unsigned.

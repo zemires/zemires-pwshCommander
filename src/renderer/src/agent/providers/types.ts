@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // What every model provider offers the agent loop.
 
 import type { ChatMessage, StreamPart, ToolSpec } from '@shared/agent'

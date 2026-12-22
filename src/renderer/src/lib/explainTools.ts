@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The explain viewer's read tools (#174 PR 5, design §4.1): read_file, list_dir and find_items, only inside the
 // explained file's project folder, with a budget of files and bytes per file. Pure; the store runs the requests.
 

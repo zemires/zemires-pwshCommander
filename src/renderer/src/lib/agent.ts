@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The agent pane's pure logic: the transcript built from AgentEvents, the state text sent with each
 // message, slash commands, keys and provider helpers. Unit-tested in agent.test.ts.
 

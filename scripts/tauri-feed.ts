@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Writes the Tauri update feed (tauri-plugin-updater's static `latest.json`) for one signed NSIS build:
 //   node scripts/tauri-feed.ts <out dir> <feed url> [bundle dir]
 // It copies the installer into <out dir> as pwshCommander-Setup-<version>.exe (Electron's name, in the same

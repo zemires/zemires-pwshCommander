@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # pwshCommander's Azure token helper: a hidden child pwsh that loads Az.Accounts, so Azure.Core and MSAL never load
 # into the user's session. Started by AzHelperSource (PwshCommander.Azure.dll) with -ParentId <pid>.
 # Protocol, one JSON object per line: it writes {"ready":true,"az":true|false} first, then answers each request

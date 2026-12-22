@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Reading what the F3 viewer shows, shared by the renderer (the viewer dialog) and main (refreshing a viewer
 // in a window of its own): both ask the bridge through their own request function.
 import { mediaUrl, mediaVersion, viewerMedia, VIEWER_READ_MAX, type MediaKind } from './media'

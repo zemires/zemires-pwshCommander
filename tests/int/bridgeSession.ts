@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The session most bridge tests run in: one per test file (useBridgeSession), started in a temporary folder
 // <tmp>\pwshcmd-* holding a.txt, it's.txt and sub\. Its state is exported as live bindings.
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'

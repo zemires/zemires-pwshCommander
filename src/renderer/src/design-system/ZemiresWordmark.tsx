@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Outlines of zemires_vector_white.svg (zemires-design-authority, design-system/assets). The letters take
 // currentColor so the wordmark follows the theme; the period is always the accent.
 

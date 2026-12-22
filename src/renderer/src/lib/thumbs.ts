@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Gallery thumbnails (#163): which thumbnail an item gets, the size buckets, and a loader that asks the bridge's
 // `thumbs` op for the tiles on screen only. Pure apart from the loader, which only calls the fetch it is given,
 // so the viewer window (no store, no session) uses it as the panels do.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! Argument checks for what the page sends (the Electron build had them in ipcGuard.ts; config patches follow src/shared/configPatch.ts). Tauri's ACL decides which window may call
 //! a command; these decide what its arguments may be, because the page can type into a pwsh session and
 //! must not be trusted with the user's files or the bridge beyond that. The shim sends the right shapes, so

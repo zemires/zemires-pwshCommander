@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { commandsFor, contextKey, keyContextOf } from './lib/scope'
 import { useEffect, useRef } from 'react'
 import { Panel } from './Panel'

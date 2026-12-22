@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Chat Completions (OpenAI's wire format): OpenAI, Azure AI Foundry / Azure OpenAI, Ollama (/v1) and any
 // OpenAI-compatible endpoint.
 

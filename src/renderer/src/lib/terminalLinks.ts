@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 /** Web links in the terminal's text (`Terminal.tsx` registers them as xterm links; Ctrl+click opens them). */
 
 export interface UrlMatch {

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # DirSync: compare and synchronize folders (shipped plugin, docs/plugins.md "Shipped: DirSync"; issue #27).
 #
 # "Compare and synchronize folders…" (palette, Shift+F2 in file-system panels) asks for the two folders (the

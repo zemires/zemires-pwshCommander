@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Scoped keys, commands and menu entries (-Provider / -Path in keys.ps1 and plugins): where each applies.
 import type { PcCommand, PcScope } from '@shared/protocol'
 

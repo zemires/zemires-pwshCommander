@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The gallery's grid (#163): tiles with a thumbnail and the name on one line, virtualized by rows. Used by the panels'
 // gallery view (GalleryPanel.tsx) and the folder viewer (GalleryViewer.tsx). Imports no store, so the viewer window
 // can use it.

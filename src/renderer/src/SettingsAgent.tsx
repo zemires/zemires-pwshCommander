@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { useEffect, useState } from 'react'
 import { AGENT_LIMITS, checkEndpoint, COPILOT_AUTO, ownsLoop, PROVIDER_DEFAULTS, type AgentConfig, type AgentProvider, type ProviderKind } from '@shared/agent'
 import { ipcError, newProviderId } from './lib/agent'

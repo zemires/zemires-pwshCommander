@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! A pseudo console (ConPTY) running one program, set up as node-pty does it (src/win/conpty.cc):
 //! flags 0 (no inherited cursor, no win32-input-mode), no inherited handles, and with `conpty_dll`
 //! the sideloaded conpty.dll/OpenConsole.exe (node-pty's `useConptyDll`; the app bundles

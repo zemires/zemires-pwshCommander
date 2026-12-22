@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // F3 / Alt+F3 on a folder (#163): its files as thumbnails, in the viewer dialog (Dialogs.tsx) or a window of its own
 // (ViewerWindow.tsx). It is for looking: no file operations, no subfolders. Enter opens a file in the F3 viewer,
 // whose Esc comes back here; PgUp/PgDn there step through the gallery. Imports no store.

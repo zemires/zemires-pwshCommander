@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Disk usage (#33): the panel's usage view (the app's action usageView) on a key and in the toolbar, and a report in
 # the terminal on the bridge's Get-PcFolderUsage (plugin API 1.6).
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Web permissions the app's own page gets without a prompt. Electron grants them silently; WebView2 asks
 // the user unless the host answers PermissionRequested. Only the Local Font Access API (Settings lists the
 // installed fonts with queryLocalFonts), and only for the app's own page: everything else keeps WebView2's

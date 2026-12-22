@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The viewer's info panel (#167): a photo's EXIF (Exif.cs → ImageInfo) as labelled lines. Pure, unit-tested.
 import type { ImageInfo } from '@shared/protocol'
 

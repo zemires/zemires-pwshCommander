@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 /**
  * Terminal resizing (as VS Code does): rows follow the window at once (cheap: no reflow); a change of
  * columns reflows the whole scrollback, so with a long buffer it waits until the size has stopped changing

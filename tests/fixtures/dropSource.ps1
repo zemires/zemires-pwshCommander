@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # A fake drag source with virtual files (DropSource.cs) in a process of its own, as classic Outlook would be.
 # The first stdin line holds the items as JSON: [{ name, text?, medium? }] (no text: a folder). Prints
 # "OBJREF <base64>" (the data object marshaled for another process), then answers stdin lines: "calls" prints the

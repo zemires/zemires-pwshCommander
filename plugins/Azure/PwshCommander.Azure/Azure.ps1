@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # Azure plugin entry script: the table view, the sign-in command, menu entries and the hotlist entry.
 
 # The table view of Az: items (Get-ChildItem in the terminal, the panel's format view). Appending the same file

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 import { isBelowArchive, isInsideArchive } from '@shared/archives'
 import type { DateFormat, Entry, FormatColumn } from '@shared/protocol'
 import { dateTimeFormatter, formatWidth } from './dateFormat'

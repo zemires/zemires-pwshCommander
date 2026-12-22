@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The agent: provider settings, chat messages and events shared by the agent (src/renderer/src/agent), the
 // store and Rust (src-tauri/src/agent). Pure. API keys are never part of these types: Rust keeps them in
 // secrets.json.

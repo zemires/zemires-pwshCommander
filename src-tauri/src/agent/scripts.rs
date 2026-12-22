@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 //! The agent's script library (formerly src/main/agent/scripts.ts in the Electron build): scripts worth reusing, saved as <dir>\<name>.ps1
 //! and listed in <dir>\scripts.md (name, description, full path), which the system prompt carries.
 use std::path::{Path, PathBuf};

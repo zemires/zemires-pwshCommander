@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // Integration test (pnpm test:int): the shipped Media plugin: Get-MediaInfo by Windows (WIC) and ffprobe,
 // Get-MediaTool and the hint when ffmpeg is missing (#232); Convert-MediaItem on the bridge's Convert-PcImage (#233).
 // The ffprobe and ffmpeg cases need ffmpeg on PATH and are skipped without.

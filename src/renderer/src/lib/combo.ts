@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
 // The list of a Combo (a text field with a themed dropdown, in place of <datalist>): opened by its button or
 // Alt+Down it shows every option; while the user types it shows those containing the text, the ones starting
 // with it first. A datalist only ever showed the options matching the field's current value.

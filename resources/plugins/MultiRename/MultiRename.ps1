@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+# Copyright (c) zemires GmbH, CH-Baden
+
 # MultiRename: Total Commander's multi-rename tool (#26), shipped with pwshCommander.
 #
 #   Ctrl+M / "Multi-rename…" (multirename): a dialog for the selection (or the cursor item) of a file-system panel or
