@@ -622,9 +622,9 @@ dependencies = [
 
 [[package]]
 name = "copilot-sdk"
-version = "2.0.15"
+version = "2.0.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1a1cdc3a22dc00b1b5422fc80814362d2d1f15b95d1b8aaf4a15d7a5ada6ade"
+checksum = "a6e39c711a15b2c4df57dbb9bfe4fdc2701df63f1ddf4bb2face348893205cb3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",

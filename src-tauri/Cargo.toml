@@ -60,7 +60,7 @@ aes-gcm = "=0.10.3"
 base64 = "=0.23.1"
 # GitHub Copilot (src/agent/copilot): the SDK without its bundled runtime (local-runtime: no download or embedding at
 # build time); the runtime is downloaded on demand, checked against copilot-runtime.json, and runs as a child process.
-copilot-sdk = { version = "=2.0.15", default-features = false, features = ["local-runtime"] }
+copilot-sdk = { version = "=2.0.16", default-features = false, features = ["local-runtime"] }
 sha2 = "=0.11.3"
 hex = "=0.4.3"
 tar = { version = "=0.4.47", default-features = false }
