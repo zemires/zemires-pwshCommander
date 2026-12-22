@@ -1,16 +1,16 @@
 {
   "$comment": "GitHub Copilot's runtime, downloaded on demand (src/agent/copilot/runtime.rs). Written by scripts/copilot-runtime-pin.ts from the copilot-sdk crate's cli-version-in-process.txt; a Rust test keeps it equal to the crate. The app accepts only these hashes.",
-  "version": "1.0.128",
+  "version": "1.0.129",
   "assets": {
     "win32-x64": {
-      "url": "https://github.com/github/copilot-cli/releases/download/v1.0.128/github-copilot-1.0.128-win32-x64.tgz",
-      "sha256": "945145e30e011ffb5d1432485bae7cf49ad72d6d91b5b944653d11bf46bfdda0",
-      "size": 117697389
+      "url": "https://github.com/github/copilot-cli/releases/download/v1.0.129/github-copilot-1.0.129-win32-x64.tgz",
+      "sha256": "0e787c593bed9f1b25281f23ed5fa6f41a746a9270ab7ddcc0436cd5164775a0",
+      "size": 161355818
     },
     "win32-arm64": {
-      "url": "https://github.com/github/copilot-cli/releases/download/v1.0.128/github-copilot-1.0.128-win32-arm64.tgz",
-      "sha256": "7aae64f6a29fcfedadee7cfc610e8b843ec8203bb8d4736f074c8efc27f7650a",
-      "size": 124783057
+      "url": "https://github.com/github/copilot-cli/releases/download/v1.0.129/github-copilot-1.0.129-win32-arm64.tgz",
+      "sha256": "ce7771f57ed6b332ddc5d7bed939bf834aac9cbc610ba9a32c11ebef865aa287",
+      "size": 164520048
     }
   }
 }
