@@ -5,7 +5,7 @@ import { USAGES } from '@shared/licence'
 import type { PanelSnapshot } from '@shared/protocol'
 import { buildUserKeys, isOldFullCopy, USER_KEYS_TEMPLATE } from '@shared/keysfile'
 import configDefaults from '../../../../src-tauri/config-defaults.json'
-import { createTauriApi, followTitle, tauriClipboard, type Transport } from './tauri'
+import { createTauriApi, followTitle, tauriClipboard, tauriTransport, type Transport } from './tauri'
 
 const OLD_COPY = "# pwshCommander keys, copied from the app's default on first start\nSet-PcKey F5 copy\n"
 
@@ -159,15 +159,6 @@ describe('tauri window.pc', () => {
     expect(events).toEqual([[2, { t: 'busy' }]])
   })
 
-  it("rejects bridge requests with an Error, whose message the page shows (Tauri rejects with Rust's plain string)", async () => {
-    const pc = createTauriApi(fakeTransport(() => Promise.reject('a.7z is encrypted')).t)
-    for (const failing of [pc.request('list', { path: 'C:\\a.7z' }), pc.viewerRequest('read', { path: 'x' } as never), pc.dialogRequest(1, 'dialogClose', { dialog: 'd1' })]) {
-      const err = await failing.then(() => null, (e: unknown) => e)
-      expect(err).toBeInstanceOf(Error)
-      expect((err as Error).message).toBe('a.7z is encrypted')
-    }
-  })
-
   it('maps requests and session calls to commands', async () => {
     const f = fakeTransport((cmd) => (cmd === 'bridge_request' ? { items: [] } : cmd === 'session_new' ? 3 : undefined))
     const pc = createTauriApi(f.t)
@@ -306,6 +297,23 @@ describe('tauri window.pc', () => {
     await flush()
     await flush()
     expect(f.calls.map((c) => (c.args.active as { dir: string }).dir)).toEqual(['1', '3'])
+  })
+})
+
+describe('tauriTransport', () => {
+  it('rejects with an Error: a Rust command fails with a plain string, which has no message to show', async () => {
+    const internals = { invoke: vi.fn(async (): Promise<never> => Promise.reject('ExpiredToken: The provided token has expired.')) }
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: internals })
+    try {
+      const failed = await createTauriApi(tauriTransport).request('list', { path: 'S3:\\dev\\data' }).catch((e: unknown) => e)
+      expect(failed).toBeInstanceOf(Error)
+      expect((failed as Error).message).toBe('ExpiredToken: The provided token has expired.')
+      const own = new Error('already one')
+      internals.invoke.mockRejectedValueOnce(own)
+      await expect(tauriTransport.invoke('about')).rejects.toBe(own)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

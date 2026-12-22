@@ -253,6 +253,18 @@ describe('s3', () => {
     )
   }, 30000)
 
+  it('says why a bucket does not open: expired session, no sign-in', async () => {
+    await s.request('list', { path: dev })
+    fake.state.expired.add('AKIDINTTEST00001')
+    try {
+      await expect(s.request('list', { path: data })).rejects.toThrow(/^ExpiredToken: The provided token has expired\. \(bucket data\)$/)
+    } finally {
+      fake.state.expired.clear()
+    }
+    // The bucket's path does not even resolve here: the message comes without PowerShell's "The running command stopped…".
+    await expect(s.request('list', { path: 'S3:\\sso-dev\\data' })).rejects.toThrow(/^AWS sign-in for profile sso-dev has expired or is missing: /)
+  }, 30000)
+
   it('makes presigned URLs that S3 accepts', async () => {
     const url = await evaluate("[PwshCommander.S3.S3Presign]::Url('S3:\\dev\\data\\f.txt', 600)")
     expect(url).toContain('X-Amz-Expires=600')

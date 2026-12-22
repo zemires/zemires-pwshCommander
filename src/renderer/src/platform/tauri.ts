@@ -19,7 +19,10 @@ export interface Transport {
 }
 
 export const tauriTransport: Transport = {
-  invoke: (cmd, args, headers) => invoke(cmd, args, headers ? { headers } : undefined),
+  invoke: (cmd, args, headers) =>
+    invoke<never>(cmd, args, headers ? { headers } : undefined).catch((e: unknown) => {
+      throw asError(e)
+    }),
   channel: (onmessage) => {
     const c = new Channel<never>()
     c.onmessage = onmessage
@@ -103,11 +106,6 @@ export function createTauriApi(
   const fire = (cmd: string, args: Record<string, unknown>): void => {
     t.invoke(cmd, args).catch((e: unknown) => console.warn(`tauri: ${cmd}:`, e))
   }
-  // Rust's errors arrive as plain strings; what the bridge says is shown through Error.message everywhere.
-  const ask = <T>(cmd: string, args: Record<string, unknown>): Promise<T> =>
-    t.invoke<T>(cmd, args).catch((e: unknown) => {
-      throw asError(e)
-    })
   const sendSelection = serial<{ active: PanelSnapshot; other: PanelSnapshot }>(
     (s) => t.invoke('set_selection', s),
     (_, next) => next,
@@ -183,10 +181,10 @@ export function createTauriApi(
       eventListeners.add(cb)
       return () => eventListeners.delete(cb)
     },
-    request: (op, args) => ask('bridge_request', { op, args }),
+    request: (op, args) => t.invoke('bridge_request', { op, args }),
     setSelection: (active, other) => sendSelection({ active, other }),
     overwriteAnswer: (id, ask, answer) => t.invoke('overwrite_answer', { id, ask, answer }),
-    dialogRequest: (id, op, args) => ask('dialog_request', { id, op, args }),
+    dialogRequest: (id, op, args) => t.invoke('dialog_request', { id, op, args }),
 
     // Windows integration (Task 6): plugins called from Rust, arguments checked there.
     icons: (items) => t.invoke('icons', { items }),
@@ -203,12 +201,12 @@ export function createTauriApi(
     viewerReload: async () => {
       const c = await t.invoke<ViewerContent>('viewer_content')
       if (!c.provider) throw new Error('This view cannot be read again')
-      const request: ViewerRequest = (op, args) => ask('viewer_request', { op, args })
+      const request: ViewerRequest = (op, args) => t.invoke('viewer_request', { op, args })
       const { head, media } = await loadViewer(request, c.title, c.provider, c.media?.size ?? 0, c.content === true)
       if (head?.binary) throw new Error('The file is binary now')
       return { ...c, head, media }
     },
-    viewerRequest: (op, args) => ask('viewer_request', { op, args }),
+    viewerRequest: (op, args) => t.invoke('viewer_request', { op, args }),
     // "Ask more in agent chat" from a detached explanation (#174 §6): the window sends, Rust relays its stored text.
     viewerAskMore: () => t.invoke<void>('viewer_ask_more'),
     onViewerAskMore: (cb) => {

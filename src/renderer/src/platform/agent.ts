@@ -16,6 +16,7 @@ type HttpEvent = { t: 'head'; status: number; statusText: string } | { t: 'data'
 
 const NULL_BODY = new Set([101, 103, 204, 205, 304])
 
+/** A failed invoke rejects with the Rust command's plain string: callers read .message. */
 export const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)))
 
 function abortError(signal: AbortSignal | null | undefined): unknown {

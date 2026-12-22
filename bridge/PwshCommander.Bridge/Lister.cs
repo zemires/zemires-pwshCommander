@@ -365,7 +365,10 @@ internal sealed class Lister : IDisposable
         ps.RunspacePool = lease.Runspaces;
         ps.AddScript(script);
         foreach (var a in args) ps.AddArgument(a);
-        var result = ps.Invoke();
+        Collection<PSObject> result;
+        try { result = ps.Invoke(); }
+        // -ErrorAction Stop: the error itself, without PowerShell's "The running command stopped because…" before it.
+        catch (ActionPreferenceStopException ex) when (ex.ErrorRecord?.Exception is { } inner && inner != ex) { throw inner; }
         if (ps.HadErrors && result.Count == 0 && ps.Streams.Error.Count > 0)
             throw ps.Streams.Error[0].Exception;
         return result;
