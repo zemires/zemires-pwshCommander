@@ -6594,7 +6594,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
-copilot-sdk 2.0.15
+copilot-sdk 2.0.16
 License: MIT
 ------------------------------------------------------------------------------
 
