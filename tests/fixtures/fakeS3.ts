@@ -27,6 +27,8 @@ export interface FakeS3State {
   uploads: Map<string, { bucket: string; key: string; parts: Map<number, Buffer> }>
   /** Access key ids that ListBuckets refuses. */
   denyListBuckets: Set<string>
+  /** Access key ids whose session has expired: every request gets 400 ExpiredToken (a HEAD without a body). */
+  expired: Set<string>
   /** Keys per ListObjectsV2 page (S3's default is 1000). */
   pageSize: number
   /** Every request seen: method, path with query, the access key id. */
@@ -113,6 +115,7 @@ export async function startFakeS3(): Promise<{ url: string; state: FakeS3State; 
     regions: new Map(),
     uploads: new Map(),
     denyListBuckets: new Set(['AKIDLIMITED00001']),
+    expired: new Set(),
     pageSize: 1000,
     requests: [],
     bucket(name) {
@@ -140,6 +143,7 @@ export async function startFakeS3(): Promise<{ url: string; state: FakeS3State; 
     const v = verify(req, path, rawQuery, body)
     state.requests.push({ method: req.method ?? '', url: raw, key: 'key' in v ? v.key : '' })
     if ('error' in v) return error(res, 403, v.error.split(':')[0], v.error)
+    if (state.expired.has(v.key)) return req.method === 'HEAD' ? send(res, 400) : error(res, 400, 'ExpiredToken', 'The provided token has expired.')
     const q = new URLSearchParams(rawQuery)
     const parts = path.slice(1).split('/')
     const bucket = decodeURIComponent(parts[0] ?? '')

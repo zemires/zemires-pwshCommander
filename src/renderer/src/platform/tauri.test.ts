@@ -5,7 +5,7 @@ import { USAGES } from '@shared/licence'
 import type { PanelSnapshot } from '@shared/protocol'
 import { buildUserKeys, isOldFullCopy, USER_KEYS_TEMPLATE } from '@shared/keysfile'
 import configDefaults from '../../../../src-tauri/config-defaults.json'
-import { createTauriApi, followTitle, tauriClipboard, type Transport } from './tauri'
+import { createTauriApi, followTitle, tauriClipboard, tauriTransport, type Transport } from './tauri'
 
 const OLD_COPY = "# pwshCommander keys, copied from the app's default on first start\nSet-PcKey F5 copy\n"
 
@@ -297,6 +297,23 @@ describe('tauri window.pc', () => {
     await flush()
     await flush()
     expect(f.calls.map((c) => (c.args.active as { dir: string }).dir)).toEqual(['1', '3'])
+  })
+})
+
+describe('tauriTransport', () => {
+  it('rejects with an Error: a Rust command fails with a plain string, which has no message to show', async () => {
+    const internals = { invoke: vi.fn(async (): Promise<never> => Promise.reject('ExpiredToken: The provided token has expired.')) }
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: internals })
+    try {
+      const failed = await createTauriApi(tauriTransport).request('list', { path: 'S3:\\dev\\data' }).catch((e: unknown) => e)
+      expect(failed).toBeInstanceOf(Error)
+      expect((failed as Error).message).toBe('ExpiredToken: The provided token has expired.')
+      const own = new Error('already one')
+      internals.invoke.mockRejectedValueOnce(own)
+      await expect(tauriTransport.invoke('about')).rejects.toBe(own)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 
