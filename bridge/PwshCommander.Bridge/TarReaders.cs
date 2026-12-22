@@ -13,6 +13,7 @@ internal sealed class TarFileReader(string file, ArchiveKind kind) : IArchiveRea
     /// <summary>The tar's entries from the start; disposing the reader closes the file.</summary>
     public static TarReader OpenTar(string file, ArchiveKind kind)
     {
+        Interlocked.Increment(ref ArchiveReaders.TarPasses);
         if (kind != ArchiveKind.Tar) Interlocked.Increment(ref ArchiveReaders.Decodes);
         return new TarReader(Decompress.Open(ArchivePath.OpenFile(file), kind), leaveOpen: false);
     }

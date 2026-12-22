@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ViewerRequest, ViewMode } from '@shared/viewer'
 import type { ViewerDialog } from './store/types'
-import { formatBytes } from './lib/entries'
+import { sizeText } from './lib/entries'
 import { languageFor } from './lib/languages'
 import { FIND_LIMIT, findAll, matchFrom, stepMatch } from './lib/textFind'
 import { bytesText, fromBase64, hasBytes, parseHexQuery, RANGE_MAX } from './lib/hex'
@@ -169,7 +169,7 @@ function MediaView({
       <div className="viewer-bar">
         <p className="viewer-meta">
           {info && `${info} · `}
-          {formatBytes(media.size)} B{hint}
+          {sizeText(media.size)}{hint}
           {steps ? ' · PgUp/PgDn previous/next file' : ''}
           {' · '}Esc to close
         </p>
@@ -779,7 +779,7 @@ export function Viewer({
         <>
           <div className="viewer-bar">
             <p className="viewer-meta">
-              {formatBytes(d.head?.size ?? d.media?.size ?? 0)} B · Ctrl+G go to · Ctrl+C copy
+              {sizeText(d.head?.size ?? d.media?.size ?? 0)} · Ctrl+G go to · Ctrl+C copy
               {step ? ' · Ctrl+PgUp/PgDn previous/next file' : ''} · Esc {d.media ? 'back' : 'to close'}
             </p>
             {zoomControl}
@@ -823,10 +823,10 @@ export function Viewer({
         <>
           <div className="viewer-bar">
             <p className="viewer-meta">
-              {formatBytes(d.head.size)} B
-              {d.head.binary ? (d.head.size > RANGE_MAX ? ' · the first 256 KB as text' : ' · as text') : d.head.truncated ? ' · showing the first 4 MB' : ''}
+              {sizeText(d.head.size)}
+              {d.head.binary ? (d.head.size < 0 || d.head.size > RANGE_MAX ? ' · the first 256 KB as text' : ' · as text') : d.head.truncated ? ' · showing the first 4 MB' : ''}
               {rendered ? (doc === 'markdown' ? ' · Markdown' : ` · ${Math.max(0, csv.rows.length - 1)} rows`) : shown ? ` · ${shown.language}` : ''}
-              {!doc && !binary && d.head.size > RENDER_MAX && docKind(docName) ? ' · too large to render' : ''}
+              {!doc && !binary && (d.head.size < 0 || d.head.size > RENDER_MAX) && docKind(docName) ? ' · too large to render' : ''}
               {' · '}Esc to close
             </p>
             {text !== null && zoomControl}

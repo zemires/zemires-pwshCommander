@@ -862,6 +862,7 @@ internal sealed class Lister : IDisposable
     }
 
     /// <summary>The viewer's reply for the first bytes of a file: text, or binary = true.</summary>
+    /// <summary>The reply to a read: the start of a file (len -1: longer, and not known).</summary>
     internal static object Head(string full, long len, byte[] buf, int read)
     {
         var binary = false;
@@ -873,7 +874,7 @@ internal sealed class Lister : IDisposable
             using var sr = new StreamReader(ms, detectEncodingFromByteOrderMarks: true);
             text = sr.ReadToEnd();
         }
-        return new { path = full, size = len, truncated = len > read, binary, text };
+        return new { path = full, size = len, truncated = len < 0 || len > read, binary, text };
     }
 
     /// <summary>

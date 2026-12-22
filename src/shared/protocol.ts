@@ -284,6 +284,7 @@ export interface ImageInfo {
 
 export interface FileHead {
   path: string
+  /** -1: not known (the start of a large compressed file). */
   size: number
   truncated: boolean
   binary: boolean

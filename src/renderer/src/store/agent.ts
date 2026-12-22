@@ -89,7 +89,7 @@ async function toolResult(this: Store, a: ToolArgs | PanelArgs): Promise<[string
     }
     case 'read_file': {
       const h = await window.pc.request('read', { path: path(a.path), max: a.maxBytes })
-      return [formatFileHead(h), h.binary ? 'binary' : `${h.size} bytes`]
+      return [formatFileHead(h), h.binary ? 'binary' : h.size < 0 ? 'size not known' : `${h.size} bytes`]
     }
     case 'find_items': {
       const paths = (a.args.paths.length ? a.args.paths : [base]).map(path)

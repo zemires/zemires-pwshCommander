@@ -73,8 +73,12 @@ internal static class SharpReaders
         public Stream Open(ArchiveItem item)
         {
             if (Sequential) Interlocked.Increment(ref ArchiveReaders.Decodes);
-            return _entries[item.Index].OpenEntryStream();
+            return Checked(item.Index, _entries[item.Index].OpenEntryStream());
         }
+
+        /// <summary>A 7z's content with its checksum (SharpCompress checks a RAR's itself).</summary>
+        private Stream Checked(int index, Stream content) =>
+            _kind == ArchiveKind.SevenZip && Item(_entries[index], index).Crc is { } crc ? new CrcStream(content, crc, _entries[index].Key ?? "") : content;
 
         public IArchiveWalk Walk() => Sequential ? new SolidWalk(this) : new EntryWalk(this);
 
@@ -83,18 +87,21 @@ internal static class SharpReaders
         {
             private int _at = -1;
             public int Next() => ++_at < owner._entries.Count ? _at : -1;
-            public Stream Open() => owner._entries[_at].OpenEntryStream();
+            public Stream Open() => owner.Checked(_at, owner._entries[_at].OpenEntryStream());
             public void Dispose() { }
         }
 
         /// <summary>Solid: one decoder for all files. Its reader may leave out folders and reorder, so entries are matched by name.</summary>
         private sealed class SolidWalk : IArchiveWalk
         {
+            private readonly Reader _owner;
             private readonly IReader _reader;
+            private int _at;
             private readonly Dictionary<string, Queue<int>> _places = new(StringComparer.Ordinal);
 
             public SolidWalk(Reader owner)
             {
+                _owner = owner;
                 Interlocked.Increment(ref ArchiveReaders.Decodes);
                 for (var i = 0; i < owner._entries.Count; i++)
                 {
@@ -108,11 +115,11 @@ internal static class SharpReaders
             public int Next()
             {
                 while (_reader.MoveToNextEntry())
-                    if (_places.TryGetValue(_reader.Entry.Key ?? "", out var q) && q.TryDequeue(out var i)) return i;
+                    if (_places.TryGetValue(_reader.Entry.Key ?? "", out var q) && q.TryDequeue(out var i)) return _at = i;
                 return -1;
             }
 
-            public Stream Open() => _reader.OpenEntryStream();
+            public Stream Open() => _owner.Checked(_at, _reader.OpenEntryStream());
 
             public void Dispose() => (_reader as IDisposable)?.Dispose();
         }

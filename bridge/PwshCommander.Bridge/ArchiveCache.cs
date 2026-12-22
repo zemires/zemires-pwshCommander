@@ -68,6 +68,9 @@ internal sealed class ArchiveIndex : IArchiveView
     public IArchiveReader OpenReader() => ArchiveReaders.Open(File, Format);
 }
 
+/// <summary>Content over the limit given to <see cref="ArchiveCache.Content"/>.</summary>
+internal sealed class ContentTooLargeException() : IOException("The file is too large to be unpacked for this");
+
 /// <summary>The archive is still being read in the background; asking again later succeeds.</summary>
 internal sealed class ArchiveBusyException() : TimeoutException("Still reading the archive, try again in a moment");
 
@@ -129,9 +132,17 @@ internal static class ArchiveCache
     private sealed class Copy
     {
         public required string Key;
+        public required long Limit;
         public required Task<FileStream> Task;
+        public required CancellationTokenSource Stop;
         public long Used = Environment.TickCount64;
-        public void Drop() => Task.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); }, TaskScheduler.Default);
+        /// <summary>Requests waiting for it or opening it (under the lock on Copies).</summary>
+        public int Waiting;
+        public void Drop()
+        {
+            Stop.Cancel();
+            Task.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); }, TaskScheduler.Default);
+        }
     }
 
     /// <summary>A pass over an archive that stopped after a file: the next one further on continues it.</summary>
@@ -154,9 +165,10 @@ internal static class ArchiveCache
     /// <summary>
     /// The content of a file in an archive as a seekable stream: a decoded copy in a temporary file, kept for a while.
     /// It is what the viewer reads ranges from. With wait, an <see cref="ArchiveBusyException"/> when decoding takes
-    /// longer; it goes on in the background.
+    /// longer; it goes on in the background, until nobody has asked for it for a while. limit: the most bytes to
+    /// decode, else a <see cref="ContentTooLargeException"/>.
     /// </summary>
-    public static FileStream Content(ArchiveIndex index, ArchiveItem item, TimeSpan? wait)
+    public static FileStream Content(ArchiveIndex index, ArchiveItem item, TimeSpan? wait, long limit = long.MaxValue)
     {
         item = item.Target ?? item;
         var archive = Key(index.File);
@@ -164,33 +176,70 @@ internal static class ArchiveCache
         Copy copy;
         lock (Copies)
         {
-            Copies.RemoveAll(c => c.Key == key && c.Task.IsFaulted);
-            copy = Copies.Find(c => c.Key == key)!;
+            Copies.RemoveAll(c => c.Task.IsFaulted || c.Task.IsCanceled);
+            // One being decoded for a smaller limit may still fail: it is not shared.
+            copy = Copies.Find(c => c.Key == key && (c.Task.IsCompleted || c.Limit >= limit))!;
             if (copy is null)
             {
                 while (Copies.Count >= MaxCopies)
                 {
-                    var oldest = Copies.MinBy(c => c.Used)!;
+                    var oldest = Copies.Where(c => c.Waiting == 0).MinBy(c => c.Used);
+                    if (oldest is null) break;
                     Copies.Remove(oldest);
                     oldest.Drop();
                 }
+                var stop = new CancellationTokenSource();
                 copy = new Copy
                 {
                     Key = key,
-                    Task = Task.Factory.StartNew(() => Decode(index, archive, item), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default),
+                    Limit = limit,
+                    Stop = stop,
+                    Task = Task.Factory.StartNew(() => Decode(index, archive, item, limit, stop.Token), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default),
                 };
                 Copies.Add(copy);
             }
             copy.Used = Environment.TickCount64;
+            copy.Waiting++;
             _timer ??= new Timer(_ => Sweep(Idle));
             _timer.Change(Idle, Idle);
         }
-        var file = Wait(copy.Task, wait);
-        copy.Used = Environment.TickCount64;
-        return new FileStream(file.Name, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+        try
+        {
+            var file = Wait(copy.Task, wait);
+            return new FileStream(file.Name, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+        }
+        finally
+        {
+            lock (Copies)
+            {
+                copy.Used = Environment.TickCount64;
+                copy.Waiting--;
+            }
+        }
     }
 
-    private static FileStream Decode(ArchiveIndex index, string archive, ArchiveItem item)
+    /// <summary>Free space a copy leaves on the disk with the temporary files.</summary>
+    private const long KeepFree = 1L << 30;
+
+    private static void Fill(Stream from, FileStream copy, long limit, CancellationToken stop)
+    {
+        var drive = new DriveInfo(Path.GetPathRoot(copy.Name)!);
+        var buffer = new byte[1 << 17];
+        long total = 0, check = 0;
+        for (int n; (n = from.Read(buffer)) > 0;)
+        {
+            stop.ThrowIfCancellationRequested();
+            if ((total += n) > limit) throw new ContentTooLargeException();
+            if (total > check)
+            {
+                if (drive.AvailableFreeSpace < KeepFree) throw new IOException("Not enough free disk space to unpack the file for viewing");
+                check = total + (64 << 20);
+            }
+            copy.Write(buffer, 0, n);
+        }
+    }
+
+    private static FileStream Decode(ArchiveIndex index, string archive, ArchiveItem item, long limit, CancellationToken stop)
     {
         var copy = TempCopy.Create();
         try
@@ -199,7 +248,7 @@ internal static class ArchiveCache
             {
                 using var reader = index.OpenReader();
                 using var s = reader.Open(item);
-                s.CopyTo(copy);
+                Fill(s, copy, limit, stop);
             }
             else
             {
@@ -213,8 +262,11 @@ internal static class ArchiveCache
                 try
                 {
                     while (pass.At != item.Index)
+                    {
+                        stop.ThrowIfCancellationRequested();
                         if ((pass.At = pass.Walk.Next()) < 0) throw new InvalidDataException("The archive ends before " + item.Name);
-                    using (var s = pass.Walk.Open()) s.CopyTo(copy);
+                    }
+                    using (var s = pass.Walk.Open()) Fill(s, copy, limit, stop);
                 }
                 catch
                 {
@@ -238,8 +290,9 @@ internal static class ArchiveCache
     {
         lock (Copies)
         {
-            var before = Environment.TickCount64 - (long)idle.TotalMilliseconds;
-            foreach (var c in Copies.Where(c => c.Used <= before && c.Task.IsCompleted).ToList())
+            // One still being decoded gets more time: whoever was told to try again may do so.
+            bool Old(Copy c) => Environment.TickCount64 - c.Used >= (long)idle.TotalMilliseconds * (c.Task.IsCompleted ? 1 : 3);
+            foreach (var c in Copies.Where(c => c.Waiting == 0 && Old(c)).ToList())
             {
                 Copies.Remove(c);
                 c.Drop();

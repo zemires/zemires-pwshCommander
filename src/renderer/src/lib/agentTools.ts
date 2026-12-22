@@ -104,9 +104,10 @@ export function formatListing(l: Listing, max: number): string {
 }
 
 export function formatFileHead(h: FileHead): string {
-  if (h.binary || h.text === null) return `${h.path} is a binary file (${h.size} bytes).`
+  const bytes = h.size < 0 ? 'size not known' : `${h.size} bytes`
+  if (h.binary || h.text === null) return `${h.path} is a binary file (${bytes}).`
   const cut = h.truncated ? ', only the beginning is shown' : ''
-  return `${h.path} (${h.size} bytes${cut})\n\n${h.text}`
+  return `${h.path} (${bytes}${cut})\n\n${h.text}`
 }
 
 export function formatFind(r: { items: FindHit[]; more: boolean }): string {

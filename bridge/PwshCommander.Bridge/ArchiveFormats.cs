@@ -126,7 +126,7 @@ internal static class Decompress
         {
             return kind switch
             {
-                ArchiveKind.Gz or ArchiveKind.TarGz => new GZipStream(source, CompressionMode.Decompress),
+                ArchiveKind.Gz or ArchiveKind.TarGz => new GzipContent(source),
                 ArchiveKind.Bz2 or ArchiveKind.TarBz2 => SharpStreams.ReadBz2(source),
                 ArchiveKind.Xz or ArchiveKind.TarXz => SharpStreams.ReadXz(source),
                 ArchiveKind.Zst or ArchiveKind.TarZst => SharpStreams.ReadZst(source),

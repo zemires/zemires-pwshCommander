@@ -246,8 +246,9 @@ internal sealed class StagedHandle : IArchiveHandle
         string? NameOf(ArchiveItem raw)
         {
             if (kept.TryGetValue(raw.Index, out var name)) return name;
-            // Not the one that counts: it goes with the one that hides it if they have the same name.
-            return _base!.Find(raw.Name) is { } shown && shown.Index != raw.Index && (shown.Name != raw.Name || kept.ContainsKey(shown.Index)) ? raw.Name : null;
+            // Not the one that counts: with the same name it follows the one that hides it, also to a new name.
+            if (_base!.Find(raw.Name) is not { } shown || shown.Index == raw.Index) return null;
+            return shown.Name != raw.Name ? raw.Name : kept.GetValueOrDefault(shown.Index);
         }
         // Files that go while a link to them stays; then where their content went.
         var orphans = _base!.Raw.Where(i => i.Target is not null && NameOf(i) is not null).Select(i => i.Target!)

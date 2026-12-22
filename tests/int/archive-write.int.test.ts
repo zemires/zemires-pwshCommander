@@ -183,6 +183,21 @@ describe('PwshSession + bridge', () => {
       expect(readTar(plain(readFileSync(tar))).find((e) => e.name === 'tools/soft')).toMatchObject({ type: '2', link: '../elsewhere' })
     }, 30000)
 
+    it('renames every entry of one name together: no older version comes back', async () => {
+      const file = writeTar(join(dir, 'dup', 'dup.tar'), [
+        { name: 'd/', type: 'dir' },
+        { name: 'd/f.txt', text: 'old' },
+        { name: 'd/f.txt', text: 'newer' },
+      ])
+      const names = async (p: string): Promise<string[]> => (await s.request('list', { path: p })).items.map((i) => i.n).sort()
+      expect((await typed(ps.archiveRenameCmd(join(file, 'd', 'f.txt'), 'g.txt')))?.success).toBe(true)
+      expect(await names(join(file, 'd'))).toEqual(['g.txt'])
+      expect((await typed(ps.archiveRenameCmd(join(file, 'd'), 'e')))?.success).toBe(true)
+      expect(await names(file)).toEqual(['e'])
+      expect(await names(join(file, 'e'))).toEqual(['g.txt'])
+      expect((await s.request('read', { path: join(file, 'e', 'g.txt') })).text).toBe('newer')
+    })
+
     it('renames to a name longer than old tar headers hold', async () => {
       const tar = writeTarGz(join(dir, 'long', 'l.tar.gz'), TREE)
       const name = `${'x'.repeat(150)}é`

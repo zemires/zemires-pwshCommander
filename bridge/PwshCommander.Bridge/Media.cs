@@ -71,9 +71,9 @@ internal sealed class Media
 
     /// <summary>
     /// The path itself for a file on disk; an extracted copy for a file in an archive. wait: how long a compressed tar
-    /// or solid archive may take (<see cref="ArchiveBusyException"/>), by default 50 s.
+    /// or solid archive may take (<see cref="ArchiveBusyException"/>), by default 50 s. limit: the most bytes to unpack from one.
     /// </summary>
-    internal static string Local(string path, TimeSpan? wait = null)
+    internal static string Local(string path, TimeSpan? wait = null, long limit = long.MaxValue)
     {
         wait ??= TimeSpan.FromSeconds(50);
         if (!ArchivePath.TrySplit(path, out var zip, out var inner) || inner.Length == 0)
@@ -90,7 +90,7 @@ internal sealed class Media
         using var reader = index.Sequential ? null : index.OpenReader();
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var part = target + ".part";
-        using (var src = reader?.Open(item.Target ?? item) ?? ArchiveCache.Content(index, item, wait))
+        using (var src = reader?.Open(item.Target ?? item) ?? ArchiveCache.Content(index, item, wait, limit))
         using (var dst = File.Create(part))
             src.CopyTo(dst);
         File.Move(part, target, overwrite: true);

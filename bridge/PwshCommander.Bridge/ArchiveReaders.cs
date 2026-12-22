@@ -46,6 +46,8 @@ internal static class ArchiveReaders
 
     /// <summary>How often compressed content was decoded from its start: the tests check that unpacking is one pass.</summary>
     public static int Decodes;
+    /// <summary>... and how often a tar was gone through.</summary>
+    public static int TarPasses;
 
     public static IArchiveReader Open(string file, ArchiveFormat format)
     {

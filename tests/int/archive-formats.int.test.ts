@@ -1,7 +1,8 @@
 // Integration test (pnpm test:int): archives other than zip (7z, RAR, the tar family, single compressed files):
 // which files are archives, listing, viewing and unpacking. Writing them: archive-write.int.test.ts.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { FIXTURE_TIME, type FixtureEntry, save, SOLID_7Z, TAR_XZ, TREE, TREE_FORMATS, writeRar4, writeRar5, writeTar, writeTarGz } from './archiveFixtures'
@@ -151,7 +152,7 @@ describe('PwshSession + bridge', () => {
 
     it('says that a slow archive is still being read, and has it the next time', async () => {
       // Big enough that decoding takes longer than the wait of 1 ms.
-      const file = writeTarGz(join(dir, 'view', 'slow.tar.gz'), [{ name: 'big.txt', text: 'x'.repeat(60_000_000) }, { name: 'end.txt', text: 'end' }])
+      const file = writeTarGz(join(dir, 'view', 'slow.tar.gz'), [{ name: 'big.txt', text: randomBytes(45_000_000).toString('base64') }, { name: 'end.txt', text: 'end' }])
       await typed(`$env:PWSHCMD_ARCHIVE_WAIT_MS = '1'`)
       try {
         await expect(s.request('list', { path: file })).rejects.toThrow(/Still reading the archive/)
@@ -299,6 +300,89 @@ describe('PwshSession + bridge', () => {
         expect(existsSync(join(out, 'big.txt'))).toBe(false)
       }
     }, 30000)
+
+    it('fails on a gzip file cut short, also in its last bytes; joined parts and padding are fine', async () => {
+      const text = Array.from({ length: 100_000 }, () => Math.random().toString(36).slice(2, 7)).join('')
+      const gz = gzipSync(text)
+      const unpack = async (name: string, data: Buffer): Promise<string | null> => {
+        const file = save(join(dir, 'gz', name), data)
+        const out = `${file}.out`
+        const ok = (await typed(ps.unpackCmd(q(file), out)))?.success
+        const written = join(out, name.replace(/\.gz$/, ''))
+        expect(ok).toBe(existsSync(written))
+        return existsSync(written) ? readFileSync(written, 'utf8') : null
+      }
+      expect(await unpack('cut.txt.gz', gz.subarray(0, Math.floor(gz.length * 0.6)))).toBeNull()
+      expect(await unpack('trailer.txt.gz', gz.subarray(0, gz.length - 3))).toBeNull()
+      expect(await unpack('whole.txt.gz', gz)).toBe(text)
+      expect(await unpack('joined.txt.gz', Buffer.concat([gz, gzipSync('end')]))).toBe(`${text}end`)
+      expect(await unpack('padded.txt.gz', Buffer.concat([gz, Buffer.alloc(512)]))).toBe(text)
+      expect(await unpack('empty.txt.gz', gzipSync(''))).toBe('')
+    }, 60000)
+
+    it('fails on damaged content in a 7z and a RAR, and keeps the file it would have replaced', async () => {
+      const text = Array.from({ length: 50_000 }, () => Math.random().toString(36).slice(2, 7)).join('')
+      const root = join(dir, 'damaged')
+      const big = save(join(root, 'big.txt'), Buffer.from(text))
+      const seven = join(root, 'd.7z')
+      expect((await typed(ps.packCmd(q(big), seven)))?.success).toBe(true)
+      const rar = writeRar4(join(root, 'd.rar'), [{ name: 'big.txt', text }])
+      for (const file of [seven, rar]) {
+        const data = readFileSync(file)
+        data[Math.floor(data.length / 2)] ^= 0x10
+        writeFileSync(file, data)
+        const out = `${file}.out`
+        expect((await typed(ps.unpackCmd(q(file), out)))?.success, file).toBe(false)
+        expect(existsSync(join(out, 'big.txt')), file).toBe(false)
+        // -Force: over an existing file, which stays as it was.
+        const old = save(join(out, 'big.txt'), Buffer.from('old'))
+        expect((await typed(`${ps.unpackCmd(q(file), out)} -Force`))?.success, file).toBe(false)
+        expect(readFileSync(old, 'utf8'), file).toBe('old')
+        expect(readdirSync(out), file).toEqual(['big.txt'])
+      }
+    }, 60000)
+
+    it('unpacks a plain tar in one pass, not one per file', async () => {
+      const file = writeTar(join(dir, 'pass', 'many.tar'), Array.from({ length: 50 }, (_, i) => ({ name: `d/f${i}.txt`, text: String(i) })))
+      const passes = `[PwshCommander.Bridge.ArchiveFormats].Assembly.GetType('PwshCommander.Bridge.ArchiveReaders').GetField('TarPasses').GetValue($null)`
+      const before = Number((await lines(passes))[0])
+      expect(before).toBeGreaterThan(0)
+      const out = join(dir, 'pass', 'out')
+      expect((await typed(ps.unpackCmd(q(file), out)))?.success).toBe(true)
+      expect(readdirSync(join(out, 'd'))).toHaveLength(50)
+      expect(Number((await lines(passes))[0]) - before).toBeLessThanOrEqual(2) // the listing and the unpacking
+    }, 30000)
+
+    describe('huge content', () => {
+      const copies = `(Get-ChildItem (Join-Path ([IO.Path]::GetTempPath()) 'pwshCommander\\copies') -Filter "$PID-*" -File -ErrorAction Ignore | Measure-Object Length -Sum -Maximum)`
+      const close = `[PwshCommander.Bridge.ArchiveFormats].Assembly.GetType('PwshCommander.Bridge.ArchiveCache').GetMethod('CloseCopies').Invoke($null, @())`
+      // Parts of 100 MB of zeros, 100 KB each.
+      const zeros = (name: string, parts: number): string => {
+        const part = gzipSync(Buffer.alloc(100 << 20))
+        return save(join(dir, 'huge', name), Buffer.concat(Array.from({ length: parts }, () => part)))
+      }
+
+      it('shows the start of a large file without unpacking all of it', async () => {
+        await typed(close)
+        const file = zeros('dump.sql.gz', 2)
+        const head = await s.request('read', { path: join(file, 'dump.sql'), max: 4096 })
+        expect(head).toMatchObject({ size: -1, truncated: true, binary: true })
+        expect(await lines(`[string][int]${copies}.Count`)).toEqual(['0'])
+        const d = await s.request('describe', { path: join(file, 'dump.sql'), maxBytes: 4096 })
+        expect(JSON.stringify(d)).toMatch(/Over 64/)
+        expect(await lines(`[string][int]${copies}.Count`)).toEqual(['0'])
+      }, 60000)
+
+      it('stops unpacking a copy that nobody waits for any more', async () => {
+        const file = zeros('film.bin.gz', 40)
+        await typed(`$env:PWSHCMD_ARCHIVE_WAIT_MS = '1'`)
+        await s.request('list', { path: file }).catch(() => {})
+        await expect.poll(() => s.request('list', { path: file }).then(() => true, () => false)).toBe(true)
+        await expect(s.request('readRange', { path: join(file, 'film.bin'), offset: 0, length: 16 })).rejects.toThrow(/Still reading/)
+        await typed(`Remove-Item Env:PWSHCMD_ARCHIVE_WAIT_MS; ${close}`)
+        expect(await lines(`Start-Sleep -Milliseconds 300; [string][int]${copies}.Count`)).toEqual(['0'])
+      }, 60000)
+    })
 
     it('refuses to move out of an archive that cannot be changed, and says to copy', async () => {
       const file = save(join(dir, 'ro', 'r.7z'), SOLID_7Z)

@@ -181,6 +181,11 @@ export function formatBytes(bytes: number): string {
   return Math.max(0, bytes).toLocaleString('en-US').replace(/,/g, ' ')
 }
 
+/** A size with its unit; below 0 it is not known (the start of a large compressed file). */
+export function sizeText(bytes: number): string {
+  return bytes < 0 ? 'Size not known' : `${formatBytes(bytes)} B`
+}
+
 const pad = (n: number): string => (n < 10 ? '0' + n : String(n))
 /** yyyy-MM-dd HH:mm, whatever the regional format (the agent's tool results). */
 export function formatIsoTime(ms: number): string {

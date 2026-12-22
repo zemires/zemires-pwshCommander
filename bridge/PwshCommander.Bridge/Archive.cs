@@ -134,6 +134,9 @@ internal static class Archive
     /// <summary>... and the head of a file (60 s).</summary>
     private static readonly TimeSpan ReadWait = TimeSpan.FromSeconds(50);
 
+    /// <summary>The most that is decoded to a copy only to show the head of a file.</summary>
+    public const long KeepLimit = 64L << 20;
+
     private static long Ms(DateTimeOffset? t) => t?.ToUnixTimeMilliseconds() ?? 0;
 
     /// <summary>The listing of a folder inside an archive, shaped like Lister.List's.</summary>
@@ -187,10 +190,23 @@ internal static class Archive
     {
         var index = ArchiveCache.Index(zip, ReadWait);
         var item = FileIn(index, inner);
-        // Entries that open directly are read only as far as needed; the others are decoded once and kept.
-        using var reader = index.Sequential ? null : index.OpenReader();
-        using var s = reader?.Open(item.Target ?? item) ?? ArchiveCache.Content(index, item, ReadWait);
-        var size = reader is null ? s.Length : item.Size;
+        // Entries that open directly are read only as far as needed; the others are decoded once and kept, unless large.
+        FileStream? copy = null;
+        if (index.Sequential && item.Size <= KeepLimit)
+        {
+            try { copy = ArchiveCache.Content(index, item, ReadWait, KeepLimit); }
+            catch (ContentTooLargeException) { /* a compressed file does not say its size */ }
+        }
+        using var reader = copy is null ? index.OpenReader() : null;
+        using var s = copy ?? reader!.Open(item.Target ?? item);
+        // -1: unknown, more than the head.
+        var size = copy?.Length ?? item.Size;
+        if (size < 0)
+        {
+            var start = new byte[maxBytes];
+            var got = s.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
+            return Lister.Head(ArchivePath.Virtual(zip, inner), -1, start, got);
+        }
         var buf = new byte[(int)Math.Min(size, maxBytes)];
         var read = s.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
         return Lister.Head(ArchivePath.Virtual(zip, inner), size, buf, read);
@@ -239,7 +255,7 @@ internal sealed class ArchiveOps : IDisposable
     // on disk, or a link or device in an archive; not followed and not written.
     private sealed record Item(string Rel, bool IsDir, DateTimeOffset Time, Func<Stream>? Open, string? FsPath, string? Motw = null, long? Size = null, bool Link = false, ArchiveItem? Entry = null);
 
-    /// <summary>What one source brings. Archive: the archive its files are read from in archive order (Sequential).</summary>
+    /// <summary>What one source brings. Archive: the archive its files are read from in archive order (Sequential; also a plain tar, which is searched from its start for each file).</summary>
     private sealed class Plan(string source, List<Item> items, string? archive)
     {
         public string Source { get; } = source;
@@ -335,7 +351,7 @@ internal sealed class ArchiveOps : IDisposable
                 Func<Stream> open = h is not null ? () => h.Open(e) : () => Source(zip).Reader.Open(e.Target ?? e);
                 return new Item(rel, false, time, open, null, motw, e.Size < 0 ? null : e.Size, Entry: e);
             }
-            var plan = new Plan(source, items, index is { Sequential: true } ? Full(zip) : null);
+            var plan = new Plan(source, items, index is not null && (index.Sequential || index.Format.Kind == ArchiveKind.Tar) ? Full(zip) : null);
             if (view.Find(inner) is { IsFolder: false } file)
             {
                 items.Add(Entry(leaf, file));
@@ -645,15 +661,18 @@ internal sealed class ArchiveOps : IDisposable
         }
         using (var input = open!())
         {
-            var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+            // An existing file is replaced only once the new content is there: the archive may be damaged.
+            var file = File.Exists(target) ? $"{target}.{Guid.NewGuid():N}.tmp" : target;
+            var output = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None);
             try
             {
                 using (output) input.CopyTo(output);
+                if (file != target) File.Move(file, target, overwrite: true);
             }
             catch
             {
-                // A damaged archive: half a file must not look like the whole one.
-                try { File.Delete(target); } catch { /* the error itself is reported */ }
+                // Half a file must not look like the whole one.
+                try { File.Delete(file); } catch { /* the error itself is reported */ }
                 throw;
             }
         }

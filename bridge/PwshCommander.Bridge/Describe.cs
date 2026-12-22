@@ -363,7 +363,15 @@ internal static partial class Describe
                 : $"Over {Size(LocalLimit)}: only the archive's facts are shown.");
             return;
         }
-        DiskFile(lister, media, f, new FileInfo(Media.Local(f.Path)), maxBytes, false);
+        string local;
+        try { local = Media.Local(f.Path, limit: LocalLimit); }
+        catch (ContentTooLargeException)
+        {
+            f.Summary = Join(RegisteredType(Path.GetExtension(inner).TrimStart('.')) ?? "File", where);
+            f.Notes.Add($"Over {Size(LocalLimit)}: only the archive's facts are shown.");
+            return;
+        }
+        DiskFile(lister, media, f, new FileInfo(local), maxBytes, false);
         f.Summary = Join(f.Summary, where);
     }
 
