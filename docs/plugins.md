@@ -1537,7 +1537,8 @@ facts in columns and explains them (epic #243).
   by ffprobe, 6 at a time, for at most 6 seconds per folder; files not read by then fill in on a later listing. The
   facts are kept for the session by path, size and time, so a reload costs nothing and a changed file is read again.
   An online-only file of a cloud folder has no values, so showing a folder never downloads its files; they appear
-  once the file is on the device.
+  once the file is on the device. `.ts` and `.mts` files count as video only when their content is an MPEG transport
+  stream, so a folder of TypeScript sources gets no media columns.
 - **Explain** (#240): Ctrl+Shift+F3 on a video or audio file uses the plugin's describer `media-ffprobe`: ffprobe's
   facts (container, duration, bit rate, each stream, bits per pixel, HDR, rotation, subtitles, encoder; a location
   in the metadata only as "in the metadata") and ffprobe's JSON without location tags as the model's material,

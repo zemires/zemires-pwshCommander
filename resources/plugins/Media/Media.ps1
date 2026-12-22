@@ -2751,6 +2751,10 @@ foreach ($mediaPair in @(@('image', $script:MediaImageExtensions), @('video', $s
 # A folder test looks at most this many files; ffprobe runs this many at once, for at most this many seconds per
 # folder (the decorations of a listing stop after 10); the shared cache is emptied past this many files.
 $script:MediaScanLimit = 2000
+# Extensions of video (MPEG transport streams) that are TypeScript's too: the columns look into these files
+# (Test-MediaTransportStream), a folder test into at most this many of them.
+$script:MediaSharedExtensions = @('.ts', '.mts')
+$script:MediaSharedLimit = 50
 $script:MediaProbeParallel = 6
 $script:MediaColumnSeconds = 6
 $script:MediaCacheLimit = 20000
@@ -2768,6 +2772,26 @@ function Format-MediaClock([TimeSpan]$Time) {
     $Time.ToString('m\:ss')
 }
 
+# Whether a file is an MPEG transport stream, by its first KB: the sync byte 0x47 in four packets in a row, of 188
+# bytes or 192 (camcorders put a time code before each), from any offset (a recording may start mid-packet). $false
+# for a file that cannot be read, and for an online-only one, which is not opened (that would download it, #268).
+function Test-MediaTransportStream([string]$Path) {
+    try {
+        if (Test-MediaOnlineOnly $Path) { return $false }
+        $bytes = [byte[]]::new(1024)
+        $stream = [IO.FileStream]::new($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete', 1)
+        try { $n = $stream.Read($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+        $sync = [byte]0x47
+        $last = [math]::Min($n, 192)
+        for ($i = [Array]::IndexOf($bytes, $sync, 0, $last); $i -ge 0; $i = [Array]::IndexOf($bytes, $sync, $i + 1, $last - $i - 1)) {
+            foreach ($size in 188, 192) {
+                if ($bytes[$i + $size] -eq $sync -and $bytes[$i + 2 * $size] -eq $sync -and $bytes[$i + 3 * $size] -eq $sync) { return $true }
+            }
+        }
+    } catch { }
+    $false
+}
+
 # The kinds of media files in a folder (image, video, audio), from its first $MediaScanLimit files. The answer is
 # kept for 2 seconds, so the three folder tests of one listing look once.
 function Get-MediaFolderKinds([string]$Folder) {
@@ -2776,12 +2800,16 @@ function Get-MediaFolderKinds([string]$Folder) {
     if ($last -and $last.Folder -eq $Folder -and $now - $last.At -lt 2000) { return $last.Kinds }
     $kinds = [Collections.Generic.List[string]]::new()
     $n = 0
+    $looked = 0
     try {
         foreach ($file in [IO.Directory]::EnumerateFiles($Folder)) {
-            $kind = $script:MediaKindOf[[IO.Path]::GetExtension($file)]
+            $ext = [IO.Path]::GetExtension($file)
+            $kind = $script:MediaKindOf[$ext]
             if ($kind -and -not $kinds.Contains($kind)) {
-                $kinds.Add($kind)
-                if ($kinds.Count -eq 3) { break }
+                if ($ext -notin $script:MediaSharedExtensions -or ($looked++ -lt $script:MediaSharedLimit -and (Test-MediaTransportStream $file))) {
+                    $kinds.Add($kind)
+                    if ($kinds.Count -eq 3) { break }
+                }
             }
             if (++$n -ge $script:MediaScanLimit) { break }
         }
@@ -2870,6 +2898,11 @@ function Get-MediaColumnInfo([string]$Folder, [string[]]$Names) {
         $known = $null
         if ($cache.TryGetValue($key, [ref]$known)) {
             if ($known) { $result[$name] = $known }
+            continue
+        }
+        # TypeScript, not video: nothing for ffprobe to read.
+        if ($file.Extension -in $script:MediaSharedExtensions -and -not (Test-MediaTransportStream $path)) {
+            $cache[$key] = $false
             continue
         }
         $missing.Add(@{ Name = $name; Path = $path; Kind = $kind; Key = $key })
