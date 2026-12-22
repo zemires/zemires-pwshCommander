@@ -159,6 +159,15 @@ describe('tauri window.pc', () => {
     expect(events).toEqual([[2, { t: 'busy' }]])
   })
 
+  it("rejects bridge requests with an Error, whose message the page shows (Tauri rejects with Rust's plain string)", async () => {
+    const pc = createTauriApi(fakeTransport(() => Promise.reject('a.7z is encrypted')).t)
+    for (const failing of [pc.request('list', { path: 'C:\\a.7z' }), pc.viewerRequest('read', { path: 'x' } as never), pc.dialogRequest(1, 'dialogClose', { dialog: 'd1' })]) {
+      const err = await failing.then(() => null, (e: unknown) => e)
+      expect(err).toBeInstanceOf(Error)
+      expect((err as Error).message).toBe('a.7z is encrypted')
+    }
+  })
+
   it('maps requests and session calls to commands', async () => {
     const f = fakeTransport((cmd) => (cmd === 'bridge_request' ? { items: [] } : cmd === 'session_new' ? 3 : undefined))
     const pc = createTauriApi(f.t)

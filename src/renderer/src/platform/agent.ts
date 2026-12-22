@@ -16,7 +16,7 @@ type HttpEvent = { t: 'head'; status: number; statusText: string } | { t: 'data'
 
 const NULL_BODY = new Set([101, 103, 204, 205, 304])
 
-const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)))
+export const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)))
 
 function abortError(signal: AbortSignal | null | undefined): unknown {
   return signal?.reason ?? new DOMException('This operation was aborted', 'AbortError')
