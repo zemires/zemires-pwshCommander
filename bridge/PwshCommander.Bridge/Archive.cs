@@ -3,14 +3,15 @@ using System.IO.Compression;
 namespace PwshCommander.Bridge;
 
 /// <summary>
-/// Zip archives browsed like folders. A path into an archive continues after the archive's file name,
+/// Archives browsed like folders. A path into an archive continues after the archive's file name,
 /// as in Total Commander: <c>C:\dir\backup.zip\sub\file.txt</c>. Inside, entry names use '/'.
 /// </summary>
 internal static class ArchivePath
 {
     /// <summary>
-    /// Splits a path at the first existing .zip file it passes through. inner is the part after it
-    /// ("" = the archive's root; for the archive file itself the caller decides what it means).
+    /// Splits a path at the archive it passes through: the first existing file with an archive's extension, else (an
+    /// archive opened under another name, such as app.jar) an existing file that the path continues past. inner is the
+    /// part after it ("" = the archive's root; for the archive file itself the caller decides what it means).
     /// </summary>
     public static bool TrySplit(string path, out string zip, out string inner)
     {
@@ -18,25 +19,51 @@ internal static class ArchivePath
         if (string.IsNullOrEmpty(path)) return false;
         var p = Paths.Plain(path).Replace('/', '\\');
         if (!(p.Length >= 2 && p[1] == ':') && !p.StartsWith(@"\\", StringComparison.Ordinal)) return false;
-        var from = 0;
-        while (true)
+        for (var from = 0; from < p.Length;)
         {
-            var i = p.IndexOf(".zip", from, StringComparison.OrdinalIgnoreCase);
-            if (i < 0) return false;
-            var end = i + 4;
-            if (end == p.Length || p[end] == '\\')
-            {
-                var candidate = p[..end];
-                if (File.Exists(candidate))
-                {
-                    zip = candidate;
-                    inner = end >= p.Length ? "" : Inner(p[(end + 1)..]);
-                    return true;
-                }
-            }
-            from = end;
+            var end = p.IndexOf('\\', from);
+            if (end < 0) end = p.Length;
+            if (ArchiveFormats.IsArchiveName(p[from..end]) && File.Exists(p[..end])) return Split(p, end, out zip, out inner);
+            from = end + 1;
         }
+        // Below a file that is no archive by its name. A "." or ".." after it is part of the path into the archive (a
+        // hostile entry), not a step in the file system: only what comes before it is looked up.
+        p = p.TrimEnd('\\');
+        var last = DotSegment(p);
+        if (last < 0)
+        {
+            last = p.LastIndexOf('\\');
+            if (last <= 0 || Directory.Exists(p[..last])) return false;
+        }
+        for (var end = last; end > 2; end = p.LastIndexOf('\\', end - 1))
+        {
+            if (File.Exists(p[..end])) return Split(p, end, out zip, out inner);
+            if (Directory.Exists(p[..end])) return false;
+        }
+        return false;
     }
+
+    private static bool Split(string p, int end, out string zip, out string inner)
+    {
+        zip = p[..end];
+        inner = end >= p.Length ? "" : Inner(p[(end + 1)..]);
+        return true;
+    }
+
+    /// <summary>Where the first "." or ".." segment starts (its backslash), or -1.</summary>
+    private static int DotSegment(string p)
+    {
+        for (var i = p.IndexOf("\\.", StringComparison.Ordinal); i >= 0; i = p.IndexOf("\\.", i + 1, StringComparison.Ordinal))
+        {
+            var end = p.IndexOf('\\', i + 1);
+            if (p[(i + 1)..(end < 0 ? p.Length : end)] is "." or "..") return i;
+        }
+        return -1;
+    }
+
+    /// <summary>Opens a file for reading without keeping others from changing, renaming or deleting it.</summary>
+    public static FileStream OpenFile(string file) =>
+        new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
 
     /// <summary>A path inside an archive (not the archive file itself).</summary>
     public static bool IsInside(string path) => TrySplit(path, out _, out var inner) && inner.Length > 0;
@@ -100,7 +127,7 @@ internal static class Archive
     public const string Provider = "Archive";
 
     public static ZipArchive OpenRead(string zip) =>
-        new(new FileStream(zip, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), ZipArchiveMode.Read);
+        new(ArchivePath.OpenFile(zip), ZipArchiveMode.Read);
 
     private static string Name(ZipArchiveEntry e) => e.FullName.Replace('\\', '/');
 
