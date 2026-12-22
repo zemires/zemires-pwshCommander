@@ -13,6 +13,8 @@ namespace PwshCommander.Bridge;
 /// format like Get-ChildItem and pipe into Copy-Item, Remove-Item…), and PwshCommander.ArchiveEntry
 /// objects for entries inside zip archives (-SearchArchive, or a -Path inside an archive).
 /// Hidden and system items are included; junctions and symbolic links to folders are not followed.
+/// Online-only files of a cloud folder (OneDrive…) are found by name without downloading them; -Text downloads
+/// the files it has to read.
 /// </summary>
 [Cmdlet(VerbsCommon.Find, "PcItem")]
 [OutputType(typeof(FileSystemInfo), typeof(PSObject))]
@@ -54,7 +56,7 @@ public sealed class FindPcItemCommand : PSCmdlet
     [Parameter]
     public SwitchParameter NotContaining { get; set; }
 
-    /// <summary>Also look inside zip archives found on the way.</summary>
+    /// <summary>Also look inside zip archives found on the way (online-only ones of a cloud folder only with -Text, which downloads them).</summary>
     [Parameter]
     public SwitchParameter SearchArchive { get; set; }
 
@@ -68,6 +70,7 @@ public sealed class FindPcItemCommand : PSCmdlet
     private long _lastProgress = -1000;
     private int _found;
     private int _folders;
+    private int _onlineArchives;
 
     protected override void BeginProcessing()
     {
@@ -129,8 +132,12 @@ public sealed class FindPcItemCommand : PSCmdlet
         }
     }
 
-    protected override void EndProcessing() =>
+    protected override void EndProcessing()
+    {
         WriteProgress(new ProgressRecord(2, "Find", "Done") { RecordType = ProgressRecordType.Completed });
+        if (_onlineArchives > 0)
+            WriteWarning($"Not searched inside {_onlineArchives} online-only zip {(_onlineArchives == 1 ? "archive (it" : "archives (they")} would be downloaded).");
+    }
 
     private static readonly EnumerationOptions Children = new()
     {
@@ -163,11 +170,13 @@ public sealed class FindPcItemCommand : PSCmdlet
             if (isDir)
             {
                 // Junctions and symlinked folders: listed, never entered (no loops, no double results).
-                if (levels != 0 && !e.Attributes.HasFlag(FileAttributes.ReparsePoint)) subdirs.Add((DirectoryInfo)e);
+                if (levels != 0 && !CloudFiles.IsLink(e)) subdirs.Add((DirectoryInfo)e);
             }
             else if (SearchArchive && levels != 0 && e.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
-                SearchZip(e.FullName, "", levels - 1);
+                // A search by name never downloads: only a text search opens an online-only archive.
+                if (_text is null && CloudFiles.NeedsDownload((int)e.Attributes)) _onlineArchives++;
+                else SearchZip(e.FullName, "", levels - 1);
             }
         }
         foreach (var d in subdirs) Walk(d, levels - 1);
