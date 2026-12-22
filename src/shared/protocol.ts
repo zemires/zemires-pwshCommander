@@ -110,10 +110,14 @@ export interface Listing {
   errors: number
   items: Entry[]
   /**
-   * Set when the folder is inside a zip archive (provider "Archive"): the archive file. Its path
+   * Set when the folder is inside an archive (provider "Archive"): the archive file. Its path
    * continues past the archive's name, e.g. C:\dir\backup.zip\sub.
    */
   archive?: string
+  /** The archive's format: zip, tar, tar.gz, 7z, rar, gz… */
+  archiveFormat?: string
+  /** write: entries can be added, replaced, renamed and removed. False for 7z, RAR, xz and files under other names. */
+  archiveOps?: { write: boolean }
   /** The PowerShell format view's columns, when asked for with `format` (not inside archives). */
   format?: ListFormat | null
   /** A plugin's script drive (Register-PcDrive, provider "PcScript"): what it can do, and how often to re-list. */

@@ -375,8 +375,10 @@ internal sealed class Lister : IDisposable
     public object List(string path, bool format = false)
     {
         path = Paths.Plain(path);
-        // A folder inside a zip archive (or the archive itself, opened like a folder).
+        // A folder inside an archive (or the archive itself, opened like a folder).
         if (ArchivePath.TrySplit(path, out var zip, out var inner)) return Archive.List(zip, inner);
+        // Another file, opened as an archive (Ctrl+PageDown): its content decides.
+        if (Path.IsPathFullyQualified(path) && File.Exists(path.TrimEnd('\\'))) return Archive.List(path.TrimEnd('\\'), "");
         var result = Run(ListScript, path);
         if (result.Count == 0) throw new InvalidOperationException("Path not found: " + path);
         var r = result[0];

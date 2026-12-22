@@ -129,41 +129,32 @@ internal static class Archive
     public static ZipArchive OpenRead(string zip) =>
         new(ArchivePath.OpenFile(zip), ZipArchiveMode.Read);
 
-    private static string Name(ZipArchiveEntry e) => e.FullName.Replace('\\', '/');
+    /// <summary>How long a listing waits for an archive that takes long to read (the app gives up after 120 s).</summary>
+    private static readonly TimeSpan ListWait = TimeSpan.FromSeconds(110);
+    /// <summary>... and the head of a file (60 s).</summary>
+    private static readonly TimeSpan ReadWait = TimeSpan.FromSeconds(50);
 
-    private static long Ms(ZipArchiveEntry e)
-    {
-        try { return e.LastWriteTime.ToUnixTimeMilliseconds(); }
-        catch { return 0; }
-    }
+    private static long Ms(DateTimeOffset? t) => t?.ToUnixTimeMilliseconds() ?? 0;
 
     /// <summary>The listing of a folder inside an archive, shaped like Lister.List's.</summary>
     public static object List(string zip, string inner)
     {
-        using var za = OpenRead(zip);
+        var index = ArchiveCache.Index(zip, ListWait);
         var prefix = inner.Length == 0 ? "" : inner + "/";
         var dirs = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         var files = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
-        var found = inner.Length == 0;
-        foreach (var e in za.Entries)
+        if (!index.IsFolder(inner)) throw new InvalidOperationException("Not found in the archive: " + ArchivePath.Virtual(zip, inner));
+        foreach (var e in index.Items)
         {
-            var name = Name(e);
-            if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-            var rel = name[prefix.Length..];
-            found = true;
-            if (rel.Length == 0) continue; // the folder's own entry
+            if (!e.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var rel = e.Name[prefix.Length..];
             var slash = rel.IndexOf('/');
-            if (slash == 0) continue;
-            if (slash > 0)
-            {
-                // A sub folder: explicit ("sub/") or implied by an entry below it.
-                var d = rel[..slash];
-                var t = slash == rel.Length - 1 ? Ms(e) : 0;
-                dirs[d] = Math.Max(dirs.GetValueOrDefault(d), t);
-            }
-            else files[rel] = new Entry(rel, false, e.Length, Ms(e), "");
+            if (slash == 0 || rel.Length == 0) continue;
+            // A sub folder: explicit, or implied by an entry below it.
+            if (slash > 0) dirs.TryAdd(rel[..slash], 0);
+            else if (e.IsFolder) dirs[rel] = Math.Max(dirs.GetValueOrDefault(rel), Ms(e.Time));
+            else files[rel] = new Entry(rel, false, e.Size, Ms(e.Time), "");
         }
-        if (!found) throw new InvalidOperationException("Not found in the archive: " + ArchivePath.Virtual(zip, inner));
 
         var items = new List<Entry>(dirs.Count + files.Count);
         foreach (var (d, t) in dirs) items.Add(new Entry(d, true, -1, t, ""));
@@ -176,39 +167,49 @@ internal static class Archive
             errors = 0,
             items,
             archive = zip,
+            archiveFormat = index.Format.Name,
+            archiveOps = new { write = index.CanChange },
             // The drive the archive is on.
             space = DiskSpace.Of(Path.GetDirectoryName(zip)),
         };
     }
 
+    /// <summary>The file inner names in an archive; an error when there is none, or it cannot be read.</summary>
+    public static ArchiveItem FileIn(ArchiveIndex index, string inner)
+    {
+        var item = index.FindFile(ArchivePath.Inner(inner)) ?? throw new InvalidOperationException("Not a file: " + ArchivePath.Virtual(index.File, inner));
+        ArchiveReaders.CheckReadable(item);
+        return item;
+    }
+
     /// <summary>Head of a file inside an archive (F3), shaped like Lister.Read's.</summary>
     public static object Read(string zip, string inner, int maxBytes)
     {
-        using var za = OpenRead(zip);
-        var e = za.Entries.FirstOrDefault(x => string.Equals(Name(x), inner, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidOperationException("Not a file: " + ArchivePath.Virtual(zip, inner));
-        using var s = e.Open();
-        var buf = new byte[(int)Math.Min(e.Length, maxBytes)];
+        var index = ArchiveCache.Index(zip, ReadWait);
+        var item = FileIn(index, inner);
+        using var s = ArchiveCache.Content(index, item, ReadWait);
+        var size = item.Size >= 0 ? item.Size : s.Length;
+        var buf = new byte[(int)Math.Min(size, maxBytes)];
         var read = s.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false);
-        return Lister.Head(ArchivePath.Virtual(zip, inner), e.Length, buf, read);
+        return Lister.Head(ArchivePath.Virtual(zip, inner), size, buf, read);
     }
 
     public static object DirSize(string zip, string inner)
     {
-        using var za = OpenRead(zip);
-        var prefix = inner + "/";
         long size = 0, files = 0;
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var e in za.Entries)
+        foreach (var e in ArchiveCache.Index(zip).Under(inner))
         {
-            var name = Name(e);
-            if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-            var rel = name[prefix.Length..];
+            if (e.Name.Length == inner.Length) continue;
+            var rel = e.Name[(inner.Length + 1)..];
             var last = rel.LastIndexOf('/');
             if (last > 0) dirs.Add(rel[..last]);
-            if (rel.Length == 0 || rel.EndsWith('/')) continue;
-            files++;
-            size += e.Length;
+            if (e.IsFolder) dirs.Add(rel);
+            else
+            {
+                files++;
+                size += Math.Max(0, e.Size);
+            }
         }
         return new { size, files, dirs = (long)dirs.Count };
     }
