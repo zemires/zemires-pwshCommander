@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BUILD_ONLY, BUNDLED, NOTICES_FILE } from '../scripts/notices'
+import { BUILD_ONLY, BUNDLED, NOTICES_FILE, nugetComponents } from '../scripts/notices'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -25,5 +25,18 @@ describe('third-party notices', () => {
     expect(text).toContain('WebView2')
     expect(text).toContain('Rust crates (')
     expect(text).not.toContain('Electron')
+  })
+
+  it('carry SharpCompress in the version the bridge is built with, and the UnRAR terms its RAR decoder is under', () => {
+    const csproj = readFileSync(join(root, 'bridge/PwshCommander.Bridge/PwshCommander.Bridge.csproj'), 'utf8')
+    const version = /"SharpCompress" Version="([^"]+)"/.exec(csproj)?.[1]
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/)
+    const text = readFileSync(join(root, NOTICES_FILE), 'utf8').replace(/\r\n/g, '\n')
+    expect(text).toContain(`SharpCompress ${version}`)
+    expect(text).toContain('Copyright (c) 2014  Adam Hathcock')
+    expect(text).toContain('re-create RAR compression algorithm, which is proprietary')
+    expect(nugetComponents(root)).toEqual([
+      expect.objectContaining({ name: 'SharpCompress', version, license: 'MIT', purl: `pkg:nuget/SharpCompress@${version}` }),
+    ])
   })
 })

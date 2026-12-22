@@ -92,7 +92,7 @@ The full developer reference is in `docs/architecture/`. Read the page for the a
 | [sessions.md](docs/architecture/sessions.md) | Terminal sessions (tabs): app side, store, switching, tab bar; startup line, `startup.ps1` |
 | [keyboard.md](docs/architecture/keyboard.md) | keys.ps1 DSL and loading, scopes, overriding, toolbar, context menus, Windows menu, TC defaults, history, hotlist, quick filter/search, accelerators |
 | [ui-behavior.md](docs/architecture/ui-behavior.md) | Window title, title bar, focus reload, mouse, drag and drop (OLE, virtual files), clipboard, `Select-PcItem`, drive space, shortcuts, keys in the terminal |
-| [operations.md](docs/architecture/operations.md) | Overwrite questions, command progress, run as administrator, background jobs, zip archives, Network drive, Find files |
+| [operations.md](docs/architecture/operations.md) | Overwrite questions, command progress, run as administrator, background jobs, archives (zip, 7z, RAR, tar…), Network drive, Find files |
 | [plugins.md](docs/architecture/plugins.md) | Plugin discovery and loading (main, pool, admin helper), drives, dialogs, list actions, columns, tabs, hotlist entries, content stores, decorations, colour rules, `Show-PcViewer`, `Test-PcPlugin`, API freeze |
 | [shipped-plugins.md](docs/architecture/shipped-plugins.md) | Azure, S3, Containers, Git, multi-rename, Processes, Services, cloud drives, directory compare and sync |
 | [configuration.md](docs/architecture/configuration.md) | config.json, licensing (usage, keys, company device), session.json, dates, fonts, syntax colours, Settings and About |
@@ -114,6 +114,7 @@ Several things are declared in more than one place; tests catch most mismatches,
 - A public `*-Pc*` command or UI action id: its line in `docs/plugins.md` (integration tests); plugin API changes also update `docs/plugin-sample` and their tests.
 - A store module export that is not a method: `NOT_METHODS` in `store/index.ts` (unit test).
 - A toolbar icon name: `TOOLBAR_ICONS` and the default keys.ps1 header (unit test).
+- An archive extension: `ArchiveFormats.cs`, `src/shared/archives.ts` (an integration test) and the `-Extension` lists in `resources/keys.ps1`.
 - A shipped dependency or font: `pnpm notices`, and `NOTICES` in `About.tsx`.
 
 ## Design system
