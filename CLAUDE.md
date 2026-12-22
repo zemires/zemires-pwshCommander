@@ -133,6 +133,7 @@ Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are 
 - Make every change on a feature branch, never directly on `main`.
 - Open a pull request to `main`. Merge it with **squash merge** by default.
 - The PR is verified by the CI build: `.github/workflows/ci.yml` runs on every PR to `main`: job `test` (typecheck, lint, unit, plugin and integration tests), job `package` (Rust tests, clippy, the notices check, `tauri build` and the package and name checks) and job `pwsh-lint` (PSScriptAnalyzer) side by side, and `build`, the required check, which passes only when all three did. Merge only once it is green.
+- A PR needs the approval of a zemires Core member (`.github/CODEOWNERS`, the `core-approval` ruleset on `main`). Core members may merge their own PRs without one (the team bypasses that ruleset, through PRs only); the `main-PR` ruleset (PR, squash, green `build`) has no bypass.
 - Delete the feature branch after a successful merge (remote and local).
 - Releases (tags, see Commands and [build-and-release.md](docs/architecture/build-and-release.md)) are cut from `main` after the PR is merged.
 
