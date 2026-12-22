@@ -292,7 +292,12 @@ internal sealed class ArchiveOps : IDisposable
         return h;
     }
 
-    private static IArchiveHandle OpenHandle(string zip) => new ZipHandle(zip);
+    private static IArchiveHandle OpenHandle(string zip)
+    {
+        var format = new FileInfo(zip) is { Exists: true, Length: > 0 } ? ArchiveReaders.FormatOf(zip) : ArchiveFormats.ByName(zip);
+        // A name without a known extension becomes a zip.
+        return format is null or { Kind: ArchiveKind.Zip } ? new ZipHandle(zip) : new StagedHandle(zip, format);
+    }
 
     /// <summary>An archive that is only read, or one whose changes are staged: as it is on disk.</summary>
     private (ArchiveIndex Index, IArchiveReader Reader) Source(string zip)
@@ -346,6 +351,8 @@ internal sealed class ArchiveOps : IDisposable
         var full = Full(source);
         if (File.Exists(full))
         {
+            if (skip is not null && string.Equals(full, skip, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Cannot pack an archive into itself: " + source);
             items.Add(FileItem(System.IO.Path.GetFileName(full), new FileInfo(full)));
             return new Plan(source, items, null);
         }
@@ -410,7 +417,7 @@ internal sealed class ArchiveOps : IDisposable
             try
             {
                 plans[i] = Collect(s, destZip is null ? null : Full(destZip));
-                CheckNotInside(s, plans[i].Items, destZip, destInner, dest);
+                CheckNotInside(s, plans[i].Items, destZip, destInner, dest, move);
                 // Refuse a source with an entry that would land outside the destination before writing any of it.
                 if (destZip is null) foreach (var it in plans[i].Items) ArchivePath.SafeJoin(dest, it.Rel);
             }
@@ -539,10 +546,16 @@ internal sealed class ArchiveOps : IDisposable
         var into = Handle(destZip);
         bool Same(Plan p) => ArchivePath.TrySplit(p.Source, out var a, out var i) && i.Length > 0 && string.Equals(Full(a), Full(destZip), StringComparison.OrdinalIgnoreCase);
         if (move) foreach (var p in plans.Where(Same)) DeleteSource(p, error);
-        into.Commit((source, ex) =>
+        into.Commit((source, name, ex) =>
         {
-            foreach (var p in plans.Where(p => p.Source == source)) Fail(p, ex);
-        }, Stopping);
+            foreach (var p in plans.Where(p => p.Source == source))
+            {
+                // Its entry is already marked as moved: writing the archive now would lose the file.
+                if (move && Same(p)) throw new IOException($"Not moved, {name} could not be read: {ex.Message}", ex);
+                p.Failed = true;
+            }
+            error(name, ex.Message.Contains(ArchivePath.Leaf(name), StringComparison.OrdinalIgnoreCase) ? ex : new IOException($"{name}: {ex.Message}", ex));
+        }, Progress, Stopping);
         if (Stopping()) return;
         if (move) foreach (var p in plans.Where(p => !Same(p))) DeleteSource(p, error);
     }
@@ -559,12 +572,13 @@ internal sealed class ArchiveOps : IDisposable
         catch (Exception ex) { error(plan.Source, ex); }
     }
 
-    private static void CheckNotInside(string source, List<Item> items, string? destZip, string destInner, string dest)
+    private static void CheckNotInside(string source, List<Item> items, string? destZip, string destInner, string dest, bool move)
     {
         if (items.Count == 0) return;
         string Norm(string p) => p.Replace('/', '\\').TrimEnd('\\') + "\\";
         var target = destZip is null ? Full(dest) : ArchivePath.Virtual(Full(destZip), destInner);
-        var src = ArchivePath.TrySplit(source, out var sz, out var si) && si.Length > 0
+        var fromArchive = ArchivePath.TrySplit(source, out var sz, out var si) && si.Length > 0;
+        var src = fromArchive
             ? ArchivePath.Virtual(Full(sz), si)
             : Full(source);
         var srcParent = src.Replace('/', '\\').TrimEnd('\\');
@@ -572,6 +586,9 @@ internal sealed class ArchiveOps : IDisposable
         // Onto itself: a copy would gain nothing and a move would delete what it just wrote.
         if (string.Equals(Norm(srcParent), Norm(target), StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Source and destination are the same: {source}");
+        // A folder on disk can be packed into an archive inside it (Collect leaves the archive out); moving it there
+        // would delete the archive with the folder.
+        if (destZip is not null && !fromArchive && !move) return;
         if (items[0].IsDir && Norm(target).StartsWith(Norm(src), StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Cannot copy a folder into itself: {source}");
     }
@@ -748,7 +765,7 @@ internal sealed class ArchiveOps : IDisposable
     public void Complete(Action<string, Exception> error)
     {
         if (Stopping()) return;
-        foreach (var h in _handles.Values) h.Commit(error, Stopping);
+        foreach (var h in _handles.Values) h.Commit((_, name, ex) => error(name, ex), Progress, Stopping);
     }
 
     public void Dispose()

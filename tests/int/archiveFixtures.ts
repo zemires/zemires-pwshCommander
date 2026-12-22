@@ -59,6 +59,36 @@ export function tarBytes(entries: FixtureEntry[]): Buffer {
 export const writeTar = (file: string, entries: FixtureEntry[]): string => save(file, tarBytes(entries))
 export const writeTarGz = (file: string, entries: FixtureEntry[]): string => save(file, gzipSync(tarBytes(entries)))
 
+export interface TarEntryRead {
+  name: string
+  type: string
+  mode: number
+  uid: number
+  link: string
+  text: string
+}
+
+/** The entries of a tar as its headers say (names from pax headers where present). */
+export function readTar(b: Buffer): TarEntryRead[] {
+  const out: TarEntryRead[] = []
+  let pax: Record<string, string> = {}
+  for (let at = 0; at + 512 <= b.length && b[at] !== 0; ) {
+    const str = (o: number, n: number): string => b.subarray(at + o, at + o + n).toString('utf8').split('\0')[0]
+    const oct = (o: number, n: number): number => parseInt(str(o, n).trim() || '0', 8)
+    const size = oct(124, 12)
+    const data = b.subarray(at + 512, at + 512 + size).toString('utf8')
+    const type = str(156, 1) || '0'
+    if (type === 'x') pax = Object.fromEntries(data.split('\n').filter(Boolean).map((l) => l.slice(l.indexOf(' ') + 1).split(/=(.*)/s)))
+    else {
+      const prefix = str(257, 5) === 'ustar' ? str(345, 155) : ''
+      out.push({ name: pax.path ?? (prefix ? `${prefix}/` : '') + str(0, 100), type, mode: oct(100, 8), uid: oct(108, 8), link: pax.linkpath ?? str(157, 100), text: data })
+      pax = {}
+    }
+    at += 512 + Math.ceil(size / 512) * 512
+  }
+  return out
+}
+
 const u16 = (n: number): Buffer => Buffer.from([n & 255, (n >>> 8) & 255])
 const u32 = (n: number): Buffer => Buffer.from([n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255])
 

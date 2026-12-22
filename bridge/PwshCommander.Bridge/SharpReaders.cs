@@ -1,6 +1,7 @@
 using SharpCompress.Archives;
 using SharpCompress.Archives.Rar;
 using SharpCompress.Archives.SevenZip;
+using SharpCompress.Writers.SevenZip;
 using SharpCompress.Common;
 using SharpCompress.Readers;
 
@@ -9,6 +10,17 @@ namespace PwshCommander.Bridge;
 /// <summary>7z and RAR archives through SharpCompress.</summary>
 internal static class SharpReaders
 {
+    /// <summary>Writes a 7z: body gets a function that adds a file (its content) or a folder (null).</summary>
+    public static void WriteSevenZip(Stream output, Action<Action<string, Stream?, DateTimeOffset>> body)
+    {
+        using var writer = new SevenZipWriter(output, new SevenZipWriterOptions { LeaveStreamOpen = true });
+        body((name, content, time) =>
+        {
+            if (content is null) writer.WriteDirectory(name, time.UtcDateTime);
+            else writer.Write(name, content, time.UtcDateTime);
+        });
+    }
+
     public static IArchiveReader Open(string file, ArchiveKind kind)
     {
         var fs = ArchivePath.OpenFile(file);

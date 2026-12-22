@@ -12,8 +12,8 @@ internal interface IArchiveView
 }
 
 /// <summary>
-/// An archive opened to be changed by one operation. A zip is changed as the operation goes and rewritten when
-/// disposed. The other formats collect the changes (Staged) and write a new file in <see cref="Commit"/>; without it,
+/// An archive opened to be changed by one operation. A zip is changed as the operation goes and written by Commit, or
+/// at the latest when disposed. The other formats collect the changes (Staged) and write a new file in <see cref="Commit"/>; without it,
 /// disposing leaves the archive as it was.
 /// </summary>
 internal interface IArchiveHandle : IArchiveView, IDisposable
@@ -23,8 +23,11 @@ internal interface IArchiveHandle : IArchiveView, IDisposable
     void Rename(ArchiveItem item, string newName);
     /// <summary>Adds an entry, replacing one of the same name. open null: a folder. source: named when reading it fails.</summary>
     void Write(string name, DateTimeOffset time, Func<Stream>? open, string source);
-    /// <summary>Writes the staged changes. A source that cannot be read is reported and left out.</summary>
-    void Commit(Action<string, Exception> sourceFailed, Func<bool> stopping);
+    /// <summary>
+    /// Writes the archive. Staged: a file that cannot be read is reported (its source, its name in the archive, the
+    /// error) and left out; stopping leaves the archive as it was.
+    /// </summary>
+    void Commit(Action<string, string, Exception> sourceFailed, Action<string, int, int>? progress, Func<bool> stopping);
 }
 
 /// <summary>A zip in Update mode (created if missing), with a case-insensitive index of its entries.</summary>
@@ -32,11 +35,19 @@ internal sealed class ZipHandle : IArchiveHandle
 {
     private readonly ZipArchive _za;
     private readonly Dictionary<string, (ArchiveItem Item, ZipArchiveEntry Entry)> _index = new(StringComparer.OrdinalIgnoreCase);
+    private readonly FileStream _file;
     private int _next;
+    private bool _closed;
 
     public ZipHandle(string path)
     {
-        _za = new ZipArchive(new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None), ZipArchiveMode.Update);
+        _file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        try { _za = new ZipArchive(_file, ZipArchiveMode.Update); }
+        catch
+        {
+            _file.Dispose();
+            throw;
+        }
         foreach (var e in _za.Entries)
         {
             var item = ZipReader.Item(e, _next++);
@@ -101,7 +112,13 @@ internal sealed class ZipHandle : IArchiveHandle
         _index[key] = (new ArchiveItem(_next++, name, open is null ? ArchiveItemKind.Folder : ArchiveItemKind.File, size, time), e);
     }
 
-    public void Commit(Action<string, Exception> sourceFailed, Func<bool> stopping) { /* written when disposed */ }
+    // Once only: a zip that could not be written fails here, and must not fail again (and hide why) when disposed.
+    public void Commit(Action<string, string, Exception> sourceFailed, Action<string, int, int>? progress, Func<bool> stopping) => Dispose();
 
-    public void Dispose() => _za.Dispose();
+    public void Dispose()
+    {
+        if (_closed) return;
+        _closed = true;
+        using (_file) _za.Dispose();
+    }
 }

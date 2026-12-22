@@ -164,7 +164,7 @@ describe('PwshSession + bridge', () => {
     }, 60000)
 
     it('leaves no decoded copies behind', async () => {
-      const copies = `@(Get-ChildItem (Join-Path ([IO.Path]::GetTempPath()) 'pwshCommander\\copies') -File -ErrorAction Ignore).Count`
+      const copies = `@(Get-ChildItem (Join-Path ([IO.Path]::GetTempPath()) 'pwshCommander\\copies') -Filter "$PID-*" -File -ErrorAction Ignore).Count`
       await typed(`[PwshCommander.Bridge.ArchiveFormats].Assembly.GetType('PwshCommander.Bridge.ArchiveCache').GetMethod('CloseCopies').Invoke($null, @())`)
       await expect.poll(() => lines(copies), { timeout: 10000 }).toEqual(['0'])
     }, 20000)

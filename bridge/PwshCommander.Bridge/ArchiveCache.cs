@@ -10,6 +10,8 @@ internal sealed class ArchiveIndex : IArchiveView
     public ArchiveFormat Format { get; }
     /// <summary>The entries that count, in archive order.</summary>
     public IReadOnlyList<ArchiveItem> Items { get; }
+    /// <summary>All entries, also those hidden behind a later one of the same name: Raw[i].Index is i.</summary>
+    public IReadOnlyList<ArchiveItem> Raw { get; }
     public bool Sequential { get; }
     public bool CanChange => ArchiveReaders.CanChange(File, Format);
 
@@ -23,9 +25,14 @@ internal sealed class ArchiveIndex : IArchiveView
         Sequential = sequential;
         // Hard links: resolved while going through the archive, since a link means the file stored before it.
         var stored = new Dictionary<string, ArchiveItem>(StringComparer.Ordinal);
+        var resolved = new List<ArchiveItem>(all.Count);
         foreach (var raw in all)
         {
-            if (raw.Name.Length == 0) continue;
+            if (raw.Name.Length == 0)
+            {
+                resolved.Add(raw);
+                continue;
+            }
             var item = raw;
             if (raw.IsLink)
             {
@@ -34,10 +41,12 @@ internal sealed class ArchiveIndex : IArchiveView
                     : raw with { Kind = ArchiveItemKind.Skipped };
             }
             if (item.Kind is ArchiveItemKind.File or ArchiveItemKind.HardLink) stored[item.Name] = item;
+            resolved.Add(item);
             _byName[item.Name] = item;
             for (var i = item.Name.IndexOf('/'); i >= 0; i = item.Name.IndexOf('/', i + 1)) _folders.Add(item.Name[..i]);
             if (item.IsFolder) _folders.Add(item.Name);
         }
+        Raw = resolved;
         Items = _byName.Values.OrderBy(i => i.Index).ToList();
     }
 

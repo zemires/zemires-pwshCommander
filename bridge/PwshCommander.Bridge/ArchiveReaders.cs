@@ -149,7 +149,7 @@ internal static class TempCopy
     {
         var dir = Path.Combine(Path.GetTempPath(), "pwshCommander", "copies");
         Directory.CreateDirectory(dir);
-        return new FileStream(Path.Combine(dir, Guid.NewGuid().ToString("N")), FileMode.CreateNew, FileAccess.ReadWrite,
+        return new FileStream(Path.Combine(dir, $"{Environment.ProcessId}-{Guid.NewGuid():N}"), FileMode.CreateNew, FileAccess.ReadWrite,
             FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.DeleteOnClose);
     }
 }
