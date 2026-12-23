@@ -36,7 +36,7 @@ function styleText(r: PcColorRule): string {
 
 /** `leave` closes Settings (discarding unsaved changes, as its other buttons that open something do) and runs `run`. */
 export function FileColorSettings({ leave }: { leave: (run: () => void) => void }): React.JSX.Element {
-  const rules = useStore((s) => s.keysDef?.colors ?? [])
+  const rules = useStore((s) => s.keysDef?.colors) ?? []
   return (
     <fieldset className="settings-group">
       <legend>File colours</legend>
