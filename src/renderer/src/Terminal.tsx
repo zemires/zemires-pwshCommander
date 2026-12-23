@@ -197,9 +197,9 @@ function renderNow(term: XTerm): void {
   ;(term as unknown as XTermInternals)._core?._renderService?._renderDebouncer?._innerRefresh?.()
 }
 
-/** Ctrl+click on a link, as in Windows Terminal (a plain click selects): a new window of the default browser. */
+/** Ctrl+click on a link, as in Windows Terminal (a plain click selects): a tab of the default browser. */
 function openLink(e: MouseEvent, url: string): void {
-  if (e.ctrlKey && /^https?:\/\//i.test(url)) void window.pc.openUrl(url, true)
+  if (e.ctrlKey && /^https?:\/\//i.test(url)) void window.pc.openUrl(url)
 }
 
 /** Longest wrapped line searched for links, in rows. */

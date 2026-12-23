@@ -232,7 +232,6 @@ describe('tauri window.pc', () => {
     pc.startDrag(['C:\\a', 'C:\\b'])
     expect(await pc.browsePath(true, 'D:\\')).toBe('C:\\x')
     await pc.openUrl('https://zemires.io')
-    await pc.openUrl('https://zemires.io/x', true)
     await pc.openNotices('app')
     await pc.openPlugins()
     await pc.openLogs()
@@ -245,7 +244,6 @@ describe('tauri window.pc', () => {
       ['start_drag', { paths: ['C:\\a', 'C:\\b'] }],
       ['browse_path', { folder: true, start: 'D:\\' }],
       ['open_url', { url: 'https://zemires.io' }],
-      ['open_url', { url: 'https://zemires.io/x', newWindow: true }],
       ['open_notices', { which: 'app' }],
       ['open_user_path', { kind: 'plugins' }],
       ['open_user_path', { kind: 'logs' }],
