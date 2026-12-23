@@ -29,7 +29,10 @@ public static class Jobs
     /// <summary>Called from init.ps1 with @(Get-Job) at every prompt and after Clear.</summary>
     public static void Sync(object[]? jobs)
     {
-        var list = (jobs ?? []).Select(j => j is PSObject p ? p.BaseObject : j).OfType<Job>().ToList();
+        // Not the handlers of Register-EngineEvent/Register-ObjectEvent -Action (Oh My Posh has two): they are jobs to
+        // PowerShell but never finish, so they would fill the list and keep the timer polling.
+        var list = (jobs ?? []).Select(j => j is PSObject p ? p.BaseObject : j).OfType<Job>()
+            .Where(j => j is not PSEventJob).ToList();
         lock (Lock)
         {
             _jobs = list;

@@ -156,6 +156,25 @@ describe('PwshSession + bridge', () => {
       expect(j.errors).toBeGreaterThan(0)
       expect(j.error).toBeTruthy()
     }, 30000)
+
+    it('leaves event handlers out of the list', async () => {
+      const names = new Set<string>()
+      const on = (e: BridgeEvent): void => {
+        if (e.t === 'jobs') for (const j of e.jobs) names.add(j.name)
+      }
+      s.on('event', on)
+      try {
+        // Both are there at the next prompt, so an event with the real job would also have the handler.
+        const done = waitForJob((j) => j.name === 'pc-real-job' && j.state === 'Completed')
+        const script = "Register-EngineEvent PowerShell.OnIdle -Action { } | Out-Null; Start-ThreadJob -Name pc-real-job { 1 } | Out-Null; (Get-Job -Name PowerShell.OnIdle).Count"
+        expect((await s.request('run', { kind: 'typed', script }))?.success).toBe(true)
+        await done
+        expect(names).not.toContain('PowerShell.OnIdle')
+      } finally {
+        s.off('event', on)
+        await s.request('run', { kind: 'typed', script: 'Unregister-Event PowerShell.OnIdle; Remove-Job -Name PowerShell.OnIdle, pc-real-job -Force -ErrorAction Ignore' })
+      }
+    }, 30000)
   })
 
   describe('administrator', () => {
