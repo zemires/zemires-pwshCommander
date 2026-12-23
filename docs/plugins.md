@@ -1590,6 +1590,37 @@ facts in columns and explains them (epic #243).
     (`media-extract-audio`; videos) writes the sound next to each video. **Contact sheet** (`media-contact-sheet`;
     images and videos) makes one sheet per video and one for the selected images.
 
+#### Shipped: OhMyPosh
+
+`resources/plugins/OhMyPosh` is a script-only plugin (ApiVersion 1.15) that sets the terminal's prompt with
+[Oh My Posh](https://ohmyposh.dev). It does nothing until you turn it on. Its commands are in the palette:
+
+- **Oh My Posh prompt…** asks for the theme (pwshCommander's, or a theme file) and types `Enable-OhMyPosh [-Theme …]`.
+  When Oh My Posh is not installed, the dialog asks to install it, and OK types
+  `winget install JanDeDobbeleer.OhMyPosh --source winget; Enable-OhMyPosh`; winget's own questions show in the
+  terminal. Without a Nerd Font it also offers `oh-my-posh font install CascadiaCode`, for the icons.
+- **Turn off the Oh My Posh prompt** types `Disable-OhMyPosh`, which brings the prompt before it back.
+- **Edit the Oh My Posh theme** types `Edit-OhMyPoshTheme`: it copies the pwshCommander theme to
+  `%APPDATA%\pwshCommander\pwshCommander.omp.json`, uses that copy and opens it. **Reload plugins** shows your changes.
+
+The setting is `%APPDATA%\pwshCommander\ohmyposh.psd1`; other open tabs follow it at **Reload plugins**. Your `$PROFILE`
+is not changed. If it starts Oh My Posh itself, this plugin's prompt replaces that one, and you can remove the line from
+the profile: every new tab starts Oh My Posh twice otherwise. Turning the plugin off in Settings applies to new tabs.
+
+The pwshCommander theme shows the folder, Git, the .NET version, a mark as administrator, the duration of commands of 2
+seconds and more, and the exit code after a failure; outside the file system also the drive (`HKCU: Software`). It uses
+Oh My Posh's streaming mode (a beta feature; older versions ignore it), which keeps one `oh-my-posh` process per tab.
+
+Your own theme can show these values:
+
+| In a theme | Value |
+| --- | --- |
+| `{{ .Env.PWSHCMD_DRIVE }}` | The drive's name (`C`, `HKCU`, `S3`); empty for a location without a drive. |
+| `{{ .Env.PWSHCMD_SEL_COUNT }}` | The number of selected items, from 2 up; empty otherwise. |
+| `{{ .Env.PWSHCMD_TARGET }}` | The other panel's folder. |
+
+They are as of the last prompt: selecting files or moving in the other panel does not draw a new one.
+
 ### Checking a plugin: `Test-PcPlugin`
 
 ```powershell

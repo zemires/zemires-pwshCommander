@@ -1,0 +1,71 @@
+{
+  "$schema": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json",
+  "version": 3,
+  "streaming": 100,
+  "final_space": true,
+  "blocks": [
+    {
+      "type": "prompt",
+      "alignment": "left",
+      "segments": [
+        {
+          "type": "path",
+          "style": "diamond",
+          "leading_diamond": "\ue0b6",
+          "trailing_diamond": "\ue0b0",
+          "foreground": "#07151b",
+          "background": "#00b6f1",
+          "template": " \ue5ff {{ if and .PSWD .Env.PWSHCMD_DRIVE }}{{ .Env.PWSHCMD_DRIVE }}:{{ if not (hasSuffix \":\" (trimSuffix \"\\\\\" .PSWD)) }} {{ .Path }}{{ end }}{{ else }}{{ .Path }}{{ end }} ",
+          "properties": { "style": "folder" }
+        },
+        {
+          "type": "git",
+          "style": "powerline",
+          "powerline_symbol": "\ue0b0",
+          "foreground": "#141210",
+          "background": "#ffd93d",
+          "template": "{{ if not .PSWD }} {{ .HEAD }}{{ if .BranchStatus }} {{ .BranchStatus }}{{ end }}{{ if .Working.Changed }} \uf044 {{ .Working.String }}{{ end }}{{ if and (.Staging.Changed) (.Working.Changed) }} |{{ end }}{{ if .Staging.Changed }} \uf046 {{ .Staging.String }}{{ end }} {{ end }}",
+          "properties": { "fetch_status": true, "fetch_upstream_icon": false }
+        },
+        {
+          "type": "dotnet",
+          "style": "powerline",
+          "powerline_symbol": "\ue0b0",
+          "foreground": "#141210",
+          "background": "#6cc77e",
+          "template": "{{ if not .PSWD }} \ue70c{{ if .Full }} {{ .Full }}{{ end }} {{ end }}",
+          "properties": { "fetch_version": true, "cache_duration": "1h" }
+        },
+        {
+          "type": "root",
+          "style": "powerline",
+          "powerline_symbol": "\ue0b0",
+          "foreground": "#141210",
+          "background": "#ff9f45",
+          "template": " \uf0e7 "
+        },
+        {
+          "type": "executiontime",
+          "style": "powerline",
+          "powerline_symbol": "\ue0b0",
+          "foreground": "#ffffff",
+          "background": "#2e2824",
+          "template": " {{ .FormattedMs }} ",
+          "properties": { "threshold": 2000, "style": "round" }
+        },
+        {
+          "type": "exit",
+          "style": "diamond",
+          "leading_diamond": "<transparent,background>\ue0b0</>",
+          "trailing_diamond": "\ue0b4",
+          "foreground": "#ffffff",
+          "background": "#423b36",
+          "background_templates": ["{{ if gt .Code 0 }}#ff7a7a{{ end }}"],
+          "foreground_templates": ["{{ if gt .Code 0 }}#141210{{ end }}"],
+          "template": " {{ if gt .Code 0 }}\uf00d {{ .Code }}{{ else }}\uf42e{{ end }} ",
+          "properties": { "always_enabled": true }
+        }
+      ]
+    }
+  ]
+}
