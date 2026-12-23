@@ -272,6 +272,17 @@ describe('PwshSession + bridge', () => {
     }
   }, 60000)
 
+  // The typed request arrives while the silent one runs: it is taken by the same wake, and its own wake key stays in
+  // the input buffer, where the command reads it instead of PSReadLine.
+  it('wakes again after a command read the wake key from the console', async () => {
+    const slow = s.request('run', { kind: 'silent', script: 'Start-Sleep -Milliseconds 800' })
+    await new Promise((r) => setTimeout(r, 300))
+    const reads = s.request('run', { kind: 'typed', script: 'Start-Sleep -Milliseconds 200; while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }' })
+    await slow
+    await reads
+    expect((await s.request('run', { kind: 'typed', script: '$null = 1' }, 5000))?.success).toBe(true)
+  })
+
   // ApiVersion 1: every public command is in the docs' API reference, and every command named there exists.
   it('documents every public command', async () => {
     const file = join(dir, 'public-commands.txt')

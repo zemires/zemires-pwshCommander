@@ -52,7 +52,7 @@
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
 #   deselectAll reread view viewWindow explain edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd
-#   toggleHidden toggleView normalView formatView galleryView usageView thumbBigger thumbSmaller toggleTerminal focusNext focusPrev commandPalette settings about jobs quickFilter quickSearch clearFilter
+#   toggleHidden toggleView normalView formatView galleryView usageView thumbBigger thumbSmaller toggleTerminal focusNext focusPrev commandPalette settings about intro jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins openLogs pluginSettings editKeys viewDefaultKeys
 #   toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings editAgentInstructions viewAgentInstructions
 

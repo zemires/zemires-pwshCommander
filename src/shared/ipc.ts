@@ -138,6 +138,9 @@ export function parseSort(v: unknown): PanelSort | undefined {
   return typeof key === 'string' && SORT_KEYS.includes(key) ? { key: key as PanelSort['key'], desc: desc === true } : undefined
 }
 
+/** session.json holds no folders yet: the app starts for the first time (it is written once the start folders are open). */
+export const isFirstStart = (last: LastPaths): boolean => !last.left && !last.right
+
 /** session.json's content, whatever the file holds. */
 export function parseLastPaths(v: unknown): LastPaths {
   const s = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {}

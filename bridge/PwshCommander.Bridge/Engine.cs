@@ -473,6 +473,9 @@ public static class Engine
             // retry as administrator needs it.
             Reply(id, true, new { success = lastRunStatus, denied, command = denied ? h?.CommandLine : null }, null);
         }
+        // A wake key from before is gone or harmless: the command that ran may have read it (ReadKey), and waiting for
+        // it would leave every later request in the queue.
+        _wakePending = false;
         _inReadLine = true;
         Progress.Clear();
         location = Paths.Plain(location);
@@ -624,6 +627,9 @@ public static class Engine
         using var doc = System.Text.Json.JsonDocument.Parse(json);
         _pipe?.TrySend(new { t = "colors", colors = doc.RootElement.Clone() });
     }
+
+    /// <summary>The colour mode chosen in Show-PcIntro (system, light, dark): the app saves it as appTheme.</summary>
+    public static void SendTheme(string theme) => _pipe?.TrySend(new { t = "theme", theme });
 
     public static void Reply(string id, bool ok, object? data, string? error) =>
         _pipe?.TrySend(new { t = "res", id, ok, data, error });

@@ -3,6 +3,7 @@
 
 import { keepListPlace, listActionMap } from '../lib/listActions'
 import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
+import { isFirstStart } from '@shared/ipc'
 import { shouldAskUpdate, updateText, type UpdateState } from '@shared/update'
 import { startDock } from '../lib/agent'
 import { samePath, setDateFormat } from '../lib/entries'
@@ -20,6 +21,7 @@ import type { Store } from './index'
 export async function init(this: Store): Promise<void> {
   let [config, last] = await Promise.all([window.pc.getConfig(), window.pc.lastPaths()])
   this.lastPaths = last
+  this.introDue = isFirstStart(last)
   const start = startDock(config.agentDock, config.agent.showOnStartup)
   this.lastDock = start.last
   config = { ...config, agentDock: start.dock }
@@ -124,6 +126,7 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       ]).then(() => {
         this.lastPaths = null
         this.rememberPaths()
+        this.startIntro()
       })
       break
     }
@@ -142,6 +145,8 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
         // Only from the terminal: the user may have moved on to the agent meanwhile.
         if (this.state.focus === 'terminal') this.setFocus('panel')
       }
+      this.prompted = true
+      this.startIntro()
       break
     case 'busy':
       if (isActive) this.cmdDirty = false
@@ -199,6 +204,9 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       // Every session sends them with its keys; the active one's count (they share the profile anyway).
       if (isActive) this.set({ psColors: e.colors })
       break
+    case 'theme':
+      void this.saveConfig({ appTheme: e.theme })
+      break
     case 'admin':
       this.updateSession(id, { admin: e.running })
       break
@@ -237,6 +245,25 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       this.onView(e)
       break
   }
+}
+
+/** Types Show-PcIntro (intro.ps1) in the terminal, which has the keyboard until it ends; then the panel gets it back. */
+export function showIntro(this: Store): void {
+  void this.run('Show-PcIntro', { terminal: true })
+}
+
+/**
+ * The first start: shows the introduction once the start folders are open, pwsh is at its prompt (an earlier prompt
+ * event would take the keyboard back to the panel) and no dialog is open or waiting, the licence question above all.
+ * Called whenever one of these changes. It checks a moment later: a closing dialog may open the next one.
+ */
+export function startIntro(this: Store): void {
+  if (!this.introDue) return
+  setTimeout(() => {
+    if (!this.introDue || !this.prompted || !this.licenceDecided || this.lastPaths || this.state.dialog || this.licenceAsk) return
+    this.introDue = false
+    this.showIntro()
+  }, 0)
 }
 
 /** keys.ps1 loaded: it alone defines the keys, unless it defined none (missing or broken file). */

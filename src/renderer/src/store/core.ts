@@ -280,6 +280,11 @@ export class StoreCore {
   updateAsk = false
   /** The first-start usage question or the company-device hint waits until other dialogs close (store.initLicence). */
   licenceAsk: Dialog | null = null
+  /** The first start: the introduction is still to be shown (store.startIntro). */
+  introDue = false
+  /** pwsh showed its first prompt; the licence question is decided (open, waiting or not needed): the introduction waits for both. */
+  prompted = false
+  licenceDecided = false
   /** A check the user started ("Check for updates"): asks even for a skipped or deferred version. */
   updateManual = false
   /** The version answered "Later" in this run: asked again at the next start. */
@@ -310,10 +315,14 @@ export class StoreCore {
     const viewed = was?.kind === 'viewer' && dialog?.kind !== 'viewer' && was.provider === 'FileSystem' ? was.title : null
     this.set({ dialog })
     if (viewed) this.onViewerClosed(viewed)
+    if (dialog === null) this.onDialogClosed()
   }
 
   /** The F3 viewer dialog of a file on disk closed (`path`); the Store re-lists its folder (refreshViewedFolder). */
   protected onViewerClosed(_path: string): void {}
+
+  /** No dialog is open any more; the Store shows the introduction if it is due (startIntro). */
+  protected onDialogClosed(): void {}
 
   /** Run in the user's session as a typed command (echoed, in history). */
   run(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent' } = {}): Promise<boolean> {
