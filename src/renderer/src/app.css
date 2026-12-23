@@ -9,10 +9,13 @@
 
 * { box-sizing: border-box; }
 
-/* The agent's features (agent, explain) in the design system's pink, apart from the cyan accent; --tag-pink darkens
-   on the light theme. */
+/* The agent's features (agent, explain) in the design system's pink, apart from the cyan accent. --tag-pink is
+   a dark magenta on the light theme, so there it is the strong pink, darkened just enough to read as small text
+   (4.5:1 on the title bar). */
 :root {
-  --ai: var(--tag-pink);
+  --ai: light-dark(color-mix(in srgb, var(--border-important-strong) 88%, black), var(--tag-pink));
+  /* The title bar's agent buttons while another window is active: still pink on the light theme. */
+  --ai-inactive: light-dark(var(--ai), var(--text-faint));
   --ai-soft: var(--tag-pink-soft);
   /* Selected items (config.selectionColor; App.tsx sets them on the root element). */
   --sel: var(--tag-yellow);
@@ -41,7 +44,8 @@ html, body, #root {
 /* ---------------------------------------------------------------- top bar */
 /* The window's only title bar (TitleBar.tsx; the native one is off). Narrow windows lose the location first
    (the drag area only gets the space left over), then toolbar items (they wrap out of the one-line toolbar
-   into its » menu), then the version texts (container query below). */
+   into its » menu), then the version texts (container query below). It takes the panel headers' surface, so it
+   follows the theme as its buttons do; the tokens' --surface-bar stays black in the light one. */
 .topbar {
   container: titlebar / inline-size;
   display: flex;
@@ -49,8 +53,8 @@ html, body, #root {
   gap: var(--sp-1);
   height: 32px;
   padding: 0 0 0 4px;
-  background: var(--surface-bar);
-  color: var(--text-on-bar);
+  background: var(--surface-card);
+  color: var(--text-strong);
   border-bottom: 1px solid var(--border-hairline);
   user-select: none;
 }
@@ -97,6 +101,7 @@ html, body, #root {
 .topbar.is-inactive .topbar-location,
 .topbar.is-inactive .toolbar-item,
 .topbar.is-inactive .window-button { color: var(--text-faint); }
+.topbar.is-inactive .toolbar-item.is-ai { color: var(--ai-inactive); }
 
 /* Minimize, maximize/restore, close: Windows' own sizes (46 × 32), close turns red. */
 .window-buttons { display: flex; flex: none; align-self: stretch; margin-left: var(--sp-1); }
@@ -108,7 +113,7 @@ html, body, #root {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--text-on-bar);
+  color: var(--text-strong);
   cursor: default;
 }
 .window-button svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; shape-rendering: crispEdges; }
@@ -682,7 +687,8 @@ html, body, #root {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--surface-page);
+  /* The terminal's own background (lib/theme.ts THEME), in the light theme too: no light frame around it. */
+  background: var(--zem-ink-900);
   border-top: 2px solid transparent;
 }
 .terminal-area.is-focused { border-top-color: var(--accent); }
@@ -690,6 +696,12 @@ html, body, #root {
   position: relative;
   flex: 1;
   min-height: 0;
+  /* Always dark, so its floating buttons and scrollbar keep the dark theme's colours. */
+  --surface-raised: var(--zem-ink-700);
+  --border-strong: var(--zem-ink-500);
+  --text-muted: var(--zem-muted);
+  --ai: var(--draw-pink);
+  --ai-soft: rgba(255, 78, 155, 0.14);
 }
 /* Every session's xterm sits in the same box; hidden ones keep their size (and fit) while invisible. */
 /* z-index 0: its own stacking context, so xterm's layers (z-index up to 11) stay under the "+". */
@@ -822,7 +834,7 @@ html, body, #root {
 .term-tab-close:hover { background: var(--border-strong); color: var(--text-strong); }
 .terminal-host .xterm-viewport { background: transparent !important; }
 .terminal-host .xterm-viewport::-webkit-scrollbar { width: 10px; }
-.terminal-host .xterm-viewport::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 5px; border: 2px solid var(--surface-page); }
+.terminal-host .xterm-viewport::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 5px; border: 2px solid var(--zem-ink-900); }
 
 /* ---------------------------------------------------------------- agent pane (terminal look) */
 .agent-pane {

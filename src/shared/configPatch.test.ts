@@ -24,6 +24,11 @@ describe('configPatch', () => {
     expect(() => configPatch({ toolbarStyle: 'big' })).toThrow()
   })
 
+  it('accepts only the known app themes', () => {
+    expect(configPatch({ appTheme: 'light' })).toEqual({ appTheme: 'light' })
+    expect(() => configPatch({ appTheme: 'sepia' })).toThrow()
+  })
+
   it('accepts only the known syntax themes', () => {
     expect(configPatch({ syntaxTheme: 'vs' })).toEqual({ syntaxTheme: 'vs' })
     expect(() => configPatch({ syntaxTheme: 'monokai' })).toThrow()

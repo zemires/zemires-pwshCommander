@@ -6,6 +6,7 @@ import type { ViewerContent } from '@shared/ipc'
 import { Viewer } from './Viewer'
 import { GalleryViewer } from './GalleryViewer'
 import { ThumbLoader } from './lib/thumbs'
+import { applyAppTheme } from './lib/appTheme'
 import { ansiVars, psSyntaxCss } from './lib/ansi'
 import { baseName } from './lib/drop'
 import { THEME } from './lib/theme'
@@ -28,8 +29,9 @@ export function ViewerWindow(): React.JSX.Element {
   useEffect(() => {
     if (!content) return
     document.title = baseName(content.title) || content.title
-    // The same syntax colours as the app window (App.tsx).
+    // The same theme and syntax colours as the app window (App.tsx).
     const root = document.documentElement
+    applyAppTheme(root, content.theme ?? 'system')
     root.dataset.syntax = content.syntax
     for (const [k, v] of Object.entries(ansiVars(THEME))) root.style.setProperty(k, v)
     const style = document.createElement('style')
