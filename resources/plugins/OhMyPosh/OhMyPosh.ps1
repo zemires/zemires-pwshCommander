@@ -113,7 +113,9 @@ $script:OhMyPoshPrompt = {
 }
 
 # Runs Oh My Posh's init for a theme. Its module imports itself globally, whatever scope this runs in.
-function Import-OhMyPosh([string]$Exe, [string]$Theme) {
+function Import-OhMyPosh {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '', Justification = 'How Oh My Posh is started: its init prints the script to run.')]
+    param([string]$Exe, [string]$Theme)
     # Its init does nothing while its module is loaded (from $PROFILE, or for another theme).
     if (Get-Module oh-my-posh-core) { Remove-Module oh-my-posh-core -Force }
     & $Exe init pwsh --config $Theme | Invoke-Expression
