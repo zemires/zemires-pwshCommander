@@ -27,6 +27,7 @@ The code enforces it, not care at each call:
 | Level | Event | Fields | When |
 |---|---|---|---|
 | error | `panic` | `file`, `line` | The app crashed; the source file's name only |
+| error | `webview2_missing` | `code` | The WebView2 Runtime was not found at start (`webview2.rs`); the app showed a message and ended |
 | error | `page_error` | `window`, `kind`, `error`, `frames` | An uncaught error or rejection in the page (at most 50 per page) |
 | error | `session_start_failed` | `session`, `stage` (`pipe`, `conpty`, `pwsh`), `code` | A session did not start |
 | error, info | `pwsh_exit` | `session`, `code`, `ready` | pwsh ended by itself; info when it was ready and gave code 0 (`exit` at the prompt) |
