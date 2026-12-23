@@ -226,6 +226,9 @@ export function createTauriApi(
     openConfig: () => t.invoke('open_user_path', { kind: 'config' }),
     openKeys: () => t.invoke('open_user_path', { kind: 'keys' }),
     openPlugins: () => t.invoke('open_user_path', { kind: 'plugins' }),
+    openLogs: () => t.invoke('open_user_path', { kind: 'logs' }),
+    // Silent on failure: a warning about the log would be one more event.
+    logEvent: (event, fields) => void t.invoke('log_event', { event, fields }).catch(() => {}),
     // The About dialog shows Tauri and WebView2 when 	auri is set.
     about: async () => {
       const a = await t.invoke<{ version: string; tauri: string }>('about')

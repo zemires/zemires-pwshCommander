@@ -11,6 +11,7 @@ use std::sync::{LazyLock, Mutex};
 use serde_json::{Map, Value};
 use tauri::State;
 
+use crate::applog::{self, Val};
 use crate::guard;
 
 /// USER_KEYS_TEMPLATE, read from src/shared/keysfile.ts itself so the two builds write the same file. A
@@ -105,15 +106,31 @@ fn refused(e: &io::Error) -> bool {
 }
 
 /// A JSON object from the file, `{}` if it is missing, invalid or not an object.
-fn read_object(path: &Path) -> Map<String, Value> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')).ok())
-        .and_then(|v| match v {
-            Value::Object(m) => Some(m),
-            _ => None,
-        })
-        .unwrap_or_default()
+/// `file` names it in the log.
+fn read_object(path: &Path, file: &'static str) -> Map<String, Value> {
+    match read_json(path, file) {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    }
+}
+
+/// The file's JSON, None if it is missing or invalid; anything but a missing file is logged.
+fn read_json(path: &Path, file: &'static str) -> Option<Value> {
+    let (value, problem) = match std::fs::read_to_string(path) {
+        Ok(t) => match serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')) {
+            Ok(v) => (Some(v), None),
+            Err(e) => (None, Some(vec![("error", Val::from("InvalidJson")), ("line", e.line().into()), ("column", e.column().into())])),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (None, None),
+        Err(e) => (None, Some(applog::io_error(&e))),
+    };
+    applog::file_read(file, problem);
+    value
+}
+
+/// Passes on a write's result, logging a failure.
+fn saved<T>(file: &'static str, r: io::Result<T>) -> io::Result<T> {
+    r.inspect_err(|e| applog::file_not_saved(file, e))
 }
 
 pub struct Files {
@@ -152,18 +169,18 @@ impl Files {
     }
 
     pub fn config_raw(&self) -> Map<String, Value> {
-        read_object(&self.config_path())
+        read_object(&self.config_path(), "config.json")
     }
 
     /// Patches config.json with the checked patch (guard::config_patch), keeping whatever else the user has in
     /// the file (in its order). Returns the file's new content.
     pub fn save_config_raw(&self, patch: &Map<String, Value>) -> Result<Map<String, Value>, String> {
-        let patch = guard::config_patch(patch)?;
+        let patch = applog::checked("save_config_raw", guard::config_patch(patch))?;
         let mut next = self.config_raw();
         next.extend(patch);
         next.shift_remove("fontSize"); // superseded by terminalFontSize
         let text = serde_json::to_string_pretty(&next).map_err(|e| e.to_string())?;
-        write_atomic(&self.config_path(), &text).map_err(err)?;
+        saved("config.json", write_atomic(&self.config_path(), &text)).map_err(err)?;
         Ok(next)
     }
 
@@ -171,18 +188,18 @@ impl Files {
     pub fn ensure_config(&self) -> io::Result<PathBuf> {
         let p = self.config_path();
         if !p.exists() {
-            write_atomic(&p, &serde_json::to_string_pretty(guard::default_config())?)?;
+            saved("config.json", write_atomic(&p, &serde_json::to_string_pretty(guard::default_config())?))?;
         }
         Ok(p)
     }
 
     /// session.json, or null when missing or invalid (the shim parses it).
     pub fn last_paths_raw(&self) -> Value {
-        std::fs::read_to_string(self.session_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
+        read_json(&self.session_path(), "session.json").unwrap_or(Value::Null)
     }
 
     pub fn save_last_paths(&self, value: &Value) -> io::Result<()> {
-        write_atomic(&self.session_path(), &serde_json::to_string_pretty(value)?)
+        saved("session.json", write_atomic(&self.session_path(), &serde_json::to_string_pretty(value)?))
     }
 
     /// config.json's `disabledPlugins` (strings only), for PWSHCMD_DISABLED_PLUGINS.
@@ -223,6 +240,7 @@ impl Files {
         })();
         if let Err(e) = result {
             eprintln!("Could not create keys.ps1: {e}");
+            applog::file_not_saved("keys.ps1", &e);
         }
         path
     }
@@ -243,7 +261,9 @@ pub fn config_raw(files: State<'_, Files>) -> Map<String, Value> {
 
 #[tauri::command]
 pub fn save_config_raw(files: State<'_, Files>, patch: Map<String, Value>) -> Result<Map<String, Value>, String> {
-    files.save_config_raw(&patch)
+    let next = files.save_config_raw(&patch)?;
+    applog::set_level(applog::Level::parse(next.get("logLevel")), true);
+    Ok(next)
 }
 
 #[tauri::command]

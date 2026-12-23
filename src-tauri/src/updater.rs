@@ -18,6 +18,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::applog::{self, Level, Val};
 use crate::sessions::Sessions;
 
 /// The first check runs soon after start-up, then every few hours while the app stays open.
@@ -141,6 +142,23 @@ impl AppUpdater {
     }
 }
 
+/// An update step that failed: the error's kind only (its text may name the server or a file).
+fn failed(step: &'static str, e: &tauri_plugin_updater::Error) {
+    // The updater checks the signature at the end of the download.
+    let error = match e {
+        tauri_plugin_updater::Error::Io(e) => applog::variant(&e.kind()),
+        e => applog::variant(e),
+    };
+    // Being offline is no error of the app; a download or an install that breaks is.
+    let level = if step == "check" { Level::Warn } else { Level::Error };
+    applog::log(level, "update_failed", vec![("step", step.into()), ("error", error)]);
+}
+
+fn update_event(event: &'static str, version: &str) {
+    let f: Vec<(&'static str, Val)> = vec![("version", applog::version(version))];
+    applog::log(Level::Info, event, f);
+}
+
 async fn check(app: &AppHandle) -> UpdateState {
     let me = app.state::<AppUpdater>();
     let (feed, state) = {
@@ -163,12 +181,16 @@ async fn check(app: &AppHandle) -> UpdateState {
     let next = match found {
         Ok(Some(update)) => {
             let version = update.version.clone();
+            update_event("update_found", &version);
             me.0.lock().unwrap().found = Some(update);
             UpdateState::Available { version }
         }
         Ok(None) => UpdateState::None,
         // Offline, server down, bad manifest: try again at the next interval.
-        Err(e) => UpdateState::Error { message: e.to_string().lines().next().unwrap_or_default().to_string() },
+        Err(e) => {
+            failed("check", &e);
+            UpdateState::Error { message: e.to_string().lines().next().unwrap_or_default().to_string() }
+        }
     };
     me.set(next.clone());
     next
@@ -178,7 +200,11 @@ async fn check(app: &AppHandle) -> UpdateState {
 /// which exits this process and restarts the app when done.
 fn install_now(app: &AppHandle, update: &Update, bytes: &[u8]) {
     app.state::<Sessions>().dispose_all_and_wait(SESSION_EXIT_MS);
+    update_event("update_install", &update.version);
+    applog::flush();
     if let Err(e) = update.install(bytes) {
+        failed("install", &e);
+        applog::flush();
         app.state::<AppUpdater>().set(UpdateState::Error { message: e.to_string() });
     }
 }
@@ -233,10 +259,14 @@ pub async fn update_download(app: AppHandle) -> Result<(), String> {
         .await;
     match result {
         Ok(bytes) => {
+            update_event("update_downloaded", &version);
             me.0.lock().unwrap().ready = Some((update, bytes));
             me.set(UpdateState::Ready { version });
         }
-        Err(e) => me.set(UpdateState::Error { message: e.to_string() }),
+        Err(e) => {
+            failed("download", &e);
+            me.set(UpdateState::Error { message: e.to_string() })
+        }
     }
     Ok(())
 }

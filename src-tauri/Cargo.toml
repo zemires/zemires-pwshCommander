@@ -18,6 +18,7 @@ serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 # Same version as wry's: the WebView2 permission handler (permissions.rs).
 webview2-com = "=0.39.1"
 windows = { version = "=0.62.2", features = [
+  "Wdk_System_SystemServices",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_System_Com",
@@ -38,6 +39,7 @@ windows = { version = "=0.62.2", features = [
   "Win32_System_Console",
   "Win32_System_LibraryLoader",
   "Win32_System_Pipes",
+  "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",

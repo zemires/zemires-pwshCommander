@@ -62,7 +62,14 @@ export interface Config {
    * so it is not asked again; '' = never answered.
    */
   companyDevice: string
+  /** What the app logs (%LOCALAPPDATA%\pwshCommander\logs, 30 days; src-tauri/src/applog.rs). */
+  logLevel: LogLevel
 }
+
+/** From nothing to every request; each level includes the ones before it. */
+export type LogLevel = 'off' | 'error' | 'warn' | 'info' | 'debug'
+export const LOG_LEVELS: readonly LogLevel[] = ['off', 'error', 'warn', 'info', 'debug']
+export const parseLogLevel = (v: unknown): LogLevel => (LOG_LEVELS.includes(v as LogLevel) ? (v as LogLevel) : 'info')
 
 /**
  * powershell: the session's PSReadLine colours through the terminal's palette, on the window's own background;
@@ -110,6 +117,7 @@ export const DEFAULT_CONFIG: Config = {
   usage: '',
   evaluationStart: '',
   companyDevice: '',
+  logLevel: 'info',
 }
 
 export const LIMITS = {
@@ -148,5 +156,6 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     usage: parseUsage(user.usage),
     evaluationStart: isDate(user.evaluationStart) ? user.evaluationStart : '',
     companyDevice: typeof user.companyDevice === 'string' ? user.companyDevice : '',
+    logLevel: parseLogLevel(user.logLevel),
   }
 }

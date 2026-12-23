@@ -110,8 +110,17 @@ public static class Engine
         }
     }
 
-    private static void OnBadMessage(Exception ex) =>
-        _pipe?.TrySend(new { t = "log", level = "error", message = "bad message: " + ex.Message });
+    private static void OnBadMessage(Exception ex) => SendLog("message", "bad message: ", ex);
+
+    /// <summary>
+    /// Reports an error outside a request. The app's log takes only the area (a fixed name), the exception's type and
+    /// its code (src-tauri/src/applog.rs): the message may hold paths or commands, and shows in the page's console only.
+    /// </summary>
+    internal static void SendLog(string area, string text, Exception ex, string level = "error")
+    {
+        ex = Unwrap(ex);
+        _pipe?.TrySend(new { t = "log", level, message = text + ex.Message, area, errorType = ex.GetType().Name, errorCode = ex.HResult });
+    }
 
     /// <summary>
     /// Requests answered off the pipeline thread: each returns the reply's data, or throws. A handler may throw
@@ -319,7 +328,7 @@ public static class Engine
         try { op = Str(m, "op"); }
         catch (Exception ex)
         {
-            Reply(id, false, null, ex.Message);
+            Reply(id, ex);
             return;
         }
 
@@ -334,7 +343,7 @@ public static class Engine
                 try { text = Dialogs.Command(_lister!, args); }
                 catch (Exception ex)
                 {
-                    Reply(id, false, null, ErrorMessage(ex.InnerException ?? ex));
+                    Reply(id, ex.InnerException ?? ex);
                     return;
                 }
                 Enqueue(new MainRequest { Id = id, Kind = "typed", Script = text });
@@ -348,7 +357,7 @@ public static class Engine
             try { r = make(id, m); }
             catch (Exception ex)
             {
-                Reply(id, false, null, ErrorMessage(ex));
+                Reply(id, ex);
                 return;
             }
             Enqueue(r);
@@ -369,8 +378,8 @@ public static class Engine
         task.ContinueWith(t =>
         {
             if (t.IsCompletedSuccessfully) Reply(id, true, t.Result, null);
-            else if (t.IsCanceled) Reply(id, false, null, "cancelled");
-            else Reply(id, false, null, ErrorMessage(t.Exception!));
+            else if (t.IsCanceled) Reply(id, new OperationCanceledException("cancelled"));
+            else Reply(id, t.Exception!);
         }, TaskScheduler.Default);
     }
 
@@ -388,10 +397,10 @@ public static class Engine
 
     private static async Task<object?> Boxed<T>(Task<T> task) => await task.ConfigureAwait(false);
 
-    private static string ErrorMessage(Exception ex)
+    private static Exception Unwrap(Exception ex)
     {
         while (ex is AggregateException { InnerException: { } inner }) ex = inner;
-        return ex.Message;
+        return ex;
     }
 
     /// <summary>An optional string field ("" when missing or null); throws when it is not a string.</summary>
@@ -579,7 +588,7 @@ public static class Engine
     internal static void ListerReady() => ThreadPool.QueueUserWorkItem(_ =>
     {
         try { _lister?.Ready(); }
-        catch (Exception ex) { _pipe?.TrySend(new { t = "log", level = "error", message = "Opening the listing pool failed: " + ex.Message }); }
+        catch (Exception ex) { SendLog("listing-pool", "Opening the listing pool failed: ", ex); }
     });
 
     internal static void ReloadLister()
@@ -592,7 +601,7 @@ public static class Engine
         ThreadPool.QueueUserWorkItem(_ =>
         {
             try { lister.Reload(generation); }
-            catch (Exception ex) { _pipe?.TrySend(new { t = "log", level = "error", message = "Reloading the listing pool failed: " + ex.Message }); }
+            catch (Exception ex) { SendLog("listing-pool", "Reloading the listing pool failed: ", ex); }
         });
     }
 
@@ -618,6 +627,13 @@ public static class Engine
 
     public static void Reply(string id, bool ok, object? data, string? error) =>
         _pipe?.TrySend(new { t = "res", id, ok, data, error });
+
+    /// <summary>A failed request: the message for the page, the exception's type and code for the app's log.</summary>
+    public static void Reply(string id, Exception ex)
+    {
+        ex = Unwrap(ex);
+        _pipe?.TrySend(new { t = "res", id, ok = false, data = (object?)null, error = ex.Message, errorType = ex.GetType().Name, errorCode = ex.HResult });
+    }
 
     /// <summary>PowerShell single-quoted literal. PowerShell also treats typographic single quotes as quotes.</summary>
     public static string Quote(string s)

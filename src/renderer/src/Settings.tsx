@@ -4,10 +4,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   LIMITS,
+  LOG_LEVELS,
   SELECTION_COLORS,
   SYNTAX_THEMES,
   TOOLBAR_STYLES,
   type Config,
+  type LogLevel,
   type SelectionColor,
   type SyntaxTheme,
   type ToolbarStyle,
@@ -45,6 +47,7 @@ type FontKeys =
   | 'selectionColor'
   | 'disabledPlugins'
   | 'usage'
+  | 'logLevel'
 type Draft = Pick<Config, FontKeys>
 type NumKey = 'listFontSize' | 'terminalFontSize' | 'terminalLineHeight'
 
@@ -102,6 +105,7 @@ const pick = (c: Config): Draft => ({
   selectionColor: c.selectionColor,
   disabledPlugins: c.disabledPlugins,
   usage: c.usage,
+  logLevel: c.logLevel,
 })
 
 const USAGE_LABELS: Record<Usage, string> = {
@@ -114,6 +118,14 @@ const SYNTAX_THEME_LABELS: Record<SyntaxTheme, string> = {
   powershell: 'PowerShell (terminal colours)',
   'vs-dark': 'Visual Studio dark (vs-dark)',
   vs: 'Visual Studio light (vs)',
+}
+
+const LOG_LEVEL_LABELS: Record<LogLevel, string> = {
+  off: 'Off',
+  error: 'Errors',
+  warn: 'Errors and warnings',
+  info: 'Normal (default)',
+  debug: 'Detailed (every request)',
 }
 
 const SELECTION_COLOR_LABELS: Record<SelectionColor, string> = {
@@ -505,6 +517,26 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                 <Mn>&Line height</Mn>
                 {numField('terminalLineHeight', '× font size', 0.05, 'l')}
               </label>
+            </fieldset>
+
+            <fieldset className="settings-group">
+              <legend>Log</legend>
+              <label className="settings-row" title="For analysing errors. It stays on this computer and never holds paths, file names, commands, terminal text or keys.">
+                <Mn>Lo&g level</Mn>
+                <select className="input" data-accel="g" value={draft.logLevel} onChange={(e) => update('logLevel', e.target.value as LogLevel)}>
+                  {LOG_LEVELS.map((l) => (
+                    <option key={l} value={l}>
+                      {LOG_LEVEL_LABELS[l]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="settings-row">
+                <span>Kept 30 days</span>
+                <button type="button" className="btn" data-accel="w" onClick={() => store.dispatch('openLogs')}>
+                  <Mn>Sho&w log folder</Mn>
+                </button>
+              </div>
             </fieldset>
 
             <p className="settings-hint">Changes preview live. The hotlist and start folders live in config.json, keys in keys.ps1.</p>

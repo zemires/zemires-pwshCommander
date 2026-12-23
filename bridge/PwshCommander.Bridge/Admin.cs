@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
@@ -67,7 +68,9 @@ internal static class AdminClient
                 var dll = typeof(AdminClient).Assembly.Location;
                 var helpers = Path.Combine(Path.GetDirectoryName(dll)!, "helpers.ps1");
                 // Plugins load too (minus disabledPlugins), so plugin functions work elevated.
-                var script = $"Import-Module {Engine.Quote(dll)}; . {Engine.Quote(helpers)}; {Plugins.AdminBootstrap()}; [PwshCommander.Bridge.AdminHost]::Serve({Engine.Quote(name)}, {Environment.ProcessId}, $ExecutionContext.SessionState, $Host)";
+                // An elevated process does not get this session's environment.
+                var log = Environment.GetEnvironmentVariable("PWSHCMD_LOG") == "off" ? "$env:PWSHCMD_LOG = 'off'; " : "";
+                var script = log + $"Import-Module {Engine.Quote(dll)}; . {Engine.Quote(helpers)}; {Plugins.AdminBootstrap()}; [PwshCommander.Bridge.AdminHost]::Serve({Engine.Quote(name)}, {Environment.ProcessId}, $ExecutionContext.SessionState, $Host)";
                 var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
                 // Tests run the same path without a UAC prompt.
                 var elevate = Environment.GetEnvironmentVariable("PWSHCMD_ADMIN_NOELEVATE") != "1";
@@ -175,6 +178,7 @@ public sealed class InvokePcAdminCommand : PSCmdlet
         try { io = AdminClient.Ensure(); }
         catch (Exception ex)
         {
+            if (ex is not OperationCanceledException) Engine.SendLog("admin-start", "Administrator helper: ", ex);
             ThrowTerminatingError(new ErrorRecord(ex, "PcAdminStart",
                 ex is OperationCanceledException ? ErrorCategory.OperationStopped : ErrorCategory.ResourceUnavailable, null));
             return;
@@ -200,7 +204,9 @@ public sealed class InvokePcAdminCommand : PSCmdlet
             if (io.Read() is not { } m)
             {
                 AdminClient.Stop();
-                WriteError(new ErrorRecord(new IOException("The administrator helper ended."), "PcAdminGone", ErrorCategory.ResourceUnavailable, null));
+                var gone = new IOException("The administrator helper ended.");
+                Engine.SendLog("admin-ended", "", gone);
+                WriteError(new ErrorRecord(gone, "PcAdminGone", ErrorCategory.ResourceUnavailable, null));
                 return;
             }
             if (m.TryGetProperty("id", out var mid) && mid.GetString() != id) continue;
@@ -267,6 +273,50 @@ public sealed class StopPcAdminCommand : PSCmdlet
     protected override void EndProcessing() => AdminClient.Stop();
 }
 
+/// <summary>
+/// The helper's own log, for when it cannot reach the session: %TEMP%\pwshCommander\admin-helper-YYYY-MM-DD.log, JSON
+/// lines, 30 days, by the rules of the app's log (src-tauri/src/applog.rs): the types and codes of the exceptions and
+/// the names of our methods, never a message, which may hold paths or commands.
+/// </summary>
+internal static class AdminLog
+{
+    private const int Days = 30;
+
+    public static void Write(Exception ex)
+    {
+        try
+        {
+            var now = DateTime.UtcNow;
+            var dir = Path.Combine(Path.GetTempPath(), "pwshCommander");
+            Directory.CreateDirectory(dir);
+            // The app deletes them too (applog.rs), but not from the TEMP of another administrator's account.
+            foreach (var f in Directory.EnumerateFiles(dir, "admin-helper-*.log"))
+            {
+                if (DateTime.TryParseExact(Path.GetFileNameWithoutExtension(f)["admin-helper-".Length..], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+                    && day <= now.Date.AddDays(-Days)) File.Delete(f);
+            }
+            if (Environment.GetEnvironmentVariable("PWSHCMD_LOG") == "off") return;
+            File.AppendAllText(Path.Combine(dir, $"admin-helper-{now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}.log"), Line(ex, now) + "\n");
+        }
+        catch { /* nowhere to report */ }
+    }
+
+    private static string Line(Exception ex, DateTime now)
+    {
+        var errors = new List<string>();
+        for (Exception? e = ex; e is not null && errors.Count < 5; e = e.InnerException) errors.Add($"{e.GetType().Name} 0x{e.HResult:X8}");
+        var at = new StackTrace(ex).GetFrames()
+            .Select(f => f.GetMethod())
+            .Where(m => m?.DeclaringType?.Assembly == typeof(AdminLog).Assembly)
+            .Select(m => $"{m!.DeclaringType!.Name}.{m.Name}")
+            .Take(8);
+        return System.Text.Json.JsonSerializer.Serialize(new
+        {
+            ts = now.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture), level = "error", @event = "admin_helper_failed", errors, at,
+        });
+    }
+}
+
 /// <summary>The elevated helper's side, started by AdminClient: runs commands until the pipe closes.</summary>
 public static class AdminHost
 {
@@ -277,13 +327,7 @@ public static class AdminHost
         catch (Exception ex)
         {
             // Hidden window: leave a trace for "the administrator helper ended".
-            try
-            {
-                var dir = Path.Combine(Path.GetTempPath(), "pwshCommander");
-                Directory.CreateDirectory(dir);
-                File.AppendAllText(Path.Combine(dir, "admin-helper.log"), $"{DateTime.Now:s} {ex}\n");
-            }
-            catch { /* nowhere to report */ }
+            AdminLog.Write(ex);
         }
     }
 

@@ -6,6 +6,7 @@
 // F3 viewer windows (src/viewer.rs). A command missing here is refused at run time; lib.rs's test keeps this
 // list equal to generate_handler!.
 const COMMANDS: &[&str] = &[
+    "log_event",
     "set_title",
     "window_control",
     "drop_share",

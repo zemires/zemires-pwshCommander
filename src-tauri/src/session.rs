@@ -3,17 +3,18 @@
 
 //! One hosted pwsh: a ConPTY running pwsh.exe plus the named-pipe server its bridge connects back to.
 //! A port of tests/session.ts (the Electron build's session); the protocol is src/shared/protocol.ts (newline-delimited JSON).
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::applog::{self, Fail, Level};
 use crate::pipe;
 use crate::pty::{Pty, PtySpec};
 
@@ -41,6 +42,8 @@ pub struct SessionOptions {
     pub start_command: Option<String>,
     /// A conpty.dll with OpenConsole.exe next to it (node-pty's useConptyDll); None = kernel32's ConPTY.
     pub conpty_dll: Option<PathBuf>,
+    /// The session's number in the log.
+    pub log_id: u32,
 }
 
 /// How long a request may take; None waits for ever (REQUEST_TIMEOUTS in session.ts).
@@ -57,7 +60,7 @@ pub fn request_timeout(op: &str) -> Option<Duration> {
     Some(Duration::from_secs(secs))
 }
 
-type Reply = Result<Value, String>;
+type Reply = Result<Value, Fail>;
 
 #[derive(Default)]
 struct Conn {
@@ -77,10 +80,15 @@ pub struct PwshSession {
     seq: AtomicU64,
     conn: Mutex<Conn>,
     ready: AtomicBool,
+    greeted: AtomicBool,
     closed: AtomicBool,
     shutdown: watch::Sender<bool>,
     on_event: EventFn,
     start_command: Option<String>,
+    log_id: u32,
+    started: Instant,
+    /// The shipped plugins' names, for the log (applog::bridge_records).
+    shipped: Mutex<BTreeSet<String>>,
 }
 
 impl PwshSession {
@@ -98,10 +106,14 @@ impl PwshSession {
             seq: AtomicU64::new(0),
             conn: Mutex::new(Conn::default()),
             ready: AtomicBool::new(false),
+            greeted: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             shutdown,
             on_event,
             start_command: opts.start_command.clone(),
+            log_id: opts.log_id,
+            started: Instant::now(),
+            shipped: Mutex::default(),
         });
 
         let weak = Arc::downgrade(&session);
@@ -129,6 +141,8 @@ impl PwshSession {
             // Plugin names are letters, digits, '.', '_' and '-', so '|' never occurs in one.
             ("PWSHCMD_DISABLED_PLUGINS".into(), opts.disabled_plugins.join("|")),
             ("TERM_PROGRAM".into(), "pwshCommander".into()),
+            // For the administrator helper's own log (Admin.cs); the level when the session started.
+            ("PWSHCMD_LOG".into(), if applog::enabled(Level::Error) { "" } else { "off" }.into()),
         ];
         let spec = PtySpec {
             program: opts.shell.unwrap_or_else(|| "pwsh.exe".into()),
@@ -142,6 +156,12 @@ impl PwshSession {
         let weak: Weak<PwshSession> = Arc::downgrade(&session);
         let pty = Pty::spawn(spec, move |d| on_data(d), move |code| {
             if let Some(s) = weak.upgrade() {
+                // Not after closing the tab, which ends pwsh on purpose. "exit" typed at the prompt gives code 0.
+                if !s.closed.load(Ordering::SeqCst) {
+                    let ready = s.ever_ready();
+                    let level = if code == 0 && ready { Level::Info } else { Level::Error };
+                    s.log(level, "pwsh_exit", vec![("code", code.into()), ("ready", ready.into())]);
+                }
                 (s.on_event)(json!({ "t": "exit", "code": code }));
                 s.dispose();
             }
@@ -155,7 +175,18 @@ impl PwshSession {
         };
         session.pid.store(pty.pid(), Ordering::SeqCst);
         *session.pty.lock().unwrap() = Some(pty);
+        session.log(Level::Info, "session_open", vec![]);
         Ok(session)
+    }
+
+    fn log(&self, level: Level, event: &'static str, mut fields: Vec<(&'static str, applog::Val)>) {
+        fields.insert(0, ("session", self.log_id.into()));
+        applog::log(level, event, fields);
+    }
+
+    /// Whether the bridge ever said hello (is_ready ends when it disconnects).
+    fn ever_ready(&self) -> bool {
+        self.greeted.load(Ordering::SeqCst)
     }
 
     pub fn pid(&self) -> u32 {
@@ -212,7 +243,10 @@ impl PwshSession {
         if line.is_empty() {
             return true;
         }
-        let Ok(msg) = serde_json::from_str::<Value>(line) else { return true };
+        let Ok(msg) = serde_json::from_str::<Value>(line) else {
+            self.log(Level::Warn, "pipe_bad_message", vec![("bytes", line.len().into())]);
+            return true;
+        };
         {
             let mut c = self.conn.lock().unwrap();
             if c.id != id {
@@ -221,6 +255,7 @@ impl PwshSession {
             if !c.verified {
                 let ours = msg["t"] == "hello" && msg["pid"].as_u64() == Some(self.pid() as u64) && self.pid() != 0;
                 if !ours {
+                    self.log(Level::Warn, "pipe_refused", vec![("hello", (msg["t"] == "hello").into())]);
                     return false;
                 }
                 c.verified = true;
@@ -238,7 +273,12 @@ impl PwshSession {
                 let reply = if msg["ok"] == true {
                     Ok(msg.get("data").cloned().unwrap_or(Value::Null))
                 } else {
-                    Err(msg["error"].as_str().unwrap_or("bridge error").to_string())
+                    Err(Fail {
+                        message: msg["error"].as_str().unwrap_or("bridge error").to_string(),
+                        why: "bridge",
+                        kind: msg["errorType"].as_str().map(str::to_string),
+                        code: msg["errorCode"].as_i64(),
+                    })
                 };
                 let _ = p.send(reply);
             }
@@ -246,6 +286,12 @@ impl PwshSession {
         }
         if msg["t"] == "hello" {
             let first = !self.ready.swap(true, Ordering::SeqCst);
+            if self.greeted.swap(true, Ordering::SeqCst) {
+                self.log(Level::Debug, "bridge_reconnected", vec![]);
+            } else {
+                let pwsh = applog::version(msg["psVersion"].as_str().unwrap_or(""));
+                self.log(Level::Info, "session_ready", vec![("ms", self.started.elapsed().into()), ("pwsh", pwsh)]);
+            }
             // Queued in the main lane: it runs at the first prompt, after the profile and the plugins.
             if let (true, Some(cmd)) = (first, self.start_command.clone()) {
                 let s = self.clone();
@@ -253,6 +299,9 @@ impl PwshSession {
                     let _ = s.request("run", json!({ "kind": "typed", "script": cmd })).await;
                 });
             }
+        }
+        for r in applog::bridge_records(self.log_id, &msg, &self.shipped) {
+            applog::write(r);
         }
         (self.on_event)(msg);
         true
@@ -267,8 +316,11 @@ impl PwshSession {
             c.tx = None;
             c.verified = false;
         }
-        self.ready.store(false, Ordering::SeqCst);
-        self.reject_all("bridge disconnected");
+        // A connection that never said hello was refused, and closing the session ends the connection.
+        if self.ready.swap(false, Ordering::SeqCst) && !self.closed.load(Ordering::SeqCst) {
+            self.log(Level::Warn, "bridge_disconnected", vec![("pending", self.pending.lock().unwrap().len().into())]);
+        }
+        self.reject_all("disconnected", "bridge disconnected");
     }
 
     fn send(&self, msg: &Value) {
@@ -284,11 +336,19 @@ impl PwshSession {
 
     /// Sends a request ({t:'req', id, op, ...args}) and waits for its reply, the op's timeout, or the
     /// connection closing.
-    pub async fn request(&self, op: &str, args: Value) -> Reply {
-        if self.closed.load(Ordering::SeqCst) {
-            return Err("session closed".into());
-        }
+    pub async fn request(&self, op: &str, args: Value) -> Result<Value, String> {
         let id = (self.seq.fetch_add(1, Ordering::SeqCst) + 1).to_string();
+        let at = Instant::now();
+        let r = self.exchange(op, args, id.clone()).await;
+        applog::write(applog::request_record(self.log_id, op, &id, at.elapsed(), r.as_ref()));
+        r.map_err(|f| f.message)
+    }
+
+    async fn exchange(&self, op: &str, args: Value, id: String) -> Reply {
+        let closed = || Err(Fail::new("closed", "session closed"));
+        if self.closed.load(Ordering::SeqCst) {
+            return closed();
+        }
         let mut msg = json!({ "t": "req", "id": id, "op": op });
         if let Value::Object(a) = args {
             for (k, v) in a {
@@ -299,12 +359,12 @@ impl PwshSession {
         self.pending.lock().unwrap().insert(id.clone(), tx);
         self.send(&msg);
         match request_timeout(op) {
-            None => rx.await.unwrap_or_else(|_| Err("session closed".into())),
+            None => rx.await.unwrap_or_else(|_| closed()),
             Some(d) => match tokio::time::timeout(d, rx).await {
-                Ok(r) => r.unwrap_or_else(|_| Err("session closed".into())),
+                Ok(r) => r.unwrap_or_else(|_| closed()),
                 Err(_) => {
                     self.pending.lock().unwrap().remove(&id);
-                    Err(format!("{op}: no answer from pwsh within {} s", d.as_secs()))
+                    Err(Fail::new("timeout", format!("{op}: no answer from pwsh within {} s", d.as_secs())))
                 }
             },
         }
@@ -327,10 +387,10 @@ impl PwshSession {
         }
     }
 
-    fn reject_all(&self, reason: &str) {
+    fn reject_all(&self, why: &'static str, reason: &str) {
         let all: Vec<_> = self.pending.lock().unwrap().drain().collect();
         for (_, p) in all {
-            let _ = p.send(Err(reason.to_string()));
+            let _ = p.send(Err(Fail::new(why, reason)));
         }
     }
 
@@ -355,10 +415,11 @@ impl PwshSession {
         if self.closed.swap(true, Ordering::SeqCst) {
             return None;
         }
-        self.reject_all("session closed");
+        self.reject_all("closed", "session closed");
         self.conn.lock().unwrap().tx = None;
         let _ = self.shutdown.send(true);
         let p = self.pty.lock().unwrap().take()?;
+        self.log(Level::Info, "session_closed", vec![]);
         p.kill();
         Some(p)
     }

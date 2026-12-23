@@ -52,6 +52,7 @@ use windows::Win32::UI::Shell::{DragQueryFileW, HDROP, IDataObjectAsyncCapabilit
 use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, Ref, implement, w};
 
+use crate::applog;
 use crate::permissions::is_app_page;
 use crate::sessions::Sessions;
 
@@ -226,6 +227,7 @@ fn async_paths(app: &AppHandle, data: &IDataObject, effect: u32, message: Value)
         match CoMarshalInterThreadInterfaceInStream(&IDataObject::IID, data) {
             Ok(s) => s.into_raw() as usize,
             Err(e) => {
+                applog::log(applog::Level::Warn, "drop_failed", vec![("step", "marshal".into()), ("code", applog::code(e.code().0.into()))]);
                 eprintln!("drop: could not pass the drop to a worker: {e}");
                 let _ = cap.EndOperation(E_ABORT, None, DROPEFFECT_NONE.0);
                 return false;
@@ -248,6 +250,7 @@ fn async_paths(app: &AppHandle, data: &IDataObject, effect: u32, message: Value)
                     paths
                 }
                 Err(e) => {
+                    applog::log(applog::Level::Warn, "drop_failed", vec![("step", "unmarshal".into()), ("code", applog::code(e.code().0.into()))]);
                     eprintln!("drop: the worker could not take the drop: {e}");
                     Vec::new()
                 }
@@ -449,6 +452,7 @@ impl IDropTarget_Impl for Target_Impl {
                     }
                     other => {
                         if let Err(e) = other {
+                            applog::log(applog::Level::Warn, "drop_failed", vec![("step", "hold".into()), ("code", applog::code(e.code().0.into()))]);
                             eprintln!("drop: could not keep the dropped files: {e}");
                         }
                         if asynchronous && let Ok(c) = d.cast::<IDataObjectAsyncCapability>() {
@@ -526,6 +530,7 @@ pub fn install(app: &AppHandle, controller: ICoreWebView2Controller, window: HWN
             }
         }
         if registered == 0 {
+            applog::log(applog::Level::Warn, "drop_failed", vec![("step", "register".into())]);
             eprintln!("drop: no WebView2 host window took the drop target");
         }
         Ok(())

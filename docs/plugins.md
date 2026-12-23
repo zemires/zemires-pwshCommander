@@ -300,7 +300,7 @@ shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKey
 toggleAgent agentDockRight agentDockBottom agentNewChat agentExplainError agentSettings
 editAgentInstructions viewAgentInstructions clipboardCopy clipboardCut copyPaths toggleView
 normalView formatView galleryView usageView thumbBigger thumbSmaller
-toolbarStyle openConfig clearJobs adminRun stopAdmin checkUpdate installUpdate newSession closeSession
+toolbarStyle openConfig openLogs clearJobs adminRun stopAdmin checkUpdate installUpdate newSession closeSession
 nextSession prevSession
 ```
 

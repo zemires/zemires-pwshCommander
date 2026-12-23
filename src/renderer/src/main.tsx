@@ -10,9 +10,11 @@ import { ViewerWindow } from './ViewerWindow'
 import { store } from './store'
 
 import { installTauriApi } from './platform/tauri'
+import { logPageErrors } from './lib/logEvents'
 
 // window.pc: the app's API over Tauri's IPC (platform/tauri.ts), set before the store starts.
 installTauriApi()
+logPageErrors(window, (e) => window.pc.logEvent('pageError', e))
 
 const root = createRoot(document.getElementById('root')!)
 // #viewer: an F3 viewer in a window of its own (src-tauri/src/viewer.rs). It starts no session.

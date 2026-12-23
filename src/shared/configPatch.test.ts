@@ -27,5 +27,7 @@ describe('configPatch', () => {
   it('accepts only the known syntax themes', () => {
     expect(configPatch({ syntaxTheme: 'vs' })).toEqual({ syntaxTheme: 'vs' })
     expect(() => configPatch({ syntaxTheme: 'monokai' })).toThrow()
+    expect(configPatch({ logLevel: 'debug' })).toEqual({ logLevel: 'debug' })
+    expect(() => configPatch({ logLevel: 'loud' })).toThrow()
   })
 })

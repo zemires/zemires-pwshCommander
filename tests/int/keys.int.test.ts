@@ -252,6 +252,10 @@ describe('PwshSession + bridge', () => {
       expect(def.errors.join('\n')).toMatch(/Ctrl\+Banana/)
       expect(def.errors.join('\n')).toMatch(/Bogus/)
       expect(def.errors.join('\n')).toMatch(/^keys\.ps1: .*boom \(line 4\)/m)
+      // Each error's exception type, for the app's log.
+      expect(def.errorTypes).toHaveLength(def.errors.length)
+      expect(def.errorTypes![def.errors.findIndex((e) => e.includes('boom'))]).toBe('RuntimeException')
+      expect(def.errorTypes![def.errors.findIndex((e) => e.includes('Bogus'))]).toMatch(/^ParameterBinding\w*Exception$/)
       const l = await s.request('list', { path: dir })
       expect(l.items.length).toBeGreaterThan(0)
       // Back to the defaults alone for the tests that follow.

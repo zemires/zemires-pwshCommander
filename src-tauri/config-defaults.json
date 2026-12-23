@@ -57,14 +57,16 @@
     "skippedUpdate": "",
     "usage": "",
     "evaluationStart": "",
-    "companyDevice": ""
+    "companyDevice": "",
+    "logLevel": "info"
   },
   "choices": {
     "agentDock": ["right", "bottom", "hidden"],
     "toolbarStyle": ["icon", "iconText", "text", "hidden"],
     "syntaxTheme": ["powershell", "vs-dark", "vs"],
     "selectionColor": ["yellow", "orange", "red", "pink", "purple", "green", "blue"],
-    "usage": ["", "personal", "business"]
+    "usage": ["", "personal", "business"],
+    "logLevel": ["off", "error", "warn", "info", "debug"]
   },
   "providerKinds": ["anthropic", "openai", "azure", "ollama", "openaiCompatible", "copilot"],
   "agentLimits": { "maxSteps": [1, 50], "temperature": [0, 2], "explainMaxBytes": [4096, 1048576], "explainMaxCalls": [1, 50], "explainMaxFiles": [1, 100] }

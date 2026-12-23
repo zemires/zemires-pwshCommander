@@ -14,6 +14,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
+use crate::applog::{self, Level};
 use crate::files::Files;
 use crate::sessions::{Sessions, plain_path};
 
@@ -134,7 +135,7 @@ fn system_menu(hwnd: isize, maximized: bool) {
 /// Shell icons from the bridge (SHGetFileInfo inside pwsh), on the active session.
 #[tauri::command]
 pub async fn icons(sessions: State<'_, Sessions>, items: Value) -> Result<Value, String> {
-    let items = crate::guard::icon_requests(&items)?;
+    let items = applog::checked("icons", crate::guard::icon_requests(&items))?;
     let Some(s) = sessions.active() else { return Ok(json!({})) };
     s.request("icons", json!({ "items": items })).await
 }
@@ -195,6 +196,9 @@ pub async fn start_drag(app: AppHandle, window: WebviewWindow, paths: Vec<String
             |_, _| {},
             drag::Options::default(),
         );
+        if r.is_err() {
+            applog::log(Level::Warn, "drag_failed", vec![]);
+        }
         let _ = tx.send(r.map_err(err));
     })
     .map_err(err)?;
@@ -256,7 +260,7 @@ fn new_window_flag(exe: &std::path::Path) -> Option<&'static str> {
 }
 
 /// config.json (written with the defaults when missing, as ensureConfigFile), the user's keys.ps1 (created
-/// as ensureKeysFile does) or the plugins folder (created), opened with their default program.
+/// as ensureKeysFile does), the plugins folder or the log folder (created), opened with their default program.
 #[tauri::command]
 pub fn open_user_path(app: AppHandle, files: State<'_, Files>, kind: String) -> Result<(), String> {
     let path = match kind.as_str() {
@@ -264,6 +268,11 @@ pub fn open_user_path(app: AppHandle, files: State<'_, Files>, kind: String) -> 
         "keys" => files.ensure_keys(),
         "plugins" => {
             let p = files.plugins_dir();
+            std::fs::create_dir_all(&p).map_err(err)?;
+            p
+        }
+        "logs" => {
+            let p = applog::dir();
             std::fs::create_dir_all(&p).map_err(err)?;
             p
         }
