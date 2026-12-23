@@ -67,6 +67,17 @@ describe('plugins', () => {
       expect(new Set(loads.map(([, id]) => id)).size).toBeGreaterThanOrEqual(2)
     }, 20000)
 
+    it('keeps idle runspaces open (a new one loads every plugin first)', async () => {
+      // Read from the pool itself: PowerShell's idle cleanup only comes after 15 minutes.
+      const interval = await evaluate(
+        "$f = [Reflection.BindingFlags]'NonPublic, Public, Static, Instance'; " +
+          "$l = [PwshCommander.Bridge.Engine].GetField('_lister', $f).GetValue($null); " +
+          "$p = $l.GetType().GetField('_current', $f).GetValue($l); " +
+          "$p.GetType().GetField('Runspaces', $f).GetValue($p).CleanupInterval.TotalMilliseconds",
+      )
+      expect(interval).toBe('-1')
+    })
+
     it('pool keeps listing with a broken plugin', async () => {
       const l = await s.request('list', { path: shippedDir })
       expect(l.items.map((i) => i.n)).toEqual(expect.arrayContaining(['Probe', 'Rooted', 'Sample']))
