@@ -223,6 +223,9 @@ internal sealed class Lister : IDisposable
         var p = RunspaceFactory.CreateRunspacePool(_iss);
         p.SetMinRunspaces(1);
         p.SetMaxRunspaces(4);
+        // Opened runspaces stay: by default the pool closes idle ones after 15 minutes, and a new one loads every
+        // plugin first (1.5 s and more), so the first folder opened after a pause waited for it.
+        p.CleanupInterval = Timeout.InfiniteTimeSpan;
         p.Open();
         return new Pool(p);
     }
