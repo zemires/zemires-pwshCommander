@@ -30,22 +30,84 @@ export interface SendOptions {
   temperature: number | null
   maxSteps: number
   runTool: ToolRunner
+  /** The context's size in tokens, when the app sets it (Ollama): the history sent is kept within it. */
+  contextLength?: number
 }
 
 const size = (m: ChatMessage): number =>
   m.content.length + (m.role === 'assistant' ? (m.toolCalls ?? []).reduce((n, c) => n + c.name.length + c.args.length, 0) : 0)
 
-/** The newest whole turns (a user message and what follows it) that fit in maxChars; the last turn always. */
-export function trimTurns(messages: ChatMessage[], maxChars: number): ChatMessage[] {
+/** The newest whole turns (a user message and what follows it) that fit in max (characters, or what `measure` counts); the last turn always. */
+export function trimTurns(messages: ChatMessage[], max: number, measure: (m: ChatMessage) => number = size): ChatMessage[] {
   const starts = messages.flatMap((m, i) => (m.role === 'user' ? [i] : []))
-  let total = messages.reduce((n, m) => n + size(m), 0)
+  let total = messages.reduce((n, m) => n + measure(m), 0)
   let from = 0
-  for (let t = 0; t < starts.length - 1 && total > maxChars; t++) {
+  for (let t = 0; t < starts.length - 1 && total > max; t++) {
     const next = starts[t + 1]
-    for (let i = from; i < next; i++) total -= size(messages[i])
+    for (let i = from; i < next; i++) total -= measure(messages[i])
     from = next
   }
   return messages.slice(from)
+}
+
+/**
+ * The share of a token of the character at `i`, on the safe side: many models take each digit, and most punctuation,
+ * as a token of its own, so a listing's dates and sizes need far more tokens than prose. So do a hash's letters
+ * (those after a digit).
+ */
+function tokenShare(s: string, i: number): number {
+  const code = s.charCodeAt(i)
+  const letter = (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || code === 32
+  const before = i > 0 ? s.charCodeAt(i - 1) : 0
+  return letter && !(code !== 32 && before >= 48 && before <= 57) ? 0.25 : 1
+}
+
+/** Roughly how many tokens a text takes, rather too many than too few. */
+export function estimateTokens(s: string): number {
+  let n = 0
+  for (let i = 0; i < s.length; i++) n += tokenShare(s, i)
+  return Math.ceil(n)
+}
+
+/** The start of a text that takes at most `tokens`. */
+function cutTokens(s: string, tokens: number): string {
+  let n = 0
+  for (let i = 0; i < s.length; i++) {
+    n += tokenShare(s, i)
+    if (n > tokens) return s.slice(0, i)
+  }
+  return s
+}
+
+const messageTokens = (m: ChatMessage): number =>
+  // The role and the marks around a message take a few as well.
+  8 + estimateTokens(m.content) + (m.role === 'assistant' ? (m.toolCalls ?? []).reduce((n, c) => n + estimateTokens(c.name + c.args), 0) : 0)
+
+/** Tokens of history that fit a context next to the system prompt and tools (`fixed`), with room for the answer. */
+export function historyTokens(contextLength: number, fixed: number): number {
+  return Math.max(0, contextLength - Math.min(4096, Math.floor(contextLength / 4)) - fixed)
+}
+
+const DROPPED = '[Left out to save context: call the tool again if you need it.]'
+const CUT = '[Cut here to save context.]'
+
+/**
+ * The history for a short context: the newest whole turns, and within them the oldest tool results left out until
+ * it fits; the newest message is only cut. The messages given stay as they are.
+ */
+export function fitHistory(messages: ChatMessage[], maxTokens: number): ChatMessage[] {
+  const out = trimTurns(messages, maxTokens, messageTokens)
+  let over = out.reduce((n, m) => n + messageTokens(m), 0) - maxTokens
+  for (let i = 0; i < out.length && over > 0; i++) {
+    const m = out[i]
+    if (m.role !== 'tool') continue
+    const had = estimateTokens(m.content)
+    const content = i < out.length - 1 ? DROPPED : `${cutTokens(m.content, had - over - estimateTokens(CUT) - 1)}\n${CUT}`
+    if (content.length >= m.content.length) continue
+    over -= had - estimateTokens(content)
+    out[i] = { ...m, content }
+  }
+  return out
 }
 
 const isAbort = (e: unknown, signal: AbortSignal): boolean => signal.aborted || (e instanceof Error && e.name === 'AbortError')
@@ -83,6 +145,11 @@ export class AgentChat {
       if (generation === this.generation) this.messages.push(m)
     }
     push({ role: 'user', content: text })
+    const history = (): ChatMessage[] => {
+      if (!o.contextLength) return trimTurns(this.messages, this.maxContextChars)
+      const tools = JSON.stringify(o.tools.map(({ name, description, parameters }) => ({ name, description, parameters })))
+      return fitHistory(this.messages, historyTokens(o.contextLength, estimateTokens(o.system) + estimateTokens(tools)))
+    }
     try {
       for (let step = 1; ; step++) {
         emit({ t: 'state', state: 'thinking', step })
@@ -90,7 +157,7 @@ export class AgentChat {
         const calls: ToolCall[] = []
         let usage: Usage | undefined
         try {
-          const req = { model: o.model, system: o.system, messages: trimTurns(this.messages, this.maxContextChars), tools: o.tools, temperature: o.temperature }
+          const req = { model: o.model, system: o.system, messages: history(), tools: o.tools, temperature: o.temperature }
           for await (const p of o.provider.stream(req, signal)) {
             if (p.t === 'text') {
               reply += p.text

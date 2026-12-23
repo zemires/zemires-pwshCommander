@@ -67,5 +67,5 @@
     "usage": ["", "personal", "business"]
   },
   "providerKinds": ["anthropic", "openai", "azure", "ollama", "openaiCompatible", "copilot"],
-  "agentLimits": { "maxSteps": [1, 50], "temperature": [0, 2], "explainMaxBytes": [4096, 1048576], "explainMaxCalls": [1, 50], "explainMaxFiles": [1, 100] }
+  "agentLimits": { "maxSteps": [1, 50], "temperature": [0, 2], "explainMaxBytes": [4096, 1048576], "explainMaxCalls": [1, 50], "explainMaxFiles": [1, 100], "contextLength": [2048, 1048576] }
 }

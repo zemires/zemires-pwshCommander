@@ -8,6 +8,7 @@
 
 import {
   PROVIDER_DEFAULTS,
+  contextLengthOf,
   ownsLoop,
   type AgentConfig,
   type AgentEvent,
@@ -100,6 +101,7 @@ export class AgentService {
       system,
       tools: this.o.tools?.() ?? [],
       temperature: cfg.temperature,
+      contextLength: contextLengthOf(p),
       maxSteps: cfg.maxSteps,
       runTool: (call, signal) => this.waitForTool(call, signal),
     })

@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_AGENT, checkEndpoint, parseAgentConfig, parseDock, validScriptName } from './agent'
+import { DEFAULT_AGENT, checkEndpoint, parseAgentConfig, parseDock, validScriptName, contextLengthOf, DEFAULT_CONTEXT_LENGTH } from './agent'
 import { mergeConfig } from './config'
 
 describe('validScriptName', () => {
@@ -34,6 +34,15 @@ describe('parseAgentConfig', () => {
     })
     expect(c.providers.map((p) => p.id)).toEqual(['a', 'h', 'd'])
     expect(c.providers[2]).toEqual({ id: 'd', kind: 'azure', name: 'Az', baseUrl: 'https://r.openai.azure.com', deployment: 'gpt' })
+  })
+
+  it('keeps a context length in range; Ollama has a default', () => {
+    const p = (contextLength?: unknown, kind = 'ollama') =>
+      parseAgentConfig({ providers: [{ id: 'o', kind, name: 'O', baseUrl: 'http://127.0.0.1:11434/v1', contextLength }] }).providers[0]
+    expect([p(16_384), p(1), p(1e9), p('x')].map((x) => x.contextLength)).toEqual([16_384, 2048, 1_048_576, undefined])
+    expect(contextLengthOf(p(16_384))).toBe(16_384)
+    expect(contextLengthOf(p())).toBe(DEFAULT_CONTEXT_LENGTH)
+    expect(contextLengthOf(p(16_384, 'openai'))).toBeUndefined()
   })
 
   it('clamps numbers', () => {

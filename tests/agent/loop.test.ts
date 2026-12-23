@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AgentEvent, ChatMessage, StreamPart, ToolCall } from '../../src/shared/agent'
-import { AgentChat, type ToolRunner } from '../../src/renderer/src/agent/loop'
+import { AgentChat, estimateTokens, fitHistory, historyTokens, type ToolRunner } from '../../src/renderer/src/agent/loop'
 import { createProvider } from '../../src/renderer/src/agent/providers'
 import type { ChatProvider, ChatRequest } from '../../src/renderer/src/agent/providers/types'
 import { sendSse, startMock, type Mock } from './testServer'
@@ -192,6 +192,49 @@ describe('AgentChat', () => {
   })
 })
 
+describe('a context length set by the app (Ollama)', () => {
+  const tokens = (ms: ChatMessage[]): number => ms.reduce((n, m) => n + estimateTokens(m.content), 0)
+  const tool = (id: string, content: string): ChatMessage => ({ role: 'tool', callId: id, name: 'read_file', content })
+
+  it('counts digits and punctuation as tokens, letters as a quarter', () => {
+    expect(estimateTokens('list the files')).toBe(4)
+    expect(estimateTokens('2026-12-01')).toBe(10)
+    expect(estimateTokens('4f7a9c1e')).toBe(8)
+  })
+
+  it('leaves room for the answer, the system prompt and the tools', () => {
+    expect(historyTokens(32_768, 13_000)).toBe(32_768 - 4096 - 13_000)
+    expect(historyTokens(4096, 13_000)).toBe(0)
+  })
+
+  it('drops old turns, then the oldest tool results, and cuts the newest', () => {
+    const turn: ChatMessage[] = [{ role: 'user', content: 'now' }, tool('a', 'A'.repeat(4000)), tool('b', 'B'.repeat(4000)), tool('c', '7'.repeat(1000))]
+    const all: ChatMessage[] = [{ role: 'user', content: 'old' }, { role: 'assistant', content: 'x'.repeat(2000) }, ...turn]
+    expect(fitHistory(all, 10_000)).toEqual(all)
+
+    const some = fitHistory(all, 2200)
+    expect(some.map((m) => m.content[0])).toEqual(['n', '[', 'B', '7'])
+    expect(tokens(some)).toBeLessThanOrEqual(2200)
+
+    const tight = fitHistory(all, 600)
+    expect(tight.map((m) => m.content[0])).toEqual(['n', '[', '[', '7'])
+    expect(tight[3].content).toMatch(/^7{100,}\n\[Cut here to save context\.\]$/)
+    expect(tokens(tight)).toBeLessThanOrEqual(600)
+    // The conversation itself keeps everything.
+    expect(turn[1].content).toHaveLength(4000)
+  })
+
+  it('keeps every request of a long turn within it', async () => {
+    const { chat } = setup()
+    const p = scripted([call(), call(), call(), call(), text('done')])
+    await chat.send('read them', { ...opts(p, async () => '9'.repeat(15_000)), contextLength: 8192 })
+    expect(p.requests).toHaveLength(5)
+    for (const r of p.requests) expect(tokens(r.messages)).toBeLessThanOrEqual(historyTokens(8192, 0))
+    expect(p.requests[4].messages.at(-1)?.content.startsWith('999')).toBe(true)
+    expect(chat.messages.filter((m) => m.role === 'tool').every((m) => m.content.length === 15_000)).toBe(true)
+  })
+})
+
 describe('createProvider', () => {
   let mock: Mock | undefined
   afterEach(async () => {
@@ -205,6 +248,6 @@ describe('createProvider', () => {
     const req: ChatRequest = { model: 'm', system: 's', messages: [{ role: 'user', content: 'x' }], tools: [], temperature: null }
     for await (const _ of createProvider({ id: 'a', kind: 'anthropic', name: 'A', baseUrl: mock.url }, 'k').stream(req, s)) void _
     for await (const _ of createProvider({ id: 'o', kind: 'ollama', name: 'O', baseUrl: mock.url + '/v1' }, undefined).stream(req, s)) void _
-    expect(mock.requests.map((r) => r.path)).toEqual(['/v1/messages', '/v1/chat/completions'])
+    expect(mock.requests.map((r) => r.path)).toEqual(['/v1/messages', '/api/chat'])
   })
 })

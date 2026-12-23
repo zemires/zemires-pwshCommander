@@ -145,6 +145,11 @@ fn provider(v: &Value, kinds: &[Value]) -> Option<Value> {
             p[k] = s.clone();
         }
     }
+    if let Some(n) = o.get("contextLength").and_then(Value::as_f64) {
+        let limits = &CONFIG["agentLimits"]["contextLength"];
+        let (lo, hi) = (limits[0].as_f64()?, limits[1].as_f64()?);
+        p["contextLength"] = json!(n.clamp(lo, hi).round() as i64);
+    }
     Some(p)
 }
 
@@ -333,6 +338,20 @@ mod tests {
             ),
             (json!(3), json!(0))
         );
+    }
+
+    #[test]
+    fn a_providers_context_length_is_a_number_in_range() {
+        let length = |v: Value| {
+            let p = json!({ "id": "o", "kind": "ollama", "name": "O", "baseUrl": "http://127.0.0.1:11434/v1", "contextLength": v });
+            patch(json!({ "agent": { "providers": [p] } })).unwrap()["agent"]["providers"][0]
+                .get("contextLength")
+                .cloned()
+        };
+        assert_eq!(length(json!(16384)), Some(json!(16384)));
+        assert_eq!(length(json!(1)), Some(json!(2048)));
+        assert_eq!(length(json!(1e9)), Some(json!(1_048_576)));
+        assert_eq!(length(json!("16384")), None);
     }
 
     #[test]

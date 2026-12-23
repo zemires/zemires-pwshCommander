@@ -128,6 +128,14 @@ describe('openAiProvider', () => {
     expect((err as Error).message).not.toContain('sk-123')
   })
 
+  it('says what to do when the conversation is longer than the context', async () => {
+    mock = await startMock((_r, res) => {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: "This model's maximum context length is 8192 tokens.", code: 'context_length_exceeded' } }))
+    })
+    await expect(parts(openAiProvider(prov(), 'k').stream(req(), new AbortController().signal))).rejects.toThrow(/^The conversation is longer than the model's context\. Start a new chat/)
+  })
+
   it('does not follow redirects (the key would go along)', async () => {
     mock = await startMock((r, res) => {
       if (r.path.startsWith('/v1/') || r.path.startsWith('/openai/')) {
@@ -160,16 +168,14 @@ describe('openAiProvider', () => {
     expect((err as Error).name).toBe('AbortError')
   })
 
-  it('lists models of openai, ollama and an azure deployment', async () => {
+  it('lists models of openai and an azure deployment', async () => {
     mock = await startMock((r, res) => {
       res.writeHead(200, { 'content-type': 'application/json' })
       if (r.path === '/v1/models') res.end(JSON.stringify({ data: [{ id: 'b' }, { id: 'a' }, { id: 'a' }] }))
-      else if (r.path === '/api/tags') res.end(JSON.stringify({ models: [{ name: 'llama3' }, { name: 'qwen3' }] }))
       else res.end('{}')
     })
     const s = new AbortController().signal
     expect(await openAiProvider(prov(), 'k').models(s)).toEqual(['a', 'b'])
-    expect(await openAiProvider(prov({ kind: 'ollama' }), undefined).models(s)).toEqual(['llama3', 'qwen3'])
     expect(await openAiProvider(prov({ kind: 'azure', deployment: 'dep' }), 'k').models(s)).toEqual(['dep'])
   })
 

@@ -65,7 +65,18 @@ export interface AgentProvider {
   deployment?: string
   /** Azure OpenAI: api-version query parameter. */
   apiVersion?: string
+  /** Ollama: tokens of context the model is loaded with (num_ctx); absent = DEFAULT_CONTEXT_LENGTH. */
+  contextLength?: number
 }
+
+/**
+ * Ollama's own default is as low as 4096 tokens on a GPU with little memory, and the agent's instructions, commands
+ * and tools alone take about 10,000.
+ */
+export const DEFAULT_CONTEXT_LENGTH = 32_768
+
+/** The context (tokens) the app asks the provider for; undefined when the provider decides. */
+export const contextLengthOf = (p: AgentProvider): number | undefined => (p.kind === 'ollama' ? (p.contextLength ?? DEFAULT_CONTEXT_LENGTH) : undefined)
 
 export interface AgentConfig {
   providers: AgentProvider[]
@@ -132,7 +143,7 @@ export const DEFAULT_AGENT: AgentConfig = {
   explainConsent: [],
 }
 
-export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7], explainMaxBytes: [4096, 1_048_576], explainMaxCalls: [1, 50], explainMaxFiles: [1, 100] } as const
+export const AGENT_LIMITS = { maxSteps: [1, 50], temperature: [0, 2], agentSize: [0.15, 0.7], explainMaxBytes: [4096, 1_048_576], explainMaxCalls: [1, 50], explainMaxFiles: [1, 100], contextLength: [2048, 1_048_576] } as const
 
 export type AgentDock = 'right' | 'bottom' | 'hidden'
 
@@ -141,12 +152,13 @@ const clamp = (v: number, [lo, hi]: readonly [number, number]): number => Math.m
 
 function parseProvider(v: unknown): AgentProvider | undefined {
   if (!isObj(v)) return undefined
-  const { id, kind, name, baseUrl, deployment, apiVersion } = v
+  const { id, kind, name, baseUrl, deployment, apiVersion, contextLength } = v
   if (typeof id !== 'string' || id === '' || typeof name !== 'string' || typeof baseUrl !== 'string') return undefined
   if (typeof kind !== 'string' || !(KINDS as string[]).includes(kind)) return undefined
   const p: AgentProvider = { id, kind: kind as ProviderKind, name, baseUrl }
   if (typeof deployment === 'string') p.deployment = deployment
   if (typeof apiVersion === 'string') p.apiVersion = apiVersion
+  if (typeof contextLength === 'number' && Number.isFinite(contextLength)) p.contextLength = Math.round(clamp(contextLength, AGENT_LIMITS.contextLength))
   return p
 }
 

@@ -5,21 +5,12 @@
 
 import { checkEndpoint, type AgentProvider, type ChatMessage, type StreamPart, type ToolCall } from '@shared/agent'
 import { sseEvents } from '../sse'
-import { checkResponse, ProviderError, type ChatProvider, type ChatRequest, type Fetch } from './types'
+import { checkResponse, parseInput, ProviderError, type ChatProvider, type ChatRequest, type Fetch } from './types'
 
 const VERSION = '2023-06-01'
 const MAX_TOKENS = 8192
 
 const trimSlash = (s: string): string => s.replace(/\/+$/, '')
-
-function parseInput(args: string): unknown {
-  if (!args.trim()) return {}
-  try {
-    return JSON.parse(args)
-  } catch {
-    return {}
-  }
-}
 
 function wireMessages(messages: ChatMessage[]): unknown[] {
   const out: { role: string; content: unknown }[] = []
