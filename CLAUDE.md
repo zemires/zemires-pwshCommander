@@ -95,7 +95,7 @@ The full developer reference is in `docs/architecture/`. Read the page for the a
 | [ui-behavior.md](docs/architecture/ui-behavior.md) | Window title, title bar, focus reload, mouse, drag and drop (OLE, virtual files), clipboard, `Select-PcItem`, drive space, shortcuts, keys in the terminal |
 | [operations.md](docs/architecture/operations.md) | Overwrite questions, command progress, run as administrator, background jobs, archives (zip, 7z, RAR, tar…), Network drive, Find files |
 | [plugins.md](docs/architecture/plugins.md) | Plugin discovery and loading (main, pool, admin helper), drives, dialogs, list actions, columns, tabs, hotlist entries, content stores, decorations, colour rules, `Show-PcViewer`, `Test-PcPlugin`, API freeze |
-| [shipped-plugins.md](docs/architecture/shipped-plugins.md) | Azure, S3, Containers, Git, multi-rename, Processes, Services, cloud drives, directory compare and sync |
+| [shipped-plugins.md](docs/architecture/shipped-plugins.md) | Azure, S3, Containers, Git, multi-rename, Processes, Services, cloud drives, directory compare and sync, checksums, media, Oh My Posh |
 | [configuration.md](docs/architecture/configuration.md) | config.json, licensing (usage, keys, company device), session.json, dates, fonts, syntax colours, Settings and About |
 | [logging.md](docs/architecture/logging.md) | The app's log: files, retention, levels, every event, what is never logged, the administrator helper's log |
 | [viewer.md](docs/architecture/viewer.md) | F3 viewer: media, camera raws, highlighting, hex view, Markdown/CSV/fonts/PDF, zoom, find, viewer windows |

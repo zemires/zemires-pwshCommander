@@ -171,6 +171,7 @@ pwshCommander ships with these plugins, all on by default (Settings → Plugins 
 | **Checksums** | Create and verify `.sha256`/`.md5`/… files, and compare two files by checksum. |
 | **Multi-rename**, **Dir sync**, **Disk usage** | The Ctrl+M, Shift+F2 and Ctrl+Shift+F2 features above. |
 | **ShellExtensions** | Open the selection elsewhere (see below). |
+| **OhMyPosh** | The terminal's prompt with [Oh My Posh](https://ohmyposh.dev) and a pwshCommander theme: folder, Git, .NET version, duration and exit code. Off until you run "Oh My Posh prompt…" from the command palette, which offers to install Oh My Posh with winget. |
 
 The **Azure** plugin browses Azure Blob Storage as the `Az:` drive (tenant, subscription, storage account, container, blob): view, copy, move and delete between disk and Azure like ordinary files. It uses your existing `Connect-AzAccount` or `az login` sign-in; the command palette's "Sign in to Azure…" starts one in the terminal.
 

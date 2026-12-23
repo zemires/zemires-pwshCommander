@@ -67,6 +67,10 @@ video. Resolution, Duration, Codec and FPS columns in media folders, and a descr
 (Ctrl+Shift+F3) from ffprobe's facts. Its agent.md teaches the agent these commands. New files go next to the originals; the dialogs can write to a subfolder or the other panel. `Remove-MediaMetadata`, `Set-MediaOrientation` and `Export-MediaAudio` (Remove metadata, Rotate ▸, Extract audio) clean, turn and take the sound, JPEG and video without re-encoding (`Edit-PcImageMetadata`, API 1.16); `New-MediaContactSheet` (Contact sheet) draws a grid of a video's frames, or of the selected images, as one picture. ffmpeg is not
 shipped.
 
+`OhMyPosh` is script only and lives here as source: the terminal's prompt with Oh My Posh and the theme
+`pwshCommander.omp.json`. It does nothing until the user runs "Oh My Posh prompt…", which offers to install Oh My Posh
+with winget when it is missing. Oh My Posh is not shipped.
+
 How to write one: [docs/plugins.md](../../docs/plugins.md), with complete samples in
 [docs/plugin-sample](../../docs/plugin-sample). Every plugin here must pass `Test-PcPlugin`: an integration test
 checks this folder and the samples.
