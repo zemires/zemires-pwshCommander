@@ -14,6 +14,8 @@ F3 on images, video and audio (`src/shared/media.ts` `mediaType`, by extension) 
 - Images fit the window (click: actual size) on a checkerboard; video and audio use the native controls and autoplay. A format or codec Chromium cannot play shows a message instead.
 - PgUp/PgDn in the viewer move to the previous/next file of the panel (`store.viewStep`; in text they scroll).
 
+Text encodings: the `read` op's `FileHead` (`Lister.Head`) is decoded by `TextDecode.cs`: UTF-8, UTF-16 LE/BE and UTF-32 LE/BE by their byte order mark; without one, a NUL in the first 8000 bytes means UTF-16 when those bytes read as text that way (no control, unpaired surrogate or unassigned characters, at least 5 % ASCII; the byte order with more ASCII wins), else binary; no NUL is UTF-8. A character cut at the 4 MB limit is left out. The agent's file reads use the same op.
+
 The F3 viewer highlights text files with highlight.js (`lib/highlight.ts`, core plus a chosen set of languages). `lib/languages.ts` maps the file name to a language without loading highlight.js; the viewer imports `highlight.ts` lazily, so it is a separate chunk. Texts over 1 MB stay plain, since highlighting runs on the UI thread. Colors are `.hljs-*` rules in `app.css` over `--syn-*` variables set by `config.syntaxTheme` (default `powershell`: the session's PSReadLine colours in the terminal palette; see [configuration.md](configuration.md)).
 
 Hex view (#164; design `docs/design/specs/2026-12-18-viewer-formats-design.md` §1): `HexView.tsx`, pure parts in `lib/hex.ts` (unit-tested).
