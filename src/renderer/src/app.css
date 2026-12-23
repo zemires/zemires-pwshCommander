@@ -7,19 +7,30 @@
    Cyan is the single accent and stays the brightest thing on screen (cursor, active panel, selection); pink marks
    the agent's features only. */
 
-/* Cyan text and icons use --link: the accent itself in the dark theme, a darker cyan in the light one, where the
-   accent is only 2:1. Bars, borders and fills keep --accent. */
+/* Icons, dots, bars, fills and key labels (kbd) have the same bright colours in both themes: --accent, --ai and
+   --bright-*. Cyan and status text to be read uses --link and --status-*: the bright colour in the dark theme, a
+   darker one in the light theme, where the accent is only 2:1. */
 
 * { box-sizing: border-box; }
 
-/* The agent's features (agent, explain) in the design system's pink, apart from the cyan accent. --tag-pink is
-   a dark magenta on the light theme, so there it is the strong pink, darkened just enough to read as small text
-   (4.5:1 on the title bar). */
+/* The agent's features (agent, explain) in the design system's bright pink, apart from the cyan accent. Not
+   --tag-pink, a dark magenta on the light theme. */
 :root {
-  --ai: light-dark(color-mix(in srgb, var(--border-important-strong) 88%, black), var(--tag-pink));
+  --ai: var(--draw-pink);
   /* The title bar's agent buttons while another window is active: still pink on the light theme. */
   --ai-inactive: light-dark(var(--ai), var(--text-faint));
-  --ai-soft: var(--tag-pink-soft);
+  --ai-soft: rgba(255, 78, 155, 0.14);
+  /* The dark theme's --status-* and --tag-* values (tokens.css), for marks and fills in either theme. */
+  --bright-ok: #5cbf8a;
+  --bright-warn: #e0a548;
+  --bright-crit: #f07468;
+  --bright-yellow: var(--draw-yellow);
+  --bright-orange: #ff9f45;
+  --bright-red: #ff7a7a;
+  --bright-pink: var(--draw-pink);
+  --bright-purple: #b597ff;
+  --bright-green: #6cc77e;
+  --bright-blue: var(--draw-blue);
   /* Selected items (config.selectionColor; App.tsx sets them on the root element). */
   --sel: var(--tag-yellow);
   --sel-soft: var(--tag-yellow-soft);
@@ -162,7 +173,7 @@ html, body, #root {
 /* The agent's buttons keep their label in the icon style. */
 .toolbar-icon .toolbar-item.is-ai { width: auto; padding: 0 6px 0 5px; }
 .toolbar-item:hover { background: var(--surface-raised); color: var(--text-strong); }
-.toolbar-item:active { color: var(--link); }
+.toolbar-item:active { color: var(--accent); }
 /* The agent's buttons (agent, explain) in the AI colour, so they are easy to find. */
 .toolbar-item.is-ai { color: var(--ai); }
 .toolbar-item.is-ai:hover { background: var(--ai-soft); color: var(--ai); }
@@ -185,7 +196,7 @@ html, body, #root {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--status-ok);
+  background: var(--bright-ok);
 }
 .topbar-status.is-running .dot { background: var(--accent); animation: pulse 1s var(--ease-in-out) infinite; }
 .topbar-status.is-starting .dot { background: var(--text-faint); animation: pulse 1s var(--ease-in-out) infinite; }
@@ -270,8 +281,8 @@ html, body, #root {
   background: var(--text-faint);
 }
 .panel-space-bar > span { background: var(--zem-blue); }
-.panel-space.is-warn .panel-space-bar > span { background: var(--status-warn); }
-.panel-space.is-crit .panel-space-bar > span { background: var(--status-crit); }
+.panel-space.is-warn .panel-space-bar > span { background: var(--bright-warn); }
+.panel-space.is-crit .panel-space-bar > span { background: var(--bright-crit); }
 .panel-provider { color: var(--link); font-size: var(--fs-caption); }
 .panel-provider:empty { display: none; }
 .panel-loading {
@@ -301,7 +312,7 @@ html, body, #root {
 .panel-tool svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
 .panel-tool:hover { background: var(--surface-raised); color: var(--text-strong); }
 .panel-tool:disabled { opacity: 0.35; pointer-events: none; }
-.panel-tool.is-on { color: var(--link); background: rgba(0, 182, 241, 0.12); }
+.panel-tool.is-on { color: var(--accent); background: rgba(0, 182, 241, 0.12); }
 /* Drive menu button, left of the path. */
 .panel-drive { flex: none; margin-left: calc(-1 * var(--sp-1)); margin-right: calc(-1 * var(--sp-1)); }
 
@@ -418,7 +429,7 @@ html, body, #root {
 .c-pct, .c-files { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .c-bar { height: 45%; display: flex; align-items: stretch; background: var(--surface-card); border-radius: 2px; }
 .c-bar > span { display: block; border-radius: 2px; min-width: 1px; transition: width 200ms var(--ease-out, ease-out); }
-.c-bar .bar-dir { background: var(--tag-blue); }
+.c-bar .bar-dir { background: var(--bright-blue); }
 .c-bar .bar-file { background: var(--text-faint); }
 .c-bar.is-counting > span {
   background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.35) 3px 6px);
@@ -1125,7 +1136,7 @@ html, body, #root {
 kbd {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--link);
+  color: var(--accent);
 }
 
 /* ---------------------------------------------------------------- item context menu (keys.ps1) */
@@ -1297,11 +1308,11 @@ kbd {
 }
 /* Show-PcList -Actions: the list's own keys, first and brighter. */
 .list-foot-action { color: var(--text-strong); }
-.list-foot kbd { font-family: var(--font-mono); font-size: 11px; color: var(--link); margin-right: 4px; }
+.list-foot kbd { font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin-right: 4px; }
 
 /* The elevated helper runs: commands typed as Invoke-PcAdmin run as administrator without a UAC prompt. */
-.topbar-button.topbar-admin { color: var(--status-warn); }
-.topbar-button.topbar-admin:hover { color: var(--status-warn); }
+.topbar-button.topbar-admin { color: var(--bright-warn); }
+.topbar-button.topbar-admin:hover { color: var(--bright-warn); }
 
 /* Business use after the evaluation (#57): discreet, muted, no accent. */
 .topbar-licence {
@@ -1342,7 +1353,7 @@ kbd {
   cursor: pointer;
 }
 .topbar-update:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-.topbar-update svg { width: 13px; height: 13px; }
+.topbar-update svg { width: 13px; height: 13px; color: var(--accent); }
 .topbar-updating { font-size: var(--fs-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; background: transparent; border: 0; font-family: inherit; cursor: pointer; }
 .topbar-updating:hover { color: var(--text-strong); }
 
@@ -1464,7 +1475,8 @@ select.input[multiple] { appearance: auto; }
 .btn:focus-visible, .btn:focus { box-shadow: 0 0 0 3px var(--focus-ring); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
 .btn-primary:hover { background: var(--accent-press); }
-.btn-danger { background: var(--status-crit); border-color: var(--status-crit); color: var(--text-on-accent); }
+.btn-primary kbd { color: inherit; }
+.btn-danger { background: var(--bright-crit); border-color: var(--bright-crit); color: var(--text-on-accent); }
 
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-muted); padding: 0 var(--sp-2); }
 .btn-ghost:hover { color: var(--link-hover); }
@@ -1510,13 +1522,13 @@ select.input[multiple] { appearance: auto; }
 .settings-row .input-num { width: 88px; }
 .settings-swatch-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .settings-swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; }
-.settings-swatch.sel-yellow { background: var(--tag-yellow); }
-.settings-swatch.sel-orange { background: var(--tag-orange); }
-.settings-swatch.sel-red { background: var(--tag-red); }
-.settings-swatch.sel-pink { background: var(--tag-pink); }
-.settings-swatch.sel-purple { background: var(--tag-purple); }
-.settings-swatch.sel-green { background: var(--tag-green); }
-.settings-swatch.sel-blue { background: var(--tag-blue); }
+.settings-swatch.sel-yellow { background: var(--bright-yellow); }
+.settings-swatch.sel-orange { background: var(--bright-orange); }
+.settings-swatch.sel-red { background: var(--bright-red); }
+.settings-swatch.sel-pink { background: var(--bright-pink); }
+.settings-swatch.sel-purple { background: var(--bright-purple); }
+.settings-swatch.sel-green { background: var(--bright-green); }
+.settings-swatch.sel-blue { background: var(--bright-blue); }
 /* A checkbox before its text (a whole sentence, too long for the label column). */
 .settings-check { display: flex; align-items: center; gap: var(--sp-2); color: var(--text-body); cursor: pointer; }
 .settings-check .checkbox { flex: none; }
@@ -1622,7 +1634,7 @@ select.input[multiple] { appearance: auto; }
 .jobs { position: relative; }
 .jobs-button { position: relative; overflow: hidden; }
 .jobs-button.is-open { background: var(--surface-raised); color: var(--text-strong); }
-.jobs-button.is-running { color: var(--link); }
+.jobs-button.is-running { color: var(--accent); }
 .jobs-badge {
   position: absolute;
   top: 1px;
@@ -1692,11 +1704,11 @@ select.input[multiple] { appearance: auto; }
 
 .job.tone-running .job-dot, .job.tone-running .job-bar span { background: var(--accent); }
 .job.tone-running .job-state { color: var(--link); }
-.job.tone-ok .job-dot, .job.tone-ok .job-bar span { background: var(--status-ok); }
+.job.tone-ok .job-dot, .job.tone-ok .job-bar span { background: var(--bright-ok); }
 .job.tone-ok .job-state { color: var(--status-ok); }
-.job.tone-warn .job-dot, .job.tone-warn .job-bar span { background: var(--status-warn); }
+.job.tone-warn .job-dot, .job.tone-warn .job-bar span { background: var(--bright-warn); }
 .job.tone-warn .job-state, .job.tone-warn .job-detail { color: var(--status-warn); }
-.job.tone-error .job-dot { background: var(--status-crit); }
+.job.tone-error .job-dot { background: var(--bright-crit); }
 .job.tone-error .job-state, .job.tone-error .job-detail { color: var(--status-crit); }
 .job.tone-muted .job-state { color: var(--text-muted); }
 
@@ -1717,7 +1729,7 @@ select.input[multiple] { appearance: auto; }
 .menu-list li .menu-label { flex: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .menu-list li .menu-icon { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 12px; line-height: 1; }
 .menu-list li .menu-icon svg { width: 14px; height: 14px; }
-.menu-list li.is-current .menu-icon { color: var(--link); }
+.menu-list li.is-current .menu-icon { color: var(--accent); }
 .menu-list li.is-current kbd { color: var(--link); }
 /* The drive menu: the shortest keys that open a row, and the typed part of a drive's name. */
 .menu-list li kbd.menu-keys { flex: none; min-width: 4ch; text-align: right; color: var(--text-faint); }
