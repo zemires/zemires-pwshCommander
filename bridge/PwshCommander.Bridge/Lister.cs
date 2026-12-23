@@ -870,20 +870,15 @@ internal sealed class Lister : IDisposable
         return new { size, files, dirs };
     }
 
-    /// <summary>The viewer's reply for the first bytes of a file: text, or binary = true.</summary>
-    /// <summary>The reply to a read: the start of a file (len -1: longer, and not known).</summary>
+    /// <summary>
+    /// The reply to a read: the start of a file (len -1: longer, and not known) as text (UTF-8, UTF-16, UTF-32:
+    /// TextDecode), or binary = true.
+    /// </summary>
     internal static object Head(string full, long len, byte[] buf, int read)
     {
-        var binary = false;
-        for (var i = 0; i < Math.Min(read, 8000); i++) if (buf[i] == 0) { binary = true; break; }
-        string? text = null;
-        if (!binary)
-        {
-            using var ms = new MemoryStream(buf, 0, read);
-            using var sr = new StreamReader(ms, detectEncodingFromByteOrderMarks: true);
-            text = sr.ReadToEnd();
-        }
-        return new { path = full, size = len, truncated = len < 0 || len > read, binary, text };
+        var truncated = len < 0 || len > read;
+        var text = TextDecode.Text(buf.AsSpan(0, read), truncated);
+        return new { path = full, size = len, truncated, binary = text is null, text };
     }
 
     /// <summary>

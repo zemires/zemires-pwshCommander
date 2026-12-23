@@ -286,6 +286,37 @@ describe('PwshSession + bridge', () => {
     expect(h.binary).toBe(false)
   })
 
+  it('reads UTF-16 and UTF-32 text for the viewer, with and without a byte order mark', async () => {
+    const file = join(dir, 'unicode.txt')
+    const read = async (bytes: Buffer, max?: number) => {
+      writeFileSync(file, bytes)
+      return s.request('read', { path: file, max })
+    }
+    const text = 'Grüezi, κόσμε\r\n一二三 世界 😀 ok\r\n'
+    const le = (t: string): Buffer => Buffer.from(t, 'utf16le')
+    const be = (t: string): Buffer => le(t).swap16()
+    const utf32 = Buffer.concat(Array.from(`\uFEFF${text}`, (c) => {
+      const b = Buffer.alloc(4)
+      b.writeUInt32LE(c.codePointAt(0)!)
+      return b
+    }))
+    const utf32be = Buffer.from(utf32).swap32()
+    for (const bytes of [Buffer.from(text), Buffer.from(`\uFEFF${text}`), le(`\uFEFF${text}`), be(`\uFEFF${text}`), le(text), be(text), utf32, utf32be])
+      expect(await read(bytes)).toMatchObject({ binary: false, truncated: false, text })
+
+    // The cut goes through a character: it is left out.
+    expect(await read(le('\uFEFFab😀'), 8)).toMatchObject({ truncated: true, text: 'ab' })
+    expect(await read(le('abcd'), 5)).toMatchObject({ truncated: true, text: 'ab' })
+    expect(await read(Buffer.from('ab€'), 4)).toMatchObject({ truncated: true, text: 'ab' })
+    // Longer than the part that is looked at, a surrogate pair across its end.
+    const long = `${'x'.repeat(3999)}😀${'y'.repeat(5000)}`
+    expect((await read(le(long))).text).toBe(long)
+
+    // Binary stays binary: small numbers, zeros, an odd length, half a surrogate pair, a program.
+    for (const bytes of [Buffer.from([1, 0, 2, 0, 65, 0]), Buffer.alloc(64), Buffer.from('a\0b'), le('ab\uD800cd'), readFileSync(process.execPath).subarray(0, 20_000)])
+      expect(await read(bytes)).toMatchObject({ binary: true, text: null })
+  })
+
   it('reads bytes at an offset for the hex view, on disk and in a zip (#164)', async () => {
     const bytes = Buffer.from(Array.from({ length: 200_000 }, (_, i) => (i * 7) & 0xff))
     const bin = join(dir, 'hex.bin')
