@@ -18,6 +18,7 @@ use tauri::ipc::Channel;
 use tokio::sync::oneshot;
 
 use super::secrets::Secrets;
+use crate::applog;
 use crate::files::Files;
 
 const TOKEN_START: &str = "{{pc-secret:";
@@ -110,6 +111,27 @@ pub fn provider(files: &Files, id: &str) -> Option<(String, String)> {
         })
 }
 
+/// The kind of the provider an endpoint belongs to, for the log: its name and URL are the user's.
+fn provider_kind(files: &Files, url: &Url) -> applog::Val {
+    let cfg = files.config_raw();
+    let list = cfg.get("agent").and_then(|a| a["providers"].as_array()).map(Vec::as_slice).unwrap_or_default();
+    let of = |p: &&Value| p["baseUrl"].as_str().and_then(|b| Url::parse(b).ok()).is_some_and(|b| b.origin() == url.origin());
+    applog::known(list.iter().find(of).and_then(|p| p["kind"].as_str()).unwrap_or(""), &["anthropic", "openai", "azure", "ollama", "openaiCompatible", "copilot"])
+}
+
+/// What went wrong with a request, without its URL.
+fn error_kind(e: &reqwest::Error) -> &'static str {
+    if e.is_timeout() {
+        "timeout"
+    } else if e.is_connect() {
+        "connect"
+    } else if e.is_body() || e.is_decode() {
+        "body"
+    } else {
+        "request"
+    }
+}
+
 /// The ids of every provider in config.json.
 pub fn provider_ids(files: &Files) -> Vec<String> {
     let cfg = files.config_raw();
@@ -196,7 +218,11 @@ pub async fn agent_http(
     request: HttpRequest,
     events: Channel<HttpEvent>,
 ) -> Result<(), String> {
-    let url = check_endpoint(&request.url)?;
+    let url = applog::checked("agent_http", check_endpoint(&request.url))?;
+    let kind = provider_kind(&files, &url);
+    let failed = |error: &'static str, status: u16| {
+        applog::log(applog::Level::Warn, "agent_http_failed", vec![("provider", kind.clone()), ("error", error.into()), ("status", status.into())]);
+    };
     let (headers, secret) = resolve_headers(&request.headers, &url, |id| {
         provider(&files, id).map(|(name, base)| (name, base, secrets.get(id)))
     })?;
@@ -213,6 +239,7 @@ pub async fn agent_http(
     http.running.lock().unwrap().insert(request.id, stop_tx);
     let id = request.id;
     let mask = |e: reqwest::Error| {
+        failed(error_kind(&e), 0);
         let m = e.to_string();
         match &secret {
             Some(s) if !s.is_empty() => m.replace(s.as_str(), "***"),
@@ -225,6 +252,9 @@ pub async fn agent_http(
             _ = &mut stop => return Ok(()),
         };
         let status = res.status();
+        if !status.is_success() {
+            failed("status", status.as_u16());
+        }
         if status.is_redirection() {
             return Err(format!(
                 "{} {}: redirects are not followed",

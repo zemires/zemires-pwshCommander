@@ -25,6 +25,8 @@ function global:__pcResetKeys {
         hotlist  = [Collections.Generic.List[object]]::new()
         colors   = [Collections.Generic.List[object]]::new()
         errors   = [Collections.Generic.List[string]]::new()
+        # The exception type of each error that came from one, by the error's text.
+        types    = @{}
     }
 }
 

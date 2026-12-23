@@ -86,6 +86,7 @@ export const ACTION_TITLES: Record<string, string> = {
   reloadPlugins: 'Reload plugins',
   openPlugins: 'Open plugins folder',
   openConfig: 'Open config.json',
+  openLogs: 'Open log folder',
   root: 'Go to root',
   adminRun: 'Run as administrator… (Invoke-PcAdmin)',
   stopAdmin: 'Stop administrator helper',
@@ -338,6 +339,7 @@ export function createActions(s: Store): Record<string, () => void> {
     reloadKeys: () => s.reloadKeys(),
     reloadPlugins: () => s.reloadKeys(),
     openPlugins: () => void window.pc.openPlugins(),
+    openLogs: () => void window.pc.openLogs(),
     adminRun: () => s.typeToTerminal('Invoke-PcAdmin {  }\x1b[D\x1b[D'),
     stopAdmin: () => void s.run('Stop-PcAdmin'),
     checkUpdate: () => void s.checkUpdate(),
@@ -425,7 +427,11 @@ export function dispatch(this: Store, action: string): void {
     return
   }
   const fn = (this.actions as Record<string, (() => void) | undefined>)[action]
-  if (fn) return fn()
+  if (fn) {
+    // Only our own action ids: a keys.ps1 command's name is the user's.
+    if (this.state.config.logLevel === 'debug') window.pc.logEvent('action', { id: action })
+    return fn()
+  }
   const commands = this.state.keysDef?.commands ?? []
   // A command defined for some panels (-Provider / -Path) runs its version for the active panel.
   const c = commandFor(commands, action, this.keyContext)

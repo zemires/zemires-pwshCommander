@@ -28,6 +28,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
+use crate::applog;
 use runtime::{RuntimeStatus, RuntimeStore};
 
 pub const NEEDS_RUNTIME: &str = "GitHub Copilot needs its runtime: download it in Settings → Agent";
@@ -584,6 +585,34 @@ pub enum SignInEvent {
     },
 }
 
+/// Logs a failed command by the kind of its error: the text may name files, accounts or hold the model's words.
+fn logged<T>(command: &'static str, r: Result<T, String>) -> Result<T, String> {
+    if let Err(e) = &r
+        && e != "Cancelled"
+    {
+        applog::log(applog::Level::Warn, "copilot_failed", vec![("command", command.into()), ("error", error_kind(e).into())]);
+    }
+    r
+}
+
+/// The kinds of errors this module and runtime.rs give, by their fixed parts.
+fn error_kind(e: &str) -> &'static str {
+    const KINDS: [(&str, &str); 11] = [
+        (NEEDS_RUNTIME, "needs-runtime"),
+        (NEEDS_SIGN_IN, "needs-sign-in"),
+        ("allowance for this month", "quota"),
+        ("too many requests", "rate-limit"),
+        ("does not allow this", "policy"),
+        ("has no Copilot access", "no-access"),
+        ("runtime did not start", "runtime-start"),
+        ("runtime stopped", "runtime-stopped"),
+        ("Download failed", "download"),
+        ("valid signature", "signature"),
+        ("is signed by", "signature"),
+    ];
+    KINDS.iter().find(|(text, _)| e.contains(text)).map_or("other", |(_, kind)| kind)
+}
+
 // ---- Commands ----
 
 #[tauri::command]
@@ -598,11 +627,13 @@ pub async fn agent_copilot_runtime_install(
 ) -> Result<RuntimeStatus, String> {
     let c = copilot.inner();
     c.restart().await;
-    c.runtime
+    let r = c
+        .runtime
         .install(&c.download, |s| {
             let _ = events.send(s.clone());
         })
-        .await
+        .await;
+    logged("runtime_install", r)
 }
 
 #[tauri::command]
@@ -622,13 +653,14 @@ pub async fn agent_copilot_sign_in(
     copilot: State<'_, Copilot>,
     events: Channel<SignInEvent>,
 ) -> Result<String, String> {
-    copilot
+    let r = copilot
         .sign_in(|e| {
             let SignInEvent::Code { user_code, .. } = &e;
             let _ = app.clipboard().write_text(user_code.clone());
             let _ = events.send(e);
         })
-        .await
+        .await;
+    logged("sign_in", r)
 }
 
 #[tauri::command]
@@ -644,7 +676,7 @@ pub async fn agent_copilot_sign_out(copilot: State<'_, Copilot>) -> Result<(), S
 
 #[tauri::command]
 pub async fn agent_copilot_models(copilot: State<'_, Copilot>) -> Result<Vec<String>, String> {
-    copilot.models().await
+    logged("models", copilot.models().await)
 }
 
 #[tauri::command]
@@ -653,7 +685,7 @@ pub async fn agent_copilot_turn(
     request: TurnRequest,
     events: Channel<TurnEvent>,
 ) -> Result<(), String> {
-    copilot.turn(request, |e| events.send(e).is_ok()).await
+    logged("turn", copilot.turn(request, |e| events.send(e).is_ok()).await)
 }
 
 #[tauri::command]

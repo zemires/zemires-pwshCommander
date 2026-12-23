@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
+use crate::applog::{self, Level, checked};
 use crate::files::Files;
 use crate::guard;
 use crate::session::{PwshSession, SessionOptions};
@@ -167,6 +168,7 @@ impl Sessions {
             // node-pty's conpty.dll when bundled (tauri.conf.json), else Windows' own ConPTY.
             conpty_dll: conpty.exists().then_some(conpty),
             start_command: command,
+            log_id: id,
             ..Default::default()
         };
         match PwshSession::start(opts, on_data, on_event).await {
@@ -178,12 +180,26 @@ impl Sessions {
                 }
             }
             Err(e) => {
+                let mut f = vec![("session", id.into()), ("stage", start_stage(&e).into())];
+                f.extend(applog::code_in(&e).map(|c| ("code", c)));
+                applog::log(Level::Error, "session_start_failed", f);
                 if let Some(o) = out {
                     let _ = o.send(PtyChunk { id, data: format!("\r\n\x1b[31mFailed to start pwsh: {e}\x1b[0m\r\n") });
                 }
             }
         }
         id
+    }
+}
+
+/// Where starting a session failed, from its error text (session.rs, pty.rs), for the log.
+fn start_stage(e: &str) -> &'static str {
+    if e.starts_with("pipe: ") {
+        "pipe"
+    } else if ["loading ConPTY", "CreatePseudoConsole", "CreatePipe", "InitializeProcThreadAttributeList", "UpdateProcThreadAttribute"].iter().any(|p| e.starts_with(p)) {
+        "conpty"
+    } else {
+        "pwsh"
     }
 }
 
@@ -220,7 +236,7 @@ pub async fn start(
     out: Channel<PtyChunk>,
     events: Channel<SessionEvent>,
 ) -> Result<StartReply, String> {
-    let (cols, rows) = (guard::cells(cols)?, guard::cells(rows)?);
+    let (cols, rows) = (checked("start", guard::cells(cols))?, checked("start", guard::cells(rows))?);
     state.dispose_all();
     {
         let mut i = state.inner.lock().unwrap();
@@ -236,7 +252,7 @@ pub async fn start(
 
 #[tauri::command]
 pub async fn session_new(app: AppHandle, state: State<'_, Sessions>, cols: u16, rows: u16, cwd: String, command: Option<String>) -> Result<u32, String> {
-    let (cols, rows) = (guard::cells(cols)?, guard::cells(rows)?);
+    let (cols, rows) = (checked("session_new", guard::cells(cols))?, checked("session_new", guard::cells(rows))?);
     if command.as_ref().is_some_and(|c| c.len() > 32_768) {
         return Err("command too long".into());
     }
@@ -258,6 +274,7 @@ pub async fn session_activate(state: State<'_, Sessions>, id: u32) -> Result<(),
     let mut i = state.inner.lock().unwrap();
     if i.map.contains_key(&id) {
         i.active = id;
+        applog::log(Level::Debug, "session_active", vec![("session", id.into())]);
     }
     Ok(())
 }
@@ -273,7 +290,7 @@ pub async fn pty_write(state: State<'_, Sessions>, id: u32, data: String) -> Res
 
 #[tauri::command]
 pub async fn pty_resize(state: State<'_, Sessions>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
-    let (cols, rows) = (guard::cells(cols)?, guard::cells(rows)?);
+    let (cols, rows) = (checked("pty_resize", guard::cells(cols))?, checked("pty_resize", guard::cells(rows))?);
     if let Some(s) = state.get(id) {
         s.resize(cols, rows);
     }
@@ -283,10 +300,10 @@ pub async fn pty_resize(state: State<'_, Sessions>, id: u32, cols: u16, rows: u1
 #[tauri::command]
 pub async fn bridge_request(state: State<'_, Sessions>, op: String, args: Value) -> Result<Value, String> {
     if !RENDERER_OPS.contains(&op.as_str()) {
-        return Err(format!("Bridge op not allowed: {op}"));
+        return checked("bridge_request", Err(format!("Bridge op not allowed: {op}")));
     }
     if !args.is_object() {
-        return Err("arguments must be an object".into());
+        return checked("bridge_request", Err("arguments must be an object".into()));
     }
     let s = state.active().ok_or("No session")?;
     s.request(&op, args).await
@@ -294,7 +311,7 @@ pub async fn bridge_request(state: State<'_, Sessions>, op: String, args: Value)
 
 #[tauri::command]
 pub async fn set_selection(state: State<'_, Sessions>, active: Value, other: Value) -> Result<(), String> {
-    let (active, other) = (guard::panel_snapshot(&active)?, guard::panel_snapshot(&other)?);
+    let (active, other) = (checked("set_selection", guard::panel_snapshot(&active))?, checked("set_selection", guard::panel_snapshot(&other))?);
     if let Some(s) = state.active() {
         s.notify(json!({ "t": "sel", "active": active, "other": other }));
     }
@@ -304,7 +321,7 @@ pub async fn set_selection(state: State<'_, Sessions>, active: Value, other: Val
 /// Goes to the session that asked, which may not be the active one.
 #[tauri::command]
 pub async fn overwrite_answer(state: State<'_, Sessions>, id: u32, ask: String, answer: String) -> Result<(), String> {
-    let (ask, answer) = (guard::ask_id(&ask)?, guard::overwrite_answer(&answer)?);
+    let (ask, answer) = (checked("overwrite_answer", guard::ask_id(&ask))?, checked("overwrite_answer", guard::overwrite_answer(&answer))?);
     let Some(s) = state.get(id) else { return Ok(()) };
     s.request("overwrite", json!({ "ask": ask, "answer": answer })).await.map(|_| ())
 }
@@ -313,9 +330,9 @@ pub async fn overwrite_answer(state: State<'_, Sessions>, id: u32, ask: String, 
 #[tauri::command]
 pub async fn dialog_request(state: State<'_, Sessions>, id: u32, op: String, args: Value) -> Result<Value, String> {
     if !["dialogPreview", "dialogOk", "dialogClose"].contains(&op.as_str()) {
-        return Err(format!("Dialog op not allowed: {op}"));
+        return checked("dialog_request", Err(format!("Dialog op not allowed: {op}")));
     }
-    let args = guard::dialog_args(&args)?;
+    let args = checked("dialog_request", guard::dialog_args(&args))?;
     let s = state.get(id).ok_or("That terminal tab was closed")?;
     match op.as_str() {
         "dialogClose" => s.request("dialogClose", json!({ "dialog": args["dialog"] })).await,
@@ -326,8 +343,15 @@ pub async fn dialog_request(state: State<'_, Sessions>, id: u32, op: String, arg
 
 #[cfg(test)]
 mod tests {
-    use super::plain_path;
+    use super::{plain_path, start_stage};
     use std::path::PathBuf;
+
+    #[test]
+    fn names_the_stage_a_start_failed_at() {
+        assert_eq!(start_stage("pipe: Access is denied. (os error 5)"), "pipe");
+        assert_eq!(start_stage("CreatePseudoConsole: HRESULT(0x80070057)"), "conpty");
+        assert_eq!(start_stage(r"C:\x\pwsh.exe: not found (0x80070002)"), "pwsh");
+    }
 
     #[test]
     fn strips_the_verbatim_prefix() {

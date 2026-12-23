@@ -187,7 +187,7 @@ pub fn status(files: &Files) -> Option<LicenceInfo> {
 
 /// Checks the key and keeps it; nothing is written for a key that is not genuine.
 pub fn register(files: &Files, text: &str) -> Result<LicenceInfo, String> {
-    let info = verify(guard::licence_text(text)?)?;
+    let info = verify(crate::applog::checked("licence_register", guard::licence_text(text))?)?;
     write_atomic(&path(files), &(compact(text) + "\r\n")).map_err(|e| e.to_string())?;
     Ok(info)
 }

@@ -359,7 +359,7 @@ public static class UsageWalks
         new Thread(() =>
         {
             try { work(); }
-            catch (Exception ex) { Engine.Send(new { t = "log", level = "warn", message = "Disk usage: " + ex.Message }); }
+            catch (Exception ex) { Engine.SendLog("disk-usage", "Disk usage: ", ex, "warn"); }
             finally
             {
                 Interlocked.Decrement(ref s.Running);

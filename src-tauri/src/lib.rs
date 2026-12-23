@@ -3,6 +3,7 @@
 
 //! pwshCommander's app: the window, its commands and the Windows integration (see CLAUDE.md, Architecture).
 pub mod agent;
+pub mod applog;
 pub mod device;
 pub mod drop_target;
 pub mod files;
@@ -18,6 +19,7 @@ pub mod shell;
 pub mod updater;
 pub mod viewer;
 
+use applog::Level;
 use tauri::Manager;
 
 /// The taskbar identity, Electron's `app.setAppUserModelId` and tauri.conf.json's `identifier` (which the
@@ -37,6 +39,8 @@ fn set_app_user_model_id() {
 }
 
 pub fn run() {
+    applog::start(applog::dir());
+    applog::set_level(Level::parse(files::Files::from_env().config_raw().get("logLevel")), false);
     set_app_user_model_id();
     tauri::Builder::default()
         .manage(sessions::Sessions::default())
@@ -54,6 +58,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            applog::app_start(&app.package_info().version.to_string());
             // electron-updater's cache from the Electron build, which held the installer that replaced it (so
             // the installer could not remove it). Nothing of this build is kept there.
             std::thread::spawn(|| {
@@ -69,6 +74,7 @@ pub fn run() {
             // GitHub retired GitHub Models, and its provider and sign-in are gone: drop the GitHub tokens it stored.
             if let Err(e) = app.state::<agent::secrets::Secrets>().drop_github_sign_ins() {
                 eprintln!("secrets: could not remove the GitHub sign-in tokens: {e}");
+                applog::log(Level::Warn, "startup_failed", vec![("step", "github-tokens".into())]);
             }
             updater::AppUpdater::start(app.handle());
             if let Some(w) = app.get_webview_window("main") {
@@ -79,10 +85,12 @@ pub fn run() {
                     let window = windows::Win32::Foundation::HWND(window as *mut std::ffi::c_void);
                     if let Err(e) = permissions::allow_local_fonts(wv.controller()) {
                         eprintln!("permissions: {e}");
+                        applog::log(Level::Warn, "startup_failed", vec![("step", "local-fonts".into())]);
                     }
                     // Drops come to our own target, not WebView2's (#88).
                     if let Err(e) = drop_target::install(&handle, wv.controller(), window) {
                         eprintln!("drop target: {e}");
+                        applog::log(Level::Warn, "startup_failed", vec![("step", "drop-target".into())]);
                     }
                 })?;
             }
@@ -99,9 +107,16 @@ pub fn run() {
             }
         })
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, |_ctx, req, responder| {
-            std::thread::spawn(move || responder.respond(media::respond(&req)));
+            std::thread::spawn(move || {
+                let res = media::respond(&req);
+                if res.status().as_u16() >= 400 {
+                    applog::log(Level::Warn, "media_failed", vec![("status", res.status().as_u16().into())]);
+                }
+                responder.respond(res)
+            });
         })
         .invoke_handler(tauri::generate_handler![
+            applog::log_event,
             shell::set_title,
             shell::window_control,
             drop_target::drop_share,
@@ -178,11 +193,14 @@ pub fn run() {
         .expect("pwshCommander could not start")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                applog::log(Level::Info, "app_exit", vec![]);
+                applog::flush();
                 // A downloaded update installs on quit (it ends the sessions and waits for them first).
                 updater::AppUpdater::install_on_exit(app);
                 app.state::<sessions::Sessions>().dispose_all();
                 // GitHub Copilot's runtime is a child process; its conversation transcripts go with it.
                 app.state::<agent::copilot::Copilot>().shutdown();
+                applog::flush();
             }
         });
 }
@@ -260,7 +278,7 @@ mod tests {
         for c in &handlers {
             assert!(main.contains(*c) || viewer.contains(*c), "{c} is allowed to no window");
         }
-        let expected: BTreeSet<String> = ["set_title", "clipboard_write_text", "viewer_content", "viewer_request", "viewer_close", "viewer_ask_more", "open_url"]
+        let expected: BTreeSet<String> = ["log_event", "set_title", "clipboard_write_text", "viewer_content", "viewer_request", "viewer_close", "viewer_ask_more", "open_url"]
             .map(String::from)
             .into();
         assert_eq!(viewer, expected);

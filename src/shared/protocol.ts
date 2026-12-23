@@ -446,6 +446,8 @@ export interface PcKeysDef {
   /** Set-PcColor rules, in order; missing from a bridge older than them. */
   colors?: PcColorRule[]
   errors: string[]
+  /** The exception type of each error, '' for a mistake in a definition; read by the app's log (applog.rs). */
+  errorTypes?: string[]
 }
 
 /**
@@ -871,7 +873,8 @@ export type BridgeEvent =
    */
   /** Select-PcItem; cursor (-Cursor, API 1.17): the cursor goes to names[0], now or when a listing shows it. */
   | { t: 'select'; side: 'active' | 'other'; names: string[]; dir: string | null; add: boolean; cursor?: boolean }
-  | { t: 'log'; level: string; message: string }
+  /** An error outside a request. The app's log takes area, errorType and errorCode, never the message. */
+  | { t: 'log'; level: string; message: string; area?: string; errorType?: string; errorCode?: number }
   /** A network scan (NetworkProvider) found other computers than before: panels on Network:\ reload. */
   | { t: 'network' }
   | DialogEvent
@@ -889,4 +892,7 @@ export interface BridgeReply {
   ok: boolean
   data: unknown
   error: string | null
+  /** A failure's exception type and HResult, for the app's log. */
+  errorType?: string
+  errorCode?: number
 }

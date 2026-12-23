@@ -22,7 +22,7 @@ $global:__pcRunStatements = {
     $__pcTokens = $null; $__pcParseErrors = $null
     $__pcAst = [System.Management.Automation.Language.Parser]::ParseFile($__pcPath, [ref]$__pcTokens, [ref]$__pcParseErrors)
     if ($__pcParseErrors) {
-        foreach ($__pcE in $__pcParseErrors) { $__pcKeys.errors.Add("${__pcLeaf}: $($__pcE.Message) (line $($__pcE.Extent.StartLineNumber))") }
+        foreach ($__pcE in $__pcParseErrors) { __pcAddError "${__pcLeaf}: $($__pcE.Message) (line $($__pcE.Extent.StartLineNumber))" 'ParseException' }
         return
     }
     $__pcUnsafe = __pcFindUnsafeStatement $__pcAst
@@ -48,10 +48,10 @@ $global:__pcRunStatements = {
         try {
             . ([scriptblock]::Create($__pcStmt.Extent.Text))
             for ($__pcI = $Error.Count - $__pcErrCount - 1; $__pcI -ge 0; $__pcI--) {
-                $__pcKeys.errors.Add("${__pcLeaf}: $($Error[$__pcI].Exception.Message)$__pcAt")
+                __pcAddError "${__pcLeaf}: $($Error[$__pcI].Exception.Message)$__pcAt" $Error[$__pcI].Exception
             }
         }
-        catch { $__pcKeys.errors.Add("${__pcLeaf}: $($_.Exception.Message)$__pcAt") }
+        catch { __pcAddError "${__pcLeaf}: $($_.Exception.Message)$__pcAt" $_.Exception }
         for ($__pcI = $__pcDslCount; $__pcI -lt $__pcKeys.errors.Count; $__pcI++) {
             if (-not $__pcKeys.errors[$__pcI].StartsWith("${__pcLeaf}: ")) { $__pcKeys.errors[$__pcI] = "${__pcLeaf}: $($__pcKeys.errors[$__pcI])$__pcAt" }
         }
@@ -65,7 +65,7 @@ $global:__pcRunStatements = {
     foreach ($__pcA in Get-Alias -Scope 0 -ErrorAction Ignore) {
         if ($__pcAliasBefore[$__pcA.Name] -ne $__pcA.Definition) {
             try { Set-Alias -Name $__pcA.Name -Value $__pcA.Definition -Scope Global -Force -ErrorAction Stop }
-            catch { $__pcKeys.errors.Add("${__pcLeaf}: alias $($__pcA.Name): $($_.Exception.Message)") }
+            catch { __pcAddError "${__pcLeaf}: alias $($__pcA.Name): $($_.Exception.Message)" $_.Exception }
         }
     }
     foreach ($__pcD in Get-PSDrive -Scope 0 -ErrorAction Ignore) {
@@ -83,7 +83,7 @@ $global:__pcRunStatements = {
                 New-PSDrive -Name $__pcD.Name -PSProvider $__pcD.Provider.Name -Root $__pcD.Root -Description ([string]$__pcD.Description) -Scope Global -ErrorAction Stop | Out-Null
                 $__pcOurs = $true
             }
-            catch { $__pcKeys.errors.Add("${__pcLeaf}: drive $($__pcD.Name): $($_.Exception.Message)") }
+            catch { __pcAddError "${__pcLeaf}: drive $($__pcD.Name): $($_.Exception.Message)" $_.Exception }
         }
         # While plugins load, note the drives they made, so one no plugin makes again is removed afterwards.
         if ($__pcOurs -and $null -ne $global:__pcPluginDrivesNow) { [void]$global:__pcPluginDrivesNow.Add($__pcD.Name) }
@@ -95,6 +95,12 @@ $global:__pcRunStatements = {
             }
         }
     }
+}
+
+# Adds a loading error and the type of its exception (or a type's name), which the app logs without the message.
+function global:__pcAddError([string]$Text, $Exception) {
+    $__pcKeys.errors.Add($Text)
+    $__pcKeys.types[$Text] = if ($Exception -is [string]) { $Exception } else { $Exception.GetType().Name }
 }
 
 # The first top-level statement of a file that would leave the loader: exit (ends pwsh), or break / continue
@@ -172,7 +178,7 @@ function global:__pcImportPluginList([PwshCommander.Bridge.PluginInfo[]]$Plugins
         $__pcOk = $true
         foreach ($__pcA in $__pcP.Assemblies) {
             try { Add-Type -LiteralPath $__pcA -ErrorAction Stop }
-            catch { $__pcKeys.errors.Add("plugin $($__pcP.Name): $(Split-Path -Leaf $__pcA): $($_.Exception.Message)"); $__pcOk = $false }
+            catch { __pcAddError "plugin $($__pcP.Name): $(Split-Path -Leaf $__pcA): $($_.Exception.Message)" $_.Exception; $__pcOk = $false }
         }
         foreach ($__pcMod in $__pcP.Modules) {
             try {
@@ -181,7 +187,7 @@ function global:__pcImportPluginList([PwshCommander.Bridge.PluginInfo[]]$Plugins
                 $global:__pcModuleProviders[$__pcMod] = @(Get-PSProvider | Where-Object { $_.ImplementingType.Assembly.Location -eq $__pcMod } | ForEach-Object Name)
                 [void]$__pcModulesNow.Add($__pcMod)
             }
-            catch { $__pcKeys.errors.Add("plugin $($__pcP.Name): $(Split-Path -Leaf $__pcMod): $($_.Exception.Message)"); $__pcOk = $false }
+            catch { __pcAddError "plugin $($__pcP.Name): $(Split-Path -Leaf $__pcMod): $($_.Exception.Message)" $_.Exception; $__pcOk = $false }
         }
         if (-not $__pcOk) { continue }
         $global:PcPlugin = $__pcP

@@ -204,7 +204,7 @@ internal sealed class DecorationQueue(Func<string, object[], TimeSpan, (List<PSO
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try { Engine.Send(Run(job)); }
-                catch (Exception ex) { Engine.Send(new { t = "log", level = "error", message = "Decorations failed: " + ex.Message }); }
+                catch (Exception ex) { Engine.SendLog("decorations", "Decorations failed: ", ex); }
                 finally
                 {
                     lock (_lock) _running--;

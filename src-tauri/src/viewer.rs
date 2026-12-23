@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::applog;
 use crate::sessions::Sessions;
 
 const WIDTH: f64 = 1000.0;
@@ -255,7 +256,7 @@ fn window_title(path: &str) -> String {
 /// synchronous command deadlocks on Windows (it runs on the event loop's thread).
 #[tauri::command]
 pub async fn viewer_open(app: AppHandle, viewers: State<'_, Viewers>, content: Value) -> Result<(), String> {
-    let content = parse_content(&content)?;
+    let content = applog::checked("viewer_open", parse_content(&content))?;
     let title = window_title(content["title"].as_str().unwrap_or(""));
     let (label, open) = viewers.add(content);
     let mut b = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html#viewer".into()))
@@ -273,6 +274,7 @@ pub async fn viewer_open(app: AppHandle, viewers: State<'_, Viewers>, content: V
         b = b.position((x + (w - WIDTH) / 2.0 + offset).round(), (y + (h - HEIGHT) / 2.0 + offset).round());
     }
     if let Err(e) = b.build() {
+        applog::log(applog::Level::Warn, "viewer_failed", vec![("error", applog::variant(&e))]);
         viewers.remove(&label);
         return Err(e.to_string());
     }

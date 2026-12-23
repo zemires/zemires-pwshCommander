@@ -156,6 +156,15 @@ export function parseLastPaths(v: unknown): LastPaths {
 
 export type { IconRequest } from './protocol'
 
+/** What the page may log. No text of the user's: no messages, paths, names or commands. */
+export interface LogEvents {
+  /** An uncaught error: its type and the places in our own scripts ("index-abc.js:12:345"). */
+  pageError: { kind: 'error' | 'rejection'; name: string; frames: string[] }
+  /** A UI action (ACTION_TITLES), at level debug. */
+  action: { id: string }
+  agentTurn: { ms: number; steps: number; input: number; output: number; ok: boolean }
+}
+
 /** The API the preload script exposes as `window.pc`. */
 export interface PcApi {
   /** Starts the first pwsh session (once per window load; restarts all sessions on a reload). */
@@ -204,6 +213,10 @@ export interface PcApi {
   openKeys(): Promise<void>
   /** Opens the user's plugins folder in Explorer, creating it first. */
   openPlugins(): Promise<void>
+  /** Opens the app's log folder (%LOCALAPPDATA%\pwshCommander\logs) in Explorer, creating it first. */
+  openLogs(): Promise<void>
+  /** Adds an event to the app's log; Rust rebuilds it from the fields it knows (applog.rs `page_record`). */
+  logEvent<K extends keyof LogEvents>(event: K, fields: LogEvents[K]): void
   /**
    * Show the Windows (Explorer) context menu for file-system paths at a point in the window (CSS px,
    * client coordinates). Resolves with the chosen verb (null if dismissed); "rename" is left to the app.

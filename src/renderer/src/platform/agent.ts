@@ -5,6 +5,7 @@
 // (loop, providers, SSE, system prompt). Rust holds what the page must not: the keys, which it puts into
 // requests itself (a header carries secretToken(id) instead), the HTTP calls and the agent's files (src-tauri/src/agent).
 import { AgentService } from '../agent/service'
+import { turnLog } from '../lib/logEvents'
 import type { AgentEvent, Capabilities, CopilotCode, CopilotRuntime } from '@shared/agent'
 import type { OwnedLoop, OwnedPart } from '../agent/providers/copilot'
 import { AGENT_TOOLS } from '@shared/agentTools'
@@ -145,6 +146,7 @@ export function createTauriAgent(t: Transport, fetchImpl: typeof fetch = tauriFe
   const call = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => t.invoke<T>(cmd, args).catch((e: unknown) => Promise.reject(asError(e)))
   const listeners = new Set<(e: AgentEvent) => void>()
   let caps: Capabilities | undefined
+  const logTurn = turnLog((fields) => void t.invoke('log_event', { event: 'agentTurn', fields }).catch(() => undefined))
   const service = new AgentService({
     secrets: { get: async (id) => ((await call<boolean>('agent_has_key', { id })) ? secretToken(id) : undefined) },
     config: async () => mergeConfig(await call('config_raw')).agent,
@@ -153,6 +155,7 @@ export function createTauriAgent(t: Transport, fetchImpl: typeof fetch = tauriFe
     // the loop already waiting for it.
     emit: (e) =>
       queueMicrotask(() => {
+        logTurn(e)
         for (const l of listeners) l(e)
       }),
     fetchImpl,
