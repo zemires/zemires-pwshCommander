@@ -13,7 +13,7 @@ import { bytesText, fromBase64, hasBytes, parseHexQuery, RANGE_MAX } from './lib
 import { HexView, rangeFetch, type FindBytes, type HexFindStep } from './HexView'
 import { docKind, RENDER_MAX } from './lib/docView'
 import type { ReadBytes } from './lib/fontInfo'
-import { CsvTable, FontPreview, MarkdownDoc, useCsv } from './DocView'
+import { CsvTable, FontPreview, MarkdownDoc, useCsv, type OpenDoc } from './DocView'
 import { useCtrlWheel, ZoomControl } from './Zoom'
 import { mediaType, mediaUrl, mediaVersion, RAW_EXTENSION_URL } from '@shared/media'
 import { infoFields, type InfoField } from './lib/exif'
@@ -569,6 +569,7 @@ function useBinaryText(request: ViewerRequest | undefined, path: string, wanted:
  * that reads the file again (it gets the find box's text, which stays). `request` reads the file's bytes for the
  * hex view (#164, keys 3 and 1); without it, or for a path with no bytes (a plugin drive's item), there is none.
  * `menu` shows the button (and Shift+F10) that opens the file's item menu at (x, y): only the dialog has it.
+ * `openDoc` opens the Markdown file a rendered document links to, in a window of its own.
  */
 export function Viewer({
   d,
@@ -578,6 +579,7 @@ export function Viewer({
   reload,
   request,
   menu,
+  openDoc,
 }: {
   d: ViewerDialog
   close: () => void
@@ -586,6 +588,7 @@ export function Viewer({
   reload?: (find: string) => void
   request?: ViewerRequest
   menu?: (x: number, y: number) => void
+  openDoc?: OpenDoc
 }): React.JSX.Element {
   const ref = useRef<HTMLPreElement>(null)
   // Zoom of the text, rendered and hex views (#169); media zoom on their own. It stays while stepping files.
@@ -852,7 +855,18 @@ export function Viewer({
           {text === null ? (
             <p className="dialog-message">{canHex ? 'Loading…' : 'Binary file. Use F4 or Enter to open it with another program.'}</p>
           ) : rendered && doc === 'markdown' ? (
-            <MarkdownDoc key={d.title} text={text} zoom={zoom} />
+            <MarkdownDoc
+              key={d.title}
+              text={text}
+              zoom={zoom}
+              path={d.provider ? d.title : ''}
+              provider={d.provider ?? ''}
+              content={d.content}
+              version={version}
+              anchor={d.anchor}
+              request={request}
+              open={openDoc}
+            />
           ) : rendered ? (
             <CsvTable key={d.title} rows={csv.rows} zoom={zoom} />
           ) : shown ? (

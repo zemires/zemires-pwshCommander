@@ -2,29 +2,102 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 // Rendered views of text files in the F3 viewer (#169): Markdown as a document (the agent pane's renderer: no raw
-// HTML, no images loaded, links open in the browser), CSV/TSV as a table (only the rows in view are drawn), and
+// HTML, no web images loaded, web links open in the browser; DocLinks.tsx: anchors, other files, local images), CSV/TSV as a table (only the rows in view are drawn), and
 // font files as a sample sheet. The viewer keeps the source a key (R) away.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { mediaVersion } from '@shared/media'
+import type { ViewerRequest } from '@shared/viewer'
 import { Markdown } from './AgentMarkdown'
+import { DocContext, type DocContextValue } from './DocLinks'
+import { anchorIds } from './lib/docLinks'
 import { columnWidths, parseCsv, sniffDelimiter } from './lib/docView'
 import { readFontInfo, SAMPLE_SIZES, type FontInfo, type ReadBytes } from './lib/fontInfo'
 
+/** Opens another Markdown file in a viewer window, at `anchor` ('' = its start); rejects when it cannot be read. */
+export type OpenDoc = (path: string, anchor: string) => Promise<void>
+
+/** Image URLs of this page: with a document's read number, one no other viewer window had. */
+const IMAGE_VERSION = mediaVersion()
+
 /**
  * A Markdown file as a document, Mermaid fences drawn as diagrams (#189); `zoom` scales its text and its diagrams
- * (fitted to the width up to 100 %, wider ones scroll past it).
+ * (fitted to the width up to 100 %, wider ones scroll past it). Its links and images: DocLinks.tsx. `path`: '' for text
+ * with no file; `version`: a number per read of the file; `anchor`: where it opens.
  */
-export function MarkdownDoc({ text, zoom = 1 }: { text: string; zoom?: number }): React.JSX.Element {
+export function MarkdownDoc({
+  text,
+  zoom = 1,
+  path,
+  provider,
+  content = false,
+  version,
+  anchor,
+  request,
+  open,
+}: {
+  text: string
+  zoom?: number
+  path: string
+  provider: string
+  content?: boolean
+  version: number
+  anchor?: string
+  request?: ViewerRequest
+  open?: OpenDoc
+}): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => box.current?.focus(), [])
+  const [error, setError] = useState<string | null>(null)
+  const jump = useCallback((to: string): void => {
+    const el = box.current
+    if (!el) return
+    if (to === '' || to.toLowerCase() === 'top') {
+      el.scrollTop = 0
+      return
+    }
+    for (const id of anchorIds(to)) {
+      const target = el.querySelector(`[id="${CSS.escape(id)}"]`)
+      if (!target) continue
+      el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - 8
+      return
+    }
+  }, [])
+  useEffect(() => {
+    box.current?.focus()
+    if (anchor) jump(anchor)
+  }, [anchor, jump])
+  const doc = useMemo<DocContextValue>(
+    () => ({
+      path,
+      provider,
+      content,
+      version: `${IMAGE_VERSION}.${version}`,
+      request,
+      jump,
+      open:
+        open &&
+        ((to, at) => {
+          setError(null)
+          open(to, at).catch((err: Error) => setError(`Cannot open ${to}: ${err.message}`))
+        }),
+    }),
+    [path, provider, content, version, request, jump, open],
+  )
   return (
-    <div
-      ref={box}
-      tabIndex={0}
-      className={`viewer-doc viewer-md${zoom > 1 ? ' is-zoomed' : ''}`}
-      style={{ fontSize: `calc(0.9375rem * ${zoom})`, '--md-zoom': zoom } as React.CSSProperties}
-    >
-      <Markdown text={text} diagrams />
-    </div>
+    <DocContext.Provider value={doc}>
+      {error && (
+        <p className="dialog-message is-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div
+        ref={box}
+        tabIndex={0}
+        className={`viewer-doc viewer-md${zoom > 1 ? ' is-zoomed' : ''}`}
+        style={{ fontSize: `calc(0.9375rem * ${zoom})`, '--md-zoom': zoom } as React.CSSProperties}
+      >
+        <Markdown text={text} diagrams />
+      </div>
+    </DocContext.Provider>
   )
 }
 

@@ -2030,6 +2030,7 @@ select.input[multiple] { appearance: auto; }
 .viewer-md h3 { font-size: 1.12em; }
 .viewer-md :is(h1, h2, h3, h4) { margin-top: 1.1em !important; }
 .viewer-md p, .viewer-md li { white-space: normal !important; }
+.viewer-md-img { max-width: 100%; height: auto; vertical-align: middle; zoom: var(--md-zoom, 1); }
 .viewer-md code { font: var(--text-code-inline); }
 .viewer-md .agent-code { font: var(--text-code-block); }
 .viewer-md .agent-table :is(th, td) { border-color: var(--border-strong); }

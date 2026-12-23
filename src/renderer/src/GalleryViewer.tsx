@@ -10,6 +10,7 @@ import { viewerMedia } from '@shared/media'
 import { loadViewer, type ViewerRequest } from '@shared/viewer'
 import type { ViewerDialog } from './store/types'
 import { Viewer } from './Viewer'
+import type { OpenDoc } from './DocView'
 import { isVideo, laidOut, thumbFor, Tile, tileAt, tileTitle, useGrid, useWantThumbs } from './Gallery'
 import { moveTarget, clampCursor, type CursorMove } from './lib/cursor'
 import { joinPath } from './lib/entries'
@@ -34,6 +35,7 @@ export function GalleryViewer({
   request,
   close,
   detach,
+  openDoc,
 }: {
   gallery: GalleryContent
   /** The folder is in a content store (Az:…): its media are downloaded by the bridge to be viewed. */
@@ -44,6 +46,8 @@ export function GalleryViewer({
   close: () => void
   /** Into a window of its own (Alt+F3), at the current size; none in such a window. */
   detach?: (size: number) => void
+  /** Opens the Markdown file a viewed document links to. */
+  openDoc?: OpenDoc
 }): React.JSX.Element {
   useThumbVersion(loader)
   const [size, setSize] = useState(() => clampThumb(gallery.size))
@@ -97,6 +101,7 @@ export function GalleryViewer({
       }}
       reload={() => openAt(open.index)}
       request={request}
+      openDoc={openDoc}
     />
   )
 

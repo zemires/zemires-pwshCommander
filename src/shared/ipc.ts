@@ -28,6 +28,8 @@ export interface ViewerContent {
   find: string
   /** A file that is not media shown as text or as its bytes (#164); none: hex for binary files, else text. */
   mode?: ViewMode
+  /** Where a Markdown document opens (the anchor of the link that opened it). */
+  anchor?: string
   /** The app window's theme when the viewer window opened. */
   theme?: AppTheme
   syntax: SyntaxTheme
@@ -327,13 +329,16 @@ export interface PcApi {
   viewerContent(): Promise<ViewerContent>
   /** In a viewer window: its file read again (through the active session), as it is now. */
   viewerReload(): Promise<ViewerContent>
+  /** In a viewer window on a Markdown file: opens another one it links to, at `anchor`, in a window of its own. */
+  viewerOpenLink(path: string, anchor: string): Promise<void>
   /** In a detached explanation's window: hands its explanation to the app window's agent chat (#174 §6). */
   viewerAskMore(): Promise<void>
   /** In the app window: explanations a viewer window hands to the agent chat. */
   onViewerAskMore(cb: (a: AskMore) => void): () => void
   /**
    * In a viewer window: read, media or readRange (the hex mode, #164) of its own file, or, in a gallery window
-   * (#163), read, media or thumbs of its own folder's files, through the active session; the app refuses any other path.
+   * (#163), read, media or thumbs of its own folder's files, through the active session; the app refuses any other path
+   * (but `media` of a document's images, on its drive or share).
    */
   viewerRequest<K extends 'read' | 'readRange' | 'findBytes' | 'media' | 'thumbs' | 'imageInfo'>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
 }

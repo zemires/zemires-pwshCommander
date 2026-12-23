@@ -8,7 +8,9 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { fenceLanguage, isWebUrl, looksLikeStatement } from './lib/markdown'
+import { rehypeAnchors } from './lib/docLinks'
 import { isMermaidFence } from './lib/mermaid'
+import { DocImage, DocLink } from './DocLinks'
 import { MermaidBlock } from './Mermaid'
 
 type HighlightModule = typeof import('./lib/highlight')
@@ -86,6 +88,17 @@ function openLink(url: string): (e: React.MouseEvent) => void {
   }
 }
 
+/** A link that opens in the browser. */
+function WebLink({ url, id, children }: { url: string; id?: string; children?: React.ReactNode }): React.JSX.Element {
+  return (
+    <a id={id} className="agent-link" title={url} onClick={openLink(url)} onMouseDown={noFocus}>
+      {children}
+    </a>
+  )
+}
+
+const imageLabel = (alt: string | undefined): string => `[image${alt ? `: ${alt}` : ''}]`
+
 const COMPONENTS: Components = {
   // A fence: the <pre> holds one <code class="language-x">; it becomes a CodeBlock (the code override below
   // only sees inline code then).
@@ -99,23 +112,14 @@ const COMPONENTS: Components = {
   // Links open in the browser through main (http(s) only); the page itself never navigates.
   a({ href, children }) {
     return isWebUrl(href) ? (
-      <a className="agent-link" title={href} onClick={openLink(href)} onMouseDown={noFocus}>
-        {children}
-      </a>
+      <WebLink url={href}>{children}</WebLink>
     ) : (
       <span className="agent-link-text">{children}</span>
     )
   },
   // Images are never loaded (a reply could leak data through an image URL): the alt text stands in.
   img({ src, alt }) {
-    const label = `[image${alt ? `: ${alt}` : ''}]`
-    return isWebUrl(src) ? (
-      <a className="agent-link" title={src} onClick={openLink(src)} onMouseDown={noFocus}>
-        {label}
-      </a>
-    ) : (
-      <span className="agent-img">{label}</span>
-    )
+    return isWebUrl(src) ? <WebLink url={src}>{imageLabel(alt)}</WebLink> : <span className="agent-img">{imageLabel(alt)}</span>
   },
   table({ children }) {
     return (
@@ -134,9 +138,26 @@ function fenceOf(node: HastNode | undefined): { lang: string; text: string } {
   return { lang, text: code ? textOf(code).replace(/\n$/, '') : '' }
 }
 
-/** Documents (the F3 viewer) also draw ```mermaid fences as diagrams (#189); the agent's replies keep them as code. */
+/**
+ * Documents (the F3 viewer) also draw ```mermaid fences as diagrams (#189), follow anchors and links to other Markdown
+ * files, and show local images (DocLinks.tsx); the agent's replies do none of it.
+ */
 const DOC_COMPONENTS: Components = {
   ...COMPONENTS,
+  a({ href, id, children }) {
+    return isWebUrl(href) ? (
+      <WebLink url={href} id={id}>
+        {children}
+      </WebLink>
+    ) : (
+      <DocLink href={href} id={id}>
+        {children}
+      </DocLink>
+    )
+  },
+  img({ src, alt }) {
+    return isWebUrl(src) ? <WebLink url={src}>{imageLabel(alt)}</WebLink> : <DocImage src={src} alt={alt} label={imageLabel(alt)} />
+  },
   pre({ node }) {
     const { lang, text } = fenceOf(node as HastNode | undefined)
     return isMermaidFence(lang) ? (
@@ -150,11 +171,12 @@ const DOC_COMPONENTS: Components = {
 }
 
 const PLUGINS = [remarkGfm]
+const DOC_PLUGINS = [rehypeAnchors]
 
-/** Markdown as React elements; `diagrams` draws Mermaid fences as diagrams. */
+/** Markdown as React elements; `diagrams`: as a document (DOC_COMPONENTS), with heading ids. */
 export const Markdown = memo(function Markdown({ text, diagrams = false }: { text: string; diagrams?: boolean }): React.JSX.Element {
   return (
-    <ReactMarkdown remarkPlugins={PLUGINS} components={diagrams ? DOC_COMPONENTS : COMPONENTS} skipHtml>
+    <ReactMarkdown remarkPlugins={PLUGINS} rehypePlugins={diagrams ? DOC_PLUGINS : undefined} components={diagrams ? DOC_COMPONENTS : COMPONENTS} skipHtml>
       {text}
     </ReactMarkdown>
   )

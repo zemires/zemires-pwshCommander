@@ -66,6 +66,7 @@ export function DialogHost(): React.JSX.Element | null {
             reload={d.provider ? (find) => store.reloadViewer(find) : undefined}
             request={viewerRequest}
             menu={store.viewedEntry() ? (x, y) => store.viewerMenu(x, y) : undefined}
+            openDoc={(path, anchor) => store.viewLinked(path, d.provider ?? '', d.content, anchor)}
           />
         )}
         {d.kind === 'explain' && (
@@ -96,6 +97,7 @@ export function DialogHost(): React.JSX.Element | null {
             request={viewerRequest}
             close={close}
             detach={(size) => store.detachGallery(size)}
+            openDoc={(path, anchor) => store.viewLinked(path, d.gallery.provider, d.content, anchor)}
           />
         )}
         {d.kind === 'settings' && <Settings close={close} />}

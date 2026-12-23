@@ -210,6 +210,7 @@ export function createTauriApi(
       return { ...c, head, media }
     },
     viewerRequest: (op, args) => t.invoke('viewer_request', { op, args }),
+    viewerOpenLink: (path, anchor) => t.invoke<void>('viewer_open_link', { path, anchor }),
     // "Ask more in agent chat" from a detached explanation (#174 §6): the window sends, Rust relays its stored text.
     viewerAskMore: () => t.invoke<void>('viewer_ask_more'),
     onViewerAskMore: (cb) => {

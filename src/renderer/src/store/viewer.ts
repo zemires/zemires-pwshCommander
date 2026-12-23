@@ -89,6 +89,16 @@ export function viewPath(this: Store, path: string, provider: string, size: numb
 }
 
 /**
+ * A link of a Markdown document to another Markdown file: that file in a window of its own, at `anchor`. The document
+ * stays; what goes wrong is shown there (the promise rejects), since a dialog covers the panels' messages.
+ */
+export async function viewLinked(this: Store, path: string, provider: string, content = false, anchor = ''): Promise<void> {
+  const { head } = await loadViewer(viewerRequest, path, provider, 0, content)
+  if (!head || head.binary) throw new Error('not a text file')
+  this.openViewerWindow({ title: path, provider, content, head, media: null, find: '', anchor })
+}
+
+/**
  * The next file after the viewed one, in the last step's direction (the panel's or the list popup's order):
  * when it is a camera raw, its preview is extracted in the background (#166). At most one at a time; none once
  * the viewer has closed.
@@ -163,7 +173,7 @@ export function showViewerLoad(this: Store, load: Promise<Awaited<ReturnType<typ
 }
 
 /** Opens viewer content in a window of its own (src-tauri/src/viewer.rs), with the app's syntax colours. */
-export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find' | 'gallery' | 'mode' | 'askMore'>): void {
+export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find' | 'gallery' | 'mode' | 'askMore' | 'anchor'>): void {
   const content: ViewerContent = { ...c, theme: this.state.config.appTheme, syntax: this.state.config.syntaxTheme, psColors: this.state.psColors }
   window.pc.openViewerWindow(content).catch((err: Error) => this.flash(`Cannot open the viewer window: ${err.message}`))
 }

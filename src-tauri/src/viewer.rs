@@ -5,7 +5,8 @@
 //! `#viewer`, which renders only the viewer (ViewerWindow.tsx). A viewer window holds no session: its
 //! capability (capabilities/viewer.json) allows only its content, reading its own file again through the
 //! active session (`read` and `media` of that one path), closing itself and its title. A folder's gallery (#163)
-//! reads its listed files and their thumbnails (`thumbs`) instead. Viewer windows close with the app window.
+//! reads its listed files and their thumbnails (`thumbs`) instead. A Markdown document may also show images and open
+//! other Markdown files, on its own drive or share only (`document_may_reach`). Viewer windows close with the app window.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -40,6 +41,8 @@ const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 const ASK_MORE_MAX: usize = 200_000;
 /// How a viewer window shows a file that is not media (#164): its text or its bytes.
 const VIEW_MODES: [&str; 2] = ["text", "hex"];
+/// The longest anchor of a link into a Markdown document.
+const ANCHOR_MAX: usize = 4096;
 
 /// What each viewer window shows, by its label.
 #[derive(Default)]
@@ -172,6 +175,9 @@ pub fn parse_content(v: &Value) -> Result<Value, String> {
     if let Some(mode) = o.get("mode").and_then(Value::as_str).filter(|m| VIEW_MODES.contains(m)) {
         out["mode"] = Value::String(mode.to_string());
     }
+    if let Some(a) = o.get("anchor").filter(|a| !a.is_null()) {
+        out["anchor"] = Value::String(bounded(Some(a), ANCHOR_MAX, "The anchor")?);
+    }
     if o.get("content") == Some(&Value::Bool(true)) {
         out["content"] = Value::Bool(true);
     }
@@ -247,6 +253,33 @@ fn gallery_file(gallery: &Value, path: &str) -> bool {
         .is_some_and(|items| items.iter().any(|i| i["n"].as_str().is_some_and(|n| join_path(dir, n) == path)))
 }
 
+/// Whether a path names a Markdown file (docKind in src/renderer/src/lib/docView.ts).
+fn is_markdown(path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or("");
+    name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+}
+
+/// A path's drive (`c:`) or share (`\\server\share`), lower case; None for anything else.
+fn root_of(path: &str) -> Option<String> {
+    let p = path.replace('/', "\\").to_lowercase();
+    if let Some(rest) = p.strip_prefix("\\\\") {
+        let mut parts = rest.split('\\');
+        let (server, share) = (parts.next()?, parts.next()?);
+        return (!server.is_empty() && !share.is_empty()).then(|| format!("\\\\{server}\\{share}"));
+    }
+    let (root, _) = p.split_once('\\')?;
+    (root.len() > 1 && root.ends_with(':')).then(|| root.to_string())
+}
+
+/// Whether a document of this window (its Markdown file, or one of its gallery's folder) may name `path`: a file on the
+/// same drive or share, so that a document cannot make Windows connect to another server.
+fn document_may_reach(content: &Value, path: &str) -> bool {
+    let own = content["title"].as_str().unwrap_or("");
+    let document = is_markdown(own) || content.get("gallery").is_some_and(|g| !g.is_null());
+    let plain = !path.split(['\\', '/']).any(|s| s == "..") && !path.chars().any(char::is_control);
+    document && plain && root_of(own).is_some_and(|r| root_of(path) == Some(r))
+}
+
 /// The window's title: the file's name (Electron: basename of the title without trailing separators).
 fn window_title(path: &str) -> String {
     let trimmed = path.trim_end_matches(['\\', '/']);
@@ -259,10 +292,49 @@ fn window_title(path: &str) -> String {
 /// synchronous command deadlocks on Windows (it runs on the event loop's thread).
 #[tauri::command]
 pub async fn viewer_open(app: AppHandle, viewers: State<'_, Viewers>, content: Value) -> Result<(), String> {
-    let content = applog::checked("viewer_open", parse_content(&content))?;
+    open_window(&app, &viewers, applog::checked("viewer_open", parse_content(&content))?)
+}
+
+/// A Markdown document's link to another Markdown file: reads it through the active session and opens it in a window of
+/// its own, in the colours of the calling one, at `anchor`.
+#[tauri::command]
+pub async fn viewer_open_link(
+    app: AppHandle,
+    window: WebviewWindow,
+    viewers: State<'_, Viewers>,
+    sessions: State<'_, Sessions>,
+    path: String,
+    anchor: String,
+) -> Result<(), String> {
+    let own = viewers.get(window.label()).ok_or("Not a viewer window")?;
+    applog::checked("viewer_open_link", may_link(&own, &path))?;
+    let s = sessions.active().ok_or("No PowerShell session")?;
+    let head = s.request("read", json!({ "path": path, "max": READ_MAX })).await?;
+    if head["binary"] == true {
+        return Err("not a text file".into());
+    }
+    open_window(&app, &viewers, applog::checked("viewer_open_link", parse_content(&linked_content(&own, &path, &anchor, head)))?)
+}
+
+fn may_link(own: &Value, path: &str) -> Result<(), String> {
+    if own["provider"].as_str().unwrap_or("").is_empty() || !is_markdown(path) || !document_may_reach(own, path) {
+        return Err("A viewer opens only Markdown files on its document's drive".into());
+    }
+    Ok(())
+}
+
+/// What the linked file's window shows: like the calling window, with that file.
+fn linked_content(own: &Value, path: &str, anchor: &str, head: Value) -> Value {
+    json!({
+        "title": path, "provider": own["provider"], "content": own["content"], "head": head, "anchor": anchor,
+        "theme": own["theme"], "syntax": own["syntax"], "psColors": own["psColors"],
+    })
+}
+
+fn open_window(app: &AppHandle, viewers: &Viewers, content: Value) -> Result<(), String> {
     let title = window_title(content["title"].as_str().unwrap_or(""));
     let (label, open) = viewers.add(content);
-    let mut b = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html#viewer".into()))
+    let mut b = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html#viewer".into()))
         .title(title)
         .inner_size(WIDTH, HEIGHT)
         .min_inner_size(360.0, 240.0)
@@ -291,7 +363,7 @@ pub fn viewer_content(window: WebviewWindow, viewers: State<'_, Viewers>) -> Res
 }
 
 /// Reads the viewer's own file again (the refresh button): only `read` and `media` of the path it was opened
-/// for, through the active session. The page builds the new content with the shared loadViewer.
+/// for (and `media` of a Markdown document's images), through the active session. The page builds the new content with the shared loadViewer.
 #[tauri::command]
 pub async fn viewer_request(
     window: WebviewWindow,
@@ -304,12 +376,14 @@ pub async fn viewer_request(
     if content["provider"].as_str().unwrap_or("").is_empty() {
         return Err("This view cannot be read again".into());
     }
+    // A document's image in an archive or a content store, or one Windows has to decode.
+    let image = |p: &str| op == "media" && document_may_reach(&content, p);
     let args = match content.get("gallery").filter(|g| !g.is_null()) {
         // A folder's gallery reads its files and their thumbnails, nothing else.
-        Some(g) => request_args(&op, &args, &|p| gallery_file(g, p))?,
+        Some(g) => request_args(&op, &args, &|p| gallery_file(g, p) || image(p))?,
         None => {
             let path = content["title"].as_str().unwrap_or("");
-            request_args(&op, &args, &|p| p == path)?
+            request_args(&op, &args, &|p| p == path || image(p))?
         }
     };
     let s = sessions.active().ok_or("No PowerShell session")?;
@@ -603,6 +677,30 @@ mod tests {
         assert!(request_args("read", &json!({ "path": "C:\\pics\\b.mp4", "max": 0 }), &allowed).is_ok());
         assert!(request_args("read", &json!({ "path": "C:\\pics", "max": 0 }), &allowed).is_err());
         assert!(request_args("media", &json!({ "path": "C:\\pics\\..\\x.jpg" }), &allowed).is_err());
+    }
+
+    #[test]
+    fn a_document_reaches_markdown_and_images_on_its_drive_or_share_only() {
+        let doc = |title: &str| json!({ "title": title, "provider": "FileSystem", "theme": "dark", "syntax": "vs", "psColors": null });
+        let c = doc("C:\\docs\\a.md");
+        assert!(document_may_reach(&c, "c:\\img\\x.heic"));
+        for bad in ["D:\\x.md", "\\\\evil\\s\\x.md", "//evil/s/x.md", "C:\\docs\\..\\x.md", "x.md", "C:", ""] {
+            assert!(!document_may_reach(&c, bad), "{bad}");
+        }
+        assert!(!document_may_reach(&doc("C:\\docs\\a.txt"), "C:\\docs\\x.png"));
+        let share = doc("\\\\srv\\share\\a.md");
+        assert!(document_may_reach(&share, "\\\\SRV\\share\\d\\b.md"));
+        assert!(!document_may_reach(&share, "\\\\srv\\other\\b.md"));
+
+        assert!(may_link(&c, "C:\\docs\\b.MD").is_ok());
+        assert!(may_link(&c, "C:\\docs\\b.txt").is_err());
+        let mut text = c.clone();
+        text["provider"] = json!("");
+        assert!(may_link(&text, "C:\\docs\\b.md").is_err());
+
+        let l = parse_content(&linked_content(&c, "C:\\docs\\b.md", "set-up", head())).unwrap();
+        assert_eq!((&l["title"], &l["anchor"], &l["theme"], &l["syntax"]), (&json!("C:\\docs\\b.md"), &json!("set-up"), &json!("dark"), &json!("vs")));
+        assert!(parse_content(&json!({ "title": "a", "head": head(), "anchor": "x".repeat(ANCHOR_MAX + 1) })).is_err());
     }
 
     #[test]
