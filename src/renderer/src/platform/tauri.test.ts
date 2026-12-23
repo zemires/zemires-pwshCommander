@@ -231,6 +231,7 @@ describe('tauri window.pc', () => {
     await pc.shellMenu(['C:\\a'], 1, 2, true, 'properties')
     pc.startDrag(['C:\\a', 'C:\\b'])
     expect(await pc.browsePath(true, 'D:\\')).toBe('C:\\x')
+    await pc.browsePath(false, 'D:\\', true)
     await pc.openUrl('https://zemires.io')
     await pc.openNotices('app')
     await pc.openPlugins()
@@ -242,7 +243,8 @@ describe('tauri window.pc', () => {
       ['shell_menu', { paths: ['C:\\a'], x: 10, y: 20, extended: null, verb: null }],
       ['shell_menu', { paths: ['C:\\a'], x: 1, y: 2, extended: true, verb: 'properties' }],
       ['start_drag', { paths: ['C:\\a', 'C:\\b'] }],
-      ['browse_path', { folder: true, start: 'D:\\' }],
+      ['browse_path', { folder: true, start: 'D:\\', programs: false }],
+      ['browse_path', { folder: false, start: 'D:\\', programs: true }],
       ['open_url', { url: 'https://zemires.io' }],
       ['open_notices', { which: 'app' }],
       ['open_user_path', { kind: 'plugins' }],

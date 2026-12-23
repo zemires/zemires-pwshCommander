@@ -242,12 +242,15 @@ pub async fn start_drag(app: AppHandle, window: WebviewWindow, paths: Vec<String
     tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(err)?).await.map_err(err)?
 }
 
-/// The browse button of a plugin form's Path field.
+/// The browse button of a plugin form's Path field, and of the editor in Settings (`programs`: programs only at first).
 #[tauri::command]
-pub async fn browse_path(window: WebviewWindow, folder: bool, start: String) -> Result<Option<String>, String> {
+pub async fn browse_path(window: WebviewWindow, folder: bool, start: String, programs: bool) -> Result<Option<String>, String> {
     let mut d = window.dialog().file().set_parent(&window);
     if !start.is_empty() {
         d = d.set_directory(&start);
+    }
+    if programs {
+        d = d.add_filter("Programs", &["exe", "com", "cmd", "bat"]).add_filter("All files", &["*"]);
     }
     let picked = tauri::async_runtime::spawn_blocking(move || if folder { d.blocking_pick_folder() } else { d.blocking_pick_file() })
         .await

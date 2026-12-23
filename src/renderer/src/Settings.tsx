@@ -31,6 +31,7 @@ const TABS = ['general', 'agent', 'plugins'] as const
 type Tab = (typeof TABS)[number]
 const TAB_TITLES: Record<Tab, string> = { general: 'General', agent: 'Agent', plugins: 'Plugins' }
 import { removedProviders } from './lib/agent'
+import { EDITOR_COMMANDS, EDITOR_NAMES, editorFolder, editorFor, editorForProgram, savedEditor, type EditorSetting } from './lib/editors'
 
 type FontKeys =
   | 'listFontFamily'
@@ -39,6 +40,8 @@ type FontKeys =
   | 'showHidden'
   | 'hotlistFolders'
   | 'deleteToRecycleBin'
+  | 'editor'
+  | 'editorInTerminal'
   | 'terminalFontFamily'
   | 'terminalFontSize'
   | 'terminalLineHeight'
@@ -98,6 +101,8 @@ const pick = (c: Config): Draft => ({
   showHidden: c.showHidden,
   hotlistFolders: c.hotlistFolders,
   deleteToRecycleBin: c.deleteToRecycleBin,
+  editor: c.editor,
+  editorInTerminal: c.editorInTerminal,
   terminalFontFamily: c.terminalFontFamily,
   terminalFontSize: c.terminalFontSize,
   terminalLineHeight: c.terminalLineHeight,
@@ -283,6 +288,13 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
     store.previewConfig(next)
   }
 
+  /** Not previewed: F4 cannot run while the dialog is open. */
+  const setEditor = (editor: EditorSetting): void => setDraft((d) => ({ ...d, ...editor }))
+  const browseEditor = async (): Promise<void> => {
+    const path = await store.browsePath(false, editorFolder(draft.editor), true)
+    if (path !== null) setEditor(editorForProgram(path))
+  }
+
   const numField = (key: NumKey, unit: string, step: number, accel: string): React.JSX.Element => (
     <NumberField value={draft[key]} limits={LIMITS[key]} step={step} unit={unit} accel={accel} onValue={(v) => update(key, v)} />
   )
@@ -307,7 +319,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
     close()
     const pluginsChanged = draft.disabledPlugins.join('|') !== original.disabledPlugins.join('|')
     // Switching to business starts the evaluation (once).
-    void store.saveConfig({ ...draft, ...usagePatch(draft.usage, store.get().config, new Date()) }).then(() => {
+    void store.saveConfig({ ...draft, ...savedEditor(draft), ...usagePatch(draft.usage, store.get().config, new Date()) }).then(() => {
       if (pluginsChanged) store.dispatch('reloadPlugins')
     })
   }
@@ -504,6 +516,34 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
 
             <fieldset className="settings-group">
               <legend>Operations</legend>
+              <div className="settings-row">
+                <label htmlFor="settings-editor">
+                  <Mn>Te&xt editor</Mn>
+                </label>
+                <Combo
+                  id="settings-editor"
+                  accel="x"
+                  options={EDITOR_COMMANDS}
+                  labels={EDITOR_NAMES}
+                  placeholder="Notepad (default)"
+                  title="Opens files with F4. A PowerShell command; {path} is replaced by the quoted path of the file."
+                  value={draft.editor}
+                  onChange={(v) => setEditor(editorFor(v, draft.editorInTerminal))}
+                />
+                <button type="button" className="btn" data-accel="b" title="Choose the editor's program" onClick={() => void browseEditor()}>
+                  <Mn>&Browse…</Mn>
+                </button>
+              </div>
+              <label className="settings-check" title="For editors without a window of their own (vim, nano, micro…): F4 moves the keyboard to the terminal.">
+                <input
+                  type="checkbox"
+                  className="checkbox"
+                  data-accel="v"
+                  checked={draft.editorInTerminal}
+                  onChange={(e) => setEditor({ editor: draft.editor, editorInTerminal: e.target.checked })}
+                />
+                <Mn>Editor runs in the terminal (&vim, nano…)</Mn>
+              </label>
               <label className="settings-check" title="Shift+F8 / Shift+Del always does the opposite.">
                 <input
                   type="checkbox"

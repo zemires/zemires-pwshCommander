@@ -250,8 +250,8 @@ export interface PcApi {
   overwriteAnswer(id: number, ask: string, answer: OverwriteAnswer): Promise<void>
   /** A plugin form's preview, OK or close, sent to session `id`, the one that showed it (which may not be the active one). */
   dialogRequest<K extends 'dialogPreview' | 'dialogOk' | 'dialogClose'>(id: number, op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
-  /** Windows' file (or folder) picker, starting at `start`; null when cancelled. */
-  browsePath(folder: boolean, start: string): Promise<string | null>
+  /** Windows' file (or folder) picker, starting at `start`; `programs` shows only programs at first. Null when cancelled. */
+  browsePath(folder: boolean, start: string, programs?: boolean): Promise<string | null>
   /**
    * Drags over the window (the app's own drop target, src/shared/drop.ts): each enter/over is answered with
    * `answerDrag` (DROPEFFECT bits, 0 refuses), which the next step of the drag returns to the source.
