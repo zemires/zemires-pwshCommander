@@ -135,6 +135,12 @@ describe('tauri window.pc', () => {
     expect(f.calls).toEqual([{ cmd: 'viewer_request', args: { op: 'thumbs', args: { items, size: 100 } } }])
   })
 
+  it("opens a document's link from a viewer window through Rust, which reads the file", async () => {
+    const f = fakeTransport()
+    await createTauriApi(f.t).viewerOpenLink('C:\\b.md', 'x')
+    expect(f.calls).toEqual([{ cmd: 'viewer_open_link', args: { path: 'C:\\b.md', anchor: 'x' } }])
+  })
+
   it('rejects members that are not ported, warning once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const pc = createTauriApi(fakeTransport().t) as unknown as Record<string, () => Promise<unknown>>

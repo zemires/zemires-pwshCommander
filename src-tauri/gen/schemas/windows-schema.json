@@ -783,6 +783,12 @@
           "markdownDescription": "Enables the viewer_open command without any pre-configured scope."
         },
         {
+          "description": "Enables the viewer_open_link command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-viewer-open-link",
+          "markdownDescription": "Enables the viewer_open_link command without any pre-configured scope."
+        },
+        {
           "description": "Enables the viewer_request command without any pre-configured scope.",
           "type": "string",
           "const": "allow-viewer-request",
@@ -1231,6 +1237,12 @@
           "type": "string",
           "const": "deny-viewer-open",
           "markdownDescription": "Denies the viewer_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the viewer_open_link command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-viewer-open-link",
+          "markdownDescription": "Denies the viewer_open_link command without any pre-configured scope."
         },
         {
           "description": "Denies the viewer_request command without any pre-configured scope.",

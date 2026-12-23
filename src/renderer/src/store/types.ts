@@ -147,6 +147,8 @@ export type Dialog =
       content?: boolean
       /** How it opens (#164): text (or media) or hex; none: hex for a binary file. */
       mode?: ViewMode
+      /** Where a Markdown document opens: the anchor of the link that opened it (viewer windows). */
+      anchor?: string
       /** Show-PcViewer's text (#41): no file behind it, so no previous/next file. */
       standalone?: boolean
     }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-viewer-open-link"
+description = "Enables the viewer_open_link command without any pre-configured scope."
+commands.allow = ["viewer_open_link"]
+
+[[permission]]
+identifier = "deny-viewer-open-link"
+description = "Denies the viewer_open_link command without any pre-configured scope."
+commands.deny = ["viewer_open_link"]

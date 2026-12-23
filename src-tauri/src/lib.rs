@@ -189,6 +189,7 @@ pub fn run() {
             viewer::viewer_open,
             viewer::viewer_content,
             viewer::viewer_request,
+            viewer::viewer_open_link,
             viewer::viewer_close,
             viewer::viewer_ask_more,
             viewer::viewer_ask_more_subscribe,
@@ -282,7 +283,7 @@ mod tests {
         for c in &handlers {
             assert!(main.contains(*c) || viewer.contains(*c), "{c} is allowed to no window");
         }
-        let expected: BTreeSet<String> = ["log_event", "set_title", "clipboard_write_text", "viewer_content", "viewer_request", "viewer_close", "viewer_ask_more", "open_url"]
+        let expected: BTreeSet<String> = ["log_event", "set_title", "clipboard_write_text", "viewer_content", "viewer_request", "viewer_open_link", "viewer_close", "viewer_ask_more", "open_url"]
             .map(String::from)
             .into();
         assert_eq!(viewer, expected);

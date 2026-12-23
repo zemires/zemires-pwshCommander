@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ViewerContent } from '@shared/ipc'
 import { Viewer } from './Viewer'
+import type { OpenDoc } from './DocView'
 import { GalleryViewer } from './GalleryViewer'
 import { ThumbLoader } from './lib/thumbs'
 import { applyAppTheme } from './lib/appTheme'
@@ -14,6 +15,9 @@ import type { ViewerRequest } from '@shared/viewer'
 
 /** A viewer window's reads of its own file (the app refuses other paths): the hex view's bytes (#164). */
 const windowRequest: ViewerRequest = (op, args) => window.pc.viewerRequest(op, args)
+
+/** Another Markdown file a document links to: the app reads it and opens its window. */
+const openDoc: OpenDoc = (path, anchor) => window.pc.viewerOpenLink(path, anchor)
 
 /**
  * An F3 viewer moved into a window of its own (index.html#viewer, opened by main): the path as its header,
@@ -95,6 +99,7 @@ export function ViewerWindow(): React.JSX.Element {
               loader={thumbs}
               request={windowRequest}
               close={close}
+              openDoc={openDoc}
             />
           ) : (
           <Viewer
@@ -108,10 +113,12 @@ export function ViewerWindow(): React.JSX.Element {
               provider: content.provider,
               content: content.content,
               mode: content.mode,
+              anchor: content.anchor,
             }}
             close={close}
             reload={content.provider ? reload : undefined}
             request={windowRequest}
+            openDoc={openDoc}
           />
           )}
         </>
