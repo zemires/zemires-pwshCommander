@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-// Chat Completions (OpenAI's wire format): OpenAI, Azure AI Foundry / Azure OpenAI, Ollama (/v1) and any
-// OpenAI-compatible endpoint.
+// Chat Completions (OpenAI's wire format): OpenAI, Azure AI Foundry / Azure OpenAI and any OpenAI-compatible
+// endpoint. Ollama has its own (ollama.ts).
 
 import { checkEndpoint, type AgentProvider, type ChatMessage, type StreamPart, type ToolCall } from '@shared/agent'
 import { sseEvents } from '../sse'
@@ -46,7 +46,7 @@ function wireMessages(system: string, messages: ChatMessage[]): unknown[] {
   for (const m of messages) {
     if (m.role === 'user') {
       if (!m.images?.length) out.push({ role: 'user', content: m.content })
-      // Vision: the text, then each image as a data URL (OpenAI, Azure, Ollama and most compatible servers).
+      // Vision: the text, then each image as a data URL (OpenAI, Azure and most compatible servers).
       else out.push({ role: 'user', content: [{ type: 'text', text: m.content }, ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } }))] })
     } else if (m.role === 'tool') out.push({ role: 'tool', tool_call_id: m.callId, content: m.content })
     else if (m.toolCalls?.length) {
@@ -130,11 +130,7 @@ export function openAiProvider(p: AgentProvider, key: string | undefined, fetchI
     const base = checkEndpoint(p.baseUrl)
     let ids: string[] = []
     if (p.kind === 'azure' && p.deployment) ids = [p.deployment]
-    else if (p.kind === 'ollama') {
-      const v = (await getJson(`${base.origin}/api/tags`, signal)) as { models?: { name?: string }[] }
-      ids = (v.models ?? []).map((m) => m.name ?? '')
-    } else {
-
+    else {
       const v = (await getJson(`${trimSlash(base.href)}/models`, signal)) as { data?: { id?: string }[] }
       ids = (v.data ?? []).map((m) => m.id ?? '')
     }

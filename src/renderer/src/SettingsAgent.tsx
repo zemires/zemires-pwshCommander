@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { useEffect, useState } from 'react'
-import { AGENT_LIMITS, checkEndpoint, COPILOT_AUTO, ownsLoop, PROVIDER_DEFAULTS, type AgentConfig, type AgentProvider, type ProviderKind } from '@shared/agent'
+import { AGENT_LIMITS, checkEndpoint, COPILOT_AUTO, DEFAULT_CONTEXT_LENGTH, ownsLoop, PROVIDER_DEFAULTS, type AgentConfig, type AgentProvider, type ProviderKind } from '@shared/agent'
 import { ipcError, newProviderId } from './lib/agent'
 import { Mn } from './Accel'
 import { Combo } from './Combo'
@@ -111,6 +111,36 @@ function ExplainSettings({ value, set }: { value: AgentConfig; set: (patch: Part
         {cleared && <span className="settings-hint">{cleared}</span>}
       </div>
     </>
+  )
+}
+
+/** Ollama's context length; empty = the app's default. Mounted per provider, so its text starts from that one's value. */
+function ContextLength({ value, set }: { value: number | undefined; set: (v: number | undefined) => void }): React.JSX.Element {
+  const [lo, hi] = AGENT_LIMITS.contextLength
+  const [text, setText] = useState(value === undefined ? '' : String(value))
+  return (
+    <label
+      className="settings-row"
+      title="Tokens the model is loaded with. The agent's instructions and tools take about 10,000 of them; more needs more graphics memory. Ollama uses at most what the model supports."
+    >
+      <Mn>Conte&xt length</Mn>
+      <input
+        className="input input-num"
+        data-accel="x"
+        type="number"
+        min={lo}
+        max={hi}
+        step={1024}
+        value={text}
+        placeholder={String(DEFAULT_CONTEXT_LENGTH)}
+        onChange={(e) => {
+          setText(e.target.value)
+          const v = Math.round(Number(e.target.value))
+          if (e.target.value === '') set(undefined)
+          else if (v >= lo && v <= hi) set(v)
+        }}
+      />
+    </label>
   )
 }
 
@@ -315,6 +345,7 @@ export function AgentSettings({ value, onChange, saveForTest, onKeyStored, onVie
                 </label>
               </>
             )}
+            {p.kind === 'ollama' && <ContextLength key={p.id} value={p.contextLength} set={(contextLength) => setProvider({ contextLength })} />}
             <label className="settings-row" title="Stored encrypted with Windows (DPAPI), never in config.json. It cannot be read back here.">
               <Mn>API &key</Mn>
               <input

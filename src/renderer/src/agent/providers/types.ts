@@ -33,14 +33,39 @@ export class ProviderError extends Error {
   }
 }
 
+/** A tool call's arguments as an object, for the APIs that take no JSON text; {} when they do not parse. */
+export function parseInput(args: string): unknown {
+  if (!args.trim()) return {}
+  try {
+    return JSON.parse(args)
+  } catch {
+    return {}
+  }
+}
+
 /** Replaces every occurrence of the secret in a text (error bodies sometimes echo the key). */
 export function hideSecret(text: string, secret: string | undefined): string {
   return secret ? text.split(secret).join('***') : text
 }
 
-/** Throws a ProviderError for a non-2xx response, with the body's start and the key hidden. */
-export async function checkResponse(res: Response, secret: string | undefined): Promise<void> {
+/** How the model APIs say that a request is longer than the model's context. */
+const CONTEXT_EXCEEDED =
+  /context_length_exceeded|exceed_context_size|longer than the (model's )?context|maximum context length|exceeds the (available|model's|maximum) context|prompt is too long|context (window|length) (exceeded|is full)/i
+
+/** The message for a conversation the context cannot hold; contextLength: the setting, for a provider that has it. */
+export function contextFull(contextLength?: number): string {
+  return contextLength
+    ? `The conversation does not fit the context of ${contextLength.toLocaleString('en-US')} tokens. Raise "Context length" in Settings → Agent (it needs more memory), choose a model with a longer context, or start a new chat (/clear).`
+    : "The conversation is longer than the model's context. Start a new chat (/clear), or choose a model or server setting with a longer context."
+}
+
+/**
+ * Throws a ProviderError for a non-2xx response: what to do when the context is too short, else the body's start
+ * with the key hidden.
+ */
+export async function checkResponse(res: Response, secret: string | undefined, contextLength?: number): Promise<void> {
   if (res.ok) return
   const body = await res.text().catch(() => '')
+  if ((res.status === 400 || res.status === 413) && CONTEXT_EXCEEDED.test(body)) throw new ProviderError(res.status, contextFull(contextLength))
   throw new ProviderError(res.status, hideSecret(`${res.status} ${res.statusText}: ${body.slice(0, 500)}`.trim(), secret))
 }
