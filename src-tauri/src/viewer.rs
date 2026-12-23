@@ -26,6 +26,7 @@ const MEDIA_URL: &str = "http://pcmedia.localhost/";
 const MEDIA_KINDS: [&str; 5] = ["image", "video", "audio", "font", "document"];
 const PS_COLOR_TOKENS: [&str; 10] =
     ["command", "comment", "keyword", "string", "operator", "variable", "parameter", "type", "number", "member"];
+const APP_THEMES: [&str; 3] = ["system", "light", "dark"];
 const SYNTAX_THEMES: [&str; 3] = ["powershell", "vs-dark", "vs"];
 /// The viewer reads at most 4 MB of a file; UTF-16 text of that size and some room (ipcGuard's VIEWER_TEXT_MAX).
 const TEXT_MAX: usize = 16 * 1024 * 1024;
@@ -90,7 +91,7 @@ fn boolean(v: Option<&Value>, what: &str) -> Result<bool, String> {
 }
 
 /// The content a viewer window may show, as ipcGuard's viewerContent: text (a read op's FileHead) or media
-/// from the pcmedia scheme, the syntax colours; unknown fields are dropped.
+/// from the pcmedia scheme, the app theme and syntax colours; unknown fields are dropped.
 pub fn parse_content(v: &Value) -> Result<Value, String> {
     let o = v.as_object().ok_or("The viewer content must be an object")?;
     let title = bounded(o.get("title"), 32768, "The title")?;
@@ -157,12 +158,14 @@ pub fn parse_content(v: &Value) -> Result<Value, String> {
         }
     };
     let syntax = o.get("syntax").and_then(Value::as_str).filter(|s| SYNTAX_THEMES.contains(s)).unwrap_or("powershell");
+    let theme = o.get("theme").and_then(Value::as_str).filter(|t| APP_THEMES.contains(t)).unwrap_or("system");
     let mut out = json!({
         "title": title,
         "provider": match o.get("provider") { None | Some(Value::Null) => String::new(), p => bounded(p, 256, "The provider")? },
         "head": head,
         "media": media,
         "find": match o.get("find") { None | Some(Value::Null) => String::new(), f => bounded(f, 4096, "The find text")? },
+        "theme": theme,
         "syntax": syntax,
         "psColors": ps_colors,
     });
@@ -452,14 +455,14 @@ mod tests {
     #[test]
     fn keeps_text_or_pcmedia_and_known_colour_tokens_only() {
         let c = parse_content(&json!({
-            "title": "C:\\a.ps1", "provider": "FileSystem", "head": head(), "media": null, "find": "b", "syntax": "vs",
+            "title": "C:\\a.ps1", "provider": "FileSystem", "head": head(), "media": null, "find": "b", "theme": "light", "syntax": "vs",
             "psColors": { "command": "\u{1b}[93m", "evil": "x" }, "extra": 1
         }))
         .unwrap();
         assert_eq!(
             c,
             json!({ "title": "C:\\a.ps1", "provider": "FileSystem", "head": head(), "media": null, "find": "b",
-                    "syntax": "vs", "psColors": { "command": "\u{1b}[93m" } })
+                    "theme": "light", "syntax": "vs", "psColors": { "command": "\u{1b}[93m" } })
         );
         // A plugin drive's language hint is kept when it is a plain id, dropped otherwise.
         let mut h = head();
@@ -468,7 +471,8 @@ mod tests {
         h["language"] = json!("<script>");
         assert!(parse_content(&json!({ "title": "x", "head": h })).unwrap()["head"].get("language").is_none());
         let media = json!({ "kind": "image", "url": "http://pcmedia.localhost/C%3A%5Ca.png?v=1", "size": 9 });
-        let c = parse_content(&json!({ "title": "a.png", "media": media, "syntax": "nope", "content": true })).unwrap();
+        let c = parse_content(&json!({ "title": "a.png", "media": media, "theme": "nope", "syntax": "nope", "content": true })).unwrap();
+        assert_eq!(c["theme"], "system");
         assert_eq!(c["syntax"], "powershell");
         assert_eq!(c["provider"], "");
         assert_eq!(c["content"], true);

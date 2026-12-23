@@ -3,11 +3,13 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
+  APP_THEMES,
   LIMITS,
   LOG_LEVELS,
   SELECTION_COLORS,
   SYNTAX_THEMES,
   TOOLBAR_STYLES,
+  type AppTheme,
   type Config,
   type LogLevel,
   type SelectionColor,
@@ -43,6 +45,7 @@ type FontKeys =
   | 'agent'
   | 'toolbarStyle'
   | 'showFkeyBar'
+  | 'appTheme'
   | 'syntaxTheme'
   | 'selectionColor'
   | 'disabledPlugins'
@@ -101,6 +104,7 @@ const pick = (c: Config): Draft => ({
   agent: c.agent,
   toolbarStyle: c.toolbarStyle,
   showFkeyBar: c.showFkeyBar,
+  appTheme: c.appTheme,
   syntaxTheme: c.syntaxTheme,
   selectionColor: c.selectionColor,
   disabledPlugins: c.disabledPlugins,
@@ -112,6 +116,12 @@ const USAGE_LABELS: Record<Usage, string> = {
   '': 'Not chosen yet',
   personal: 'Personal use (free)',
   business: `At work (business licence, ${EVALUATION_DAYS}-day evaluation)`,
+}
+
+const APP_THEME_LABELS: Record<AppTheme, string> = {
+  system: 'System (default)',
+  light: 'Light',
+  dark: 'Dark',
 }
 
 const SYNTAX_THEME_LABELS: Record<SyntaxTheme, string> = {
@@ -431,6 +441,16 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
 
             <fieldset className="settings-group">
               <legend>Window</legend>
+              <label className="settings-row" title="System follows Windows' app mode. The terminal and the agent pane are always dark.">
+                <Mn>Colour &mode</Mn>
+                <select className="input" data-accel="m" value={draft.appTheme} onChange={(e) => update('appTheme', e.target.value as AppTheme)}>
+                  {APP_THEMES.map((t) => (
+                    <option key={t} value={t}>
+                      {APP_THEME_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="settings-row" title="The buttons are defined in keys.ps1 (Add-PcToolbarItem); right click the toolbar to switch.">
                 <Mn>&Toolbar</Mn>
                 <select className="input" data-accel="t" value={draft.toolbarStyle} onChange={(e) => update('toolbarStyle', e.target.value as ToolbarStyle)}>

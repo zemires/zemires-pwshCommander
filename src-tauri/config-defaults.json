@@ -52,6 +52,7 @@
     "agentSize": 0.35,
     "toolbarStyle": "icon",
     "showFkeyBar": true,
+    "appTheme": "system",
     "syntaxTheme": "powershell",
     "selectionColor": "yellow",
     "skippedUpdate": "",
@@ -63,6 +64,7 @@
   "choices": {
     "agentDock": ["right", "bottom", "hidden"],
     "toolbarStyle": ["icon", "iconText", "text", "hidden"],
+    "appTheme": ["system", "light", "dark"],
     "syntaxTheme": ["powershell", "vs-dark", "vs"],
     "selectionColor": ["yellow", "orange", "red", "pink", "purple", "green", "blue"],
     "usage": ["", "personal", "business"],

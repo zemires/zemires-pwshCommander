@@ -295,7 +295,7 @@ mod tests {
     fn choice_settings_take_only_their_values() {
         assert!(
             patch(
-                json!({ "agentDock": "bottom", "toolbarStyle": "text", "syntaxTheme": "vs-dark" })
+                json!({ "agentDock": "bottom", "toolbarStyle": "text", "appTheme": "light", "syntaxTheme": "vs-dark" })
             )
             .is_ok()
         );
@@ -303,6 +303,7 @@ mod tests {
             json!({ "agentDock": "left" }),
             json!({ "toolbarStyle": 1 }),
             json!({ "syntaxTheme": "monokai" }),
+            json!({ "appTheme": "sepia" }),
         ] {
             assert!(patch(bad).is_err());
         }

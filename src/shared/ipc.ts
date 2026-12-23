@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import type { BridgeEvent, BridgeOp, BridgeOps, FileHead, IconRequest, OverwriteAnswer, PanelSnapshot, PsColors } from './protocol'
-import type { Config, SyntaxTheme } from './config'
+import type { AppTheme, Config, SyntaxTheme } from './config'
 import type { MediaKind } from './media'
 import type { ViewMode } from './viewer'
 import type { UpdateState } from './update'
@@ -28,6 +28,8 @@ export interface ViewerContent {
   find: string
   /** A file that is not media shown as text or as its bytes (#164); none: hex for binary files, else text. */
   mode?: ViewMode
+  /** The app window's theme when the viewer window opened. */
+  theme?: AppTheme
   syntax: SyntaxTheme
   /** The session's PSReadLine colours, for the 'powershell' syntax theme. */
   psColors: PsColors | null

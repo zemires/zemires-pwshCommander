@@ -47,6 +47,8 @@ export interface Config {
   toolbarStyle: ToolbarStyle
   /** The function key bar at the bottom of the window. */
   showFkeyBar: boolean
+  /** Light or dark colours, or as Windows is set. The terminal and the agent pane are always dark. */
+  appTheme: AppTheme
   /** Syntax colours of highlighted code in the F3 viewer and the agent pane. */
   syntaxTheme: SyntaxTheme
   /** Colour of selected items in the panels, the gallery and the list popup (cyan marks focus and the cursor). */
@@ -70,6 +72,11 @@ export interface Config {
 export type LogLevel = 'off' | 'error' | 'warn' | 'info' | 'debug'
 export const LOG_LEVELS: readonly LogLevel[] = ['off', 'error', 'warn', 'info', 'debug']
 export const parseLogLevel = (v: unknown): LogLevel => (LOG_LEVELS.includes(v as LogLevel) ? (v as LogLevel) : 'info')
+
+/** system: Windows' app mode (Settings → Personalization → Colors), followed live. */
+export type AppTheme = 'system' | 'light' | 'dark'
+export const APP_THEMES: readonly AppTheme[] = ['system', 'light', 'dark']
+export const parseAppTheme = (v: unknown): AppTheme => (APP_THEMES.includes(v as AppTheme) ? (v as AppTheme) : 'system')
 
 /**
  * powershell: the session's PSReadLine colours through the terminal's palette, on the window's own background;
@@ -111,6 +118,7 @@ export const DEFAULT_CONFIG: Config = {
   agentSize: 0.35,
   toolbarStyle: 'icon',
   showFkeyBar: true,
+  appTheme: 'system',
   syntaxTheme: 'powershell',
   selectionColor: 'yellow',
   skippedUpdate: '',
@@ -150,6 +158,7 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     agentSize: clamp(user.agentSize, LIMITS.agentSize, DEFAULT_CONFIG.agentSize),
     toolbarStyle: parseToolbarStyle(user.toolbarStyle),
     showFkeyBar: typeof user.showFkeyBar === 'boolean' ? user.showFkeyBar : DEFAULT_CONFIG.showFkeyBar,
+    appTheme: parseAppTheme(user.appTheme),
     syntaxTheme: parseSyntaxTheme(user.syntaxTheme),
     selectionColor: parseSelectionColor(user.selectionColor),
     skippedUpdate: typeof user.skippedUpdate === 'string' ? user.skippedUpdate : '',

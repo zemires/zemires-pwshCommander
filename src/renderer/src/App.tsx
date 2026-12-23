@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { commandsFor, contextKey, keyContextOf } from './lib/scope'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Panel } from './Panel'
 import { THEME, Terminal } from './Terminal'
 import { AgentPane } from './AgentPane'
@@ -17,6 +17,7 @@ import { altSearchChar, chord, keyHints, printable } from './lib/keys'
 import { fontStack, listMetrics } from './lib/layout'
 import { dateWidth } from './lib/entries'
 import { windowTitle } from './lib/sessions'
+import { applyAppTheme } from './lib/appTheme'
 import { ansiVars, psSyntaxCss } from './lib/ansi'
 
 /** Short F-key bar labels of UI actions; others use Set-PcKey -Title, the command title or ACTION_TITLES. */
@@ -69,6 +70,7 @@ export function App(): React.JSX.Element {
   const listFontSize = useStore((s) => s.config.listFontSize)
   const showIcons = useStore((s) => s.config.showIcons)
   const showFkeyBar = useStore((s) => s.config.showFkeyBar)
+  const appTheme = useStore((s) => s.config.appTheme)
   const syntaxTheme = useStore((s) => s.config.syntaxTheme)
   const selectionColor = useStore((s) => s.config.selectionColor)
   const psColors = useStore((s) => s.psColors)
@@ -91,6 +93,8 @@ export function App(): React.JSX.Element {
     '--list-font': fontStack(listFontFamily, 'var(--font-sans)'),
   } as React.CSSProperties
 
+  // Before the first paint, so a chosen theme does not flash the other one.
+  useLayoutEffect(() => applyAppTheme(document.documentElement, appTheme), [appTheme])
   // Syntax colours of the F3 viewer and the agent pane (app.css `:root[data-syntax]`): the terminal's ANSI
   // palette as --ansi-N, and for the 'powershell' theme the session's PSReadLine colours as a rule of their own.
   useEffect(() => {
