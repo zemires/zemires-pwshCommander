@@ -38,12 +38,19 @@ describe('plugins', () => {
     }, 30000)
 
     it('Get-PcService: every service with state, startup, account, process and dependencies', async () => {
-      // The same services, states and startup types as Get-Service.
-      const same = await evaluate(
-        "$g = @{}; Get-Service | ForEach-Object { $g[$_.Name] = $_ }; $p = @(Get-PcService); " +
-          "$p.Count -eq $g.Count; @($p | Where-Object { -not $g[$_.Name] -or \"$($_.Status)\" -ne \"$($g[$_.Name].Status)\" }).Count",
-      )
-      expect(same).toBe('True\r\n0')
+      // The same services and states as Get-Service. The two lists are read one after the other, and a service can
+      // start or stop in between, so a difference counts only when it is still there after a few tries.
+      let same = ''
+      for (let i = 0; i < 5; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 500))
+        same = await evaluate(
+          "$g = @{}; Get-Service | ForEach-Object { $g[$_.Name] = $_ }; $p = @(Get-PcService); " +
+            "$d = @($p | Where-Object { -not $g[$_.Name] -or \"$($_.Status)\" -ne \"$($g[$_.Name].Status)\" }); " +
+            "\"$($p.Count -eq $g.Count) [$(@($d | ForEach-Object { \"$($_.Name): $($_.Status), $($g[$_.Name].Status)\" }) -join '; ')]\"",
+        )
+        if (same === 'True []') break
+      }
+      expect(same).toBe('True []')
       const rpc = JSON.parse(
         await evaluate(
           "Get-PcService RpcSs -Detail | Select-Object Name, DisplayName, @{ n = 'Status'; e = { \"$($_.Status)\" } }, @{ n = 'StartType'; e = { \"$($_.StartType)\" } }, UserName, ProcessId, CanStop, BinaryPathName, Description, @{ n = 'Deps'; e = { $_.DependentServices.Count } } | ConvertTo-Json -Compress",

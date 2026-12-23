@@ -208,8 +208,8 @@ export interface PcApi {
   licenceRemove(): Promise<void>
   /** The device's Entra ID or Active Directory join (#58), read locally; null on a personal device. */
   deviceJoin(): Promise<DeviceJoin | null>
-  /** Open an http(s) link in the default browser; `newWindow` (terminal links) in a new window of it where the browser allows. */
-  openUrl(url: string, newWindow?: boolean): Promise<void>
+  /** Open an http(s) link in the default browser. */
+  openUrl(url: string): Promise<void>
   /** Open the third-party notices: the app's (THIRD_PARTY_NOTICES.txt) or Chromium's (LICENSES.chromium.html). */
   openNotices(which: 'app' | 'chromium'): Promise<void>
   /** Windows shell icons as data URLs, keyed like the requests ("" when there is none). */
