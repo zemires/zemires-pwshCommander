@@ -93,7 +93,7 @@ function global:__PwshCmd_OnWake {
             [PwshCommander.Bridge.Engine]::Reply($__PwshCmd_ReqId, $true, $null, $null)
         }
         catch {
-            [PwshCommander.Bridge.Engine]::Reply($__PwshCmd_ReqId, $false, $null, $_.Exception.Message)
+            [PwshCommander.Bridge.Engine]::Reply($__PwshCmd_ReqId, $_.Exception)
         }
         $__PwshCmd_NeedsRedraw = $true
     }
@@ -288,6 +288,8 @@ function global:__pcPublishKeys {
         hotlist  = @($__pcKeys.hotlist)
         colors   = @($__pcKeys.colors)
         errors  = @($__pcKeys.errors)
+        # Their exceptions' types, for the app's log, which takes no messages ('': a mistake the DSL found).
+        errorTypes = @(foreach ($e in $__pcKeys.errors) { [string]$__pcKeys.types[$e] })
     }
     [PwshCommander.Bridge.Engine]::SendKeys((ConvertTo-Json $data -Depth 5 -Compress))
 }
