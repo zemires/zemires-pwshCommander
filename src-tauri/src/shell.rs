@@ -84,7 +84,11 @@ pub fn window_control(window: WebviewWindow, action: String) -> Result<bool, Str
             }
         }
         "close" => window.close().map_err(err)?,
-        "drag" => window.start_dragging().map_err(err)?,
+        // Not Tauri's start_dragging (see start_move).
+        "drag" => {
+            let hwnd = window.hwnd().map_err(err)?.0 as isize;
+            window.run_on_main_thread(move || start_move(hwnd)).map_err(err)?
+        }
         // A right click on the title bar: Windows' own window menu (Restore, Move, Size, Minimize, Maximize, Close).
         "menu" => {
             let hwnd = window.hwnd().map_err(err)?.0 as isize;
@@ -95,6 +99,39 @@ pub fn window_control(window: WebviewWindow, action: String) -> Result<bool, Str
         _ => return Err(format!("unknown window action '{action}'")),
     }
     window.is_maximized().map_err(err)
+}
+
+/// Starts Windows' move loop at the mouse, as a press on a native title bar does, if the primary button is still
+/// down. Tauri's `start_dragging` is not used: tao ignores every drag after one whose button was released before
+/// the request arrived (its `dragging` flag is only cleared by WM_EXITSIZEMOVE, which such a drag never causes),
+/// so one quick click or a short freeze left the window unmovable.
+fn start_move(hwnd: isize) {
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_LBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, GetSystemMetrics, HTCAPTION, PostMessageW, SM_SWAPBUTTON, WM_NCLBUTTONDOWN,
+    };
+    let hwnd = HWND(hwnd as *mut std::ffi::c_void);
+    // SAFETY: plain Win32 calls on our own top-level window, on the thread that owns it (run_on_main_thread).
+    unsafe {
+        // GetAsyncKeyState reads the physical buttons, so swapped buttons are looked up.
+        let primary = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        if GetAsyncKeyState(i32::from(primary.0)) >= 0 {
+            return;
+        }
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_err() {
+            return;
+        }
+        let _ = ReleaseCapture();
+        let _ = PostMessageW(Some(hwnd), WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), LPARAM(point_lparam(pt.x, pt.y)));
+    }
+}
+
+/// A screen point as a mouse message's LPARAM: x in the low word, y in the high word, both signed 16 bits
+/// (negative on a monitor left of or above the primary one).
+fn point_lparam(x: i32, y: i32) -> isize {
+    (((y as u16 as u32) << 16) | x as u16 as u32) as i32 as isize
 }
 
 /// Shows the window's system menu at the mouse and runs the chosen command, as a right click on a native title
@@ -321,6 +358,13 @@ mod tests {
     fn to_screen_px_scales_the_page_point_and_adds_the_client_origin() {
         assert_eq!(to_screen_px((100.0, 50.0), (200, 300), 1.5), (350, 375));
         assert_eq!(to_screen_px((10.4, 0.0), (-1920, 0), 1.0), (-1910, 0));
+    }
+
+    #[test]
+    fn point_lparam_packs_signed_screen_coordinates() {
+        assert_eq!(point_lparam(3, 2), 0x0002_0003);
+        let l = point_lparam(-1920, -5);
+        assert_eq!((l as i16, (l >> 16) as i16), (-1920, -5));
     }
 
     #[test]
