@@ -18,10 +18,11 @@ export function initLicence(this: Store): void {
   // Both from the app, read locally; neither waits for pwsh.
   void Promise.all([window.pc.licenceStatus().catch(() => null), window.pc.deviceJoin().catch(() => null)]).then(([licence, join]) => {
     this.set({ licence })
+    this.licenceDecided = true
     const config = this.state.config
-    if (licence) return
-    if (config.usage === '') this.askLicence({ kind: 'usage', title: 'Welcome to pwshCommander', join })
-    else if (asksCompanyDevice(config, licence, join)) this.askLicence({ kind: 'companyDevice', title: 'Company device', join })
+    if (!licence && config.usage === '') this.askLicence({ kind: 'usage', title: 'Welcome to pwshCommander', join })
+    else if (!licence && asksCompanyDevice(config, licence, join)) this.askLicence({ kind: 'companyDevice', title: 'Company device', join })
+    else this.startIntro()
   })
 }
 

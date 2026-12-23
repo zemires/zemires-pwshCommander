@@ -146,6 +146,8 @@ Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F24' -BriefDescription 'pwshComm
 
 # Helpers available to users and to the UI's generated commands (also loaded by the administrator helper).
 . (Join-Path $PSScriptRoot 'helpers.ps1')
+# Show-PcIntro, the introduction the app types at its first start.
+. (Join-Path $PSScriptRoot 'intro.ps1')
 
 # Copy, move, delete, pack or unpack as a background thread job that reports progress (the app's "As job"
 # option). Paths are resolved now, against the current location; the job itself sees only absolute paths.

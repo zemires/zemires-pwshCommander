@@ -118,6 +118,8 @@ Or download the latest installer, `pwshCommander-Setup-<version>.exe`, from the 
 
 Release builds are code-signed by zemires GmbH (Azure Artifact Signing), and every update is also signed with the release key: the app installs an update only when that signature checks out. Builds you make yourself are unsigned.
 
+At its first start the app shows a short **introduction** in the terminal: the features, the main keys and the plugins. It asks for the colour mode (system, light or dark) and whether to turn on the Oh My Posh prompt, and tells how to set up the agent. `Show-PcIntro`, or "Introduction" in the command palette, shows it again.
+
 **Updates:** the app checks for a new version at start-up and every few hours and asks you: **Download and install**, **Skip this version** or **Later**. Once downloaded, the app restarts into the new version (it asks first while a command runs). The About dialog shows the update status, and "Check for updates" in the command palette checks right away. Only the app's version and platform are sent to the update server.
 
 ## Customise

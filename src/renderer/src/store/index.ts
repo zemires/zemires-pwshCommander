@@ -80,6 +80,10 @@ class StoreBase extends StoreCore {
   protected override onViewerClosed(path: string): void {
     this.self.refreshViewedFolder(path)
   }
+
+  protected override onDialogClosed(): void {
+    this.self.startIntro()
+  }
 }
 
 /** The module functions put on StoreBase's prototype, by name (exported for the unit test). */

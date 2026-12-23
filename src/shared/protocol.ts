@@ -4,6 +4,8 @@
 // Wire protocol between the app (src-tauri/src/session.rs; tests/session.ts in the integration tests) and the PwshCommander.Bridge module
 // running inside pwsh. Newline-delimited JSON over a per-session named pipe.
 
+import type { AppTheme } from './config'
+
 /** One directory entry, kept short on the wire (thousands per listing). */
 export interface Entry {
   /** name */
@@ -863,6 +865,8 @@ export type BridgeEvent =
   | { t: 'plugins'; plugins: PluginInfo[] }
   /** PSReadLine's token colours (sent after 'keys'): the app highlights code in them. */
   | { t: 'colors'; colors: PsColors }
+  /** The colour mode chosen in Show-PcIntro (config.appTheme). */
+  | { t: 'theme'; theme: AppTheme }
   /** The elevated helper of Invoke-PcAdmin started or ended. */
   | { t: 'admin'; running: boolean }
   /** Show-PcList: a collection to show as an item list in a popup (Find Files shows $found with it). */
