@@ -18,6 +18,7 @@ pub mod sessions;
 pub mod shell;
 pub mod updater;
 pub mod viewer;
+pub mod webview2;
 
 use applog::Level;
 use tauri::Manager;
@@ -42,6 +43,9 @@ pub fn run() {
     applog::start(applog::dir());
     applog::set_level(Level::parse(files::Files::from_env().config_raw().get("logLevel")), false);
     set_app_user_model_id();
+    if !webview2::available() {
+        std::process::exit(1);
+    }
     tauri::Builder::default()
         .manage(sessions::Sessions::default())
         .manage(files::Files::from_env())
