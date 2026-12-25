@@ -75,6 +75,8 @@
     "allow-viewer-ask-more-subscribe",
     "allow-search-place",
     "allow-search-query",
-    "allow-search-release"
+    "allow-search-release",
+    "allow-search-opened",
+    "allow-search-history-clear"
   ]
 }

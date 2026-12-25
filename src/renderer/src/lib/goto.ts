@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-import type { SearchItem, SearchPlace } from '@shared/ipc'
+import type { GitState, SearchItem, SearchPlace } from '@shared/ipc'
 import { VIEWER_READ_MAX } from '@shared/media'
 import type { FileHead } from '@shared/protocol'
 import type { ViewerRequest } from '@shared/viewer'
@@ -91,6 +91,22 @@ export function resultPieces(item: SearchItem): { name: Piece[]; folder: Piece[]
     at += c.length
   }
   return { name, folder }
+}
+
+/** The heading above row `index` of what is suggested without anything typed. */
+export function groupTitle(items: readonly SearchItem[], index: number): string | null {
+  const w = items[index].w
+  if (!w || items[index - 1]?.w === w) return null
+  return w === 'opened' ? 'Opened recently' : 'Changed in git'
+}
+
+/** A git state on a row: git's letter for it, and its colour as in the panels (the Git plugin's Get-GitStyle). */
+export const GIT_MARKS: Record<GitState, { letter: string; color: string }> = {
+  conflict: { letter: 'U', color: 'red' },
+  untracked: { letter: '?', color: 'green' },
+  added: { letter: 'A', color: 'green' },
+  renamed: { letter: 'R', color: 'green' },
+  modified: { letter: 'M', color: 'orange' },
 }
 
 /** A text match's line, in pieces with the matched parts marked. */

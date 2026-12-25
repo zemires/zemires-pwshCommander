@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SearchPlace } from '@shared/ipc'
 import type { ViewerRequest } from '@shared/viewer'
-import { fullPath, isWithin, linePieces, loadPreview, parseAsked, resultPieces, startPlace, statusText } from './goto'
+import { fullPath, groupTitle, isWithin, linePieces, loadPreview, parseAsked, resultPieces, startPlace, statusText } from './goto'
 import { toBase64 } from './hex'
 import { lineRange, lineStart } from './textRanges'
 
@@ -125,5 +125,14 @@ describe('go to file: the preview at a line', () => {
     expect([lineStart('a\nb', 1), lineStart('a\nb', 2), lineStart('a\nb', 3)]).toEqual([0, 2, -1])
     expect(lineRange('a\r\nbc\r\n', 2)).toEqual([3, 5])
     expect(lineRange('a\n\nb', 2)).toEqual([2, 2])
+  })
+})
+
+describe('go to file: suggestions', () => {
+  it('has a heading above the first of each kind', () => {
+    const row = (p: string, w?: 'opened' | 'changed') => ({ p, s: 1, m: 1, h: [], w })
+    const items = [row('a', 'opened'), row('b', 'opened'), row('c', 'changed'), row('d', 'changed')]
+    expect(items.map((_, i) => groupTitle(items, i))).toEqual(['Opened recently', null, 'Changed in git', null])
+    expect(groupTitle([row('a')], 0)).toBeNull()
   })
 })

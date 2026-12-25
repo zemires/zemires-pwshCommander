@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SearchItem } from '@shared/ipc'
 import { store } from './store'
 import { viewerRequest } from './store/viewer'
@@ -9,7 +9,7 @@ import { useStore } from './useStore'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { chord } from './lib/keys'
 import { listMetrics } from './lib/layout'
-import { askText, fullPath, linePieces, loadPreview, parseAsked, type Piece, type PreviewText, resultPieces, statusText, TEXT_MIN } from './lib/goto'
+import { askText, fullPath, GIT_MARKS, groupTitle, linePieces, loadPreview, parseAsked, type Piece, type PreviewText, resultPieces, statusText, TEXT_MIN } from './lib/goto'
 import { findAll } from './lib/textFind'
 import { lineRange, rangesAt, scrollToRange } from './lib/textRanges'
 import type { CursorMove } from './lib/cursor'
@@ -133,7 +133,15 @@ export function GoToFile(): React.JSX.Element | null {
               ) : g.items.length === 0 && g.started && !g.busy ? (
                 <p className="list-empty">{!inText ? 'No file matches.' : asked.text.trim().length < TEXT_MIN ? 'Type the text to find in the files.' : g.more ? 'Not found in the files searched so far. Ctrl+R searches again.' : 'No file has this text.'}</p>
               ) : (
-                g.items.map((it, i) => <Result key={`${it.p}:${it.l ?? ''}`} item={it} index={i} root={root} icons={showIcons} isCursor={i === g.cursor} />)
+                g.items.map((it, i) => {
+                  const title = groupTitle(g.items, i)
+                  return (
+                    <Fragment key={`${it.p}:${it.l ?? ''}`}>
+                      {title && <div className="goto-group" role="presentation">{title}</div>}
+                      <Result item={it} index={i} root={root} icons={showIcons} isCursor={i === g.cursor} />
+                    </Fragment>
+                  )
+                })
               )}
             </div>
             <Preview
@@ -205,6 +213,7 @@ function Result({ item, index, root, icons, isCursor }: { item: SearchItem; inde
           <span className="goto-text"><Pieces of={linePieces(item)} /></span>
         </>
       )}
+      {item.g && <span className={`goto-git fc-${GIT_MARKS[item.g].color}`} aria-label={`git: ${item.g}`} title={`git: ${item.g}`}>{GIT_MARKS[item.g].letter}</span>}
     </div>
   )
 }

@@ -11,7 +11,8 @@ use std::time::UNIX_EPOCH;
 
 use neo_frizbee::{Config, Matcher};
 
-use super::worker::Item;
+use super::history::Opened;
+use super::worker::{Item, OPENED};
 
 const SKIPPED: [&str; 2] = [".git", "node_modules"];
 /// A whole cloud drive may hold millions of files.
@@ -32,11 +33,13 @@ struct Shared {
 pub struct Names {
     root: std::path::PathBuf,
     shared: Arc<Shared>,
+    /// What was opened below the root, the last one first.
+    pub opened: Vec<Opened>,
 }
 
 impl Names {
     pub fn open(root: &Path) -> Names {
-        let n = Names { root: root.to_path_buf(), shared: Arc::default() };
+        let n = Names { root: root.to_path_buf(), shared: Arc::default(), opened: vec![] };
         n.rescan();
         n
     }
@@ -74,16 +77,30 @@ impl Names {
             }
             scores = next;
         }
+        let opened = |o: &Opened| files.binary_search_by(|f| f.path.as_str().cmp(&o.p)).ok();
+        if text.is_empty() && self.opened.iter().any(|o| opened(o).is_some()) {
+            let items = self.opened.iter().filter_map(opened).take(limit).map(|i| Item { w: Some(OPENED.into()), ..item(&files[i]) });
+            return (items.collect(), files.len(), files.len());
+        }
+        for o in &self.opened {
+            if let Some(Some(s)) = opened(o).map(|i| &mut scores[i]) {
+                *s += u32::from(o.score.unsigned_abs());
+            }
+        }
         let mut found: Vec<(u32, usize)> = scores.iter().enumerate().filter_map(|(i, s)| s.map(|s| (s, i))).collect();
         // Equal scores: the shorter path first, then by name.
         found.sort_by_key(|&(s, i)| (std::cmp::Reverse(s), paths[i].len(), i));
         let items = found
             .iter()
             .take(limit)
-            .map(|&(_, i)| Item { p: files[i].path.clone(), s: files[i].size, m: files[i].modified, ..Default::default() })
+            .map(|&(_, i)| item(&files[i]))
             .collect();
         (items, found.len(), files.len())
     }
+}
+
+fn item(f: &File) -> Item {
+    Item { p: f.path.clone(), s: f.size, m: f.modified, ..Default::default() }
 }
 
 /// A word found as it is in the file's name counts more than one spread over its folders.

@@ -675,6 +675,18 @@
           "markdownDescription": "Enables the save_last_paths command without any pre-configured scope."
         },
         {
+          "description": "Enables the search_history_clear command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-search-history-clear",
+          "markdownDescription": "Enables the search_history_clear command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the search_opened command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-search-opened",
+          "markdownDescription": "Enables the search_opened command without any pre-configured scope."
+        },
+        {
           "description": "Enables the search_place command without any pre-configured scope.",
           "type": "string",
           "const": "allow-search-place",
@@ -1147,6 +1159,18 @@
           "type": "string",
           "const": "deny-save-last-paths",
           "markdownDescription": "Denies the save_last_paths command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the search_history_clear command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-search-history-clear",
+          "markdownDescription": "Denies the search_history_clear command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the search_opened command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-search-opened",
+          "markdownDescription": "Denies the search_opened command without any pre-configured scope."
         },
         {
           "description": "Denies the search_place command without any pre-configured scope.",

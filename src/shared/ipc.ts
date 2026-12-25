@@ -178,6 +178,7 @@ export interface SearchPlace {
 /**
  * A file found: path below the root (with /), size, last write (Unix seconds), matched parts (UTF-8 byte ranges). For
  * a match in its text also the line (from 1), where that line starts (bytes) and the line itself, which `h` is in then.
+ * `g`: its state in git, when it is not as committed. `w`: why it is suggested without anything typed.
  */
 export interface SearchItem {
   p: string
@@ -187,7 +188,11 @@ export interface SearchItem {
   l?: number
   o?: number
   t?: string
+  g?: GitState
+  w?: 'opened' | 'changed'
 }
+
+export type GitState = 'conflict' | 'untracked' | 'added' | 'renamed' | 'modified'
 
 export interface SearchReply {
   /** The best matches first, at most the limit. */
@@ -295,6 +300,10 @@ export interface PcApi {
   searchQuery(root: string, text: string, limit: number, rescan: boolean, budget: number | null): Promise<SearchReply>
   /** Ends the index when one of these paths is its root or above it, so they can be renamed or moved. */
   searchRelease(paths: string[]): Promise<void>
+  /** Notes that a file was opened: Go to file shows it first and ranks it higher. */
+  searchOpened(path: string): Promise<void>
+  /** Forgets which files were opened. */
+  searchHistoryClear(): Promise<void>
   /** Answers an overwrite question of session `id` (which may not be the active one). */
   overwriteAnswer(id: number, ask: string, answer: OverwriteAnswer): Promise<void>
   /** A plugin form's preview, OK or close, sent to session `id`, the one that showed it (which may not be the active one). */

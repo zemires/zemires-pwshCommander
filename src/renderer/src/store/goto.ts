@@ -153,12 +153,18 @@ export function gotoTarget(this: Store): { path: string; size: number; line?: nu
   return { path: fullPath(g.place.root, item), size: item.s, line, find: item.l === undefined ? undefined : asked.text }
 }
 
+/** A file on disk is being opened (shown, edited, started): Go to file remembers it. Never in the way of opening it. */
+export function noteOpened(this: Store, path: string): void {
+  window.pc.searchOpened(path).catch(() => undefined)
+}
+
 /** What the popup does with the file at the cursor. */
 export function gotoAction(this: Store, action: 'open' | 'view' | 'viewWindow' | 'edit' | 'commandLine' | 'list'): void {
   const g = this.state.goto
   const t = this.gotoTarget()
   if (!g?.place || !t) return
   const { root } = g.place
+  if (action !== 'commandLine' && action !== 'list') this.noteOpened(t.path)
   switch (action) {
     case 'open': {
       const [dir, leaf] = splitPath(t.path)

@@ -190,6 +190,8 @@ export function createTauriApi(
     searchPlace: (path) => t.invoke('search_place', { path }),
     searchQuery: (root, text, limit, rescan, budget) => t.invoke('search_query', { root, text, limit, rescan, budget }),
     searchRelease: (paths) => t.invoke('search_release', { paths }),
+    searchOpened: (path) => t.invoke('search_opened', { path }),
+    searchHistoryClear: () => t.invoke('search_history_clear'),
     overwriteAnswer: (id, ask, answer) => t.invoke('overwrite_answer', { id, ask, answer }),
     dialogRequest: (id, op, args) => t.invoke('dialog_request', { id, op, args }),
 
