@@ -19,6 +19,7 @@ import {
 import { coverageText, EVALUATION_DAYS, licenceText, USAGES, usagePatch, type Usage } from '@shared/licence'
 import { TOOLBAR_STYLE_LABELS } from './store/actions'
 import type { AgentProvider } from '@shared/agent'
+import { CLEAR_FILE_HISTORY } from './lib/ps'
 import { store } from './store'
 import { useStore } from './useStore'
 import { Mn, handleAccel } from './Accel'
@@ -608,10 +609,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                   type="button"
                   className="btn"
                   onClick={() =>
-                    void window.pc.searchHistoryClear().then(
-                      () => setHistoryNote('Cleared'),
-                      (e: Error) => setHistoryNote(e.message),
-                    )
+                    void store.run(CLEAR_FILE_HISTORY).then((ok) => setHistoryNote(ok ? 'Cleared' : 'Not cleared'))
                   }
                 >
                   {historyNote || 'Clear history'}

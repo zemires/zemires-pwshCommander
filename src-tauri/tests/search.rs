@@ -7,6 +7,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use pwshcommander::search::host::SearchHost;
+use pwshcommander::search::index_op;
 use serde_json::Value;
 
 const LONG: Duration = Duration::from_secs(600);
@@ -65,14 +66,11 @@ fn answers_and_starts_again_after_it_was_killed() {
 }
 
 #[test]
-fn the_root_can_be_renamed_after_release() {
+fn the_root_can_be_renamed_after_stop() {
     let (top, root) = tree("rename");
     let h = host(LONG);
     settled(&h, &root);
-    // Another folder's rename leaves the index alone.
-    h.release(&[text(&root.join("src"))]);
-    assert!(h.pid().is_some());
-    h.release(&[text(&root)]);
+    index_op(&h, "stop", None).unwrap();
     assert!(h.pid().is_none());
     std::fs::rename(&root, top.join("renamed")).unwrap();
     // The old root is gone: an error, not an empty list.
@@ -155,6 +153,44 @@ fn the_history_can_be_cleared_while_an_index_is_open() {
     h.history().clear().unwrap();
     assert_eq!(why(&h), Value::Null);
     assert_eq!(h.pid(), pid);
+    h.shutdown();
+    let _ = std::fs::remove_dir_all(&top);
+}
+
+#[test]
+fn the_cmdlets_control_the_index() {
+    let (top, root) = tree("cmdlets");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    let h = host(LONG);
+    let op = |op: &str, path: Option<&str>| index_op(&h, op, path);
+    assert!(op("get", None).unwrap().is_none());
+    assert!(op("update", None).unwrap_err().contains("Start-PcFileIndex"));
+    assert!(op("start", Some(&text(&root.join("nowhere")))).is_err() && op("start", None).is_err() && op("other", None).is_err());
+    // A folder in a work tree opens the whole tree.
+    assert_eq!(op("start", Some(&text(&root.join("src")))).unwrap().unwrap().root, text(&root));
+    let pid = h.pid();
+    let end = Instant::now() + Duration::from_secs(20);
+    let ready = loop {
+        let i = op("get", None).unwrap().unwrap();
+        if !i.busy && i.text {
+            break i;
+        }
+        assert!(Instant::now() < end, "the index is not ready");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(ready.files, 1);
+    // Asking is no use of it.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(op("get", None).unwrap().unwrap().unused >= 0.3);
+    assert!(op("update", None).unwrap().unwrap().unused < 0.3);
+    // The same folder again keeps it, and only the query that opens an index says so.
+    op("start", Some(&text(&root))).unwrap();
+    assert_eq!(h.pid(), pid);
+    assert_eq!(h.query(&text(&root), "", 1, false, None).unwrap()["started"], Value::Null);
+    op("stop", None).unwrap();
+    op("stop", None).unwrap();
+    assert!(h.pid().is_none());
+    assert_eq!(h.query(&text(&root), "", 1, false, None).unwrap()["started"], true);
     h.shutdown();
     let _ = std::fs::remove_dir_all(&top);
 }

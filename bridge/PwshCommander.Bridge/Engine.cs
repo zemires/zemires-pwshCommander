@@ -88,7 +88,11 @@ public static class Engine
         Selection.Register(globalSessionState.PSVariable);
         // When the app goes away, operations waiting for an overwrite answer stop. Requests the app sends after the
         // hello wait in the pipe until here, where the lister they need exists.
-        pipe.StartReading("pwshCommander pipe reader", OnMessage, OnBadMessage, Overwrite.CancelAll);
+        pipe.StartReading("pwshCommander pipe reader", OnMessage, OnBadMessage, () =>
+            {
+                Overwrite.CancelAll();
+                FileIndex.CancelAll();
+            });
         ThreadPool.QueueUserWorkItem(_ => _lister.WarmUp());
     }
 
@@ -272,6 +276,8 @@ public static class Engine
         },
         // The answer to an overwrite question (Overwrite.Ask), from the dialog; the asking thread is waiting.
         ["overwrite"] = m => Task.FromResult<object?>(Overwrite.Answer(Str(m, "ask"), Str(m, "answer"))),
+        // The app's answer to an index cmdlet (FileIndex.Ask).
+        ["index"] = m => Task.FromResult<object?>(FileIndex.Answer(m)),
         // The agent's lookups (AgentOps), in the background lane.
         ["find"] = m =>
         {

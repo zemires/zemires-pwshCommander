@@ -14,7 +14,7 @@ use serde_json::Value;
 use tauri::State;
 
 use crate::applog;
-use host::SearchHost;
+use host::{Info, SearchHost};
 use place::Place;
 
 /// The most text a query may have; what is typed into the popup is a few words.
@@ -58,14 +58,6 @@ pub async fn search_query(
     blocking(move || host.query(&root, &text, limit, rescan, budget)).await?
 }
 
-/// Closes the index when one of these paths is its root or a folder above it: Windows refuses to rename or move
-/// a folder that is being watched.
-#[tauri::command]
-pub async fn search_release(host: State<'_, SearchHost>, paths: Vec<String>) -> Result<(), String> {
-    let host = host.inner().clone();
-    blocking(move || host.release(&paths)).await
-}
-
 /// Notes that a file was opened (shown, edited, started), which ranks it higher.
 #[tauri::command]
 pub async fn search_opened(host: State<'_, SearchHost>, path: String) -> Result<(), String> {
@@ -83,13 +75,21 @@ pub async fn search_opened(host: State<'_, SearchHost>, path: String) -> Result<
     .await?
 }
 
-/// Forgets which files were opened.
-#[tauri::command]
-pub async fn search_history_clear(host: State<'_, SearchHost>) -> Result<(), String> {
-    let host = host.inner().clone();
-    blocking(move || history_step(host.history().clear())).await?
+/// What an index cmdlet asked for (`indexAsk`, bridge/PwshCommander.Bridge/FileIndexCmdlets.cs): the open index after
+/// it, None when there is none. Blocks.
+pub fn index_op(host: &SearchHost, op: &str, path: Option<&str>) -> Result<Option<Info>, String> {
+    match op {
+        "get" => host.info(),
+        "start" => host.start(path.unwrap_or_default()).map(Some),
+        "update" => host.rescan().map(Some),
+        "stop" => {
+            host.stop();
+            Ok(None)
+        }
+        "clear" => history_step(host.history().clear()).map(|()| None),
+        _ => Err(format!("Unknown index operation: {op}")),
+    }
 }
-
 fn history_step(r: std::io::Result<()>) -> Result<(), String> {
     r.map_err(|e| {
         applog::log(applog::Level::Warn, "search_failed", [vec![("step", "history".into())], applog::io_error(&e)].concat());

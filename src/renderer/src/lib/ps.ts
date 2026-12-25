@@ -49,6 +49,12 @@ export function copyCmd(paths: string, dest: string, force = false, fileSystem =
     : `Copy-Item -LiteralPath ${paths} -Destination ${q(dest)} -Recurse${forceFlag(force)}`
 }
 
+/** Go to file's index (FileIndexCmdlets.cs): opened by Ctrl+G, read again by Ctrl+R, closed before its folder is renamed. */
+export const startIndexCmd = (root: string): string => `Start-PcFileIndex ${q(root)}`
+export const UPDATE_INDEX = 'Update-PcFileIndex'
+export const STOP_INDEX = 'Stop-PcFileIndex'
+export const CLEAR_FILE_HISTORY = 'Clear-PcFileHistory'
+
 /** F5 on a plugin drive: its -Copy scriptblock (Copy-Item refuses a destination in another provider). */
 export function driveCopyCmd(paths: string, dest: string): string {
   return `Copy-PcDriveItem -LiteralPath ${paths} -Destination ${q(dest)}`

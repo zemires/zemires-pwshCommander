@@ -71,10 +71,45 @@ export function gotoType(this: Store, text: string): void {
   void this.gotoSearch()
 }
 
-/** Ctrl+R: reads the folder again. */
+/** Ctrl+R: reads the folder again, by the command that does it; at once when the terminal is busy or no index is open. */
 export function gotoRescan(this: Store): void {
+  if (this.gotoRoot && this.state.ready && !this.state.busy) {
+    this.setGoto({ busy: true })
+    void this.echoIndex(ps.UPDATE_INDEX).then(() => this.gotoSearch())
+    return
+  }
   this.gotoStale = true
+  if (this.gotoRoot) void this.echoIndex(ps.UPDATE_INDEX)
   void this.gotoSearch()
+}
+
+/**
+ * Runs an index command in the terminal, for everyone to see and repeat. While another command runs it is held until
+ * the prompt (flushIndexEcho): queued in the bridge, a folder left long ago would be opened again.
+ */
+export function echoIndex(this: Store, script: string): Promise<boolean> {
+  if (!this.state.ready || this.state.busy) {
+    // Opening a folder makes what was held for the one before pointless.
+    if (script !== ps.UPDATE_INDEX) this.gotoHeld = [script]
+    else if (!this.gotoHeld.includes(script)) this.gotoHeld.push(script)
+    return Promise.resolve(false)
+  }
+  this.gotoEchoes++
+  return this.run(script)
+}
+
+/** The prompt of the active session is back. */
+export function flushIndexEcho(this: Store): void {
+  const held = this.gotoHeld
+  this.gotoHeld = []
+  // Closed meanwhile: showing the command now would open it again.
+  if (this.gotoRoot) for (const script of held) void this.echoIndex(script)
+}
+
+/** A cmdlet opened the index for `root`, or closed it. Naming a folder there is agreeing to index it. */
+export function onIndex(this: Store, root: string | null): void {
+  this.gotoRoot = root ?? ''
+  if (root && !this.gotoAgreed.includes(root)) this.gotoAgreed.push(root)
 }
 
 /**
@@ -109,6 +144,8 @@ export async function gotoSearch(this: Store, thorough = false): Promise<void> {
     const budget = asked.kind === 'files' ? null : thorough ? BUDGET.thorough : BUDGET.typing
     const r = await window.pc.searchQuery(root, asked.text, LIMIT, rescan, budget)
     cut = r.cut === true
+    // It searches already: the command only shows what happened, and finds the index open.
+    if (r.started) void this.echoIndex(ps.startIndexCmd(root))
     patch = { items: r.items, total: r.total, files: r.files, more: r.more === true, busy: r.busy, started: true, error: null }
   } catch (e) {
     this.gotoRoot = ''
@@ -209,5 +246,5 @@ export function releaseIndex(this: Store, paths: readonly string[], then: () => 
   if (!this.gotoRoot || !paths.some((p) => isWithin(this.gotoRoot, p))) return then()
   this.gotoRoot = ''
   // Failing to close it is no reason not to try the command, which then says what is wrong.
-  window.pc.searchRelease([...paths]).then(then, then)
+  void this.run(ps.STOP_INDEX).then(then)
 }

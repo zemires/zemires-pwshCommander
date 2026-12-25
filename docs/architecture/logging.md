@@ -49,7 +49,7 @@ The code enforces it, not care at each call:
 | info | `session_open`, `session_ready`, `session_closed` | `session`, `ms`, `pwsh` | `ms`: from the start to the bridge's hello |
 | info | `plugins` | `session`, `shipped`, `user`, `userSkipped` | Loaded plugins, again after a reload |
 | info | `update_found`, `update_downloaded`, `update_install` | `version` | |
-| info | `search_open`, `search_ready`, `search_close` | `names`, `files`, `ms`, `why` (`idle`, `other-root`, `released`, `exit`) | Go to file's index; `names`: file names only (a cloud folder); `ms`: until the index was complete |
+| info | `search_open`, `search_ready`, `search_close` | `names`, `files`, `ms`, `why` (`idle`, `other-root`, `stopped`, `exit`) | Go to file's index; `names`: file names only (a cloud folder); `ms`: until the index was complete |
 | info | `log_level` | `to` | Changed in Settings |
 | debug | `request` | `session`, `op`, `id`, `ms`, `ok`, `items` (a listing's) | Every bridge request |
 | debug | `action` | `id` | A UI action of ours (`ACTION_TITLES`); a user's command is not logged |

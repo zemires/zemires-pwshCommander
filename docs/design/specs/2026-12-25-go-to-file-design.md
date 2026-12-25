@@ -175,6 +175,8 @@ Only the history of opened files is kept, so the next start indexes again.
   files of an unknown type, and git's files, which would download them. The list only reads folders; `.gitignore` does not apply there.
 - **One process per index.** Closing an index ends the helper, so there is no close message, and all memory comes back.
 - **Commands:** `search_place`, `search_query` (starts the index too) and `search_release`, in place of `search_open` and `search_close`.
+- **Cmdlets control the index** (#318), and the popup's own index actions show as them in the terminal. `search_release` is gone: the app runs `Stop-PcFileIndex`,
+  as the user can before `Rename-Item`, which settles open decision 2.
 - **Text is searched for literally:** the engine's own parser takes `!x`, `src/` or `*.rs` for filters. Patterns can come later.
 - **Two time budgets for text:** 100 ms, then once 1.5 s when that did not reach all files.
 - **Deleting and pasting a cut** close the index too, not only renaming and moving.

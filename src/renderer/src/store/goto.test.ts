@@ -4,14 +4,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SearchPlace, SearchReply } from '@shared/ipc'
 import { store } from './index'
-import { emptyPanel } from './types'
+import { emptyPanel, newSessionInfo } from './types'
 
 const found = (...names: string[]): SearchReply => ({ items: names.map((p) => ({ p, s: 1, m: 2, h: [] })), total: names.length, files: 9, busy: false, ms: 0 })
 const git: SearchPlace = { root: 'D:\\r', kind: 'git', git: true }
 
 const searchPlace = vi.fn<(path: string) => Promise<SearchPlace>>()
 const searchQuery = vi.fn<(root: string, text: string, limit: number, rescan: boolean, budget: number | null) => Promise<SearchReply>>()
-const searchRelease = vi.fn<(paths: string[]) => Promise<void>>()
 const searchOpened = vi.fn<(path: string) => Promise<void>>()
 const ptyWrite = vi.fn()
 let run: ReturnType<typeof vi.spyOn>
@@ -21,20 +20,21 @@ let flash: ReturnType<typeof vi.spyOn>
 const settle = async (): Promise<void> => {
   await vi.advanceTimersByTimeAsync(0)
 }
+const commands = (): string[] => run.mock.calls.map((c: unknown[]) => String(c[0]))
 const names = (): string[] => store.state.goto?.items.map((i) => i.p) ?? []
 
 beforeEach(() => {
   vi.useFakeTimers()
-  vi.stubGlobal('window', { pc: { searchPlace, searchQuery, searchRelease, searchOpened, ptyWrite, request: vi.fn().mockResolvedValue({}), setSelection: vi.fn() } })
+  vi.stubGlobal('window', { pc: { searchPlace, searchQuery, searchOpened, ptyWrite, request: vi.fn().mockResolvedValue({}), setSelection: vi.fn() } })
   vi.stubGlobal('requestAnimationFrame', vi.fn())
   searchPlace.mockReset().mockResolvedValue(git)
   searchQuery.mockReset().mockResolvedValue(found('src/a.ts', 'src/b.ts'))
-  searchRelease.mockReset().mockResolvedValue()
   searchOpened.mockReset().mockResolvedValue()
   run = vi.spyOn(store, 'run').mockResolvedValue(true)
   load = vi.spyOn(store, 'load').mockResolvedValue(true)
   flash = vi.spyOn(store, 'flash').mockImplementation(() => undefined)
-  Object.assign(store, { gotoRoot: '', gotoAgreed: [], gotoStale: false })
+  Object.assign(store, { gotoRoot: '', gotoAgreed: [], gotoStale: false, gotoHeld: [], gotoEchoes: 0 })
+  store.set({ sessions: [{ ...newSessionInfo(1, 1), ready: true }], activeSession: 1, ready: true, busy: false })
   store.set({ left: { ...emptyPanel(), path: 'D:\\r\\src', provider: 'FileSystem' }, active: 'left', dialog: null, goto: null, list: null })
 })
 afterEach(async () => {
@@ -184,14 +184,13 @@ describe('the index lets go of its folder', () => {
   it('before the folder or one above it is renamed, moved or deleted', async () => {
     store.gotoRoot = 'D:\\r'
     store.set({ left: { ...emptyPanel(), path: 'D:\\', provider: 'FileSystem', entries: [{ n: 'r', d: true, s: -1, m: 0, a: '' }] } })
-    let released = (): void => undefined
-    searchRelease.mockImplementation(() => new Promise((r) => (released = r)))
+    let stopped: (ok: boolean) => void = () => undefined
+    run.mockImplementationOnce(() => new Promise<boolean>((r) => (stopped = r)))
     store.commitRename('r2')
-    expect(searchRelease).toHaveBeenCalledWith(['D:\\r'])
-    expect(run).not.toHaveBeenCalled()
-    released()
+    expect(commands()).toEqual(['Stop-PcFileIndex'])
+    stopped(true)
     await settle()
-    expect(run).toHaveBeenCalledTimes(1)
+    expect(commands()[1]).toMatch(/^Rename-/)
   })
 
   it('and stays open for anything else', () => {
@@ -199,7 +198,7 @@ describe('the index lets go of its folder', () => {
     const then = vi.fn()
     store.releaseIndex(['D:\\r\\src', 'D:\\r2'], then)
     expect(then).toHaveBeenCalledTimes(1)
-    expect(searchRelease).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
   })
 })
 
@@ -290,5 +289,73 @@ describe('go to file: files opened', () => {
     vi.spyOn(store, 'panel').mockReturnValue({ ...p, provider: 'Registry' })
     store.viewItem()
     expect(searchOpened).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('go to file: its commands in the terminal', () => {
+  const prompt = (): void => store.onEvent(store.state.activeSession, { t: 'prompt', location: 'D:\\', success: true })
+  const open = async (): Promise<void> => {
+    searchQuery.mockResolvedValueOnce({ ...found('src/a.ts'), started: true })
+    void store.goToFile()
+    await settle()
+  }
+  beforeEach(() => {
+    vi.spyOn(store, 'reload').mockResolvedValue(undefined as never)
+  })
+
+  it('shows opening an index, not the searches', async () => {
+    await open()
+    store.gotoType('a')
+    store.gotoType('ab')
+    await settle()
+    expect(commands()).toEqual(["Start-PcFileIndex 'D:\\r'"])
+  })
+
+  it('does not read the folder again because of its own command, but after one of the user', async () => {
+    await open()
+    prompt()
+    expect(store.gotoStale).toBe(false)
+    prompt()
+    expect(store.gotoStale).toBe(true)
+  })
+
+  it('searches at once while a command runs, and shows its command at the prompt', async () => {
+    store.set({ busy: true })
+    await open()
+    expect(names()).toEqual(['src/a.ts'])
+    store.gotoRescan()
+    store.gotoRescan()
+    await settle()
+    expect(searchQuery.mock.calls.some((c) => c[3])).toBe(true)
+    expect(run).not.toHaveBeenCalled()
+    store.set({ busy: false })
+    prompt()
+    expect(commands()).toEqual(["Start-PcFileIndex 'D:\\r'", 'Update-PcFileIndex'])
+  })
+
+  it('shows nothing late for an index closed meanwhile', async () => {
+    store.set({ busy: true })
+    await open()
+    store.onEvent(store.state.activeSession, { t: 'index', root: null })
+    store.set({ busy: false })
+    prompt()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('reads the folder again with the command, then searches', async () => {
+    await open()
+    searchQuery.mockClear()
+    store.gotoRescan()
+    await settle()
+    expect(commands()[1]).toBe('Update-PcFileIndex')
+    expect(searchQuery.mock.calls.map((c) => c[3])).toEqual([false])
+  })
+
+  it('does not ask about a folder that was named in the terminal', async () => {
+    searchPlace.mockResolvedValue({ root: 'D:\\r\\src', kind: 'folder', git: false })
+    store.onEvent(store.state.activeSession, { t: 'index', root: 'D:\\r\\src' })
+    void store.goToFile()
+    await settle()
+    expect(store.state.goto?.ask).toBe(false)
   })
 })

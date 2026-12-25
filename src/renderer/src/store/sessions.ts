@@ -138,8 +138,10 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       // Location changes arrive as 'loc' events; here we only refresh what the command may have changed.
       void this.reload('left')
       void this.reload('right')
-      this.gotoStale = true
+      if (this.gotoEchoes > 0) this.gotoEchoes--
+      else this.gotoStale = true
       if (!isActive) break
+      this.flushIndexEcho()
       this.cmdDirty = false
       if (this.returnFocusOnPrompt) {
         this.returnFocusOnPrompt = false
@@ -181,6 +183,9 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'decorate':
       // Ids are unique across sessions: each panel takes the answer to its own listing.
       this.onDecorate(e)
+      break
+    case 'index':
+      this.onIndex(e.root)
       break
     case 'network':
       for (const side of ['left', 'right'] as const) if (this.state[side].provider === 'Network') void this.reload(side)
