@@ -589,6 +589,8 @@ export interface BridgeOps {
   }
   /** The answer to an `overwrite` question; sent by the app to the session that asked (`overwriteAnswer`). */
   overwrite: { args: { ask: string; answer: OverwriteAnswer }; reply: Record<string, never> }
+  /** The app's answer to an index cmdlet's `indexAsk`: the open index (null: none), or what went wrong. Never sent by the page. */
+  index: { args: { ask: string; index?: FileIndexInfo | null; error?: string }; reply: Record<string, never> }
   /** Find-PcItem in the background lane (the agent's find_items): at most max results (default 200), more = there were more. */
   find: { args: FindArgs; reply: { items: FindHit[]; more: boolean } }
   /** A command's syntax and Get-Help -Full text (at most 20 000 chars); fails when there is no such command. */
@@ -846,6 +848,16 @@ export interface UsageLevel {
 
 export type UsageReply = { walk: number; path?: string; changed?: boolean; started?: boolean } & Partial<UsageLevel>
 
+/** The open index of Go to file (src-tauri/src/search/host.rs Info); unused: seconds since its last use. */
+export interface FileIndexInfo {
+  root: string
+  kind: string
+  files: number
+  busy: boolean
+  text: boolean
+  unused: number
+}
+
 export type BridgeEvent =
   | UsageEvent
   | DecorateEvent
@@ -888,6 +900,10 @@ export type BridgeEvent =
   | OverwriteEvent
   /** The question was withdrawn (the command was stopped): close its dialog. */
   | { t: 'overwriteDone'; ask: string }
+  /** An index cmdlet (Start-PcFileIndex…) asks the app, which answers with the `index` op; the page never sees it. */
+  | { t: 'indexAsk'; ask: string; op: 'get' | 'start' | 'update' | 'stop' | 'clear'; path: string | null }
+  /** Sent by the app: a cmdlet opened the index of Go to file for this folder, or closed it (null). */
+  | { t: 'index'; root: string | null }
   | { t: 'exit'; code: number }
 
 export interface BridgeReply {

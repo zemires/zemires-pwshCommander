@@ -16,6 +16,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::applog::{self, Level, checked};
 use crate::files::Files;
 use crate::guard;
+use crate::search::{self, host::SearchHost};
 use crate::session::{PwshSession, SessionOptions};
 
 /// The ops the renderer may send (the Electron build's RENDERER_OPS).
@@ -140,6 +141,9 @@ impl Sessions {
             if !a.load(Ordering::SeqCst) {
                 return;
             }
+            if e["t"] == "indexAsk" {
+                return answer_index(&handle, id, e, ev.clone());
+            }
             let exit = e["t"] == "exit";
             if let Some(ev) = &ev {
                 let _ = ev.send(SessionEvent { id, e });
@@ -190,6 +194,27 @@ impl Sessions {
         }
         id
     }
+}
+
+/// Answers an index cmdlet of session `id` (search::index_op), and tells the page which folder is indexed now.
+fn answer_index(app: &AppHandle, id: u32, e: Value, page: Option<Channel<SessionEvent>>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let host = app.state::<SearchHost>().inner().clone();
+        let op = e["op"].as_str().unwrap_or_default().to_string();
+        let (o, path) = (op.clone(), e["path"].as_str().map(str::to_string));
+        let r = tauri::async_runtime::spawn_blocking(move || search::index_op(&host, &o, path.as_deref())).await.unwrap_or_else(|e| Err(e.to_string()));
+        if let (Ok(i), "start" | "stop", Some(page)) = (&r, op.as_str(), page) {
+            let _ = page.send(SessionEvent { id, e: json!({ "t": "index", "root": i.as_ref().map(|i| &i.root) }) });
+        }
+        let answer = match r {
+            Ok(i) => json!({ "ask": e["ask"], "index": i }),
+            Err(error) => json!({ "ask": e["ask"], "error": error }),
+        };
+        if let Some(s) = app.state::<Sessions>().get(id) {
+            let _ = s.request("index", answer).await;
+        }
+    });
 }
 
 /// Where starting a session failed, from its error text (session.rs, pty.rs), for the log.

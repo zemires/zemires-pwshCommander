@@ -8,7 +8,7 @@
 //! In:  `{"root": …, "names": bool}`, then `{"id": n, "text": …, "limit": n, "rescan": bool, "budget": ms | null,
 //!      "opened": [{p,score,last}] | null}`; with a budget the text is searched for in the files; `opened` (history.rs)
 //!      is sent when it changed
-//! Out: `{"id": n, "items": [{p,s,m,h,g,w}], "total": n, "files": n, "busy": bool, "ms": n}`; for text `{p,s,m,h,l,o,t}`
+//! Out: `{"id": n, "items": [{p,s,m,h,g,w}], "total": n, "files": n, "busy": bool, "text": text search ready, "ms": n}`; for text `{p,s,m,h,l,o,t}`
 //!      and `"cut"` (the budget ran out), `"more"` (there may be more matches); `{"error": …}` when the folder
 //!      cannot be indexed
 use std::io::{BufRead, Write};
@@ -377,6 +377,7 @@ pub fn serve(input: impl BufRead, mut out: impl Write) -> std::io::Result<()> {
             Ok(mut v) => {
                 v["id"] = json!(q.id);
                 v["busy"] = json!(busy);
+                v["text"] = json!(index.text_ready());
                 v["ms"] = json!(start.elapsed().as_millis() as u64);
                 v
             }

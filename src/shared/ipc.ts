@@ -201,6 +201,8 @@ export interface SearchReply {
   files: number
   /** The index is still being built or renewed: ask again. */
   busy: boolean
+  /** This search opened the index (absent otherwise). */
+  started?: boolean
   /** Text search: the time budget ran out before every file was searched; there may be more matches than these. */
   cut?: boolean
   more?: boolean
@@ -298,12 +300,8 @@ export interface PcApi {
    * With `budget` (ms, at most 2000) it finds `text` in the files, as it is typed.
    */
   searchQuery(root: string, text: string, limit: number, rescan: boolean, budget: number | null): Promise<SearchReply>
-  /** Ends the index when one of these paths is its root or above it, so they can be renamed or moved. */
-  searchRelease(paths: string[]): Promise<void>
   /** Notes that a file was opened: Go to file shows it first and ranks it higher. */
   searchOpened(path: string): Promise<void>
-  /** Forgets which files were opened. */
-  searchHistoryClear(): Promise<void>
   /** Answers an overwrite question of session `id` (which may not be the active one). */
   overwriteAnswer(id: number, ask: string, answer: OverwriteAnswer): Promise<void>
   /** A plugin form's preview, OK or close, sent to session `id`, the one that showed it (which may not be the active one). */

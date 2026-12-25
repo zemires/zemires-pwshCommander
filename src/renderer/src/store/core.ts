@@ -394,6 +394,10 @@ export class StoreCore {
   gotoAgreed: string[] = []
   /** A terminal command ran since the last search: the next one renews the index. */
   gotoStale = false
+  /** Index commands for the terminal that wait for the running command to end. */
+  gotoHeld: string[] = []
+  /** Prompts still to come from the index commands: they changed no files, so the index stays as it is. */
+  gotoEchoes = 0
 
   viewToken = 0  /** The viewer's item menu is open: puts back the panel selection it set aside (store/viewer.ts viewerMenu). */
   viewerMenuRestore: (() => void) | null = null
