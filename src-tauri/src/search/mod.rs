@@ -14,7 +14,7 @@ use serde_json::Value;
 use tauri::State;
 
 use crate::applog;
-use host::{Info, SearchHost};
+use host::{Ask, Info, SearchHost};
 use place::Place;
 
 /// The most text a query may have; what is typed into the popup is a few words.
@@ -42,7 +42,7 @@ pub async fn search_place(path: String) -> Result<Place, String> {
     blocking(move || place::place(&path)).await?
 }
 
-/// Searches the files below `root`, by name or with `budget` (ms) for text in them; the first query (or one after the
+/// Searches the files below `root`, by name or with `budget` (ms) for text in them, or for definitions; the first query (or one after the
 /// helper ended) starts the index.
 #[tauri::command]
 pub async fn search_query(
@@ -52,10 +52,11 @@ pub async fn search_query(
     limit: usize,
     rescan: bool,
     budget: Option<u64>,
+    definitions: bool,
 ) -> Result<Value, String> {
     applog::checked("search_query", check(&text, limit, budget))?;
     let host = host.inner().clone();
-    blocking(move || host.query(&root, &text, limit, rescan, budget)).await?
+    blocking(move || host.query(&root, &Ask { text, limit, rescan, budget, definitions })).await?
 }
 
 /// Notes that a file was opened (shown, edited, started), which ranks it higher.

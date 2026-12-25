@@ -26,6 +26,16 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 const ANSWER: Duration = Duration::from_secs(30);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// What to search for (`worker::Query`).
+#[derive(Clone, Default)]
+pub struct Ask {
+    pub text: String,
+    pub limit: usize,
+    pub rescan: bool,
+    pub budget: Option<u64>,
+    pub definitions: bool,
+}
+
 struct Helper {
     root: String,
     child: Child,
@@ -94,10 +104,11 @@ impl Helper {
         writeln!(self.input, "{line}").and_then(|()| self.input.flush()).map_err(|_| "The search helper ended".to_string())
     }
 
-    fn query(&mut self, text: &str, limit: usize, rescan: bool, budget: Option<u64>, opened: Option<Vec<Opened>>) -> Result<Value, String> {
+    fn query(&mut self, ask: &Ask, opened: Option<Vec<Opened>>) -> Result<Value, String> {
         self.next += 1;
         self.used = Instant::now();
-        let q = Query { id: self.next, text: text.into(), limit, rescan, budget, opened };
+        let Ask { text, limit, rescan, budget, definitions } = ask.clone();
+        let q = Query { id: self.next, text, limit, rescan, budget, definitions, opened };
         self.send(&serde_json::to_string(&q).map_err(|e| e.to_string())?)?;
         let line = self.output.recv_timeout(ANSWER).map_err(|e| match e {
             RecvTimeoutError::Timeout => "The search helper does not answer".to_string(),
@@ -153,10 +164,10 @@ impl SearchHost {
     }
 
     /// Searches below `root`. The reply's `started` says that this opened the index.
-    pub fn query(&self, root: &str, text: &str, limit: usize, rescan: bool, budget: Option<u64>) -> Result<Value, String> {
+    pub fn query(&self, root: &str, ask: &Ask) -> Result<Value, String> {
         let mut slot = self.helper();
         let started = self.open(&mut slot, root)?;
-        let mut v = self.ask(&mut slot, text, limit, rescan, budget)?;
+        let mut v = self.ask(&mut slot, ask)?;
         if started {
             v["started"] = true.into();
         }
@@ -176,13 +187,13 @@ impl SearchHost {
         Ok(true)
     }
 
-    fn ask(&self, slot: &mut Option<Helper>, text: &str, limit: usize, rescan: bool, budget: Option<u64>) -> Result<Value, String> {
+    fn ask(&self, slot: &mut Option<Helper>, ask: &Ask) -> Result<Value, String> {
         let helper = slot.as_mut().ok_or("No search helper")?;
         // Also changed by another window's app, or cleared.
         let stamp = self.0.history.stamp();
         let opened = (helper.history != Some(stamp)).then(|| self.0.history.below(Path::new(&helper.root)));
         helper.history = Some(stamp);
-        let r = helper.query(text, limit, rescan, budget, opened);
+        let r = helper.query(ask, opened);
         if r.is_err() {
             *slot = None;
             applog::log(Level::Warn, "search_failed", vec![("step", "query".into())]);
@@ -191,7 +202,7 @@ impl SearchHost {
     }
 
     fn info_of(&self, slot: &mut Option<Helper>, rescan: bool) -> Result<Info, String> {
-        let v = self.ask(slot, "", 1, rescan, None)?;
+        let v = self.ask(slot, &Ask { limit: 1, rescan, ..Default::default() })?;
         let h = slot.as_ref().ok_or("No search helper")?;
         Ok(Info {
             root: h.root.clone(),

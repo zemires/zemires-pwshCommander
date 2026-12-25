@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SearchPlace } from '@shared/ipc'
 import type { ViewerRequest } from '@shared/viewer'
-import { fullPath, groupTitle, isWithin, linePieces, loadPreview, parseAsked, resultPieces, startPlace, statusText } from './goto'
+import { emptyText, fullPath, groupTitle, isWithin, linePieces, loadPreview, parseAsked, resultPieces, startPlace, statusText } from './goto'
 import { toBase64 } from './hex'
 import { lineRange, lineStart } from './textRanges'
 
@@ -68,6 +68,8 @@ describe('go to file: results', () => {
 describe('go to file: what is typed', () => {
   it('knows text, a line and names', () => {
     expect(parseAsked('/a: 1')).toEqual({ kind: 'text', text: 'a: 1', line: null })
+    expect(parseAsked('@Store ')).toEqual({ kind: 'definitions', text: 'Store', line: null })
+    expect(parseAsked('src/@types')).toEqual({ kind: 'files', text: 'src/@types', line: null })
     expect(parseAsked('panel.ts:120')).toEqual({ kind: 'files', text: 'panel.ts', line: 120 })
     expect(parseAsked('panel.ts:120:7 ')).toEqual({ kind: 'files', text: 'panel.ts', line: 120 })
     for (const t of ['panel.ts', 'panel.ts:', ':12', 'a:0', 'src/a']) expect(parseAsked(t)).toEqual({ kind: 'files', text: t, line: null })
@@ -80,6 +82,19 @@ describe('go to file: what is typed', () => {
     expect(statusText({ ...s, total: 100, more: true })).toBe('100+ matches')
     expect(statusText({ ...s, busy: true })).toBe('2 matches, preparing text search…')
     expect(statusText({ ...s, text: '/ab' })).toBe('Text in files: at least 3 letters')
+    expect(statusText({ ...s, text: '@abc' })).toBe('2 definitions')
+    expect(statusText({ ...s, total: 1, text: '@abc' })).toBe('1 definition')
+    expect(statusText({ ...s, text: '@ab' })).toBe('Definitions: at least 3 letters')
+  })
+
+  it('says why nothing is found', () => {
+    const empty = (typed: string, more = false): string => emptyText(parseAsked(typed), more)
+    expect(empty('x')).toBe('No file matches.')
+    expect(empty('/ab')).toContain('Type the text')
+    expect(empty('/abc')).toBe('No file has this text.')
+    expect(empty('@ab')).toContain('name of a function')
+    expect(empty('@abc')).toContain('PowerShell')
+    for (const typed of ['/abc', '@abc']) expect(empty(typed, true)).toContain('so far')
   })
 
   it('marks the match in its line', () => {

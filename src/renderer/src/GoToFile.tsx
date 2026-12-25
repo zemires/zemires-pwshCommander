@@ -9,7 +9,7 @@ import { useStore } from './useStore'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { chord } from './lib/keys'
 import { listMetrics } from './lib/layout'
-import { askText, fullPath, GIT_MARKS, groupTitle, linePieces, loadPreview, parseAsked, type Piece, type PreviewText, resultPieces, statusText, TEXT_MIN } from './lib/goto'
+import { askText, emptyText, fullPath, GIT_MARKS, groupTitle, linePieces, loadPreview, parseAsked, type Piece, type PreviewText, resultPieces, statusText } from './lib/goto'
 import { findAll } from './lib/textFind'
 import { lineRange, rangesAt, scrollToRange } from './lib/textRanges'
 import type { CursorMove } from './lib/cursor'
@@ -60,7 +60,7 @@ export function GoToFile(): React.JSX.Element | null {
   const cloud = g.place?.kind === 'cloud'
   const current = g.items[g.cursor]
   const asked = parseAsked(g.text)
-  const inText = asked.kind === 'text'
+  const inText = asked.kind !== 'files'
 
   const onKeyDown = (ev: React.KeyboardEvent): void => {
     const s = store.get()
@@ -106,8 +106,8 @@ export function GoToFile(): React.JSX.Element | null {
           ref={input}
           className="goto-input"
           value={g.text}
-          placeholder="Part of a name or path, name:120 for a line, /text to search in files"
-          aria-label="File name or path, or / and text in files"
+          placeholder="Part of a name or path, name:120 for a line, /text in files, @name for a definition"
+          aria-label="File name or path, / and text in files, or @ and the name of a definition"
           role="combobox"
           aria-expanded={g.items.length > 0}
           aria-controls="goto-list"
@@ -129,9 +129,9 @@ export function GoToFile(): React.JSX.Element | null {
               {g.error ? (
                 <p className="list-empty">{g.error}. Ctrl+R tries again.</p>
               ) : inText && cloud ? (
-                <p className="list-empty">Text search is not available in a cloud folder: it would download the files.</p>
+                <p className="list-empty">{asked.kind === 'text' ? 'Text search is' : 'Definitions are'} not available in a cloud folder: finding them would download the files.</p>
               ) : g.items.length === 0 && g.started && !g.busy ? (
-                <p className="list-empty">{!inText ? 'No file matches.' : asked.text.trim().length < TEXT_MIN ? 'Type the text to find in the files.' : g.more ? 'Not found in the files searched so far. Ctrl+R searches again.' : 'No file has this text.'}</p>
+                <p className="list-empty">{emptyText(asked, g.more)}</p>
               ) : (
                 g.items.map((it, i) => {
                   const title = groupTitle(g.items, i)

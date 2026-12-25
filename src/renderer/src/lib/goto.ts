@@ -52,15 +52,16 @@ export interface Piece {
 export const TEXT_MIN = 3
 
 export interface Asked {
-  kind: 'files' | 'text'
+  kind: 'files' | 'text' | 'definitions'
   text: string
   /** `name:120`: the line to open at. */
   line: number | null
 }
 
-/** What is typed: `/text` searches in files, `name:120` finds a file to open at a line, all else file names. */
+/** What is typed: `/text` searches in files, `@name` finds where a name is defined, `name:120` finds a file to open at a line, all else file names. */
 export function parseAsked(typed: string): Asked {
   if (typed.startsWith('/')) return { kind: 'text', text: typed.slice(1), line: null }
+  if (typed.startsWith('@')) return { kind: 'definitions', text: typed.slice(1).trim(), line: null }
   const m = /^(.*?\S):(\d{1,7})(?::\d*)?\s*$/.exec(typed)
   return m && Number(m[2]) > 0 ? { kind: 'files', text: m[1], line: Number(m[2]) } : { kind: 'files', text: typed, line: null }
 }
@@ -164,14 +165,25 @@ export async function loadPreview(request: ViewerRequest, path: string, line: nu
   return { head, text: all.slice(start, end < 0 ? undefined : end), first }
 }
 
+/** Why the list is empty after a search. */
+export function emptyText(asked: Asked, more: boolean): string {
+  if (asked.kind === 'files') return 'No file matches.'
+  const text = asked.kind === 'text'
+  if (asked.text.trim().length < TEXT_MIN) return text ? 'Type the text to find in the files.' : 'Type part of the name of a function, class or type.'
+  if (more) return 'Not found in the files searched so far. Ctrl+R searches again.'
+  // Said here, since nothing else tells why a PowerShell function is not found.
+  return text ? 'No file has this text.' : 'No definition has this in its name. PowerShell and some other languages are not covered; /text finds those.'
+}
+
 /** The status line: how many files or lines match, and what is still going on. */
 export function statusText(s: { total: number; files: number; busy: boolean; started: boolean; more: boolean; text: string }): string {
   const n = (x: number): string => x.toLocaleString('en-US').replace(/,/g, ' ')
   if (!s.started || (s.busy && s.files === 0)) return 'Reading file names…'
   const asked = parseAsked(s.text)
-  if (asked.kind === 'text') {
-    if (asked.text.trim().length < TEXT_MIN) return `Text in files: at least ${TEXT_MIN} letters`
-    const found = `${n(s.total)}${s.more ? '+' : ''} ${s.total === 1 && !s.more ? 'match' : 'matches'}`
+  if (asked.kind !== 'files') {
+    const [title, one, many] = asked.kind === 'text' ? ['Text in files', 'match', 'matches'] : ['Definitions', 'definition', 'definitions']
+    if (asked.text.trim().length < TEXT_MIN) return `${title}: at least ${TEXT_MIN} letters`
+    const found = `${n(s.total)}${s.more ? '+' : ''} ${s.total === 1 && !s.more ? one : many}`
     return s.busy ? `${found}, preparing text search…` : found
   }
   const count = asked.text.trim() ? `${n(s.total)} of ${n(s.files)} files` : `${n(s.files)} ${s.files === 1 ? 'file' : 'files'}`

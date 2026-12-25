@@ -297,9 +297,10 @@ export interface PcApi {
   /**
    * Fuzzy file search below `root`, from the index in the app's helper process; the first query starts it (another
    * root ends the one before). `rescan` reads the folder again, answering from the present index meanwhile.
-   * With `budget` (ms, at most 2000) it finds `text` in the files, as it is typed.
+   * With `budget` (ms, at most 2000) it finds `text` in the files, as it is typed; with `definitions` as well only
+   * where a line defines a function, class, type… with that in its name.
    */
-  searchQuery(root: string, text: string, limit: number, rescan: boolean, budget: number | null): Promise<SearchReply>
+  searchQuery(root: string, text: string, limit: number, rescan: boolean, budget: number | null, definitions: boolean): Promise<SearchReply>
   /** Notes that a file was opened: Go to file shows it first and ranks it higher. */
   searchOpened(path: string): Promise<void>
   /** Answers an overwrite question of session `id` (which may not be the active one). */

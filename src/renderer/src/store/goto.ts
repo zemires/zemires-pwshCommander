@@ -127,7 +127,7 @@ export async function gotoSearch(this: Store, thorough = false): Promise<void> {
   }
   const asked = parseAsked(g.text)
   // Not in a cloud folder: reading its files would download them. The popup says so.
-  if (asked.kind === 'text' && (g.place.kind === 'cloud' || asked.text.trim().length < TEXT_MIN)) {
+  if (asked.kind !== 'files' && (g.place.kind === 'cloud' || asked.text.trim().length < TEXT_MIN)) {
     return this.setGoto({ items: [], total: 0, more: false, busy: false, error: null, cursor: 0 })
   }
   this.gotoRunning = true
@@ -142,7 +142,7 @@ export async function gotoSearch(this: Store, thorough = false): Promise<void> {
   try {
     this.gotoRoot = root
     const budget = asked.kind === 'files' ? null : thorough ? BUDGET.thorough : BUDGET.typing
-    const r = await window.pc.searchQuery(root, asked.text, LIMIT, rescan, budget)
+    const r = await window.pc.searchQuery(root, asked.text, LIMIT, rescan, budget, asked.kind === 'definitions')
     cut = r.cut === true
     // It searches already: the command only shows what happened, and finds the index open.
     if (r.started) void this.echoIndex(ps.startIndexCmd(root))

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use pwshcommander::search::host::SearchHost;
+use pwshcommander::search::host::{Ask, SearchHost};
 use pwshcommander::search::index_op;
 use serde_json::Value;
 
@@ -30,6 +30,10 @@ fn tree(name: &str) -> (PathBuf, PathBuf) {
     (top, root)
 }
 
+fn names(typed: &str) -> Ask {
+    Ask { text: typed.into(), limit: 10, ..Default::default() }
+}
+
 fn text(p: &Path) -> String {
     p.display().to_string()
 }
@@ -37,7 +41,7 @@ fn text(p: &Path) -> String {
 fn settled(h: &SearchHost, root: &Path) -> Value {
     let end = Instant::now() + Duration::from_secs(20);
     loop {
-        let v = h.query(&text(root), "main", 10, false, None).unwrap();
+        let v = h.query(&text(root), &names("main")).unwrap();
         if v["busy"] == false {
             return v;
         }
@@ -58,7 +62,7 @@ fn answers_and_starts_again_after_it_was_killed() {
     assert_eq!(settled(&h, &root)["items"][0]["p"], "src/main.rs");
     let pid = h.pid().unwrap();
     assert!(Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).output().unwrap().status.success());
-    assert!(h.query(&text(&root), "main", 10, false, None).is_err());
+    assert!(h.query(&text(&root), &names("main")).is_err());
     assert_eq!(settled(&h, &root)["items"][0]["p"], "src/main.rs");
     assert_ne!(h.pid(), Some(pid));
     h.shutdown();
@@ -74,7 +78,7 @@ fn the_root_can_be_renamed_after_stop() {
     assert!(h.pid().is_none());
     std::fs::rename(&root, top.join("renamed")).unwrap();
     // The old root is gone: an error, not an empty list.
-    assert!(h.query(&text(&root), "main", 10, false, None).is_err());
+    assert!(h.query(&text(&root), &names("main")).is_err());
     let _ = std::fs::remove_dir_all(&top);
 }
 
@@ -99,8 +103,9 @@ fn finds_text_in_files() {
     let (top, root) = tree("text");
     let h = host(LONG);
     let end = Instant::now() + Duration::from_secs(20);
+    let ask = |typed: &str, definitions| h.query(&text(&root), &Ask { budget: Some(500), definitions, ..names(typed) }).unwrap();
     let v = loop {
-        let v = h.query(&text(&root), "fn main", 10, false, Some(500)).unwrap();
+        let v = ask("fn main", false);
         if v["busy"] == false {
             break v;
         }
@@ -109,6 +114,9 @@ fn finds_text_in_files() {
     };
     assert_eq!((&v["items"][0]["p"], &v["items"][0]["l"], &v["items"][0]["t"]), (&"src/main.rs".into(), &1.into(), &"fn main() {}".into()));
     assert_eq!(v["more"], false);
+    // As a definition: the name, not the keyword before it.
+    assert_eq!(ask("main", true)["items"][0]["l"], 1);
+    assert_eq!(ask("fn", true)["total"], 0);
     h.shutdown();
     let _ = std::fs::remove_dir_all(&top);
 }
@@ -146,7 +154,7 @@ fn the_history_can_be_cleared_while_an_index_is_open() {
     let h = host_with(LONG, top.join("opened.json"));
     settled(&h, &root);
     let pid = h.pid();
-    let why = |h: &SearchHost| h.query(&text(&root), "", 10, false, None).unwrap()["items"][0]["w"].clone();
+    let why = |h: &SearchHost| h.query(&text(&root), &names("")).unwrap()["items"][0]["w"].clone();
     assert_eq!(why(&h), Value::Null);
     h.history().record(&root.join(r"src\main.rs")).unwrap();
     assert_eq!(why(&h), "opened");
@@ -186,11 +194,11 @@ fn the_cmdlets_control_the_index() {
     // The same folder again keeps it, and only the query that opens an index says so.
     op("start", Some(&text(&root))).unwrap();
     assert_eq!(h.pid(), pid);
-    assert_eq!(h.query(&text(&root), "", 1, false, None).unwrap()["started"], Value::Null);
+    assert_eq!(h.query(&text(&root), &names("")).unwrap()["started"], Value::Null);
     op("stop", None).unwrap();
     op("stop", None).unwrap();
     assert!(h.pid().is_none());
-    assert_eq!(h.query(&text(&root), "", 1, false, None).unwrap()["started"], true);
+    assert_eq!(h.query(&text(&root), &names("")).unwrap()["started"], true);
     h.shutdown();
     let _ = std::fs::remove_dir_all(&top);
 }
