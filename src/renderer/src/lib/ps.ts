@@ -27,6 +27,11 @@ export function pathsArg(names: string[], fullPaths: string[], shellInDir: boole
   return (shellInDir ? names : fullPaths).map(q).join(',')
 }
 
+/** A command to run in a folder: preceded by a Set-Location unless the shell is there. */
+export function inFolderCmd(command: string, dir: string, shellInDir: boolean): string {
+  return shellInDir ? command : `Set-Location -LiteralPath ${q(dir)}; ${command}`
+}
+
 /** Run a command again in the elevated helper (one UAC prompt per session). */
 export function adminCmd(script: string): string {
   return `Invoke-PcAdmin { ${script} }`

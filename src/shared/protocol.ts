@@ -202,7 +202,7 @@ export interface FactRow {
 export interface Described {
   path: string
   kind: 'file' | 'folder' | 'item'
-  /** The describer that matched: generic, image, media, archive, executable, folder, item, or a registered one (#174 PR 4). */
+  /** The describer that matched: generic, image, media, archive, executable, folder, repository, item, or a registered one (#174 PR 4). */
   describer: string
   /** Its version: part of the explain cache key. */
   version: string

@@ -1212,6 +1212,16 @@ kbd {
 .explain-section > th { padding-top: var(--sp-3); color: var(--text-strong); font-weight: 600; }
 .explain-facts tr:first-child.explain-section > th { padding-top: 0; }
 .explain-md { padding: var(--sp-3) 0 0; }
+/* A `run` fence's commands (RunBlock.tsx): title, command, Run; then the question before it runs. */
+.run-block { margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.run-item { padding: var(--sp-1) 0; border-top: 1px solid var(--border-hairline); }
+.run-line { display: flex; align-items: center; gap: var(--sp-3); }
+.run-text { flex: 1; min-width: 0; }
+.run-title { color: var(--text-muted); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-text > code { display: block; overflow-wrap: anywhere; user-select: text; }
+.run-block .btn { flex: none; height: 24px; padding: 0 var(--sp-3); font-size: var(--fs-caption); }
+.run-confirm { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--accent); border-radius: 4px; }
+.run-confirm > span { flex: 1; min-width: 0; font-size: var(--fs-caption); overflow-wrap: anywhere; }
 .explain-answer { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px dashed var(--border-hairline); }
 .explain-answer .explain-md { padding-top: 0; user-select: text; }
 .explain-parts { margin-top: var(--sp-2); }

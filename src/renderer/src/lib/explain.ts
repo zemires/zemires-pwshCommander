@@ -131,6 +131,12 @@ export function explainTitle(paths: string[]): string {
   return dir ? `${paths.length} items in ${dir}` : `${paths.length} items`
 }
 
+/** The folder a target's commands (`run` fences) run in: itself, or a file's folder; null when it is not on disk. */
+export function runFolder(d: Described): string | null {
+  if (d.provider !== 'FileSystem') return null
+  return d.kind === 'folder' ? d.path : splitPath(d.path)[0] || null
+}
+
 /** The heading of one target in a dialog with several: its name. */
 export function itemName(path: string): string {
   return splitPath(path)[1] || path
@@ -206,6 +212,7 @@ const DESCRIBER_HINTS: Record<string, string> = {
   media: 'Explain this video or audio file from its metadata: what it probably is, its quality, anything notable.',
   archive: 'Explain what this archive contains and what it is probably for, from its entries. Point out anything risky inside (programs, scripts, encrypted entries).',
   executable: 'Explain what this program, library or script is, who made it, whether it is signed, and what it does as far as the facts and content show. Point out risks.',
+  repository: 'Explain what this code repository is, how it is built and how to get started, from its tree, well-known files and commands.',
   folder: 'Explain what this folder is for, from its tree and the kinds of files in it (a project, photos, downloads, backups…).',
   item: 'Explain what this item is (it is not a file: a registry key, a certificate, a process, a cloud object…) and what its properties mean.',
 }

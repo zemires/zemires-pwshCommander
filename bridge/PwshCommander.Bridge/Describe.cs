@@ -15,7 +15,7 @@ namespace PwshCommander.Bridge;
 /// The explain viewer's facts (#174, docs/design/specs/2026-12-18-explain-viewer-design.md §2–§3): what a file,
 /// folder or item is, gathered here in C# so they show at once, and the material a model would get (the head of the
 /// text, an archive's tree…). The `describe` op, in the background lane. Shipped describers: generic (always),
-/// image, media, archive, executable, folder, item. Files in a zip or a content store are first made local (up to
+/// image, media, archive, executable, folder, repository, item. Files in a zip or a content store are first made local (up to
 /// <see cref="LocalLimit"/>), so the same describers apply.
 /// </summary>
 internal static partial class Describe
@@ -642,6 +642,7 @@ internal static partial class Describe
         var treeText = string.Join("\n", tree.OrderBy(t => t.Item1, StringComparer.OrdinalIgnoreCase).Take(200)
             .Select(t => t.Item2 < 0 ? t.Item1 : $"{t.Item1} ({Size(t.Item2)})"));
         f.Text = treeText + WellKnownFiles(f, di, Math.Max(0, maxBytes - treeText.Length));
+        RepositoryFacts(f, di);
     }
 
     /// <summary>Files that say what a folder is (design §1), in this order; wildcards match top-level names.</summary>
@@ -831,7 +832,7 @@ internal static partial class Describe
         return sb.ToString().TrimEnd();
     }
 
-    private static string Cell(string s) => s.Replace("|", "\\|").Replace("\n", " ");
+    private static string Cell(string s) => s.Replace("|", "\\|").Replace("\r", " ").Replace("\n", " ");
 
     private static string Join(params string?[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
 

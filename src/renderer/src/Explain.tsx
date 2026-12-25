@@ -6,9 +6,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Dialog } from './store'
 import { Markdown } from './AgentMarkdown'
+import { RunContext, type RunTarget } from './RunBlock'
 import { ProviderMark } from './AgentPane'
 import { DetachButton, ReloadButton } from './Viewer'
-import { answerStatus, explainRows, explainSummary, itemName, type ExplainAnswer, type ExplainItem } from './lib/explain'
+import { answerStatus, explainRows, explainSummary, itemName, runFolder, type ExplainAnswer, type ExplainItem } from './lib/explain'
 
 type ExplainDialog = Extract<Dialog, { kind: 'explain' }>
 
@@ -25,6 +26,8 @@ export interface ExplainActions {
   detach: () => void
   factsOnly: () => void
   consent: (ok: boolean) => void
+  /** A confirmed command of a describer's `run` fence: the current terminal runs it in `dir`. */
+  run: (command: string, dir: string) => void
   /** Ctrl+Enter: hand the explanation over to the agent chat (#174 §5). */
   askMore: () => void
 }
@@ -69,9 +72,11 @@ function Answer({ a }: { a: ExplainAnswer }): React.JSX.Element {
 }
 
 /** One target: its summary line, the facts table by section, the describer's Markdown and the explanation. */
-function ExplainSection({ item, heading }: { item: ExplainItem; heading: boolean }): React.JSX.Element {
+function ExplainSection({ item, heading, run }: { item: ExplainItem; heading: boolean; run: ExplainActions['run'] }): React.JSX.Element {
   const d = item.described
   const rows = d ? explainRows(d) : []
+  const dir = d ? runFolder(d) : null
+  const target: RunTarget | null = dir ? { dir, run: (command) => run(command, dir) } : null
   return (
     <section className="explain-item" aria-label={itemName(item.path)}>
       {heading && <h3 className="explain-name">{itemName(item.path)}</h3>}
@@ -89,7 +94,10 @@ function ExplainSection({ item, heading }: { item: ExplainItem; heading: boolean
           </table>
           {d.facts.markdown && (
             <div className="explain-md viewer-md">
-              <Markdown text={d.facts.markdown} />
+              {/* Only the describer's own Markdown: a `run` fence in the model's answer stays plain code. */}
+              <RunContext.Provider value={target}>
+                <Markdown text={d.facts.markdown} />
+              </RunContext.Provider>
             </div>
           )}
         </>
@@ -238,7 +246,7 @@ export function ExplainView({ d, actions: a, agentBusy = false }: { d: ExplainDi
           </section>
         )}
         {d.items.map((item) => (
-          <ExplainSection key={item.path} item={item} heading={d.items.length > 1} />
+          <ExplainSection key={item.path} item={item} heading={d.items.length > 1} run={a.run} />
         ))}
       </div>
     </div>

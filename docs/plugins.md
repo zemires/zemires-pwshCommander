@@ -962,7 +962,7 @@ Added in API 1.4: a plugin that uses it sets `ApiVersion = '1.4'` and `MinAppVer
 
 The explain viewer (Ctrl+Shift+F3, "Explain…") shows a file's facts and has the agent's model explain it. Which
 facts and what the model is asked come from a **describer**: the app's own (generic, image, media, archive,
-executable, folder, item, and for content office, data, log and code) or one a plugin or the user adds. There are
+executable, folder, repository, item, and for content office, data, log and code) or one a plugin or the user adds. There are
 two kinds.
 
 A **Markdown describer** is a file in a plugin's `describers` folder, or in
@@ -1042,6 +1042,21 @@ Register-PcDescriber checksum-file -Extension sha256, md5 -Kind File -Facts {
   `Unregister-PcDescriber` drops one (a shipped plugin's, so the app's own applies again).
 - The explain cache keys on the describer's name and version (`-Version`; by default the plugin's version and a
   hash of the definition), so a changed describer explains again.
+
+**Commands to run.** In the `Markdown` a facts script returns, a fence of language `run` lists commands the user can
+start in the current terminal: one per line, `#` lines above a command are its title.
+
+~~~markdown
+```run
+# Build the solution
+dotnet build Shop.sln
+```
+~~~
+
+Each gets a "Run…" button that shows the command and the folder and runs it only after the user confirms, in the
+explained folder (a file's own folder). It works for targets on disk; elsewhere, and in an app version without it, the
+fence is a plain code block. A line with control or invisible characters is left out. The app's repository describer
+lists a repository's commands this way.
 
 The sample `docs/plugin-sample/Describers` has both kinds.
 

@@ -84,6 +84,7 @@ export function DialogHost(): React.JSX.Element | null {
               detach: () => store.explainDetach(),
               factsOnly: () => store.toggleExplainFactsOnly(),
               askMore: () => store.explainAskMore(),
+              run: (command, dir) => store.explainRunCommand(command, dir),
               consent: (ok) => store.answerExplainConsent(ok),
             }}
           />
