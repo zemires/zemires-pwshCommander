@@ -1173,7 +1173,32 @@ uses `Modules` and a content store: Azure Blob Storage as the `Az:` drive, `Az:\
 It signs in with your existing `Connect-AzAccount` or `az login` (a separate token helper process, so no Azure SDK
 assembly loads into your pwsh) and shows the sign-in message when neither has a valid sign-in. Its entry script adds the
 `azure-signin` command ("Sign in to Azure…", typed visibly in the terminal), the menu entries "Copy URL" (blob and
-container URLs, never with a query) and "Sign in to Azure…" for Azure panels, and a hotlist entry `Azure`.
+container URLs, never with a query), "Add connection…" and "Sign in to Azure…" for Azure panels, and a hotlist entry `Azure`.
+
+**Saved connections** reach a storage account or a single container without the sign-in, as `Az:\#<name>`:
+
+| Input | Access | Shows |
+| --- | --- | --- |
+| Account URL with an account SAS that may list containers | the SAS | all containers |
+| Container URL with a SAS that may list | the SAS | that container |
+| Container URL without a SAS | anonymous, or the Azure sign-in with `-UseSignIn` | that container |
+| Account URL without a SAS | the Azure sign-in (`-Tenant` for another tenant) | all containers |
+| Connection string with `AccountKey=` or `SharedAccessSignature=` | the key or SAS | all containers, or the one of `ContainerName=` |
+
+- `Add-AzureConnection [-Name] <name> [-FromClipboard] [-Container <c>] [-Tenant <t>] [-UseSignIn] [-Anonymous] [-Force]`
+  asks for the URL or connection string with hidden input, or takes it from the clipboard (which it leaves as it is),
+  so it is never part of a command or the history. It tries the connection before saving; "Save it anyway?" keeps one that does not
+  work now. F7 at `Az:\` does the same.
+- `Get-AzureConnection [-Name]` lists them, without the SAS or key.
+- `Remove-AzureConnection [-Name] <name>` removes the saved entry, as F8 at `Az:\` does. Nothing in Azure is deleted, also
+  not the container a connection stands for.
+- They are kept in Windows Credential Manager (`pwshCommander:azure:<name>`, this Windows user on this PC only), where
+  you can also see and remove them. An administrator session of another Windows user does not see them.
+
+**The local storage emulator** ([Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite) 3.33 or
+later) needs no setup and no sign-in: `Az:\#emulator` is port 10000 on this PC, `Az:\#emulator-<port>` any other blob port. `Az:\` lists `#emulator`
+while one answers. To list other ports too, set them in `keys.ps1`: `$env:PWSHCMD_AZURE_EMULATOR_PORTS = '10010,10020'`.
+The older Azure Storage Emulator is not supported; an older Azurite works with `--skipApiVersionCheck`.
 
 Files a copy or move brings from a content store onto disk get a Mark of the Web (`ZoneId=3`, no source URL), as a
 browser download does; the source's time is kept.

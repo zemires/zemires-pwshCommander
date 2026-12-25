@@ -9,8 +9,8 @@ using System.Xml.Linq;
 
 namespace PwshCommander.Azure.Rest;
 
-/// <summary>The Blob service REST API of one storage account (Azure AD bearer tokens). Every call takes the account
-/// (its endpoint comes from ARM) and the tenant whose token is used. Streams given to the put calls must be seekable:
+/// <summary>The Blob service REST API of one storage account. Every call takes the account (its endpoint comes from
+/// ARM, or from a saved connection or the emulator with its credential) and the tenant whose token is used otherwise. Streams given to the put calls must be seekable:
 /// a request is built again for the retry after a 401, so the body is read again from where it started, and must hold
 /// exactly the stated length from there. The caller's stream is never disposed.</summary>
 public sealed class BlobClient
@@ -62,7 +62,8 @@ public sealed class BlobClient
 
     Uri Service(AccountInfo acct)
     {
-        if (!ArmClient.EndpointAllowed(acct.BlobEndpoint, testMode))
+        // A connection may use http on this PC (an emulator).
+        if (!ArmClient.EndpointAllowed(acct.BlobEndpoint, testMode || acct.Connection != null))
             throw new AzureRequestException(0, "InsecureEndpoint", $"InsecureEndpoint: the blob endpoint of {acct.Name} is not https.");
         return new Uri(Root(acct) + "/");
     }
@@ -71,12 +72,12 @@ public sealed class BlobClient
 
     Uri Blob(AccountInfo acct, string container, string blob) { Service(acct); return BlobUrl(acct, container, blob); }
 
-    HttpResponseMessage Send(Func<HttpRequestMessage> make, string tenantId, CancellationToken ct,
+    HttpResponseMessage Send(AccountInfo acct, Func<HttpRequestMessage> make, string tenantId, CancellationToken ct,
         HttpCompletionOption opt = HttpCompletionOption.ResponseContentRead) =>
-        http.Send(make, tenantId, AzureHttp.StorageResource, ct, opt);
+        http.Send(make, tenantId, AzureHttp.StorageResource, ct, opt, credential: acct.Credential);
 
-    HttpResponseMessage Send(HttpMethod method, Uri url, string tenantId, CancellationToken ct) =>
-        Send(() => new HttpRequestMessage(method, url), tenantId, ct);
+    HttpResponseMessage Send(AccountInfo acct, HttpMethod method, Uri url, string tenantId, CancellationToken ct) =>
+        Send(acct, () => new HttpRequestMessage(method, url), tenantId, ct);
 
     // ---- listings
 
@@ -89,7 +90,7 @@ public sealed class BlobClient
         {
             var url = WithQuery(service, ("comp", "list"), ("marker", marker));
             ContainerPage page;
-            using (var r = Send(HttpMethod.Get, url, tenantId, ct))
+            using (var r = Send(acct, HttpMethod.Get, url, tenantId, ct))
             using (var s = r.Content.ReadAsStream(ct))
                 page = BlobXml.ParseContainers(s);
             foreach (var c in page.Containers) yield return c;
@@ -109,7 +110,7 @@ public sealed class BlobClient
                 ("prefix", string.IsNullOrEmpty(prefix) ? null : prefix), ("delimiter", string.IsNullOrEmpty(delimiter) ? null : delimiter),
                 ("marker", marker), ("maxresults", maxResults?.ToString(CultureInfo.InvariantCulture)), ("include", "metadata"));
             BlobPage page;
-            using (var r = Send(HttpMethod.Get, url, tenantId, ct))
+            using (var r = Send(acct, HttpMethod.Get, url, tenantId, ct))
             using (var s = r.Content.ReadAsStream(ct))
                 page = BlobXml.ParseBlobs(s);
             yield return page;
@@ -125,7 +126,7 @@ public sealed class BlobClient
         var url = Blob(acct, container, blob);
         try
         {
-            using var r = Send(HttpMethod.Head, url, tenantId, ct);
+            using var r = Send(acct, HttpMethod.Head, url, tenantId, ct);
             var h = r.Content.Headers;
             var folder = r.Headers.TryGetValues("x-ms-meta-hdi_isfolder", out var m) && m.Any(v => v.Equals("true", StringComparison.OrdinalIgnoreCase));
             return new BlobInfo(blob, h.ContentLength ?? 0, h.LastModified?.UtcDateTime ?? default, h.ContentType?.ToString(),
@@ -142,7 +143,7 @@ public sealed class BlobClient
     public Stream OpenRange(AccountInfo acct, string tenantId, string container, string blob, long offset, long count, CancellationToken ct = default)
     {
         var url = Blob(acct, container, blob);
-        var response = Send(() =>
+        var response = Send(acct, () =>
         {
             var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.Range = new RangeHeaderValue(offset, offset + count - 1);
@@ -158,7 +159,7 @@ public sealed class BlobClient
     {
         var url = Blob(acct, container, blob);
         var start = Start(content);
-        using var _ = Send(() =>
+        using var _ = Send(acct, () =>
         {
             var req = new HttpRequestMessage(HttpMethod.Put, url) { Content = Body(content, start, length) };
             req.Headers.TryAddWithoutValidation("x-ms-blob-type", "BlockBlob");
@@ -175,7 +176,7 @@ public sealed class BlobClient
     {
         var url = WithQuery(Blob(acct, container, blob), ("comp", "block"), ("blockid", blockId));
         var start = Start(content);
-        using var _ = Send(() => new HttpRequestMessage(HttpMethod.Put, url) { Content = Body(content, start, length) }, tenantId, ct);
+        using var _ = Send(acct, () => new HttpRequestMessage(HttpMethod.Put, url) { Content = Body(content, start, length) }, tenantId, ct);
     }
 
     /// <summary>Put Block List: commits the blocks, in this order.</summary>
@@ -185,7 +186,7 @@ public sealed class BlobClient
         var url = WithQuery(Blob(acct, container, blob), ("comp", "blocklist"));
         var xml = new XDocument(new XElement("BlockList", ids.Select(id => new XElement("Latest", id)))).ToString(SaveOptions.DisableFormatting);
         var bytes = Encoding.UTF8.GetBytes(xml);
-        using var _ = Send(() =>
+        using var _ = Send(acct, () =>
         {
             var req = new HttpRequestMessage(HttpMethod.Put, url) { Content = new ByteArrayContent(bytes) };
             req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml");
@@ -196,40 +197,56 @@ public sealed class BlobClient
 
     public void DeleteBlob(AccountInfo acct, string tenantId, string container, string blob, CancellationToken ct = default)
     {
-        using var _ = Send(HttpMethod.Delete, Blob(acct, container, blob), tenantId, ct);
+        using var _ = Send(acct, HttpMethod.Delete, Blob(acct, container, blob), tenantId, ct);
     }
 
     public void CreateContainer(AccountInfo acct, string tenantId, string container, CancellationToken ct = default)
     {
         var url = WithQuery(Container(acct, container), ("restype", "container"));
-        using var _ = Send(() => new HttpRequestMessage(HttpMethod.Put, url) { Content = new ByteArrayContent([]) }, tenantId, ct);
+        using var _ = Send(acct, () => new HttpRequestMessage(HttpMethod.Put, url) { Content = new ByteArrayContent([]) }, tenantId, ct);
     }
 
     public void DeleteContainer(AccountInfo acct, string tenantId, string container, CancellationToken ct = default)
     {
         var url = WithQuery(Container(acct, container), ("restype", "container"));
-        using var _ = Send(HttpMethod.Delete, url, tenantId, ct);
+        using var _ = Send(acct, HttpMethod.Delete, url, tenantId, ct);
     }
 
     /// <summary>Put Blob From URL: the service reads <paramref name="source"/> (a blob of any account the token of
-    /// <paramref name="sourceTenant"/> may read) and writes the blob; nothing passes through this machine.
+    /// <paramref name="sourceTenant"/> may read, or with <paramref name="sourceCredential"/> one a SAS opens or that
+    /// is public) and writes the blob; nothing passes through this machine.
     /// <paramref name="sourceLength"/>, when known, sets the request's timeout (<see cref="AzureHttp.CopyTimeoutFor"/>):
     /// the service answers only once it has copied.</summary>
     public void CopyFromUrl(AccountInfo acct, string tenantId, string container, string blob, Uri source, string? sourceTenant,
-        CancellationToken ct = default, long? sourceLength = null)
+        CancellationToken ct = default, long? sourceLength = null, Auth.StorageCredential? sourceCredential = null)
     {
         var url = Blob(acct, container, blob);
         var from = AzureRequestException.WithoutQuery(source);
+        if (sourceCredential is Auth.SasCredential sas) from = sas.AddTo(new Uri(from)).AbsoluteUri;
+        else if (sourceCredential is not (null or Auth.AnonymousCredential)) throw new NotSupportedException("The service cannot read this source.");
         using var _ = http.Send(() =>
         {
             var req = new HttpRequestMessage(HttpMethod.Put, url) { Content = new ByteArrayContent([]) };
             req.Headers.TryAddWithoutValidation("x-ms-blob-type", "BlockBlob");
             req.Headers.TryAddWithoutValidation("x-ms-copy-source", from);
-            req.Headers.TryAddWithoutValidation("x-ms-copy-source-authorization",
+            if (sourceCredential == null) req.Headers.TryAddWithoutValidation("x-ms-copy-source-authorization",
                 "Bearer " + http.Token(sourceTenant ?? tenantId, AzureHttp.StorageResource, ct));
             return req;
         }, tenantId, AzureHttp.StorageResource, ct, HttpCompletionOption.ResponseContentRead,
-            sourceLength is { } n ? AzureHttp.CopyTimeoutFor(n) : null);
+            sourceLength is { } n ? AzureHttp.CopyTimeoutFor(n) : null, acct.Credential);
+    }
+
+    /// <summary>Whether the account has a hierarchical namespace, asked of the Blob service itself (Get Account
+    /// Information, on the container when one is given); false when the credential may not ask.</summary>
+    public bool HasHierarchicalNamespace(AccountInfo acct, string tenantId, string? container, CancellationToken ct = default)
+    {
+        var url = WithQuery(container == null ? Service(acct) : Container(acct, container), ("restype", "account"), ("comp", "properties"));
+        try
+        {
+            using var r = Send(acct, HttpMethod.Get, url, tenantId, ct);
+            return string.Equals(Header(r, "x-ms-is-hns-enabled"), "true", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (AzureRequestException e) when (e.Status is >= 400 and < 500) { return false; }
     }
 
     // ---- helpers

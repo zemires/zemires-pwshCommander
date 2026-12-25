@@ -9,7 +9,15 @@ public sealed record TenantInfo(string Id, string DefaultDomain, string DisplayN
 
 public sealed record SubscriptionInfo(string Id, string DisplayName, string State, string TenantId);
 
-public sealed record AccountInfo(string Name, string Id, Uri BlobEndpoint, string Location, string Sku, string Kind, bool HnsEnabled);
+public sealed record AccountInfo(string Name, string Id, Uri BlobEndpoint, string Location, string Sku, string Kind, bool HnsEnabled)
+{
+    /// <summary>The folder of the saved connection or emulator (<c>#backup</c>) this account comes from, else null.</summary>
+    internal string? Connection { get; init; }
+
+    /// <summary>What authorizes its requests; null: the Entra token of the tenant. (Internal, so the record's text
+    /// does not show it.)</summary>
+    internal Auth.StorageCredential? Credential { get; init; }
+}
 
 /// <summary>Azure Resource Manager: tenants, subscriptions and storage accounts. The blob endpoint of an account is
 /// the one ARM reports (<c>primaryEndpoints.blob</c>), never built from the name.</summary>

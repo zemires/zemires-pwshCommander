@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
+using PwshCommander.Azure.Auth;
+using PwshCommander.Azure.Connections;
 using PwshCommander.Azure.Rest;
 
 namespace PwshCommander.Azure;
@@ -41,6 +43,8 @@ public sealed class AzureCatalog
     readonly Dictionary<string, (DateTimeOffset At, IReadOnlyList<AzureItem> Items)> listings = new(StringComparer.Ordinal);
     /// <summary>Virtual folders by container (<see cref="Key"/> of the container): their blob paths.</summary>
     readonly Dictionary<string, HashSet<string>> virtualFolders = new(StringComparer.Ordinal);
+    /// <summary>Whether a connection's account has a hierarchical namespace, by endpoint and connection.</summary>
+    readonly Dictionary<string, bool> hierarchical = new(StringComparer.OrdinalIgnoreCase);
 
     public AzureCatalog(ArmClient arm, BlobClient blobs, TimeProvider clock)
     {
@@ -71,24 +75,50 @@ public sealed class AzureCatalog
     {
         IReadOnlyList<AzureItem> items = p.Level switch
         {
-            AzureLevel.Root => ListTenants(ct),
+            AzureLevel.Root => ListRoot(ct, warn),
             AzureLevel.Tenant => ListSubscriptions(p, ct),
             AzureLevel.Subscription => ListAccounts(p, ct),
             AzureLevel.Account => ListContainers(p, ct),
             _ => ListFolder(p, ct, warn, skipped),
         };
-        lock (gate) listings[Key(p)] = (clock.GetUtcNow(), items);
+        // The root without its tenants (no sign-in) is not kept: a tenant's path must say why, not "not found".
+        if (p.Level != AzureLevel.Root) lock (gate) listings[Key(p)] = (clock.GetUtcNow(), items);
         return items;
+    }
+
+    /// <summary>Running emulators and saved connections, then the tenants. With any of the former a failing Entra
+    /// sign-in is only a warning, so they can be used without one.</summary>
+    IReadOnlyList<AzureItem> ListRoot(CancellationToken ct, Action<string>? warn)
+    {
+        // The emulators' ports are tried while Azure is asked. Warnings wait: they belong on this thread.
+        var warnings = new List<string>();
+        var connections = AzureConnections.Shared;
+        var local = Task.Run(() => connections.Items(warnings.Add, ct), CancellationToken.None);
+        IReadOnlyList<AzureItem> tenants = [];
+        Exception? failure = null;
+        try { tenants = ListTenants(ct); }
+        catch (Exception e) when (e is AzureSignInException or AzureRequestException) { failure = e; }
+        var items = local.GetAwaiter().GetResult();
+        ct.ThrowIfCancellationRequested();
+        if (failure != null && items.Count == 0) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        foreach (var w in warnings) warn?.Invoke(w);
+        if (failure != null) warn?.Invoke("Tenants are not shown. " + failure.Message);
+        return items.Concat(tenants).ToList();
     }
 
     IReadOnlyList<AzureItem> ListTenants(CancellationToken ct)
     {
         var list = arm.Tenants(ct);
-        lock (gate) tenants = list;
-        return list.Select(t => new AzureItem
+        var items = list.Select(t => new AzureItem
         {
             Name = TenantFolder(t), PSIsContainer = true, Kind = "Tenant", DisplayName = t.DisplayName, TenantId = t.Id,
         }).ToList();
+        lock (gate)
+        {
+            tenants = list;
+            listings[Key(AzurePath.Parse(""))] = (clock.GetUtcNow(), items);
+        }
+        return items;
     }
 
     IReadOnlyList<AzureItem> ListSubscriptions(AzurePath p, CancellationToken ct)
@@ -203,6 +233,8 @@ public sealed class AzureCatalog
     public AzureItem? Find(AzurePath p, CancellationToken ct)
     {
         if (p.Level == AzureLevel.Root) return new AzureItem { Name = "Azure", PSIsContainer = true, Kind = "Root" };
+        // A connection is known without asking anyone (whether it answers shows when it is listed).
+        if (p.IsConnectionRoot) return AzureConnections.Shared.Item(p.Tenant);
         var parent = p.Parent;
         var name = ChildName(p);
         lock (gate)
@@ -210,6 +242,8 @@ public sealed class AzureCatalog
                 return Pick(l.Items, name, p.Level);
         try
         {
+            // Not the whole root: a missing sign-in must be said here, not hidden behind the connections.
+            if (p.Level == AzureLevel.Tenant) return Pick(ListTenants(ct), name, p.Level);
             if (p.Level != AzureLevel.Blob) return Pick(List(parent, ct), name, p.Level);
             return FindBlobPath(p, name, ct);
         }
@@ -309,6 +343,13 @@ public sealed class AzureCatalog
     public (TenantInfo Tenant, SubscriptionInfo Subscription, AccountInfo Account) Resolve(AzurePath p, CancellationToken ct)
     {
         if (p.Level < AzureLevel.Account) throw new ArgumentException("The path does not name a storage account.", nameof(p));
+        if (p.IsConnection)
+        {
+            var (account, tenantId) = AzureConnections.Shared.Account(p.Tenant)
+                ?? throw new AzureRequestException(404, "PathNotFound",
+                    $"PathNotFound: there is no saved connection \"{p.Tenant}\" of the Windows user {Environment.UserName}.");
+            return (new TenantInfo(tenantId, "", ""), new SubscriptionInfo("", "", "", tenantId), account);
+        }
         var (tenant, sub) = ResolveSubscription(p, ct);
         var key = tenant.Id + "|" + sub.Id;
         AccountInfo? Lookup()
@@ -324,6 +365,19 @@ public sealed class AzureCatalog
             acct = Lookup() ?? throw NotFound("storage account", p.Account);
         }
         return (tenant, sub, acct);
+    }
+
+    /// <summary>Whether the account of a path has a hierarchical namespace: ARM says so, for a connection the Blob
+    /// service is asked once. An emulator has none.</summary>
+    internal bool IsHierarchical(AzurePath p, AccountInfo account, string tenant, CancellationToken ct)
+    {
+        if (account.Connection == null) return account.HnsEnabled;
+        if (Endpoints.IsLoopback(account.BlobEndpoint)) return false;
+        var key = account.BlobEndpoint.AbsoluteUri + "|" + account.Connection;
+        lock (gate) if (hierarchical.TryGetValue(key, out var known)) return known;
+        var asked = blobs.HasHierarchicalNamespace(account, tenant, p.Scoped ? p.Container : null, ct);
+        lock (gate) hierarchical[key] = asked;
+        return asked;
     }
 
     /// <summary>The tenant and subscription of a path at a subscription or below, each by its folder name, else by

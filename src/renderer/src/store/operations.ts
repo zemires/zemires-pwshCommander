@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
+import { removeConnectionQuestion } from '../lib/azureRoot'
 import { goesIntoArchive, isArchiveName, PACK_FORMATS, packExtension, withPackExtension } from '@shared/archives'
 import type { DriveInfo, OverwriteAnswer } from '@shared/protocol'
 import { joinPath, maskToRegExp, samePath, UP } from '../lib/entries'
@@ -367,6 +368,18 @@ export function remove(this: Store, permanent: boolean): void {
   const blocked = driveOpBlocked(this.panel().pcDrive, 'remove') ?? this.archiveReadOnly(this.state.active)
   if (blocked) return this.flash(blocked)
   const side = this.state.active
+  const connections = removeConnectionQuestion(this.panel(), names)
+  if (connections) {
+    const arg = this.pathsArg(names)
+    return this.openDialog({
+      kind: 'confirm',
+      title: 'Remove connection',
+      message: connections,
+      confirmLabel: 'Remove',
+      danger: false,
+      onConfirm: () => void this.runOnSelection(side, ps.deleteCmd(arg, true, false)),
+    })
+  }
   this.removeDialog(permanent, names, this.pathsArg(names), this.panel().provider, (script) => this.runOnSelection(side, script))
 }
 
