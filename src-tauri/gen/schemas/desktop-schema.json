@@ -675,6 +675,24 @@
           "markdownDescription": "Enables the save_last_paths command without any pre-configured scope."
         },
         {
+          "description": "Enables the search_place command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-search-place",
+          "markdownDescription": "Enables the search_place command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the search_query command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-search-query",
+          "markdownDescription": "Enables the search_query command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the search_release command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-search-release",
+          "markdownDescription": "Enables the search_release command without any pre-configured scope."
+        },
+        {
           "description": "Enables the session_activate command without any pre-configured scope.",
           "type": "string",
           "const": "allow-session-activate",
@@ -1129,6 +1147,24 @@
           "type": "string",
           "const": "deny-save-last-paths",
           "markdownDescription": "Denies the save_last_paths command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the search_place command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-search-place",
+          "markdownDescription": "Denies the search_place command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the search_query command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-search-query",
+          "markdownDescription": "Denies the search_query command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the search_release command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-search-release",
+          "markdownDescription": "Denies the search_release command without any pre-configured scope."
         },
         {
           "description": "Denies the session_activate command without any pre-configured scope.",

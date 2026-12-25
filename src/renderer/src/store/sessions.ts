@@ -138,6 +138,7 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       // Location changes arrive as 'loc' events; here we only refresh what the command may have changed.
       void this.reload('left')
       void this.reload('right')
+      this.gotoStale = true
       if (!isActive) break
       this.cmdDirty = false
       if (this.returnFocusOnPrompt) {

@@ -13,6 +13,7 @@ pub mod media;
 pub mod permissions;
 pub mod pipe;
 pub mod pty;
+pub mod search;
 pub mod session;
 pub mod sessions;
 pub mod shell;
@@ -40,6 +41,10 @@ fn set_app_user_model_id() {
 }
 
 pub fn run() {
+    // The search helper is this exe too, without the app's log, window and WebView2 (search/worker.rs).
+    if std::env::args_os().nth(1).is_some_and(|a| a == search::worker::SWITCH) {
+        return search::worker::run();
+    }
     applog::start(applog::dir());
     applog::set_level(Level::parse(files::Files::from_env().config_raw().get("logLevel")), false);
     set_app_user_model_id();
@@ -56,6 +61,7 @@ pub fn run() {
         .manage(agent::http::AgentHttp::default())
         .manage(agent::copilot::Copilot::from_env())
         .manage(agent::explain_cache::ExplainCache::from_env())
+        .manage(search::host::SearchHost::from_env())
         // Used from Rust commands only (shell.rs): the page has no permissions for them.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -193,6 +199,9 @@ pub fn run() {
             viewer::viewer_close,
             viewer::viewer_ask_more,
             viewer::viewer_ask_more_subscribe,
+            search::search_place,
+            search::search_query,
+            search::search_release,
         ])
         .build(tauri::generate_context!())
         .expect("pwshCommander could not start")
@@ -205,6 +214,7 @@ pub fn run() {
                 app.state::<sessions::Sessions>().dispose_all();
                 // GitHub Copilot's runtime is a child process; its conversation transcripts go with it.
                 app.state::<agent::copilot::Copilot>().shutdown();
+                app.state::<search::host::SearchHost>().shutdown();
                 applog::flush();
             }
         });

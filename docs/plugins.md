@@ -293,7 +293,7 @@ Add-PcCommand reg-export { reg export … } -Provider Registry                 #
 cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith openArchive parent root switchPanel
 toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow explain explainFactsOnly edit copy copyHere move rename
-mkdir delete deletePermanent pack unpack drivesLeft drivesRight find openInOther swapPanels back forward
+mkdir delete deletePermanent pack unpack drivesLeft drivesRight find goToFile openInOther swapPanels back forward
 folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd toggleHidden
 toggleTerminal focusNext focusPrev commandPalette settings about intro registerLicence jobs quickFilter quickSearch clearFilter contextMenu
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys

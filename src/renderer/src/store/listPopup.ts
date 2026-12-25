@@ -184,7 +184,7 @@ export function listAction(this: Store, action: string): boolean {
       const paths = items.map((it) => it.p)
       const dest = this.panel()
       this.transferDialog(action, names, ps.pathsArg(names, paths, false), { provider: this.listProvider(items) }, dest.path, dest, (script) =>
-        this.listRun(script, items, action === 'move'),
+        this.releaseIndex(action === 'move' ? paths : [], () => this.listRun(script, items, action === 'move')),
       )
       return true
     }
@@ -194,7 +194,7 @@ export function listAction(this: Store, action: string): boolean {
       if (items.length === 0) return true
       const names = items.map((it) => splitPath(it.p)[1])
       this.removeDialog(this.permanentDelete(action === 'deletePermanent'), names, ps.pathsArg(names, items.map((it) => it.p), false), this.listProvider(items), (script) =>
-        this.listRun(script, items, true),
+        this.releaseIndex(items.map((it) => it.p), () => this.listRun(script, items, true)),
       )
       return true
     }

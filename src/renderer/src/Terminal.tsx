@@ -235,7 +235,7 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
   const focus = useStore((s) => s.focus)
   // A dialog, menu, jobs dropdown or list popup takes the keyboard while it is open; the focus state stays
   // 'terminal' (a key from the terminal opened it), so the terminal takes the keyboard back when it closes.
-  const overlay = useStore((s) => s.dialog !== null || s.jobsOpen || s.contextMenu !== null || s.list !== null)
+  const overlay = useStore((s) => s.dialog !== null || s.jobsOpen || s.contextMenu !== null || s.list !== null || s.goto !== null)
   const fontFamily = useStore((s) => s.config.terminalFontFamily)
   const fontSize = useStore((s) => s.config.terminalFontSize)
   const lineHeight = useStore((s) => s.config.terminalLineHeight)

@@ -135,6 +135,8 @@ function section(title: string, license: string, body: string): string {
 
 interface Crate {
   name: string
+  /** The crate's folder in cargo's registry. */
+  dir: string
   version: string
   license: string
   texts: string[]
@@ -179,6 +181,7 @@ export function shippedCrates(root: string): { crates: Crate[]; direct: string[]
       const dir = dirname(p.manifest_path)
       return {
         name: p.name,
+        dir,
         version: p.version,
         license: p.license ?? 'UNKNOWN',
         texts: readdirSync(dir)
@@ -192,6 +195,17 @@ export function shippedCrates(root: string): { crates: Crate[]; direct: string[]
     .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
   return { crates, direct: [...new Set(normal(meta.resolve.root).map(key))].sort() }
 }
+
+/**
+ * C libraries some crates bring along and build into the exe. Their licences are in the crate's subfolders and
+ * differ from the crate's own; `texts` are paths in the crate.
+ */
+const NATIVE_SOURCES: { crate: string; title: string; license: string; texts: string[] }[] = [
+  // Its COPYING also holds the terms of the code it bundles (PCRE2, zlib, xdiff…), except llhttp's.
+  { crate: 'libgit2-sys', title: 'libgit2', license: 'GPL-2.0-only with a linking exception', texts: ['libgit2/COPYING', 'libgit2/deps/llhttp/LICENSE-MIT'] },
+  { crate: 'libz-sys', title: 'zlib', license: 'Zlib', texts: ['src/zlib/LICENSE'] },
+  { crate: 'lmdb-master-sys', title: 'LMDB', license: 'OLDAP-2.8', texts: ['lmdb/libraries/liblmdb/COPYRIGHT', 'lmdb/libraries/liblmdb/LICENSE'] },
+]
 
 /** Names wrapped to the rule's width. */
 function wrapList(names: string[]): string {
@@ -381,6 +395,12 @@ export function buildNotices(root: string): string {
     ].join('\n'),
   )
   for (const [text, e] of byText) parts.push(section(wrapList(e.crates), [...e.licenses].sort().join('; '), text))
+  for (const n of NATIVE_SOURCES) {
+    const c = crates.find((x) => x.name === n.crate)
+    if (!c) continue
+    const texts = n.texts.map((f) => clean(readFileSync(join(c.dir, f), 'utf8')))
+    parts.push(section(`${n.title} (C library, built in with ${c.name} ${c.version})`, n.license, texts.join('\n\n')))
+  }
   if (bare.length) {
     parts.push(
       section(

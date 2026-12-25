@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+// Copyright (c) zemires GmbH, CH-Baden
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SearchPlace, SearchReply } from '@shared/ipc'
+import { store } from './index'
+import { emptyPanel } from './types'
+
+const found = (...names: string[]): SearchReply => ({ items: names.map((p) => ({ p, s: 1, m: 2, h: [] })), total: names.length, files: 9, busy: false, ms: 0 })
+const git: SearchPlace = { root: 'D:\\r', kind: 'git', git: true }
+
+const searchPlace = vi.fn<(path: string) => Promise<SearchPlace>>()
+const searchQuery = vi.fn<(root: string, text: string, limit: number, rescan: boolean) => Promise<SearchReply>>()
+const searchRelease = vi.fn<(paths: string[]) => Promise<void>>()
+const ptyWrite = vi.fn()
+let run: ReturnType<typeof vi.spyOn>
+let load: ReturnType<typeof vi.spyOn>
+let flash: ReturnType<typeof vi.spyOn>
+
+const settle = async (): Promise<void> => {
+  await vi.advanceTimersByTimeAsync(0)
+}
+const names = (): string[] => store.state.goto?.items.map((i) => i.p) ?? []
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { pc: { searchPlace, searchQuery, searchRelease, ptyWrite, request: vi.fn().mockResolvedValue({}), setSelection: vi.fn() } })
+  vi.stubGlobal('requestAnimationFrame', vi.fn())
+  searchPlace.mockReset().mockResolvedValue(git)
+  searchQuery.mockReset().mockResolvedValue(found('src/a.ts', 'src/b.ts'))
+  searchRelease.mockReset().mockResolvedValue()
+  run = vi.spyOn(store, 'run').mockResolvedValue(true)
+  load = vi.spyOn(store, 'load').mockResolvedValue(true)
+  flash = vi.spyOn(store, 'flash').mockImplementation(() => undefined)
+  Object.assign(store, { gotoRoot: '', gotoAgreed: [], gotoStale: false })
+  store.set({ left: { ...emptyPanel(), path: 'D:\\r\\src', provider: 'FileSystem' }, active: 'left', dialog: null, goto: null, list: null })
+})
+afterEach(async () => {
+  store.closeGoto()
+  await settle()
+  store.set({ list: null, dialog: null })
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('go to file: opening', () => {
+  it('searches the work tree of the panel at once', async () => {
+    void store.goToFile()
+    expect(store.state.goto).not.toBeNull()
+    await settle()
+    expect(searchPlace).toHaveBeenCalledWith('D:\\r\\src')
+    expect(searchQuery).toHaveBeenCalledWith('D:\\r', '', 100, false)
+    expect(names()).toEqual(['src/a.ts', 'src/b.ts'])
+  })
+
+  it('indexes nothing before the user agreed, and asks once', async () => {
+    searchPlace.mockResolvedValue({ root: 'D:\\r\\src', kind: 'folder', git: false })
+    void store.goToFile()
+    await settle()
+    expect(store.state.goto?.ask).toBe(true)
+    store.gotoType('a')
+    await settle()
+    expect(searchQuery).not.toHaveBeenCalled()
+    store.gotoAgree()
+    await settle()
+    expect(searchQuery).toHaveBeenCalledWith('D:\\r\\src', 'a', 100, false)
+    store.closeGoto()
+    void store.goToFile()
+    await settle()
+    expect(store.state.goto?.ask).toBe(false)
+  })
+
+  it.each([['Archive', 'archives'], ['Registry', 'folders on disk']])('says why it does not work in %s', async (provider, why) => {
+    store.set({ left: { ...store.state.left, provider } })
+    await store.goToFile()
+    expect(flash).toHaveBeenCalledWith(expect.stringContaining(why))
+    expect(store.state.goto).toBeNull()
+    expect(searchPlace).not.toHaveBeenCalled()
+  })
+
+  it('renews the index after a terminal command, once', async () => {
+    store.gotoStale = true
+    void store.goToFile()
+    await settle()
+    store.gotoType('a')
+    await settle()
+    expect(searchQuery.mock.calls.map((c) => c[3])).toEqual([true, false])
+  })
+})
+
+describe('go to file: searching', () => {
+  it('sends one search at a time and ends with the last text', async () => {
+    let answer: (r: SearchReply) => void = () => undefined
+    searchQuery.mockImplementationOnce(() => new Promise((r) => (answer = r)))
+    void store.goToFile()
+    await settle()
+    for (const t of ['b', 'b.', 'b.t']) store.gotoType(t)
+    await settle()
+    expect(searchQuery).toHaveBeenCalledTimes(1)
+    searchQuery.mockResolvedValue(found('src/b.ts'))
+    answer(found('old'))
+    await settle()
+    expect(searchQuery.mock.calls.map((c) => c[1])).toEqual(['', 'b.t'])
+    expect(names()).toEqual(['src/b.ts'])
+  })
+
+  it('asks again while the index is built, keeping the cursor on its file', async () => {
+    searchQuery.mockResolvedValueOnce({ ...found('src/a.ts', 'src/b.ts'), busy: true })
+    void store.goToFile()
+    await settle()
+    store.gotoMove('cursorDown')
+    searchQuery.mockResolvedValue(found('new', 'src/a.ts', 'src/b.ts'))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(store.state.goto?.cursor).toBe(2)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(searchQuery).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops an answer that comes after closing, and serves a popup opened meanwhile', async () => {
+    let answer: (r: SearchReply) => void = () => undefined
+    searchQuery.mockImplementationOnce(() => new Promise((r) => (answer = r)))
+    void store.goToFile()
+    await settle()
+    store.closeGoto()
+    void store.goToFile()
+    await settle()
+    answer(found('old'))
+    await settle()
+    expect(names()).toEqual(['src/a.ts', 'src/b.ts'])
+  })
+
+  it('shows an error, and Ctrl+R tries again', async () => {
+    searchQuery.mockRejectedValueOnce(new Error('The search helper ended'))
+    void store.goToFile()
+    await settle()
+    expect(store.state.goto?.error).toBe('The search helper ended')
+    store.gotoRescan()
+    await settle()
+    expect(store.state.goto?.error).toBeNull()
+    expect(names()).toHaveLength(2)
+  })
+})
+
+describe('go to file: actions', () => {
+  beforeEach(async () => {
+    void store.goToFile()
+    await settle()
+    store.gotoMove('cursorDown')
+  })
+
+  it('goes to the file in the active panel', () => {
+    store.gotoAction('open')
+    expect(load).toHaveBeenCalledWith('left', 'D:\\r\\src', { focusName: 'b.ts' })
+    expect(store.state.goto).toBeNull()
+  })
+
+  it('edits with the editor from the settings, as a command', () => {
+    store.gotoAction('edit')
+    expect(String(run.mock.calls[0][0])).toContain("'D:\\r\\src\\b.ts'")
+  })
+
+  it('views on top of the popup and steps through the results', () => {
+    const view = vi.spyOn(store, 'viewPath').mockImplementation(() => undefined)
+    store.gotoAction('view')
+    expect(store.nextViewable(1)).toBeNull()
+    store.viewStep(-1)
+    expect(view.mock.calls.map((c) => c[0])).toEqual(['D:\\r\\src\\b.ts', 'D:\\r\\src\\a.ts'])
+    expect(store.state.goto?.cursor).toBe(0)
+  })
+
+  it('puts the path on the command line, and the results into the list popup', () => {
+    store.gotoAction('commandLine')
+    expect(ptyWrite).toHaveBeenCalledWith(expect.anything(), 'D:\\r\\src\\b.ts ')
+    store.set({ goto: { place: git, ask: false, text: 'x', items: found('src/a.ts').items, total: 1, files: 1, busy: false, started: true, cursor: 0, error: null } })
+    store.gotoAction('list')
+    expect(store.state.list?.items).toEqual([{ n: 'a.ts', d: false, s: 1, m: 2000, a: '', p: 'D:\\r\\src\\a.ts' }])
+  })
+})
+
+describe('the index lets go of its folder', () => {
+  it('before the folder or one above it is renamed, moved or deleted', async () => {
+    store.gotoRoot = 'D:\\r'
+    store.set({ left: { ...emptyPanel(), path: 'D:\\', provider: 'FileSystem', entries: [{ n: 'r', d: true, s: -1, m: 0, a: '' }] } })
+    let released = (): void => undefined
+    searchRelease.mockImplementation(() => new Promise((r) => (released = r)))
+    store.commitRename('r2')
+    expect(searchRelease).toHaveBeenCalledWith(['D:\\r'])
+    expect(run).not.toHaveBeenCalled()
+    released()
+    await settle()
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('and stays open for anything else', () => {
+    store.gotoRoot = 'D:\\r'
+    const then = vi.fn()
+    store.releaseIndex(['D:\\r\\src', 'D:\\r2'], then)
+    expect(then).toHaveBeenCalledTimes(1)
+    expect(searchRelease).not.toHaveBeenCalled()
+  })
+})

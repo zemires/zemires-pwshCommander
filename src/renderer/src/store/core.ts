@@ -58,6 +58,7 @@ export class StoreCore {
     admin: false,
     update: { status: 'disabled' },
     list: null,
+    goto: null,
     sessions: [newSessionInfo(1, 0)],
     activeSession: 0,
   }
@@ -381,8 +382,20 @@ export class StoreCore {
   /** Rows per page of the list popup (set by the component). */
   listPage = 10
 
-  viewToken = 0
-  /** The viewer's item menu is open: puts back the panel selection it set aside (store/viewer.ts viewerMenu). */
+  /** Go to file (store/goto.ts): counts openings and closings, so a late answer is dropped. */
+  gotoToken = 0
+  /** A search is on its way; another is wanted after it. */
+  gotoRunning = false
+  gotoAgain = false
+  gotoTimer: ReturnType<typeof setTimeout> | null = null
+  /** The folder of the index the app holds, as far as the page knows; '' for none. */
+  gotoRoot = ''
+  /** Folders outside git the user agreed to index, until the app closes. */
+  gotoAgreed: string[] = []
+  /** A terminal command ran since the last search: the next one renews the index. */
+  gotoStale = false
+
+  viewToken = 0  /** The viewer's item menu is open: puts back the panel selection it set aside (store/viewer.ts viewerMenu). */
   viewerMenuRestore: (() => void) | null = null
   /** The viewer's last PgUp/PgDn direction, for the raw preview prefetch (#166). */
   viewDirection: 1 | -1 = 1

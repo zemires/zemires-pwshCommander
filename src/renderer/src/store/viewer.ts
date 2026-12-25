@@ -7,6 +7,7 @@ import type { Entry, PcMenuItem, ViewEvent } from '@shared/protocol'
 import { loadViewer, mediaArgs, type ViewerRequest, type ViewMode } from '@shared/viewer'
 import { folderOf, joinPath, samePath, sortEntries, UP } from '../lib/entries'
 import { hasBytes } from '../lib/hex'
+import { fullPath } from '../lib/goto'
 import { keyHints } from '../lib/keys'
 import { menuFor } from '../lib/menu'
 import { commandFor } from '../lib/scope'
@@ -133,6 +134,11 @@ export function refreshViewedFolder(this: Store, path: string): void {
 
 /** The file PgUp/PgDn would view next, without moving there. */
 export function nextViewable(this: Store, delta: 1 | -1): { path: string; provider: string; content: boolean } | null {
+  const g = this.state.goto
+  if (g) {
+    const it = g.items[g.cursor + delta]
+    return g.place && it ? { path: fullPath(g.place.root, it), provider: 'FileSystem', content: false } : null
+  }
   const l = this.state.list
   if (l) {
     for (let i = l.cursor + delta; i >= 0 && i < l.items.length; i += delta) {
@@ -209,6 +215,13 @@ export function onView(this: Store, e: ViewEvent): void {
 /** PgUp/PgDn in the viewer: the previous/next file of the panel (folders are skipped). */
 export function viewStep(this: Store, delta: 1 | -1): void {
   this.viewDirection = delta
+  // Viewing from Go to file: its previous/next result.
+  const g = this.state.goto
+  if (g) {
+    if (!g.items[g.cursor + delta]) return
+    this.gotoCursor(g.cursor + delta)
+    return this.gotoAction('view')
+  }
   // Viewing from the list popup: its previous/next file.
   const l = this.state.list
   if (l) {
@@ -235,11 +248,11 @@ export function viewStep(this: Store, delta: 1 | -1): void {
 
 /**
  * The file the viewer dialog shows, as an entry of the active panel: viewed from that panel (F3, PgUp/PgDn), not
- * from the list popup, a gallery or Show-PcViewer. The viewer's item menu acts on it.
+ * from the list popup, Go to file, a gallery or Show-PcViewer. The viewer's item menu acts on it.
  */
 export function viewedEntry(this: Store): Entry | null {
   const d = this.state.dialog
-  if (d?.kind !== 'viewer' || !d.provider || d.standalone || this.state.list) return null
+  if (d?.kind !== 'viewer' || !d.provider || d.standalone || this.state.list || this.state.goto) return null
   const p = this.state[this.state.active]
   return viewedEntryIn(p.entries, p.path, d.title)
 }

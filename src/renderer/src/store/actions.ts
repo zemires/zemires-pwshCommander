@@ -41,6 +41,7 @@ export const ACTION_TITLES: Record<string, string> = {
   drivesLeft: 'Drives: left panel',
   drivesRight: 'Drives: right panel',
   find: 'Find files',
+  goToFile: 'Go to file (indexed search with preview)',
   swapPanels: 'Swap panels',
   openInOther: 'Open in other panel',
   reread: 'Reread',
@@ -255,6 +256,7 @@ export function createActions(s: Store): Record<string, () => void> {
       s.setPanel(s.state.active, { renaming: true })
     },
     find: () => s.find(),
+    goToFile: () => void s.goToFile(),
 
     drivesLeft: () => s.drives('left'),
     drivesRight: () => s.drives('right'),

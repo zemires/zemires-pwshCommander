@@ -122,6 +122,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
   'Alt+F1': 'drivesLeft',
   'Alt+F2': 'drivesRight',
   'Alt+F7': 'find',
+  'Ctrl+G': 'goToFile',
   'Ctrl+Left': 'openInOther',
   'Ctrl+Right': 'openInOther',
   'Ctrl+U': 'swapPanels',
@@ -170,7 +171,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
  */
 export const DEFAULT_IN_TERMINAL: readonly string[] = [
   'Ctrl+Tab', 'Ctrl+Shift+Tab', 'Ctrl+Up', 'Ctrl+Down', 'Ctrl+Shift+Up', 'Ctrl+Shift+Down', 'Ctrl+PageUp',
-  'Alt+Left', 'Alt+Right', 'Alt+Down', 'Alt+F1', 'Alt+F2', 'Ctrl+U', 'Ctrl+D', 'Ctrl+Shift+D',
+  'Alt+Left', 'Alt+Right', 'Alt+Down', 'Alt+F1', 'Alt+F2', 'Ctrl+U', 'Ctrl+D', 'Ctrl+Shift+D', 'Ctrl+G',
   'Ctrl+Shift+Enter', 'Ctrl+P', 'Ctrl+Shift+C', 'Ctrl+F3', 'Ctrl+F4', 'Ctrl+F5', 'Ctrl+F6', 'Ctrl+J',
 ]
 
