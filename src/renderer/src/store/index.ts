@@ -10,6 +10,7 @@ import * as licence from './licence'
 import * as listPopup from './listPopup'
 import * as operations from './operations'
 import * as forms from './forms'
+import * as goto from './goto'
 import * as hotlist from './hotlist'
 import * as panels from './panels'
 import * as sessions from './sessions'
@@ -32,7 +33,7 @@ export { other } from './types'
 export { ACTION_TITLES } from './actions'
 
 /** The modules whose `export function name(this: Store, …)` become Store's methods. */
-const MODULES = { sessions, licence, panels, usage, hotlist, listPopup, operations, drops, forms, viewer, explain, agent, actions }
+const MODULES = { sessions, licence, panels, usage, hotlist, listPopup, goto, operations, drops, forms, viewer, explain, agent, actions }
 
 /**
  * The modules' exports that are not methods (no `this: Store`): constants, and functions that take the store
@@ -60,6 +61,7 @@ export type Store = StoreBase &
   Methods<'usage'> &
   Methods<'hotlist'> &
   Methods<'listPopup'> &
+  Methods<'goto'> &
   Methods<'operations'> &
   Methods<'drops'> &
   Methods<'forms'> &

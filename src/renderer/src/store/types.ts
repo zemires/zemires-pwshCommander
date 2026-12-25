@@ -7,7 +7,7 @@ import type { MediaKind } from '@shared/media'
 import type { ViewMode } from '@shared/viewer'
 import type { UpdateState } from '@shared/update'
 import type { DeviceJoin, LicenceInfo } from '@shared/licence'
-import { type GalleryContent, type PanelHistory, THUMB_DEFAULT } from '@shared/ipc'
+import { type GalleryContent, type PanelHistory, type SearchItem, type SearchPlace, THUMB_DEFAULT } from '@shared/ipc'
 import type { QuickMode, SortSpec } from '../lib/entries'
 import type { FindOptions } from '../lib/ps'
 import type { AgentView, Focus } from '../lib/agent'
@@ -243,6 +243,8 @@ export interface State {
   update: UpdateState
   /** The Show-PcList popup (Find Files results), shown over the panels. */
   list: ListPopup | null
+  /** The Go to file popup (Ctrl+G), shown over the panels. */
+  goto: GoToState | null
   /**
    * The pwsh sessions (terminal tabs). ready, busy, psVersion, admin, jobs and progress above mirror the
    * active one's.
@@ -329,6 +331,25 @@ export interface ListPopup {
   find?: string
   /** Show-PcList -Actions: keys for this list, by normalized chord, before the keymap. */
   actions: Map<string, ListAction>
+}
+
+/** The Go to file popup (store/goto.ts). */
+export interface GoToState {
+  /** What is searched; null while the panel's folder is looked at. */
+  place: SearchPlace | null
+  /** The folder is indexed only once the user agrees (Enter). */
+  ask: boolean
+  text: string
+  items: SearchItem[]
+  /** Files that match, and files in the index. */
+  total: number
+  files: number
+  /** The index is being built or renewed: the results may still change. */
+  busy: boolean
+  /** The first answer is there. */
+  started: boolean
+  cursor: number
+  error: string | null
 }
 
 export interface ContextMenuItem {

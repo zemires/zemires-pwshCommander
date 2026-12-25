@@ -43,11 +43,13 @@ The code enforces it, not care at each call:
 | warn | `agent_http_failed` | `provider` (its kind), `error`, `status` | A request to a model failed |
 | warn | `copilot_failed` | `command`, `error` | GitHub Copilot: a turn, sign-in, the models or the runtime's installation |
 | warn | `drop_failed`, `drag_failed`, `media_failed`, `viewer_failed`, `startup_failed` | `step`, `code`, `status`, `error` | |
+| error, warn | `search_failed` | `step` (`start`, `query`), `error`, `code` | Go to file: the search helper did not start, or ended or failed on a query |
 | warn | `log_full`, `log_dropped` | `count` | |
 | info | `app_start`, `app_exit` | `version`, `windows`, `webview2` | |
 | info | `session_open`, `session_ready`, `session_closed` | `session`, `ms`, `pwsh` | `ms`: from the start to the bridge's hello |
 | info | `plugins` | `session`, `shipped`, `user`, `userSkipped` | Loaded plugins, again after a reload |
 | info | `update_found`, `update_downloaded`, `update_install` | `version` | |
+| info | `search_open`, `search_ready`, `search_close` | `names`, `files`, `ms`, `why` (`idle`, `other-root`, `released`, `exit`) | Go to file's index; `names`: file names only (a cloud folder); `ms`: until the index was complete |
 | info | `log_level` | `to` | Changed in Settings |
 | debug | `request` | `session`, `op`, `id`, `ms`, `ok`, `items` (a listing's) | Every bridge request |
 | debug | `action` | `id` | A UI action of ours (`ACTION_TITLES`); a user's command is not logged |

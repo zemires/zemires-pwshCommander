@@ -92,6 +92,7 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 - **Hex view** (3, or Ctrl+Q): any file, however large, with go to offset, the values under the cursor and search for bytes or text.
 - **Syntax highlighting in the viewer**: F3 colors PowerShell, C#, TypeScript/JavaScript, JSON, XML/HTML, YAML, Markdown, Python and about twenty more languages, chosen by the file's extension. Ctrl+F searches inside the text.
 - **F3 on a folder** shows its pictures as a gallery, and Alt+F3 opens any view in its own window. The item menu ("⋯", Shift+F10) works inside the viewer too.
+- **Go to file** (Ctrl+G): type a few letters of a name or path and get the file of the repository you are in, with its content beside the list. The index is kept in memory and follows changes; other folders are indexed after a question.
 - **Find files** (Alt+F7): a Total Commander-style dialog searches by name masks or regex, by text (whole word, case, regex, NOT containing), with a subfolder depth, and inside archives. It runs `Find-PcItem` in the terminal and shows the results in a result list; they are also kept in `$found`, ready for `$found | Copy-Item …`.
 
 ### Make it yours

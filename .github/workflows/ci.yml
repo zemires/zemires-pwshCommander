@@ -137,7 +137,7 @@ jobs:
 
       - name: Rust tests and clippy
         run: |
-          cargo test --manifest-path src-tauri/Cargo.toml --lib
+          cargo test --manifest-path src-tauri/Cargo.toml --lib --test search
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

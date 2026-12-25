@@ -698,7 +698,7 @@ export function commitRename(this: Store, newName: string): void {
   if (!e || e === UP || !newName || newName === e.n) return
   this.pendingFocus[side] = newName
   const path = joinPath(p.path, e.n)
-  this.run(p.provider === 'Archive' ? ps.archiveRenameCmd(path, newName) : ps.renameCmd(path, newName))
+  this.releaseIndex([path], () => void this.run(p.provider === 'Archive' ? ps.archiveRenameCmd(path, newName) : ps.renameCmd(path, newName)))
 }
 
 export function cancelRename(this: Store): void {

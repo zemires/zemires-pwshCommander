@@ -50,7 +50,7 @@
 #
 # UI actions: cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith openArchive parent root switchPanel
 #   toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd selectMask deselectMask invertSelection selectAll
-#   deselectAll reread view viewWindow explain edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find
+#   deselectAll reread view viewWindow explain edit copy copyHere move rename mkdir delete deletePermanent pack unpack drivesLeft drivesRight find goToFile
 #   openInOther swapPanels back forward folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd
 #   toggleHidden toggleView normalView formatView galleryView usageView thumbBigger thumbSmaller toggleTerminal focusNext focusPrev commandPalette settings about intro jobs quickFilter quickSearch clearFilter
 #   contextMenu shellMenu properties reloadKeys reloadPlugins openPlugins openLogs pluginSettings editKeys viewDefaultKeys
@@ -126,6 +126,7 @@ Set-PcKey Del delete
 Set-PcKey Shift+F8 deletePermanent          # always the other way
 Set-PcKey Shift+Del deletePermanent
 Set-PcKey Alt+F7 find
+Set-PcKey Ctrl+G goToFile -InTerminal        # a file of this repository by a few letters, with preview
 Set-PcKey Alt+F5 pack                       # selection into an archive
 Set-PcKey Alt+F6 unpack                     # selected archives (or entries inside one)
 Set-PcKey Ctrl+C clipboardCopy              # selection onto the Windows clipboard

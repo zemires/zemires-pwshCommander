@@ -1310,6 +1310,39 @@ kbd {
 .list-foot-action { color: var(--text-strong); }
 .list-foot kbd { font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin-right: 4px; }
 
+/* Go to file (Ctrl+G): the list popup's frame with an input, the results and the preview beside them. */
+.goto-root { margin-left: var(--sp-2); font-weight: var(--fw-regular, 400); color: var(--text-muted); }
+.goto-input {
+  flex: none;
+  margin: var(--sp-2) var(--sp-3);
+  height: 30px;
+  padding: 0 var(--sp-2);
+  font: inherit;
+  color: var(--text-strong);
+  background: var(--surface-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+.goto-input:focus { border-color: var(--accent); }
+.goto-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); border-top: 1px solid var(--border-hairline); }
+.goto-list { overflow: auto; font-family: var(--list-font); font-size: var(--list-size); }
+.goto-row { display: flex; align-items: center; gap: var(--sp-2); height: var(--goto-row); padding: 0 var(--sp-3); white-space: nowrap; cursor: default; }
+.goto-row:hover { background: var(--surface-card); }
+.goto-row.is-cursor { background: rgba(0, 182, 241, 0.18); box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px rgba(0, 182, 241, 0.5); }
+.goto-row .c-icon { flex: none; }
+.goto-name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; color: var(--text-strong); }
+.goto-folder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); }
+.goto-row mark { background: none; color: var(--link); font-weight: var(--fw-semibold); }
+.goto-preview { min-width: 0; margin: 0; border: 0; border-left: 1px solid var(--border-hairline); border-radius: 0; }
+.goto-note { padding: var(--sp-4); color: var(--text-muted); }
+.goto-ask { flex: 1; padding: var(--sp-4); border-top: 1px solid var(--border-hairline); }
+.goto-ask p { margin: 0 0 var(--sp-3); }
+@media (width < 900px) {
+  .goto-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .goto-preview { border-left: 0; border-top: 1px solid var(--border-hairline); }
+}
+
 /* The elevated helper runs: commands typed as Invoke-PcAdmin run as administrator without a UAC prompt. */
 .topbar-button.topbar-admin { color: var(--bright-warn); }
 .topbar-button.topbar-admin:hover { color: var(--bright-warn); }

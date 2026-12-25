@@ -163,6 +163,34 @@ export function parseLastPaths(v: unknown): LastPaths {
 
 export type { IconRequest } from './protocol'
 
+/** What Go to file would index for a folder (src-tauri/src/search/place.rs). */
+export interface SearchPlace {
+  /** The git work tree's root, else the folder itself. */
+  root: string
+  /** cloud: file names only, nothing is downloaded; network, drive: may take long; git; folder: any other. */
+  kind: 'cloud' | 'network' | 'drive' | 'git' | 'folder'
+  /** The root is a git work tree. */
+  git: boolean
+}
+
+/** A file found: path below the root (with /), size, last write (Unix seconds), matched parts (UTF-8 byte ranges). */
+export interface SearchItem {
+  p: string
+  s: number
+  m: number
+  h: [number, number][]
+}
+
+export interface SearchReply {
+  /** The best matches first, at most the limit. */
+  items: SearchItem[]
+  total: number
+  files: number
+  /** The index is still being built or renewed: ask again. */
+  busy: boolean
+  ms: number
+}
+
 /** What the page may log. No text of the user's: no messages, paths, names or commands. */
 export interface LogEvents {
   /** An uncaught error: its type and the places in our own scripts ("index-abc.js:12:345"). */
@@ -246,6 +274,15 @@ export interface PcApi {
    * mouse down on its free area), Windows' window menu at the mouse (a right click) or only ask. Resolves to whether the window is maximized afterwards.
    */
   windowControl(action: WindowAction): Promise<boolean>
+  /** Go to file: what would be indexed for this folder. Rejects when it is no folder on disk. */
+  searchPlace(path: string): Promise<SearchPlace>
+  /**
+   * Fuzzy file search below `root`, from the index in the app's helper process; the first query starts it (another
+   * root ends the one before). `rescan` reads the folder again, answering from the present index meanwhile.
+   */
+  searchQuery(root: string, text: string, limit: number, rescan: boolean): Promise<SearchReply>
+  /** Ends the index when one of these paths is its root or above it, so they can be renamed or moved. */
+  searchRelease(paths: string[]): Promise<void>
   /** Answers an overwrite question of session `id` (which may not be the active one). */
   overwriteAnswer(id: number, ask: string, answer: OverwriteAnswer): Promise<void>
   /** A plugin form's preview, OK or close, sent to session `id`, the one that showed it (which may not be the active one). */

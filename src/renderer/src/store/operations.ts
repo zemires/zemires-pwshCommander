@@ -82,8 +82,9 @@ export function transfer(this: Store, kind: 'copy' | 'move'): void {
   if (from) return this.flash(`${from}: copy with F5 instead of moving`)
   const into = this.archiveReadOnly(other(side))
   if (into) return this.flash(into)
+  const moved = kind === 'move' ? names.map((n) => joinPath(src.path, n)) : []
   this.transferDialog(kind, names, this.pathsArg(names), src, destPanel.path, destPanel, (script) =>
-    this.runOnSelection(side, script),
+    this.releaseIndex(moved, () => this.runOnSelection(side, script)),
   )
 }
 /**
@@ -188,6 +189,7 @@ export async function pasteFiles(this: Store): Promise<void> {
       : cut
         ? ps.moveCmd(arg, p.path)
         : ps.copyCmd(arg, p.path)
+  if (cut) await new Promise<void>((done) => this.releaseIndex(plan.paths, done))
   const ok = await this.run(script)
   // A cut is pasted once: Explorer empties the clipboard after the move.
   if (ok && cut) window.pc.request('clipboard', { clear: true }).catch(() => undefined)
@@ -229,8 +231,10 @@ export function dropFiles(this: Store, side: Side, paths: string[], intoName: st
   // All paths inline: $selPaths is the panel's selection, not what was dropped.
   const arg = ps.pathsArg(plan.names, plan.paths, false, Infinity)
   this.transferDialog(move ? 'move' : 'copy', plan.names, arg, { provider: 'FileSystem' }, dest, p, (script) => {
-    if (fromPanel) this.runOnSelection(fromPanel, script)
-    else void this.run(script)
+    this.releaseIndex(move ? plan.paths : [], () => {
+      if (fromPanel) this.runOnSelection(fromPanel, script)
+      else void this.run(script)
+    })
   })
 }
 
@@ -380,7 +384,10 @@ export function remove(this: Store, permanent: boolean): void {
       onConfirm: () => void this.runOnSelection(side, ps.deleteCmd(arg, true, false)),
     })
   }
-  this.removeDialog(permanent, names, this.pathsArg(names), this.panel().provider, (script) => this.runOnSelection(side, script))
+  const paths = names.map((n) => joinPath(this.panel().path, n))
+  this.removeDialog(permanent, names, this.pathsArg(names), this.panel().provider, (script) =>
+    this.releaseIndex(paths, () => this.runOnSelection(side, script)),
+  )
 }
 
 /** F8/Shift+F8: confirms, then hands the command to `run`. */

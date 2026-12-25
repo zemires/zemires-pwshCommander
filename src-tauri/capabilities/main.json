@@ -72,6 +72,9 @@
     "allow-agent-copilot-abort",
     "allow-agent-copilot-reset",
     "allow-viewer-open",
-    "allow-viewer-ask-more-subscribe"
+    "allow-viewer-ask-more-subscribe",
+    "allow-search-place",
+    "allow-search-query",
+    "allow-search-release"
   ]
 }

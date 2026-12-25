@@ -9,6 +9,7 @@ import { AgentPane } from './AgentPane'
 import { DialogHost } from './Dialogs'
 import { ProgressStack } from './ProgressStack'
 import { ContextMenu } from './ContextMenu'
+import { GoToFile } from './GoToFile'
 import { ListPopup } from './ListPopup'
 import { TitleBar } from './TitleBar'
 import { ACTION_TITLES, store } from './store'
@@ -60,7 +61,7 @@ export function App(): React.JSX.Element {
   const termRowRef = useRef<HTMLDivElement>(null)
   const jobsOpen = useStore((s) => s.jobsOpen)
   const menuOpen = useStore((s) => s.contextMenu !== null)
-  const listOpen = useStore((s) => s.list !== null)
+  const listOpen = useStore((s) => s.list !== null || s.goto !== null)
   const dialogOpen = useStore((s) => s.dialog !== null)
   // The F-key bar follows the active panel (or list popup): scoped keys and their titles.
   useStore((s) => contextKey(keyContextOf(s)))
@@ -125,8 +126,8 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const s = store.get()
-      // The list popup (Show-PcList) handles its own keys.
-      if (s.dialog || s.jobsOpen || s.contextMenu || s.list || s.focus !== 'panel') return
+      // The list popup (Show-PcList) and Go to file handle their own keys.
+      if (s.dialog || s.jobsOpen || s.contextMenu || s.list || s.goto || s.focus !== 'panel') return
       // Keys typed in the terminal are the terminal's (+ - * among them), whatever the focus state says.
       if (e.target instanceof Element && e.target.closest('.terminal-host')) return
       // The rename field and the quick filter/search box handle their own keys.
@@ -255,6 +256,7 @@ export function App(): React.JSX.Element {
 
       <ProgressStack />
       <ListPopup />
+      <GoToFile />
       <ContextMenu />
       <DialogHost />
     </div>
