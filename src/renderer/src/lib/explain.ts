@@ -131,6 +131,12 @@ export function explainTitle(paths: string[]): string {
   return dir ? `${paths.length} items in ${dir}` : `${paths.length} items`
 }
 
+/** The folder a target's commands (`run` fences) run in: itself, or a file's folder; null when it is not on disk. */
+export function runFolder(d: Described): string | null {
+  if (d.provider !== 'FileSystem') return null
+  return d.kind === 'folder' ? d.path : splitPath(d.path)[0] || null
+}
+
 /** The heading of one target in a dialog with several: its name. */
 export function itemName(path: string): string {
   return splitPath(path)[1] || path

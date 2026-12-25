@@ -3,7 +3,7 @@
 
 import { isLoopback, ownsLoop, visionKinds, type AgentConfig, type AgentProvider, type ExplainRequest, type ImagePart, type ToolCall } from '@shared/agent'
 import type { Described } from '@shared/protocol'
-import { itemProvider, joinPath, splitPath, UP } from '../lib/entries'
+import { itemProvider, joinPath, samePath, splitPath, UP } from '../lib/entries'
 import { formatFileHead, formatFind, formatListing } from '../lib/agentTools'
 import { EXPLAIN_TOOLS, explainToolStep } from '../lib/explainTools'
 import {
@@ -33,6 +33,7 @@ import {
   type ExplainAnswer,
   type ExplainItem,
 } from '../lib/explain'
+import * as ps from '../lib/ps'
 import { q } from '../lib/ps'
 import type { Store } from './index'
 
@@ -271,7 +272,7 @@ export async function explainItem(this: Store, index: number, token: number, fre
   if (this.explainFactsOnly) return off(FACTS_ONLY)
   const excluded = excludedBy(d.path, cfg.explainExclude)
   if (excluded) return off(`Content not sent: matches the exclusion list (${excluded})`)
-  const sensitive = sensitiveReason(d.text) ?? d.parts?.map((x) => sensitiveReason(x.text)).find(Boolean) ?? null
+  const sensitive = sensitiveReason(d.text) ?? sensitiveReason(d.facts.markdown) ?? d.parts?.map((x) => sensitiveReason(x.text)).find(Boolean) ?? null
   if (sensitive) return off(`Content not sent: ${sensitive}`)
   if (!isLocal(p) && !this.state.config.agent.explainConsent.includes(p.id)) {
     const ok = await this.askExplainConsent(p)
@@ -372,6 +373,16 @@ export function explainStop(this: Store): void {
   run.halted = true
   run.controller?.abort()
   this.explainConsentAnswer?.(null)
+}
+
+/**
+ * Runs a command of a describer's `run` fence, which the user confirmed (RunBlock.tsx): the dialog closes and the
+ * current terminal runs it as if typed, in the explained folder (the active panel follows).
+ */
+export function explainRunCommand(this: Store, command: string, dir: string): void {
+  if (!this.state.ready) return this.flash('The terminal is not ready')
+  this.explainClose()
+  void this.run(ps.inFolderCmd(command, dir, samePath(this.shellLocation, dir)), { terminal: true })
 }
 
 /** Closes the dialog, stopping a running explanation first. */

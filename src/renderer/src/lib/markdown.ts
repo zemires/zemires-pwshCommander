@@ -22,6 +22,34 @@ export function looksLikeStatement(code: string): boolean {
   return VERB_NOUN.test(s) || VARIABLE.test(s) || PIPE.test(s) || PARAMETER.test(s)
 }
 
+/** The language of a fence whose lines are commands to run (RunBlock.tsx). */
+export const RUN_FENCE = 'run'
+
+/** One command of a `run` fence: its title (the comment lines above it) and the line. */
+export interface RunCommand {
+  title: string
+  command: string
+}
+
+/**
+ * The commands of a `run` fence: one per line; `#` lines above a command are its title. A line with control or
+ * invisible format characters is left out: it could act as keys in the terminal, or hide what it runs.
+ */
+export function runCommands(text: string): RunCommand[] {
+  const out: RunCommand[] = []
+  let title: string[] = []
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (line.startsWith('#')) {
+      title.push(line.replace(/^#+\s*/, ''))
+      continue
+    }
+    if (line && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(line)) out.push({ title: title.join(' '), command: line })
+    title = []
+  }
+  return out
+}
+
 /** Whether a link target may open in the browser (http and https only). */
 export function isWebUrl(url: string | null | undefined): url is string {
   return !!url && /^https?:\/\/[^\s]+$/i.test(url)

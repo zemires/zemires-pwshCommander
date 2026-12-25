@@ -7,11 +7,12 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { fenceLanguage, isWebUrl, looksLikeStatement } from './lib/markdown'
+import { fenceLanguage, isWebUrl, looksLikeStatement, RUN_FENCE } from './lib/markdown'
 import { rehypeAnchors } from './lib/docLinks'
 import { isMermaidFence } from './lib/mermaid'
 import { DocImage, DocLink } from './DocLinks'
 import { MermaidBlock } from './Mermaid'
+import { RunBlock } from './RunBlock'
 
 type HighlightModule = typeof import('./lib/highlight')
 
@@ -104,7 +105,13 @@ const COMPONENTS: Components = {
   // only sees inline code then).
   pre({ node }) {
     const { lang, text } = fenceOf(node as HastNode | undefined)
-    return <CodeBlock lang={lang} text={text} />
+    return lang === RUN_FENCE ? (
+      <RunBlock text={text}>
+        <CodeBlock lang="powershell" text={text} />
+      </RunBlock>
+    ) : (
+      <CodeBlock lang={lang} text={text} />
+    )
   },
   code({ children }) {
     return <InlineCode text={String(children ?? '')} />

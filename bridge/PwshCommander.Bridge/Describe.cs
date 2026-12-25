@@ -51,6 +51,8 @@ internal static partial class Describe
         public string Kind = "file";
         /// <summary>The target's provider, for matching registered describers (FileSystem, Archive…).</summary>
         public string Provider = "";
+        /// <summary>The folder on disk the target is (also through a PSDrive), for describers with Contains.</summary>
+        public string? DiskFolder;
         public string Describer = "generic";
         public string Version = Describe.Version;
         public string Instructions = "";
@@ -202,7 +204,7 @@ internal static partial class Describe
     /// <returns>Whether the describer wants images (vision).</returns>
     private static bool Registered(Lister lister, Facts f, int maxBytes)
     {
-        var d = PcDescribers.Match(f.Path, f.Provider, f.Kind);
+        var d = PcDescribers.Match(f.Path, f.Provider, f.Kind, f.DiskFolder);
         if (d is null)
         {
             if (PcDescribers.Builtin(f.Describer) is not { } b) return false;
@@ -234,7 +236,7 @@ internal static partial class Describe
                 else f.Rows.Add(row);
             }
             if (!string.IsNullOrWhiteSpace(s.Summary)) f.Summary = s.Summary;
-            if (!string.IsNullOrWhiteSpace(s.Markdown)) f.Markdown.Append(s.Markdown.Trim()).Append('\n');
+            if (!string.IsNullOrWhiteSpace(s.Markdown)) f.Markdown.Insert(0, s.Markdown.Trim() + "\n\n"); // first: the describer's own is what one looks for
             var max = d.MaxBytes > 0 ? Math.Min(d.MaxBytes, maxBytes) : maxBytes;
             if (s.Text is { Length: > 0 } text) f.Text = text.Length > max ? text[..max] : text;
             if (s.Parts.Count > 0)
@@ -603,6 +605,7 @@ internal static partial class Describe
     {
         f.Kind = "folder";
         f.Describer = "folder";
+        f.DiskFolder = di.FullName;
         f.Time("Created", di.CreationTimeUtc);
         f.Time("Modified", di.LastWriteTimeUtc);
         f.Row("Attributes", AttributeText(di.Attributes, CloudFiles.IsLink(di)));
@@ -687,7 +690,7 @@ internal static partial class Describe
         return sb.ToString();
     }
 
-    private static int LongestRun(string s, char c)
+    internal static int LongestRun(string s, char c)
     {
         int best = 0, run = 0;
         foreach (var ch in s) { run = ch == c ? run + 1 : 0; if (run > best) best = run; }
@@ -831,7 +834,7 @@ internal static partial class Describe
         return sb.ToString().TrimEnd();
     }
 
-    private static string Cell(string s) => s.Replace("|", "\\|").Replace("\n", " ");
+    private static string Cell(string s) => s.Replace("|", "\\|").Replace("\r", " ").Replace("\n", " ");
 
     private static string Join(params string?[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
 

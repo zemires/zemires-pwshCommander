@@ -80,7 +80,7 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 - **Looks before it acts**: it lists folders, reads files, measures sizes, searches with `Find-PcItem`, reads `Get-Help` and navigates the panels on its own.
 - **You approve every change**: copy, move, rename, delete and scripts are shown as a card with the exact PowerShell command, checked by the parser (and PSScriptAnalyzer when installed) and tagged with risk hints. Run it, edit it, run it as a job, or dismiss it.
 - **A growing script library**: useful scripts are saved as `.ps1` files with a description, and the agent reuses them later.
-- **Explain…** (Ctrl+Shift+F3): what is this file, folder or archive? A dialog gathers the facts first (type, signature, encoding, Office content, CSV columns, log errors, code structure, photo EXIF, a folder's tree) and the model explains them; several files get a summary on top. Secrets are never sent, results are cached, and "Ask more" carries it into the chat. Plugins add describers for their own file types.
+- **Explain…** (Ctrl+Shift+F3): what is this file, folder or archive? A dialog gathers the facts first (type, signature, encoding, Office content, CSV columns, log errors, code structure, photo EXIF, a folder's tree) and the model explains them; a code repository also lists its key commands (open in Visual Studio, VS Code, Android Studio or a JetBrains IDE; setup, build, run and test for .NET, C++, Node.js, Python, Go, Rust, Java, Kotlin and more; Aspire, Docker Compose, Terraform; the README's), each a click and a confirmation away; several files get a summary on top. Secrets are never sent, results are cached, and "Ask more" carries it into the chat. Plugins add describers for their own file types.
 - **Prompts on keys, menus and toolbar**: `Set-PcKey F12 -Prompt 'Summarize the selected files'` puts your favourite questions one key away.
 - **Bring your own model**: OpenAI, Azure OpenAI, Anthropic, Ollama, or any OpenAI-compatible endpoint, with keys encrypted with Windows DPAPI that never reach the UI. Or sign in with **GitHub Copilot** and use your subscription's models.
 
@@ -172,6 +172,7 @@ pwshCommander ships with these plugins, all on by default (Settings → Plugins 
 | **Services** | Windows services as the `Svc:` drive: start, stop, restart (with dependents) and the startup type, as administrator when needed. |
 | **Cloud drives** | OneDrive, Dropbox, Google Drive and other sync folders as drives, with a column for online-only files and "Always keep on this device" / "Free up space". |
 | **Checksums** | Create and verify `.sha256`/`.md5`/… files, and compare two files by checksum. |
+| **Repository** | Explain (Ctrl+Shift+F3) on a code repository lists its commands to open, set up, build, run and test it, each started in the terminal after you confirm. |
 | **Multi-rename**, **Dir sync**, **Disk usage** | The Ctrl+M, Shift+F2 and Ctrl+Shift+F2 features above. |
 | **ShellExtensions** | Open the selection elsewhere (see below). |
 | **OhMyPosh** | The terminal's prompt with [Oh My Posh](https://ohmyposh.dev) and a pwshCommander theme: folder, Git, .NET version, duration and exit code. Off until you run "Oh My Posh prompt…" from the command palette, which offers to install Oh My Posh with winget. |

@@ -339,7 +339,7 @@ them:
 | `Register-PcColor [-Name] <string> -Provider <string[]> [-Path <string[]>] [-Tag <string[]>] -Item <scriptblock> \| -Folder <scriptblock>` | Colours file names in the panels (API 1.7): see Decorations below. |
 | `Add-PcColorRule [[-Pattern] <string[]>] [-Color <string>] [-Bold] [-Italic] [-Dim] [-Strike] [-Directory] [-File]` | Appends the `Set-PcColor` line of these arguments to the user's keys.ps1 and reloads the key mappings (API 1.7): see File colours below. |
 | `Show-PcColorDialog [[-LiteralPath] <string[]>]` | The colour dialog (the palette's "Colour files and folders…", Settings → General → File colours): names, files or folders, colour and attributes, then `Add-PcColorRule` (API 1.7). |
-| `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>] [-Tools Read] [-Vision]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
+| `Register-PcDescriber [-Name] <string> [-Extension <string[]>] [-Provider <string[]>] [-Path <string[]>] [-Contains <string[]>] [-Kind File\|Folder\|Item] [-Facts <scriptblock>] [-Instructions <string> \| -InstructionsFile <path>] [-MaxBytes <int>] [-Priority <int>] [-Version <string>] [-Tools Read] [-Vision]` | Tells the explain viewer (Ctrl+Shift+F3) what to gather about some files and what to ask the model (API 1.4): see Describers below. |
 | `Unregister-PcDescriber [-Name] <string>`, `Get-PcDescriber [[-Name] <wildcard>]`, `Get-PcDescriber -Path <path>` | Drops a describer; lists them, or tells which one a file gets and why. |
 | `New-PcSession [-Command] <string> [-Title <string>] [-Path <folder>]` | Opens a terminal tab that types the command once it is ready: see Terminal tabs below. |
 | `Show-PcViewer [-Text] <string[]> [-Title <string>] [-Language <id>] [-Window]`, `Show-PcViewer -LiteralPath <file> [-Window]` | Shows text (a diff, a report) or a file in the F3 viewer (API 1.7): see Viewer below. |
@@ -368,6 +368,7 @@ them:
 | `Get-PcFolderUsage [[-LiteralPath] <folder>] [-Depth <1-64>] [-AsTree]` | Disk usage of a folder on disk: its items with size on disk, logical length, share of the folder and counts, largest first (API 1.6): see Disk usage below. |
 | `Get-PcGitRoot [[-LiteralPath] <folder>]` | The Git work tree a folder (or a file's folder) is in, without starting git: `Root`, `GitDir`, `StatusOff`; nothing outside one or inside `.git` (API 1.7): see Git below. |
 | `Get-PcGitStatus [[-LiteralPath] <folder>] [-MaxAge <ms>] [-Refresh] [-NoIgnored]` | `git status` of that work tree, parsed and cached for the process (API 1.7): see Git below. |
+| `Get-PcRepositoryCommand [[-LiteralPath] <folder>] [-AsFacts]` | The commands to open, set up, build, run and test the code repository or project in a folder, read from its files; nothing is run: `Group`, `Title`, `Command`, `Folder` (where to run it). `-AsFacts` returns what a describer's `-Facts` does, with the commands as `run` fences (API 1.20): see [Repository](#shipped-repository). |
 | `Get-PcCloudRoot [-Refresh]` | The cloud folders of the user: OneDrive, Dropbox, Google Drive for desktop and other Cloud Files providers (API 1.6): see Cloud files below. |
 | `Get-PcCloudState [-LiteralPath] <string[]>`, `Get-PcCloudState -InputObject <FileSystemInfo[]>` | Whether files of a cloud folder are online only, on the device or always kept there (API 1.6). |
 | `Set-PcCloudState [-LiteralPath] <string[]> [-State] AlwaysKeep\|OnlineOnly\|Available [-WhatIf]` | "Always keep on this device", "Free up space", or neither, for files and folders with everything in them (API 1.6). |
@@ -974,6 +975,7 @@ the instructions for the model. No code runs.
 name: invoice                         # default: the file's name
 extension: [pdf, xml]                 # without the dot
 path: ['*\Invoices\*']              # wildcards against the full path
+# contains: [invoice.json, '*.inv']   # only a folder on disk that directly holds one of these (wildcards; API 1.20)
 provider: [FileSystem]                # FileSystem, Archive (archive entries), Azure, S3, PcScript, Registry…
 kind: File                            # File, Folder or Item
 priority: 10                          # -1000…1000, default 0
@@ -1025,7 +1027,7 @@ Register-PcDescriber checksum-file -Extension sha256, md5 -Kind File -Facts {
 
 - `-Facts` gets the target's path and its item (`Get-Item`; `$null` when that fails) and returns a hashtable with
   any of `Summary` (one line), `Rows` (a hashtable or object: label → value, shown after the app's own rows; a label
-  the app already has replaces that row), `Markdown` (tables or notes under the facts), `Text` (replaces the
+  the app already has replaces that row), `Markdown` (tables or notes under the facts, before the app's own), `Text` (replaces the
   excerpt the model gets), `Parts` (a list of `@{ Title; Text }`: replaces the app's parts, each explained on its own
   and then combined as above; each cut to the excerpt size, at most 50 and four excerpts together) and `Images` (paths
   of image files, absolute or relative to the target's folder, sent with `-Vision`; a missing one is a note). A
@@ -1034,7 +1036,7 @@ Register-PcDescriber checksum-file -Extension sha256, md5 -Kind File -Facts {
   never the user's session. It stops after 10 seconds; an error shows as a note and the app's facts stay.
 - `-Instructions` (or `-InstructionsFile`, Markdown) replace the app's request to the model for that target. A
   describer needs instructions, facts, or both.
-- Which one applies: of the describers whose conditions all hold (kind, provider, extension, path), the highest
+- Which one applies: of the describers whose conditions all hold (kind, provider, extension, path, contains), the highest
   `-Priority`, then the one with the most conditions, then the latest registered (the user's `describers` folder
   loads last, after the plugins). With none, the app's own describer of its kind applies. `Get-PcDescriber -Path
   <file>` says which one a file gets and why.
@@ -1042,6 +1044,25 @@ Register-PcDescriber checksum-file -Extension sha256, md5 -Kind File -Facts {
   `Unregister-PcDescriber` drops one (a shipped plugin's, so the app's own applies again).
 - The explain cache keys on the describer's name and version (`-Version`; by default the plugin's version and a
   hash of the definition), so a changed describer explains again.
+
+**Folders by what they hold** (API 1.20). `-Contains '*.sln', 'package.json'` (`contains:` in the front matter) limits a
+describer to folders on disk that directly hold a file or folder with one of these names; wildcards are allowed, paths
+are not. Use it with `-Kind Folder`: without it a folder describer applies to every folder.
+
+**Commands to run** (API 1.20). In the `Markdown` a facts script returns, a fence of language `run` lists commands the user can
+start in the current terminal: one per line, `#` lines above a command are its title.
+
+~~~markdown
+```run
+# Build the solution
+dotnet build Shop.sln
+```
+~~~
+
+Each gets a "Run…" button that shows the command and the folder and runs it only after the user confirms, in the
+explained folder (a file's own folder). It works for targets on disk; elsewhere, and in an app version without it, the
+fence is a plain code block. A line with control or invisible characters is left out. The shipped
+[Repository](#shipped-repository) plugin lists a repository's commands this way.
 
 The sample `docs/plugin-sample/Describers` has both kinds.
 
@@ -1432,6 +1453,20 @@ palette of file-system panels:
 - The functions work in the terminal and in pipelines: `New-ChecksumFile`, `Get-ChecksumPlan`, `Test-ChecksumFile`
   (one object per entry: Status, Name, Algorithm, Expected, Actual, Path, ChecksumFile, Note),
   `Show-ChecksumVerify`, `Read-ChecksumFile`, `Compare-FileChecksum [-LiteralPath] [-OtherPath] [-Algorithm] [-PassThru]`.
+
+#### Shipped: Repository
+
+`resources/plugins/Repository` is a script-only plugin (ApiVersion 1.20): one describer, `repository`, for folders that
+hold `.git` or a project file. Explain (Ctrl+Shift+F3) then lists the folder's commands (open in an editor, setup,
+build, run, Aspire, test, infrastructure, scripts and the README's), each with a "Run…" button that asks first, and asks
+the model how to get started. The commands come from `Get-PcRepositoryCommand`, which works in the terminal too:
+
+```powershell
+Get-PcRepositoryCommand C:\src\shop | Where-Object Group -eq Build
+```
+
+Turn the plugin off in Settings → Plugins to get the plain folder facts. A describer of your own with
+`-Kind Folder -Contains …` wins over it, since the latest registered wins a tie.
 
 #### Shipped: Media
 
@@ -1854,7 +1889,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`; 1.18 `Show-PcIntro` and the action id `intro`; 1.19 `Get-PcFileIndex`, `Start-PcFileIndex`, `Update-PcFileIndex`, `Stop-PcFileIndex`, `Clear-PcFileHistory`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`; 1.18 `Show-PcIntro` and the action id `intro`; 1.19 `Get-PcFileIndex`, `Start-PcFileIndex`, `Update-PcFileIndex`, `Stop-PcFileIndex`, `Clear-PcFileHistory`; 1.20 `Register-PcDescriber -Contains`, `run` fences in a describer's `Markdown`, `Get-PcRepositoryCommand`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.
