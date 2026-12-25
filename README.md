@@ -130,7 +130,7 @@ The app keeps its settings in `%APPDATA%\pwshCommander\`:
 | --- | --- |
 | `keys.ps1` | your key bindings, named commands, item menu and toolbar. It holds only your changes; the shipped defaults load first and stay up to date. |
 | `agent.md` | optional, your own instructions for the agent (Settings → Agent). |
-| `config.json` | log level (`logLevel`), hotlist, editor, start folders, hidden files, fonts, colour mode (`appTheme`: `system`, `light` or `dark`), delete behaviour. The Settings dialog (Ctrl+,) edits the fonts, colour mode, hidden files and "F8/Del deletes to Recycle Bin (Shift=directly)" (on by default; Shift+F8/Shift+Del always does the opposite). |
+| `config.json` | log level (`logLevel`), hotlist, editor, start folders, hidden files, fonts, colour mode (`appTheme`: `system`, `light` or `dark`), delete behaviour. The Settings dialog (Ctrl+,) edits the fonts, colour mode, hidden files, the F4 editor and "F8/Del deletes to Recycle Bin (Shift=directly)" (on by default; Shift+F8/Shift+Del always does the opposite). |
 | `startup.ps1` | optional, dot-sourced into the session after the app has loaded. |
 
 `keys.ps1` is plain PowerShell with a few commands:

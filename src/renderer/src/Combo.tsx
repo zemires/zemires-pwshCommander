@@ -13,6 +13,9 @@ interface ComboProps {
   /** Draws each option in its own font (font pickers). */
   fontPreview?: boolean
   title?: string
+  id?: string
+  /** A name shown before an option, by option. */
+  labels?: Readonly<Record<string, string>>
 }
 
 /**
@@ -21,7 +24,7 @@ interface ComboProps {
  * whole list, typing filters it (lib/combo.ts). Enter picks the highlighted option, Esc closes the list
  * without closing the dialog.
  */
-export function Combo({ value, options, onChange, placeholder, accel, fontPreview, title }: ComboProps): React.JSX.Element {
+export function Combo({ value, options, onChange, placeholder, accel, fontPreview, title, id, labels }: ComboProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState(false)
   const [active, setActive] = useState(-1)
@@ -107,6 +110,7 @@ export function Combo({ value, options, onChange, placeholder, accel, fontPrevie
     <span ref={root} className={`combo${open ? ' is-open' : ''}`}>
       <input
         ref={input}
+        id={id}
         className="input combo-input"
         data-accel={accel}
         role="combobox"
@@ -170,6 +174,7 @@ export function Combo({ value, options, onChange, placeholder, accel, fontPrevie
               }}
               onMouseEnter={() => setActive(i)}
             >
+              {labels?.[o] && <span className="combo-label">{labels[o]}</span>}
               {o}
             </div>
           ))}

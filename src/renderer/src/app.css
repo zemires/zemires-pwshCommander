@@ -1457,6 +1457,7 @@ select.input[multiple] { appearance: auto; }
   text-overflow: ellipsis;
   border-radius: var(--radius-sm);
 }
+.combo-label { margin-right: var(--sp-3); font-weight: var(--fw-medium); }
 .combo-option.is-current { color: var(--link); }
 .combo-option.is-active { background: var(--surface-raised); color: var(--text-strong); }
 .combo-option.is-current.is-active { color: var(--link); }

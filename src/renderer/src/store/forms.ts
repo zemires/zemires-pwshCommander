@@ -60,8 +60,11 @@ export function formCancel(this: Store, a: FormAsk): void {
   void window.pc.dialogRequest(a.session, 'dialogClose', { dialog: a.e.id }).catch(() => undefined)
 }
 
-/** The browse button of a Path field: Windows' picker, from the field's value or the active panel's folder. */
-export function browsePath(this: Store, folder: boolean, start: string): Promise<string | null> {
+/**
+ * The browse button of a Path field: Windows' picker, from the field's value or the active panel's folder;
+ * `programs` lists only programs (the editor in Settings).
+ */
+export function browsePath(this: Store, folder: boolean, start: string, programs = false): Promise<string | null> {
   const p = this.state[this.state.active]
-  return window.pc.browsePath(folder, start || (p.provider === 'FileSystem' ? p.path : ''))
+  return window.pc.browsePath(folder, start || (p.provider === 'FileSystem' ? p.path : ''), programs)
 }
