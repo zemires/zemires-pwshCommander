@@ -6,6 +6,7 @@ using System.Collections.ObjectModel;
 using System.Management.Automation;
 using System.Management.Automation.Provider;
 using PwshCommander.Azure.Auth;
+using PwshCommander.Azure.Connections;
 using PwshCommander.Azure.Rest;
 using PwshCommander.Bridge;
 
@@ -174,6 +175,11 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
                 "AzureNewItemType", ErrorCategory.InvalidArgument, path));
             return;
         }
+        if (p.Level == AzureLevel.Tenant || p.IsConnectionRoot)
+        {
+            AddConnection(path, p);
+            return;
+        }
         if (!ShouldProcess(Display(p), "Create folder")) return;
         var made = Guarded(path, () =>
         {
@@ -186,9 +192,45 @@ public sealed class AzureProvider : NavigationCmdletProvider, IContentCmdletProv
         WriteItemObject(Wrap(item), p.ToProviderPath(), true);
     }
 
+    /// <summary>A new folder at the root (F7) is a saved connection of that name: Add-AzureConnection asks for its URL
+    /// or connection string in the terminal, so the secret is in no command.</summary>
+    void AddConnection(string path, AzurePath p)
+    {
+        if (p.IsConnectionRoot && Guarded(path, () => Catalog.Find(p, Ct), null) != null)
+        {
+            WriteError(new ErrorRecord(new IOException($"There is already a connection {p.Tenant}."), "AzureConnectionExists", ErrorCategory.ResourceExists, path));
+            return;
+        }
+        if (failed || !ShouldProcess("Az:\\#" + p.Tenant.TrimStart('#'), "Add a saved connection")) return;
+        try
+        {
+            // The function's own output and errors go where they belong; a wrong name or input is thrown.
+            InvokeCommand.InvokeScript("param($n) Add-AzureConnection -Name $n -ErrorAction Stop | Out-Null", p.Tenant);
+        }
+        catch (RuntimeException e) when (e is not PipelineStoppedException)
+        {
+            WriteError(new ErrorRecord(new InvalidOperationException((e.InnerException ?? e).Message), "AzureConnectionNotAdded", ErrorCategory.InvalidArgument, path));
+            return;
+        }
+        if (AzureConnections.Shared.Item("#" + p.Tenant.TrimStart('#')) is { } item) WriteItemObject(Wrap(item), item.Name, true);
+    }
+
     protected override void RemoveItem(string path, bool recurse)
     {
         var p = Parse(path);
+        if (p.IsConnectionRoot)
+        {
+            // Only the saved entry; nothing is asked of Azure.
+            if (!ShouldProcess(Display(p), "Remove the saved connection (nothing in Azure is deleted)")) return;
+            Guarded(path, () =>
+            {
+                if (Emulator.IsReserved(p.Tenant.TrimStart('#')))
+                    throw new NotSupportedException("The local storage emulator is no saved connection: it leaves the list when it stops.");
+                if (!AzureConnections.Shared.Remove(p.Tenant)) throw new IOException($"There is no saved connection {p.Tenant}.");
+                return true;
+            }, false);
+            return;
+        }
         if (!ShouldProcess(Display(p), "Remove")) return;
         Guarded(path, () =>
         {

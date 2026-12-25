@@ -17,6 +17,9 @@ public sealed class AzureRequestException : Exception
 
     static readonly Regex UrlWithQuery = new(@"(https?://[^\s?""'<>]*)\?[^\s""'<>]*", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    // Parts of a connection string or a bare SAS, wherever they turn up.
+    static readonly Regex Secrets = new(@"\b(AccountKey|SharedAccessSignature|sig)=[^\s;&""'<>]*", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     public AzureRequestException(int status, string? code, string message) : base(message)
     {
         Status = status;
@@ -31,11 +34,13 @@ public sealed class AzureRequestException : Exception
     /// <summary>The URL without its query (a SAS token or signature may be in it); use it for any URL in a message.</summary>
     public static string WithoutQuery(Uri uri) => uri.GetLeftPart(UriPartial.Path);
 
-    /// <summary>Text with the query of every URL in it removed.</summary>
-    public static string Sanitize(string text) => UrlWithQuery.Replace(text, "$1");
+    /// <summary>Text with the query of every URL in it removed, and account keys and signatures masked.</summary>
+    public static string Sanitize(string text) => Secrets.Replace(UrlWithQuery.Replace(text, "$1"), "$1=…");
 
-    /// <summary>Reads the error body of a failed response (and disposes the response).</summary>
-    internal static AzureRequestException From(HttpResponseMessage response, string method, Uri uri, CancellationToken ct)
+    /// <summary>Reads the error body of a failed response (and disposes the response). With a credential of a
+    /// connection its hint is added instead of the role an Entra user needs.</summary>
+    internal static AzureRequestException From(HttpResponseMessage response, string method, Uri uri, CancellationToken ct,
+        Auth.StorageCredential? credential = null)
     {
         using (response)
         {
@@ -53,7 +58,8 @@ public sealed class AzureRequestException : Exception
             if (string.IsNullOrEmpty(message))
                 message = $"{response.ReasonPhrase ?? "request failed"} ({method} {WithoutQuery(uri)})";
             var text = $"{(string.IsNullOrEmpty(code) ? status.ToString() : code)}: {Sanitize(message)}";
-            if (status == 403 && string.Equals(code, "AuthorizationPermissionMismatch", StringComparison.OrdinalIgnoreCase))
+            if (credential != null) text += credential.Hint(status, code);
+            else if (status == 403 && string.Equals(code, "AuthorizationPermissionMismatch", StringComparison.OrdinalIgnoreCase))
                 text += RoleHint;
             return new AzureRequestException(status, string.IsNullOrEmpty(code) ? null : code, text);
         }

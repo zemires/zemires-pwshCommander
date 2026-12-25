@@ -4,7 +4,7 @@
 namespace PwshCommander.Azure;
 
 /// <summary>
-/// An item of the Az: drive (PSTypeName <see cref="TypeName"/>): a tenant, subscription, storage account,
+/// An item of the Az: drive (PSTypeName <see cref="TypeName"/>): a saved connection, the local emulator, a tenant, subscription, storage account,
 /// container, folder (a blob name prefix, a directory of a hierarchical-namespace account, or a virtual folder) or
 /// blob. Properties that do not apply to the kind are null. <see cref="LastWriteTime"/> is local time.
 /// <see cref="Url"/> (containers and blobs) never carries a query.
@@ -15,7 +15,7 @@ public sealed class AzureItem
 
     public string Name { get; init; } = "";
     public bool PSIsContainer { get; init; }
-    /// <summary>Tenant, Subscription, StorageAccount, Container, Folder or Blob.</summary>
+    /// <summary>Connection, Emulator, Tenant, Subscription, StorageAccount, Container, Folder or Blob.</summary>
     public string Kind { get; init; } = "";
     public long? Length { get; init; }
     public DateTime? LastWriteTime { get; init; }
@@ -35,6 +35,12 @@ public sealed class AzureItem
     public string? AccountKind { get; init; }
     public bool? HnsEnabled { get; init; }
     public string? BlobEndpoint { get; init; }
+
+    // Saved connection
+    /// <summary>Sas, AccountKey, SignIn or Anonymous.</summary>
+    public string? Access { get; init; }
+    /// <summary>When its SAS ends (local time).</summary>
+    public DateTime? Expires { get; init; }
 
     // Container
     public string? PublicAccess { get; init; }

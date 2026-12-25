@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
+using PwshCommander.Azure.Auth;
+using PwshCommander.Azure.Connections;
 using PwshCommander.Azure.Rest;
 using PwshCommander.Bridge;
 
@@ -64,7 +66,14 @@ public sealed class AzureStore : IPcContentStore
 
     // ---- reading
 
-    public PcEntry? Stat(string path, CancellationToken ct) => catalog.Find(P(path), ct) is { } i ? Entry(i) : null;
+    public PcEntry? Stat(string path, CancellationToken ct)
+    {
+        var p = P(path);
+        // An unknown connection fails with a message naming the Windows user: the administrator helper may run as
+        // another one, who has none of this user's connections.
+        if (p.IsConnection) _ = catalog.Resolve(p, ct);
+        return catalog.Find(p, ct) is { } i ? Entry(i) : null;
+    }
 
     /// <summary>
     /// The children, for transfers and folder sizes: a folder holding blobs whose names no Az: path can address
@@ -168,6 +177,7 @@ public sealed class AzureStore : IPcContentStore
         var p = P(path);
         if (p.Level < AzureLevel.Container)
             throw new NotSupportedException("Tenants, subscriptions and storage accounts cannot be created here");
+        if (p.IsConnectionRoot) return;
         var (tenant, acct) = Where(p, ct);
         try
         {
@@ -177,7 +187,7 @@ public sealed class AzureStore : IPcContentStore
                 catch (AzureRequestException e) when (e.Status == 409 && e.Code == "ContainerAlreadyExists") { }
                 return;
             }
-            if (acct.HnsEnabled)
+            if (catalog.IsHierarchical(p, acct, tenant, ct))
             {
                 // An existing directory stays as it is; a blob of that name is never replaced by a directory.
                 if (blobs.GetProperties(acct, tenant, p.Container, p.BlobPath, ct) is { } there)
@@ -202,6 +212,8 @@ public sealed class AzureStore : IPcContentStore
         var p = P(path);
         if (p.Level < AzureLevel.Container)
             throw new NotSupportedException("Tenants, subscriptions and storage accounts cannot be deleted here");
+        // The folder of a connection to one container is not the container: deleting that is never meant.
+        if (p.IsConnectionRoot) throw new NotSupportedException($"The container of the connection {p.Tenant} is not deleted through it");
         var (tenant, acct) = Where(p, ct);
         try
         {
@@ -255,8 +267,10 @@ public sealed class AzureStore : IPcContentStore
     // ---- copies inside Azure
 
     /// <summary>
-    /// A blob copied by Azure itself (Put Blob From URL), when both paths are in one tenant and the blob is at most
-    /// <see cref="MaxCopyFromUrl"/>; else false and the caller streams the bytes. A path that is no blob (a folder)
+    /// A blob copied by Azure itself (Put Blob From URL), when the service may read the source
+    /// (<see cref="ServiceCanCopy"/>) and the blob is at most <see cref="MaxCopyFromUrl"/>; else false and the caller
+    /// streams the bytes. Two paths of one blob (through two connections, or a connection and a tenant) are refused:
+    /// a move would delete the blob after "copying" it onto itself. A path that is no blob (a folder)
     /// is always false: the caller copies its files one by one.
     /// </summary>
     public bool TryCopyWithin(string source, string destination, CancellationToken ct)
@@ -266,12 +280,55 @@ public sealed class AzureStore : IPcContentStore
         if (s.Level != AzureLevel.Blob || d.Level != AzureLevel.Blob) return false;
         var (st, sa) = Where(s, ct);
         var (dt, da) = Where(d, ct);
-        if (!string.Equals(st, dt, StringComparison.OrdinalIgnoreCase)) return false;
+        var from = BlobClient.BlobUrl(sa, s.Container, s.BlobPath);
+        if (SameBlob(from, BlobClient.BlobUrl(da, d.Container, d.BlobPath)) || SameThroughOtherHost(s, st, sa, d, dt, da, ct))
+            throw new IOException($"Source and destination are the same blob: {Display(s)} and {Display(d)}");
+        if (!ServiceCanCopy(st, sa, dt, da)) return false;
         var props = blobs.GetProperties(sa, st, s.Container, s.BlobPath, ct);
         if (props is not { IsDirectoryMarker: false } || props.Length > MaxCopyFromUrl) return false;
-        try { blobs.CopyFromUrl(da, dt, d.Container, d.BlobPath, BlobClient.BlobUrl(sa, s.Container, s.BlobPath), st, ct, props.Length); }
+        try { blobs.CopyFromUrl(da, dt, d.Container, d.BlobPath, from, st, ct, props.Length, sa.Credential); }
+        catch (AzureRequestException e) when (e.Status is >= 400 and < 500 && (sa.Connection ?? da.Connection) != null)
+        {
+            // The service may not read the source this way (a firewall, a SAS limited to an address): stream it. What
+            // the destination refuses fails again there, with its own message.
+            return false;
+        }
         finally { catalog.ForgetUp(d); }
         return true;
+    }
+
+    /// <summary>Whether Put Blob From URL can read the source: with the token of the one tenant, or for a connection
+    /// with its SAS or anonymously. An account key cannot be lent to the service, and nothing reaches an address on
+    /// this PC. A SAS or token goes to Azure's own hosts only.</summary>
+    static bool ServiceCanCopy(string sourceTenant, AccountInfo source, string targetTenant, AccountInfo target)
+    {
+        if (source.Connection == null && target.Connection == null)
+            return string.Equals(sourceTenant, targetTenant, StringComparison.OrdinalIgnoreCase);
+        if (!AzureConnection.IsAzureStorage(source.BlobEndpoint) || !AzureConnection.IsAzureStorage(target.BlobEndpoint)) return false;
+        return source.Credential switch
+        {
+            SasCredential or AnonymousCredential => true,
+            null => target.Credential != null || string.Equals(sourceTenant, targetTenant, StringComparison.OrdinalIgnoreCase),
+            _ => false,
+        };
+    }
+
+    /// <summary>One blob reached through two hosts, as a connection can name an account by a custom domain or a
+    /// private link: the same container and name, and the same ETag, time and size. When that cannot be read the copy
+    /// fails instead of taking the risk.</summary>
+    bool SameThroughOtherHost(AzurePath s, string st, AccountInfo sa, AzurePath d, string dt, AccountInfo da, CancellationToken ct)
+    {
+        if ((sa.Connection ?? da.Connection) == null || s.Container != d.Container || s.BlobPath != d.BlobPath) return false;
+        if (blobs.GetProperties(da, dt, d.Container, d.BlobPath, ct) is not { ETag.Length: > 0 } there) return false;
+        return blobs.GetProperties(sa, st, s.Container, s.BlobPath, ct) is { } here &&
+               here.ETag == there.ETag && here.LastModifiedUtc == there.LastModifiedUtc && here.Length == there.Length;
+    }
+
+    /// <summary>One blob behind two URLs: the host without case, <c>localhost</c> as <c>127.0.0.1</c>.</summary>
+    static bool SameBlob(Uri a, Uri b)
+    {
+        static string Place(Uri u) => Endpoints.IsLoopback(u) ? "loopback" : u.Host.ToLowerInvariant();
+        return Place(a) == Place(b) && a.Port == b.Port && string.Equals(a.AbsolutePath, b.AbsolutePath, StringComparison.Ordinal);
     }
 
     /// <summary>What <see cref="Copy"/> copied from the source: blob names (files) and HNS directory blobs.</summary>

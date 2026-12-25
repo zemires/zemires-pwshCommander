@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
+import { connectionFolder, isAzureRoot } from '../lib/azureRoot'
 import { joinPath, samePath, UP } from '../lib/entries'
 import { cycleFocus as cycleFocusStop, nextFocus } from '../lib/agent'
 import { bindingLabel, keyHints } from '../lib/keys'
@@ -229,18 +230,20 @@ export function createActions(s: Store): Record<string, () => void> {
       const blocked = driveOpBlocked(s.panel().pcDrive, 'newItem') ?? s.archiveReadOnly(s.state.active)
       if (blocked) return s.flash(blocked)
       const side = s.state.active
+      const connection = isAzureRoot(s.panel())
       s.openDialog({
         kind: 'input',
-        title: 'New folder',
-        label: 'Folder name',
+        title: connection ? 'New Azure connection' : 'New folder',
+        label: connection ? 'Connection name (the terminal then asks for its URL or connection string)' : 'Folder name',
         value: '',
         onSubmit: (name) => {
           if (!name.trim()) return
           const p = s.state[side]
-          s.pendingFocus[side] = name.trim().split(/[\\/]/)[0]
+          s.pendingFocus[side] = connection ? connectionFolder(name) : name.trim().split(/[\\/]/)[0]
           if (p.provider === 'Archive') return void s.run(ps.archiveMkdirCmd(joinPath(p.path, name.trim())))
           const target = samePath(p.path, s.shellLocation) ? name.trim() : joinPath(p.path, name.trim())
-          s.run(ps.mkdirCmd(target))
+          // A connection's prompts are answered in the terminal.
+          s.run(ps.mkdirCmd(target), { terminal: connection })
         },
       })
     },

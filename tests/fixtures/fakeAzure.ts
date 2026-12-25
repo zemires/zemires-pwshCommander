@@ -5,10 +5,21 @@
 // 127.0.0.1 (the plugin honours PWSHCMD_AZURE_ARM_URL only on loopback). ARM lives under /arm, the blob service of
 // account <a> under /blob/<a>/. Every request must carry `Authorization: Bearer test-token`; blob requests also
 // `x-ms-version`.
+//
+// Accounts for saved connections and the emulator live at the root, as in Azurite (`/<account>/<container>/…`), and
+// take no bearer token: `devstoreaccount1` and `keyed` check the Shared Key signature of every request, `shared` a
+// SAS (SAS_SIG, `expired` in place of it is refused), `public` answers reads without any authorization.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { createHmac } from 'node:crypto'
 
 export const TEST_TOKEN = 'test-token'
+
+/** The emulator's published key, and one made up for `keyed`. */
+const DEV_KEY = 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=='
+export const TEST_KEY = Buffer.from('only for tests, opens no account').toString('base64')
+/** The signature part of the SAS `shared` accepts, as it stands in a URL. */
+export const SAS_SIG = 'dGVzdCtzYXM%2Bc2ln%3D'
 
 export interface FakeBlob {
   data: Buffer
@@ -54,6 +65,10 @@ export async function startFakeAzure(): Promise<{ url: string; state: FakeState;
     accounts: new Map([
       ['acct', new Map()],
       ['hns', new Map()],
+      ['devstoreaccount1', new Map()],
+      ['keyed', new Map()],
+      ['shared', new Map()],
+      ['public', new Map()],
     ]),
     blocks: new Map(),
     maxResults: 5000,
@@ -111,6 +126,17 @@ export async function startFakeAzure(): Promise<{ url: string; state: FakeState;
     const method = req.method ?? 'GET'
     state.requests.push({ method, url: url.pathname + url.search })
     const isArm = url.pathname.startsWith('/arm/')
+    const local = /^\/(devstoreaccount1|keyed|shared|public)(\/|$)/.exec(url.pathname)
+    if (local) {
+      const refused = req.headers['x-ms-version'] === undefined ? 'MissingRequiredHeader' : refuse(req, url, method, local[1])
+      if (refused) return blobError(res, 403, refused, 'Server failed to authenticate the request.')
+      if (fail) {
+        const f = fail
+        fail = null
+        return blobError(res, f.status, f.code, `Failed as asked (${f.code}).`)
+      }
+      return blob(req, method, new URL('/blob' + url.pathname + url.search, base), body, res)
+    }
     if (unauthorized || req.headers.authorization !== `Bearer ${TEST_TOKEN}`) {
       unauthorized = false
       return isArm ? armError(res, 401, 'InvalidAuthenticationToken', 'The access token is invalid.') : blobError(res, 401, 'InvalidAuthenticationInfo', 'Server failed to authenticate the request.')
@@ -124,6 +150,28 @@ export async function startFakeAzure(): Promise<{ url: string; state: FakeState;
       return blobError(res, f.status, f.code, `Failed as asked (${f.code}).`)
     }
     blob(req, method, url, body, res)
+  }
+
+  /** Why a request to an account at the root is refused, or null. */
+  function refuse(req: IncomingMessage, url: URL, method: string, account: string): string | null {
+    if (account === 'public') return req.headers.authorization === undefined && (method === 'GET' || method === 'HEAD') ? null : 'AuthenticationFailed'
+    if (account === 'shared') return req.headers.authorization === undefined && url.search.includes(`sig=${SAS_SIG}`) ? null : 'AuthenticationFailed'
+    const h = (name: string): string => String(req.headers[name] ?? '')
+    const canonical = Object.keys(req.headers)
+      .filter((k) => k.startsWith('x-ms-'))
+      .sort()
+      .map((k) => `${k}:${h(k)}\n`)
+      .join('')
+    const query = [...url.searchParams.keys()]
+      .sort()
+      .map((k) => `\n${k.toLowerCase()}:${url.searchParams.get(k)}`)
+      .join('')
+    const length = h('content-length')
+    const text =
+      [method, h('content-encoding'), h('content-language'), length === '0' ? '' : length, h('content-md5'), h('content-type'), '', '', '', '', '', h('range')].join('\n') +
+      `\n${canonical}/${account}${(req.url ?? '').split('?')[0]}${query}`
+    const key = Buffer.from(account === 'keyed' ? TEST_KEY : DEV_KEY, 'base64')
+    return h('authorization') === `SharedKey ${account}:${createHmac('sha256', key).update(text, 'utf8').digest('base64')}` ? null : 'AuthenticationFailed'
   }
 
   function armError(res: ServerResponse, status: number, code: string, message: string): void {
