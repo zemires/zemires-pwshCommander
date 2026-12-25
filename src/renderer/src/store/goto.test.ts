@@ -10,7 +10,7 @@ const found = (...names: string[]): SearchReply => ({ items: names.map((p) => ({
 const git: SearchPlace = { root: 'D:\\r', kind: 'git', git: true }
 
 const searchPlace = vi.fn<(path: string) => Promise<SearchPlace>>()
-const searchQuery = vi.fn<(root: string, text: string, limit: number, rescan: boolean) => Promise<SearchReply>>()
+const searchQuery = vi.fn<(root: string, text: string, limit: number, rescan: boolean, budget: number | null) => Promise<SearchReply>>()
 const searchRelease = vi.fn<(paths: string[]) => Promise<void>>()
 const ptyWrite = vi.fn()
 let run: ReturnType<typeof vi.spyOn>
@@ -50,7 +50,7 @@ describe('go to file: opening', () => {
     expect(store.state.goto).not.toBeNull()
     await settle()
     expect(searchPlace).toHaveBeenCalledWith('D:\\r\\src')
-    expect(searchQuery).toHaveBeenCalledWith('D:\\r', '', 100, false)
+    expect(searchQuery).toHaveBeenCalledWith('D:\\r', '', 100, false, null)
     expect(names()).toEqual(['src/a.ts', 'src/b.ts'])
   })
 
@@ -64,7 +64,7 @@ describe('go to file: opening', () => {
     expect(searchQuery).not.toHaveBeenCalled()
     store.gotoAgree()
     await settle()
-    expect(searchQuery).toHaveBeenCalledWith('D:\\r\\src', 'a', 100, false)
+    expect(searchQuery).toHaveBeenCalledWith('D:\\r\\src', 'a', 100, false, null)
     store.closeGoto()
     void store.goToFile()
     await settle()
@@ -172,7 +172,7 @@ describe('go to file: actions', () => {
   it('puts the path on the command line, and the results into the list popup', () => {
     store.gotoAction('commandLine')
     expect(ptyWrite).toHaveBeenCalledWith(expect.anything(), 'D:\\r\\src\\b.ts ')
-    store.set({ goto: { place: git, ask: false, text: 'x', items: found('src/a.ts').items, total: 1, files: 1, busy: false, started: true, cursor: 0, error: null } })
+    store.set({ goto: { place: git, ask: false, text: 'x', items: found('src/a.ts').items, total: 1, files: 1, more: false, busy: false, started: true, cursor: 0, error: null } })
     store.gotoAction('list')
     expect(store.state.list?.items).toEqual([{ n: 'a.ts', d: false, s: 1, m: 2000, a: '', p: 'D:\\r\\src\\a.ts' }])
   })
@@ -198,5 +198,67 @@ describe('the index lets go of its folder', () => {
     store.releaseIndex(['D:\\r\\src', 'D:\\r2'], then)
     expect(then).toHaveBeenCalledTimes(1)
     expect(searchRelease).not.toHaveBeenCalled()
+  })
+})
+
+describe('go to file: text in files', () => {
+  const match = (p: string, l: number) => ({ p, s: 1, m: 2, h: [[0, 3]] as [number, number][], l, o: 0, t: 'abc' })
+  const matches = (...items: ReturnType<typeof match>[]): SearchReply => ({ items, total: items.length, files: 9, busy: false, ms: 0, cut: false, more: false })
+  const open = async (text: string): Promise<void> => {
+    void store.goToFile()
+    await settle()
+    searchQuery.mockClear()
+    store.gotoType(text)
+    await settle()
+  }
+
+  it('searches from three letters on', async () => {
+    await open('/ab')
+    expect(searchQuery).not.toHaveBeenCalled()
+    expect(names()).toEqual([])
+    searchQuery.mockResolvedValue(matches(match('a.ts', 7)))
+    store.gotoType('/abc')
+    await settle()
+    expect(searchQuery).toHaveBeenCalledWith('D:\\r', 'abc', 100, false, 100)
+    expect(store.state.goto?.items[0].l).toBe(7)
+  })
+
+  it('takes more time once when the first try did not get through all files', async () => {
+    searchQuery.mockResolvedValue({ ...matches(), cut: true, more: true })
+    await open('/rare')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(searchQuery.mock.calls.map((c) => c[4])).toEqual([100, 1500])
+    expect(store.state.goto?.more).toBe(true)
+  })
+
+  it('never searches text in a cloud folder', async () => {
+    searchPlace.mockResolvedValue({ root: 'D:\\r', kind: 'cloud', git: false })
+    await open('/abcdef')
+    expect(searchQuery).not.toHaveBeenCalled()
+  })
+
+  it('opens viewer and editor at the line, and lists each file once', async () => {
+    const view = vi.spyOn(store, 'viewPath').mockImplementation(() => undefined)
+    const config = store.state.config
+    store.set({ config: { ...config, editor: 'code -g {path}:{line}' } })
+    searchQuery.mockResolvedValue(matches(match('a.ts', 7), match('a.ts', 9), match('b.ts', 1)))
+    await open('/abc')
+    store.gotoMove('cursorDown')
+    store.gotoAction('view')
+    expect(view).toHaveBeenCalledWith('D:\\r\\a.ts', 'FileSystem', 1, 'abc', false, false, 9)
+    store.gotoAction('edit')
+    expect(run.mock.calls[0][0]).toBe("code -g 'D:\\r\\a.ts:9'")
+    store.set({ config })
+    await open('/abc')
+    store.gotoAction('list')
+    expect(store.state.list?.items.map((i) => i.n)).toEqual(['a.ts', 'b.ts'])
+  })
+
+  it('opens a file at the line typed after its name', async () => {
+    const view = vi.spyOn(store, 'viewPath').mockImplementation(() => undefined)
+    await open('a.ts:120')
+    expect(searchQuery).toHaveBeenCalledWith('D:\\r', 'a.ts', 100, false, null)
+    store.gotoAction('view')
+    expect(view).toHaveBeenCalledWith('D:\\r\\src\\a.ts', 'FileSystem', 1, undefined, false, false, 120)
   })
 })

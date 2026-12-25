@@ -9,6 +9,7 @@ import type { ViewerDialog } from './store/types'
 import { sizeText } from './lib/entries'
 import { languageFor } from './lib/languages'
 import { FIND_LIMIT, findAll, matchFrom, stepMatch } from './lib/textFind'
+import { lineRange, lineStart, rangesAt, scrollToRange } from './lib/textRanges'
 import { bytesText, fromBase64, hasBytes, parseHexQuery, RANGE_MAX } from './lib/hex'
 import { HexView, rangeFetch, type FindBytes, type HexFindStep } from './HexView'
 import { docKind, RENDER_MAX } from './lib/docView'
@@ -377,12 +378,15 @@ function useTextFind(
   text: string | null,
   markup: boolean,
   initial = '',
+  /** The line the search starts at (a result of Go to file), until the user steps on. */
+  line?: number,
 ): TextFind {
   // `text` is the file the index belongs to: another file (PgUp/PgDn) starts again at its first match.
   const [search, setSearch] = useState({ query: initial, index: 0, text: null as string | null })
   const domText = useMemo(() => (text === null ? '' : markup ? text.replace(/\r\n?/g, '\n') : text), [text, markup])
   const starts = useMemo(() => findAll(domText, search.query), [domText, search.query])
-  const index = search.text === text ? search.index : 0
+  const first = useMemo(() => (line ? Math.max(0, matchFrom(starts, Math.max(0, lineStart(domText, line)))) : 0), [line, starts, domText])
+  const index = search.text === text ? search.index : first
   const current = index < starts.length ? index : starts.length ? 0 : -1
   // Where a changed query continues from: the current match, so typing more keeps it while it still matches.
   const anchor = useRef(0)
@@ -502,40 +506,6 @@ function FindBox({
   )
 }
 
-/** DOM ranges for matches of `length` at `starts` (ascending) in the text nodes under `root`. */
-function rangesAt(root: Node, starts: readonly number[], length: number): Range[] {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-  let node = walker.nextNode() as Text | null
-  let base = 0
-  // Moves to the node holding `offset`: a start belongs to the node it begins, an end to the node it closes.
-  const seek = (offset: number, end: boolean): boolean => {
-    while (node && (end ? base + node.length < offset : base + node.length <= offset)) {
-      base += node.length
-      node = walker.nextNode() as Text | null
-    }
-    return node !== null
-  }
-  const out: Range[] = []
-  for (const s of starts) {
-    if (!seek(s, false) || !node) break
-    const r = new Range()
-    r.setStart(node, s - base)
-    if (!seek(s + length, true) || !node) break
-    r.setEnd(node, s + length - base)
-    out.push(r)
-  }
-  return out
-}
-
-/** Scrolls `box` so the range shows, a third down and in from the left, if it is out of view. */
-function scrollToRange(box: HTMLElement, range: Range): void {
-  const r = range.getBoundingClientRect()
-  const b = box.getBoundingClientRect()
-  const margin = 24
-  if (r.top < b.top + margin || r.bottom > b.bottom - margin) box.scrollTop += r.top - b.top - b.height / 3
-  if (r.left < b.left + margin || r.right > b.right - margin) box.scrollLeft += r.left - b.left - b.width / 3
-}
-
 // A number per read of a file (its FileHead or media object), so a reload starts the hex view afresh.
 const loadIds = new WeakMap<object, number>()
 let nextLoadId = 1
@@ -637,7 +607,7 @@ export function Viewer({
   const docName = d.provider ? d.title : d.head?.path || d.title
   // Markdown and CSV/TSV show rendered (#169) unless the source was asked for (R), or a find's text came with them.
   const doc = d.head && !binary && !d.head.truncated && d.head.size <= RENDER_MAX ? docKind(docName) : null
-  const [source, setSource] = useState(Boolean(d.find))
+  const [source, setSource] = useState(Boolean(d.find || d.line))
   const rendered = doc !== null && !source && mode === 'text'
   useEffect(() => ref.current?.focus(), [d.head, mode, rendered])
   // Highlighting loads with its module on first use; the plain text shows until it is ready.
@@ -668,7 +638,20 @@ export function Viewer({
   ]
   const currentView: ViewChoice['id'] = mode === 'hex' ? 'hex' : d.media ? 'media' : rendered ? 'doc' : 'text'
   const viewButtons = <ViewButtons views={views} current={currentView} />
-  const find = useTextFind(ref, text, shown !== null, d.find)
+  const find = useTextFind(ref, text, shown !== null, d.find, d.line)
+  // Opened at a line without a text to find: that line is marked and shown.
+  useEffect(() => {
+    const el = ref.current
+    if (!el || text === null || !d.line || d.find) return
+    const at = lineRange(el.textContent ?? '', d.line)
+    const range = at && rangesAt(el, [at[0]], Math.max(1, at[1] - at[0]))[0]
+    if (!range) return
+    CSS.highlights.set('viewer-line', new Highlight(range))
+    scrollToRange(el, range)
+    return () => {
+      CSS.highlights.delete('viewer-line')
+    }
+  }, [text, shown, rendered, d.line, d.find])
   const findBox = useRef<HTMLInputElement>(null)
   // The hex view's find (#165): the same query, read as bytes or text; each step a search in the bridge.
   const findBytes = useMemo<FindBytes | undefined>(() => request && ((args) => request('findBytes', { path: d.title, ...args })), [request, d.title])

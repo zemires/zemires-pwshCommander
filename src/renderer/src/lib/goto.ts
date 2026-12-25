@@ -2,6 +2,11 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import type { SearchItem, SearchPlace } from '@shared/ipc'
+import { VIEWER_READ_MAX } from '@shared/media'
+import type { FileHead } from '@shared/protocol'
+import type { ViewerRequest } from '@shared/viewer'
+import { fromBase64 } from './hex'
+import { lineStart } from './textRanges'
 
 // Go to file (Ctrl+G), the pure part: when to ask before indexing, and what a result row shows.
 
@@ -43,6 +48,23 @@ export interface Piece {
   hit: boolean
 }
 
+/** Shorter texts are in nearly every file, and the engine's index holds no shorter ones. */
+export const TEXT_MIN = 3
+
+export interface Asked {
+  kind: 'files' | 'text'
+  text: string
+  /** `name:120`: the line to open at. */
+  line: number | null
+}
+
+/** What is typed: `/text` searches in files, `name:120` finds a file to open at a line, all else file names. */
+export function parseAsked(typed: string): Asked {
+  if (typed.startsWith('/')) return { kind: 'text', text: typed.slice(1), line: null }
+  const m = /^(.*?\S):(\d{1,7})(?::\d*)?\s*$/.exec(typed)
+  return m && Number(m[2]) > 0 ? { kind: 'files', text: m[1], line: Number(m[2]) } : { kind: 'files', text: typed, line: null }
+}
+
 const utf8Length = (c: string): number => {
   const n = c.codePointAt(0) ?? 0
   return n < 0x80 ? 1 : n < 0x800 ? 2 : n < 0x10000 ? 3 : 4
@@ -71,10 +93,71 @@ export function resultPieces(item: SearchItem): { name: Piece[]; folder: Piece[]
   return { name, folder }
 }
 
-/** The status line: how many files match, and what is still going on. */
-export function statusText(s: { total: number; files: number; busy: boolean; started: boolean; text: string }): string {
+/** A text match's line, in pieces with the matched parts marked. */
+export function linePieces(item: SearchItem): Piece[] {
+  const out: Piece[] = []
+  let byte = 0
+  for (const c of item.t ?? '') {
+    const hit = item.h.some(([from, to]) => byte >= from && byte < to)
+    const last = out.at(-1)
+    if (last && last.hit === hit) last.text += c
+    else out.push({ text: c, hit })
+    byte += utf8Length(c)
+  }
+  return out
+}
+
+/** What the preview reads of a file: a few screens. F3 shows the rest. */
+const PREVIEW_BYTES = 128 * 1024
+/** Read before a line further down. */
+const PREVIEW_BEFORE = 32 * 1024
+const PREVIEW_LINES = { before: 300, after: 1000 }
+
+export interface PreviewText {
+  head: FileHead
+  /** null: not a text file. */
+  text: string | null
+  /** The number of the first line in `text`. */
+  first: number
+}
+
+/**
+ * The part of a file the preview shows: its start, or the lines around `line` when that is further down. `offset`:
+ * where that line starts (bytes), which saves reading all before it.
+ */
+export async function loadPreview(request: ViewerRequest, path: string, line: number | null, offset: number | null): Promise<PreviewText> {
+  const head = await request('read', { path, max: PREVIEW_BYTES })
+  if (head.binary || head.text === null) return { head, text: null, first: 1 }
+  // With some lines below it, so that the line is not the last one shown, cut off.
+  if (line === null || !head.truncated || lineStart(head.text, line + 50) >= 0) return { head, text: head.text, first: 1 }
+  if (offset !== null) {
+    const from = Math.max(0, offset - PREVIEW_BEFORE)
+    const bytes = fromBase64((await request('readRange', { path, offset: from, length: PREVIEW_BYTES })).data)
+    const own = offset - from
+    // From the start of a line; the line itself when none starts before it.
+    const next = bytes.indexOf(10) + 1
+    const start = from === 0 ? 0 : next > 0 && next <= own ? next : own
+    const above = bytes.subarray(start, own).reduce((n, b) => n + (b === 10 ? 1 : 0), 0)
+    return { head, text: new TextDecoder().decode(bytes.subarray(start)), first: line - above }
+  }
+  const all = (await request('read', { path, max: VIEWER_READ_MAX })).text ?? ''
+  const first = Math.max(1, line - PREVIEW_LINES.before)
+  const start = lineStart(all, first)
+  if (start < 0) return { head, text: head.text, first: 1 }
+  const end = lineStart(all, line + PREVIEW_LINES.after)
+  return { head, text: all.slice(start, end < 0 ? undefined : end), first }
+}
+
+/** The status line: how many files or lines match, and what is still going on. */
+export function statusText(s: { total: number; files: number; busy: boolean; started: boolean; more: boolean; text: string }): string {
   const n = (x: number): string => x.toLocaleString('en-US').replace(/,/g, ' ')
   if (!s.started || (s.busy && s.files === 0)) return 'Reading file names…'
-  const count = s.text.trim() ? `${n(s.total)} of ${n(s.files)} files` : `${n(s.files)} ${s.files === 1 ? 'file' : 'files'}`
+  const asked = parseAsked(s.text)
+  if (asked.kind === 'text') {
+    if (asked.text.trim().length < TEXT_MIN) return `Text in files: at least ${TEXT_MIN} letters`
+    const found = `${n(s.total)}${s.more ? '+' : ''} ${s.total === 1 && !s.more ? 'match' : 'matches'}`
+    return s.busy ? `${found}, preparing text search…` : found
+  }
+  const count = asked.text.trim() ? `${n(s.total)} of ${n(s.files)} files` : `${n(s.files)} ${s.files === 1 ? 'file' : 'files'}`
   return s.busy ? `${count}, updating…` : count
 }

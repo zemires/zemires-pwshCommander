@@ -4,7 +4,7 @@
 import { splitPath } from '../lib/entries'
 import * as cursorModel from '../lib/cursor'
 import type { CursorMove } from '../lib/cursor'
-import { fullPath, isWithin, startPlace } from '../lib/goto'
+import { fullPath, isWithin, parseAsked, startPlace, TEXT_MIN } from '../lib/goto'
 import * as ps from '../lib/ps'
 import type { GoToState } from './types'
 import type { Store } from './index'
@@ -16,6 +16,8 @@ import type { Store } from './index'
 
 /** Results asked for: more than anyone scrolls through, few enough to draw at once. */
 const LIMIT = 100
+/** What a text search may take while typing, and once more when that was not enough for all files (ms). */
+const BUDGET = { typing: 100, thorough: 1500 }
 /** While the index is built or renewed, the same search is repeated this often. */
 const AGAIN_MS = 250
 
@@ -28,7 +30,7 @@ export async function goToFile(this: Store): Promise<void> {
   this.gotoToken++
   const token = this.gotoToken
   // At once, so what is typed next goes into the popup.
-  this.set({ goto: { place: null, ask: false, text: '', items: [], total: 0, files: 0, busy: true, started: false, cursor: 0, error: null } })
+  this.set({ goto: { place: null, ask: false, text: '', items: [], total: 0, files: 0, more: false, busy: true, started: false, cursor: 0, error: null } })
   let start: ReturnType<typeof startPlace>
   try {
     const found = await window.pc.searchPlace(p.path)
@@ -79,7 +81,7 @@ export function gotoRescan(this: Store): void {
  * Searches for the present text. One search is on its way at a time; what is typed meanwhile is searched for when it
  * is back, so a slow answer never queues up others. Repeats itself while the index is being built.
  */
-export async function gotoSearch(this: Store): Promise<void> {
+export async function gotoSearch(this: Store, thorough = false): Promise<void> {
   const g = this.state.goto
   if (!g?.place || g.ask) return
   if (this.gotoTimer) clearTimeout(this.gotoTimer)
@@ -87,6 +89,11 @@ export async function gotoSearch(this: Store): Promise<void> {
   if (this.gotoRunning) {
     this.gotoAgain = true
     return
+  }
+  const asked = parseAsked(g.text)
+  // Not in a cloud folder: reading its files would download them. The popup says so.
+  if (asked.kind === 'text' && (g.place.kind === 'cloud' || asked.text.trim().length < TEXT_MIN)) {
+    return this.setGoto({ items: [], total: 0, more: false, busy: false, error: null, cursor: 0 })
   }
   this.gotoRunning = true
   this.gotoAgain = false
@@ -96,13 +103,16 @@ export async function gotoSearch(this: Store): Promise<void> {
   const rescan = this.gotoStale
   this.gotoStale = false
   let patch: Partial<GoToState>
+  let cut = false
   try {
     this.gotoRoot = root
-    const r = await window.pc.searchQuery(root, text, LIMIT, rescan)
-    patch = { items: r.items, total: r.total, files: r.files, busy: r.busy, started: true, error: null }
+    const budget = asked.kind === 'files' ? null : thorough ? BUDGET.thorough : BUDGET.typing
+    const r = await window.pc.searchQuery(root, asked.text, LIMIT, rescan, budget)
+    cut = r.cut === true
+    patch = { items: r.items, total: r.total, files: r.files, more: r.more === true, busy: r.busy, started: true, error: null }
   } catch (e) {
     this.gotoRoot = ''
-    patch = { items: [], total: 0, busy: false, started: true, error: (e as Error).message }
+    patch = { items: [], total: 0, more: false, busy: false, started: true, error: (e as Error).message }
   }
   this.gotoRunning = false
   const now = this.state.goto
@@ -113,12 +123,13 @@ export async function gotoSearch(this: Store): Promise<void> {
   }
   // The same search again keeps the cursor on its file; a new text starts at the best match.
   if (now.text === text) {
-    const at = now.items[now.cursor]?.p
-    const moved = now.cursor > 0 ? (patch.items ?? []).findIndex((i) => i.p === at) : 0
+    const at = now.items[now.cursor]
+    const moved = now.cursor > 0 ? (patch.items ?? []).findIndex((i) => i.p === at?.p && i.l === at.l) : 0
     patch.cursor = Math.max(0, moved)
   }
   this.setGoto(patch)
   if (this.gotoAgain || now.text !== text) return void this.gotoSearch()
+  if (cut && !patch.busy && !thorough) return void this.gotoSearch(true)
   if (patch.busy) this.gotoTimer = setTimeout(() => void this.gotoSearch(), AGAIN_MS)
 }
 
@@ -132,11 +143,14 @@ export function gotoCursor(this: Store, index: number): void {
   if (g) this.setGoto({ cursor: cursorModel.clampCursor(index, g.items.length) })
 }
 
-/** The file at the cursor. */
-export function gotoTarget(this: Store): { path: string; size: number } | null {
+/** The file at the cursor, and where to open it: the match's line with its text, or the line typed after the name. */
+export function gotoTarget(this: Store): { path: string; size: number; line?: number; find?: string } | null {
   const g = this.state.goto
   const item = g?.items[g.cursor]
-  return g?.place && item ? { path: fullPath(g.place.root, item), size: item.s } : null
+  if (!g?.place || !item) return null
+  const asked = parseAsked(g.text)
+  const line = item.l ?? asked.line ?? undefined
+  return { path: fullPath(g.place.root, item), size: item.s, line, find: item.l === undefined ? undefined : asked.text }
 }
 
 /** What the popup does with the file at the cursor. */
@@ -155,23 +169,26 @@ export function gotoAction(this: Store, action: 'open' | 'view' | 'viewWindow' |
     }
     // The popup stays open under the viewer: Esc there comes back to the results.
     case 'view':
-      return this.viewPath(t.path, 'FileSystem', t.size)
+      return this.viewPath(t.path, 'FileSystem', t.size, t.find, false, false, t.line)
     case 'viewWindow':
-      return this.viewPath(t.path, 'FileSystem', t.size, undefined, true)
+      return this.viewPath(t.path, 'FileSystem', t.size, t.find, true, false, t.line)
     case 'edit': {
       const c = this.state.config
       this.closeGoto()
-      void this.run(ps.editCmd(c.editor, t.path), { terminal: c.editorInTerminal })
+      void this.run(ps.editCmd(c.editor, t.path, t.line), { terminal: c.editorInTerminal })
       return
     }
     case 'commandLine':
       this.closeGoto()
       return this.putOnCommandLine(ps.cmdLineToken(t.path))
     case 'list': {
-      const items = g.items.map((i) => ({ n: splitPath(i.p)[1], d: false, s: i.s, m: i.m * 1000, a: '', p: fullPath(root, i) }))
+      // A file once, however many of its lines match.
+      const files = [...new Map(g.items.map((i) => [i.p, i])).values()]
+      const cursor = Math.max(0, files.findIndex((i) => i.p === g.items[g.cursor].p))
+      const items = files.map((i) => ({ n: splitPath(i.p)[1], d: false, s: i.s, m: i.m * 1000, a: '', p: fullPath(root, i) }))
       this.closeGoto()
       this.set({
-        list: { title: `Go to file: ${g.text.trim() || root}`, provider: 'FileSystem', items, format: null, cursor: g.cursor, selected: new Set(), actions: new Map() },
+        list: { title: `Go to file: ${g.text.trim() || root}`, provider: 'FileSystem', items, format: null, cursor, selected: new Set(), actions: new Map() },
       })
       this.scheduleSelection()
     }

@@ -114,6 +114,7 @@ export function ViewerWindow(): React.JSX.Element {
               content: content.content,
               mode: content.mode,
               anchor: content.anchor,
+              line: content.line,
             }}
             close={close}
             reload={content.provider ? reload : undefined}

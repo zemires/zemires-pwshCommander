@@ -28,6 +28,8 @@ export interface ViewerContent {
   find: string
   /** A file that is not media shown as text or as its bytes (#164); none: hex for binary files, else text. */
   mode?: ViewMode
+  /** The line text opens at. */
+  line?: number
   /** Where a Markdown document opens (the anchor of the link that opened it). */
   anchor?: string
   /** The app window's theme when the viewer window opened. */
@@ -173,12 +175,18 @@ export interface SearchPlace {
   git: boolean
 }
 
-/** A file found: path below the root (with /), size, last write (Unix seconds), matched parts (UTF-8 byte ranges). */
+/**
+ * A file found: path below the root (with /), size, last write (Unix seconds), matched parts (UTF-8 byte ranges). For
+ * a match in its text also the line (from 1), where that line starts (bytes) and the line itself, which `h` is in then.
+ */
 export interface SearchItem {
   p: string
   s: number
   m: number
   h: [number, number][]
+  l?: number
+  o?: number
+  t?: string
 }
 
 export interface SearchReply {
@@ -188,6 +196,9 @@ export interface SearchReply {
   files: number
   /** The index is still being built or renewed: ask again. */
   busy: boolean
+  /** Text search: the time budget ran out before every file was searched; there may be more matches than these. */
+  cut?: boolean
+  more?: boolean
   ms: number
 }
 
@@ -279,8 +290,9 @@ export interface PcApi {
   /**
    * Fuzzy file search below `root`, from the index in the app's helper process; the first query starts it (another
    * root ends the one before). `rescan` reads the folder again, answering from the present index meanwhile.
+   * With `budget` (ms, at most 2000) it finds `text` in the files, as it is typed.
    */
-  searchQuery(root: string, text: string, limit: number, rescan: boolean): Promise<SearchReply>
+  searchQuery(root: string, text: string, limit: number, rescan: boolean, budget: number | null): Promise<SearchReply>
   /** Ends the index when one of these paths is its root or above it, so they can be renamed or moved. */
   searchRelease(paths: string[]): Promise<void>
   /** Answers an overwrite question of session `id` (which may not be the active one). */

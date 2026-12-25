@@ -147,6 +147,8 @@ export type Dialog =
       content?: boolean
       /** How it opens (#164): text (or media) or hex; none: hex for a binary file. */
       mode?: ViewMode
+      /** The line text opens at, with `find` its first match from there (a result of Go to file). */
+      line?: number
       /** Where a Markdown document opens: the anchor of the link that opened it (viewer windows). */
       anchor?: string
       /** Show-PcViewer's text (#41): no file behind it, so no previous/next file. */
@@ -344,6 +346,8 @@ export interface GoToState {
   /** Files that match, and files in the index. */
   total: number
   files: number
+  /** Text search: there may be more matches than these. */
+  more: boolean
   /** The index is being built or renewed: the results may still change. */
   busy: boolean
   /** The first answer is there. */

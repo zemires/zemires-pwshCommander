@@ -526,7 +526,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                   options={EDITOR_COMMANDS}
                   labels={EDITOR_NAMES}
                   placeholder="Notepad (default)"
-                  title="Opens files with F4. A PowerShell command; {path} is replaced by the quoted path of the file."
+                  title="Opens files with F4. A PowerShell command; {path} is replaced by the quoted path of the file, {line} by the line to open at (from Go to file; left out otherwise)."
                   value={draft.editor}
                   onChange={(v) => setEditor(editorFor(v, draft.editorInTerminal))}
                 />

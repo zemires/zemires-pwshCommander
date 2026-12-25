@@ -15,7 +15,7 @@ export interface Config {
   showHidden: boolean
   /** F8/Del moves to the Recycle Bin; Shift+F8/Shift+Del deletes permanently. Off: the other way round. */
   deleteToRecycleBin: boolean
-  /** Editor command for F4. `{path}` is replaced by the quoted path. */
+  /** Editor command for F4. `{path}` is replaced by the quoted path, `{line}` by the line to open at (left out without one). */
   editor: string
   /** Editor runs inside the terminal (vim, nano, micro...): focus moves to the terminal. */
   editorInTerminal: boolean

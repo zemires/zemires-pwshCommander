@@ -1333,6 +1333,8 @@ kbd {
 .goto-row .c-icon { flex: none; }
 .goto-name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; color: var(--text-strong); }
 .goto-folder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); }
+.goto-line { color: var(--text-muted); }
+.goto-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--font-mono); font-size: 0.9em; color: var(--text-muted); }
 .goto-row mark { background: none; color: var(--link); font-weight: var(--fw-semibold); }
 .goto-preview { min-width: 0; margin: 0; border: 0; border-left: 1px solid var(--border-hairline); border-radius: 0; }
 .goto-note { padding: var(--sp-4); color: var(--text-muted); }
@@ -1917,7 +1919,9 @@ select.input[multiple] { appearance: auto; }
 .viewer-find-btn:disabled { color: var(--text-muted); opacity: 0.5; cursor: default; }
 /* Matches (CSS Custom Highlight API): all of them faint, the current one in the accent. */
 ::highlight(viewer-find) { background-color: color-mix(in srgb, var(--accent) 30%, transparent); }
-::highlight(viewer-find-current) { background-color: var(--accent); color: #000; }
+::highlight(viewer-find-current), ::highlight(goto-match) { background-color: var(--accent); color: #000; }
+/* The line a file was opened at (Go to file: its preview, the viewer). */
+::highlight(goto-line), ::highlight(viewer-line) { background-color: color-mix(in srgb, var(--accent) 22%, transparent); }
 .viewer-text {
   flex: 1;
   margin: 0;

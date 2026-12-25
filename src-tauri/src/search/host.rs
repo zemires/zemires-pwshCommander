@@ -75,10 +75,10 @@ impl Helper {
         writeln!(self.input, "{line}").and_then(|()| self.input.flush()).map_err(|_| "The search helper ended".to_string())
     }
 
-    fn query(&mut self, text: &str, limit: usize, rescan: bool) -> Result<Value, String> {
+    fn query(&mut self, text: &str, limit: usize, rescan: bool, budget: Option<u64>) -> Result<Value, String> {
         self.next += 1;
         self.used = Instant::now();
-        let q = Query { id: self.next, text: text.into(), limit, rescan };
+        let q = Query { id: self.next, text: text.into(), limit, rescan, budget };
         self.send(&serde_json::to_string(&q).map_err(|e| e.to_string())?)?;
         let line = self.output.recv_timeout(ANSWER).map_err(|e| match e {
             RecvTimeoutError::Timeout => "The search helper does not answer".to_string(),
@@ -127,7 +127,7 @@ impl SearchHost {
         self.0.helper.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn query(&self, root: &str, text: &str, limit: usize, rescan: bool) -> Result<Value, String> {
+    pub fn query(&self, root: &str, text: &str, limit: usize, rescan: bool, budget: Option<u64>) -> Result<Value, String> {
         let mut slot = self.helper();
         if slot.as_ref().is_some_and(|h| h.root != root) {
             close(&mut slot, "other-root");
@@ -136,7 +136,7 @@ impl SearchHost {
             *slot = Some(Helper::start(&self.0.exe, root)?);
             self.watch_idle();
         }
-        let r = slot.as_mut().ok_or("No search helper")?.query(text, limit, rescan);
+        let r = slot.as_mut().ok_or("No search helper")?.query(text, limit, rescan, budget);
         if r.is_err() {
             *slot = None;
             applog::log(Level::Warn, "search_failed", vec![("step", "query".into())]);
