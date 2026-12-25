@@ -82,6 +82,8 @@ const COMMANDS: &[&str] = &[
     "search_place",
     "search_query",
     "search_release",
+    "search_opened",
+    "search_history_clear",
 ];
 
 fn main() {

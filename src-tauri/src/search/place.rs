@@ -67,7 +67,7 @@ fn classify(cloud: bool, network: bool, drive_root: bool, git: bool) -> Kind {
 }
 
 /// The nearest folder with a `.git`: a folder, or a file in linked work trees and submodules.
-fn work_tree(folder: &Path) -> Option<PathBuf> {
+pub(super) fn work_tree(folder: &Path) -> Option<PathBuf> {
     folder.ancestors().find(|a| a.join(".git").exists()).map(Path::to_path_buf)
 }
 

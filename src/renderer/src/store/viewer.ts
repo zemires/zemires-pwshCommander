@@ -27,6 +27,7 @@ export function viewItem(this: Store, inWindow = false): void {
   // A plugin drive's folder has properties to show too (a process with children in Proc:). Its -Read gives the
   // text when the plugin has one, else the bridge shows the item's properties.
   if (e.d && !p.pcDrive) return void this.viewFolder(joinPath(p.path, e.n), inWindow)
+  if (p.provider === 'FileSystem' && !p.pcDrive && !p.content) this.noteOpened(joinPath(p.path, e.n))
   this.viewPath(joinPath(p.path, e.n), p.provider, e.s, undefined, inWindow, p.content)
 }
 

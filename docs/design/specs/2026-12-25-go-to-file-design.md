@@ -1,7 +1,7 @@
 # Go to file: indexed search with preview
 
 Status: 2026-12-25, epic #314. The engine was tried out (results below). Decided by the owner: the index runs in a helper
-process. Steps 1 (files by name, #307, #308, #309) and 2 (text, #310) are built, see [go-to-file.md](../../architecture/go-to-file.md);
+process. Steps 1 (files by name, #307, #308, #309), 2 (text, #310) and the recent and changed files of step 3 (#311) are built, see [go-to-file.md](../../architecture/go-to-file.md);
 what came out differently is under [Changes while building](#changes-while-building).
 
 A popup for developers: type a few letters, get the file, see its content. It opens on the repository of the active panel,
@@ -189,3 +189,6 @@ Only the history of opened files is kept, so the next start indexes again.
 ## Not tested
 
 Cloud and network folders, rotating disks, battery and idle CPU use, days of running, and other machines.
+- **The history is a small JSON file of the app**, not the engine's database. On Windows the engine looks up the real path of every
+  indexed file with each scan to find its history, and clearing it means deleting files a helper has open. The app also records files
+  opened while no index runs.

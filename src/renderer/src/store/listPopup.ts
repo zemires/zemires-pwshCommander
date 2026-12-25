@@ -153,14 +153,12 @@ export function listAction(this: Store, action: string): boolean {
     case 'open':
       this.listOpen()
       return true
-    case 'view': {
-      if (!cur?.p || cur.d) return true
-      this.viewPath(cur.p, itemProvider(cur.p, l.provider, this.shownArchives()), cur.s, l.find)
-      return true
-    }
+    case 'view':
     case 'viewWindow': {
       if (!cur?.p || cur.d) return true
-      this.viewPath(cur.p, itemProvider(cur.p, l.provider, this.shownArchives()), cur.s, l.find, true)
+      const provider = itemProvider(cur.p, l.provider, this.shownArchives())
+      if (provider === 'FileSystem') this.noteOpened(cur.p)
+      this.viewPath(cur.p, provider, cur.s, l.find, action === 'viewWindow')
       return true
     }
     case 'explain':
@@ -173,6 +171,7 @@ export function listAction(this: Store, action: string): boolean {
         return true
       }
       const c = this.state.config
+      this.noteOpened(cur.p)
       this.run(ps.editCmd(c.editor, cur.p), { terminal: c.editorInTerminal })
       return true
     }
@@ -264,7 +263,10 @@ export function listOpen(this: Store): void {
   const [dir, leaf] = splitPath(it.p)
   const { script, terminal } = ps.openCmd(leaf, dir)
   const run = (): void => void this.run(script, { terminal })
-  if (!isShortcut(leaf)) return run()
+  if (!isShortcut(leaf)) {
+    this.noteOpened(it.p)
+    return run()
+  }
   void this.openShortcut(it.p, run, () => {
     this.closeList()
     this.setFocus('panel')

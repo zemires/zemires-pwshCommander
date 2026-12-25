@@ -202,6 +202,8 @@ pub fn run() {
             search::search_place,
             search::search_query,
             search::search_release,
+            search::search_opened,
+            search::search_history_clear,
         ])
         .build(tauri::generate_context!())
         .expect("pwshCommander could not start")

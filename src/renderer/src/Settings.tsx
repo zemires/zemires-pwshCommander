@@ -261,6 +261,7 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
   const [draft, setDraft] = useState<Draft>(original)
   const [fonts, setFonts] = useState<string[]>(SUGGESTED)
   const [tab, setTab] = useState<Tab>(() => store.settingsTab)
+  const [historyNote, setHistoryNote] = useState('')
   // The agent settings saved for a connection test, and keys stored while the dialog is open: Cancel undoes both.
   const savedForTest = useRef(false)
   const keysStored = useRef(new Set<string>())
@@ -595,6 +596,25 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
                 <span>Kept 30 days</span>
                 <button type="button" className="btn" data-accel="w" onClick={() => store.dispatch('openLogs')}>
                   <Mn>Sho&w log folder</Mn>
+                </button>
+              </div>
+            </fieldset>
+
+            <fieldset className="settings-group">
+              <legend>Go to file</legend>
+              <div className="settings-row" title="Go to file (Ctrl+G) shows files you opened first and ranks them higher. The list stays on this computer; openings older than 30 days are forgotten.">
+                <span>Recently opened files</span>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    void window.pc.searchHistoryClear().then(
+                      () => setHistoryNote('Cleared'),
+                      (e: Error) => setHistoryNote(e.message),
+                    )
+                  }
+                >
+                  {historyNote || 'Clear history'}
                 </button>
               </div>
             </fieldset>

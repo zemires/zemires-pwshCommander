@@ -5,9 +5,10 @@
 //! object per line on its pipes, until its input closes: that happens too when the app is killed, so no helper is
 //! left behind. One process holds one root; closing an index is ending the process, which also gives back its memory.
 //!
-//! In:  `{"root": …, "names": bool}`, then `{"id": n, "text": …, "limit": n, "rescan": bool, "budget": ms | null}`;
-//!      with a budget the text is searched for in the files
-//! Out: `{"id": n, "items": [{p,s,m,h}], "total": n, "files": n, "busy": bool, "ms": n}`; for text `{p,s,m,h,l,o,t}`
+//! In:  `{"root": …, "names": bool}`, then `{"id": n, "text": …, "limit": n, "rescan": bool, "budget": ms | null,
+//!      "opened": [{p,score,last}] | null}`; with a budget the text is searched for in the files; `opened` (history.rs)
+//!      is sent when it changed
+//! Out: `{"id": n, "items": [{p,s,m,h,g,w}], "total": n, "files": n, "busy": bool, "ms": n}`; for text `{p,s,m,h,l,o,t}`
 //!      and `"cut"` (the budget ran out), `"more"` (there may be more matches); `{"error": …}` when the folder
 //!      cannot be indexed
 use std::io::{BufRead, Write};
@@ -16,13 +17,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use fff_search::git::Status;
 use fff_search::{
-    FFFQuery, FilePicker, FilePickerOptions, FuzzyQuery, FuzzySearchOptions, GrepSearchOptions, PaginationArgs, QueryParser,
+    FFFQuery, FileItem, FilePicker, FilePickerOptions, FuzzyQuery, FuzzySearchOptions, GrepSearchOptions, PaginationArgs, QueryParser,
     SharedFilePicker, SharedFrecency,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::history::Opened;
 use super::names::Names;
 
 /// The switch that makes the app's exe the helper (`lib.rs` run).
@@ -31,6 +34,11 @@ pub const SWITCH: &str = "--search-helper";
 const WATCHER_WAIT: Duration = Duration::from_secs(600);
 /// Matches shown of one file, so a file full of them does not push out the others.
 const PER_FILE: usize = 50;
+/// Files opened recently that are shown before the changed ones.
+const RECENT: usize = 20;
+/// Why a file is in the list of an empty input (`Item::w`).
+pub const OPENED: &str = "opened";
+pub const CHANGED: &str = "changed";
 
 #[derive(Serialize, Deserialize)]
 pub struct Open {
@@ -48,11 +56,14 @@ pub struct Query {
     /// Search the text in the files, for at most this many milliseconds.
     #[serde(default)]
     pub budget: Option<u64>,
+    /// The files opened below the root, when that changed.
+    #[serde(default)]
+    pub opened: Option<Vec<Opened>>,
 }
 
 /// One file: its path below the root with `/`, size, last write (Unix seconds) and the matched parts of the path as
 /// byte ranges. For a match in a file's text: its line (from 1), where that line starts in the file (bytes) and the line
-/// without its indentation, which `h` is in then.
+/// without its indentation, which `h` is in then. `g`: its state in git, when changed; `w`: OPENED or CHANGED.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub p: String,
@@ -65,6 +76,10 @@ pub struct Item {
     pub o: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub t: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub g: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub w: Option<String>,
 }
 
 /// Matches in files' text.
@@ -93,6 +108,14 @@ impl Index {
         match self {
             Index::Full(f) => f.rescan(),
             Index::Names(n) => n.rescan(),
+        }
+    }
+
+    /// What was opened below the root, the last one first.
+    pub fn set_opened(&mut self, opened: Vec<Opened>) {
+        match self {
+            Index::Full(f) => f.set_opened(opened),
+            Index::Names(n) => n.opened = opened,
         }
     }
 
@@ -137,11 +160,33 @@ pub struct Full {
     frecency: SharedFrecency,
     /// The first index is complete (rule 1 below).
     settled: Arc<AtomicBool>,
+    opened: Vec<Opened>,
+    /// Files that had a score for being opened and have none now (the history was cleared).
+    unscored: Vec<String>,
+}
+
+/// A file's state in git, None when it is as committed.
+fn git_state(s: Option<Status>) -> Option<&'static str> {
+    let s = s?;
+    [
+        (Status::CONFLICTED, "conflict"),
+        (Status::WT_NEW, "untracked"),
+        (Status::INDEX_NEW, "added"),
+        (Status::INDEX_RENAMED | Status::WT_RENAMED, "renamed"),
+        (Status::INDEX_MODIFIED | Status::WT_MODIFIED | Status::INDEX_TYPECHANGE | Status::WT_TYPECHANGE, "modified"),
+    ]
+    .into_iter()
+    .find(|(flags, _)| s.intersects(*flags))
+    .map(|(_, name)| name)
+}
+
+fn item(f: &FileItem, picker: &FilePicker) -> Item {
+    Item { p: f.relative_path(picker), s: f.size, m: f.modified, g: git_state(f.git_status).map(String::from), ..Default::default() }
 }
 
 impl Full {
     fn open(root: &Path) -> Result<Full, String> {
-        let f = Full { picker: SharedFilePicker::default(), frecency: SharedFrecency::default(), settled: Arc::default() };
+        let f = Full { picker: SharedFilePicker::default(), frecency: SharedFrecency::default(), settled: Arc::default(), opened: vec![], unscored: vec![] };
         let options = FilePickerOptions {
             base_path: root.display().to_string(),
             // Drive roots and the home folder are asked about in the popup.
@@ -172,11 +217,68 @@ impl Full {
     fn busy(&self) -> bool {
         !self.settled.load(Ordering::Acquire)
             || self.picker.read().is_ok_and(|g| g.as_ref().is_some_and(|p| p.is_scan_active()))
+            // The git states come after the files.
+            || !self.picker.wait_for_git_status(Duration::ZERO)
+    }
+
+    fn set_opened(&mut self, opened: Vec<Opened>) {
+        let gone = std::mem::replace(&mut self.opened, opened).into_iter().map(|o| o.p);
+        self.unscored.extend(gone);
+        self.unscored.retain(|p| !self.opened.iter().any(|o| o.p == *p));
+    }
+
+    /// Gives the opened files their score, with which the engine ranks them higher. Before every search, since a
+    /// scan makes the list anew; it only writes when a score is missing.
+    fn score_opened(&self) -> Result<(), String> {
+        let missing: Vec<(std::path::PathBuf, i16)> = {
+            let guard = self.picker.read().map_err(|e| e.to_string())?;
+            let picker = guard.as_ref().ok_or("The index is closed")?;
+            let all = self.unscored.iter().map(|p| (p, 0)).chain(self.opened.iter().map(|o| (&o.p, o.score)));
+            all.map(|(p, score)| (full(picker, p), score))
+                .filter(|(p, score)| picker.get_file_by_path(p).is_some_and(|f| f.access_frecency_score != *score))
+                .collect()
+        };
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let mut guard = self.picker.write().map_err(|e| e.to_string())?;
+        let picker = guard.as_mut().ok_or("The index is closed")?;
+        for (p, score) in missing {
+            if let Some((_, f)) = picker.get_mut_file_by_path(p) {
+                f.access_frecency_score = score;
+            }
+        }
+        Ok(())
+    }
+
+    /// For an empty input: the files opened last, then those changed in git, the last written first.
+    fn suggested(&self, picker: &FilePicker, limit: usize) -> Vec<Item> {
+        let why = |f: &FileItem, w: &str| Item { w: Some(w.into()), ..item(f, picker) };
+        let opened = self.opened.iter().filter_map(|o| picker.get_file_by_path(full(picker, &o.p))).filter(|f| !f.is_deleted());
+        let mut items: Vec<Item> = opened.take(RECENT).map(|f| why(f, OPENED)).collect();
+        let mut changed: Vec<&FileItem> = picker.get_files().iter().filter(|f| !f.is_deleted() && git_state(f.git_status).is_some()).collect();
+        changed.sort_by_key(|f| std::cmp::Reverse(f.modified));
+        let changed: Vec<Item> = changed
+            .into_iter()
+            .take(limit + RECENT)
+            .map(|f| why(f, CHANGED))
+            .filter(|c| !items.iter().any(|o| o.p == c.p))
+            .collect();
+        items.extend(changed);
+        items.truncate(limit);
+        items
     }
 
     fn search(&self, text: &str, limit: usize) -> Result<(Vec<Item>, usize, usize), String> {
+        self.score_opened()?;
         let guard = self.picker.read().map_err(|e| e.to_string())?;
         let picker = guard.as_ref().ok_or("The index is closed")?;
+        if text.is_empty() {
+            let items = self.suggested(picker, limit);
+            if !items.is_empty() {
+                return Ok((items, picker.live_file_count(), picker.live_file_count()));
+            }
+        }
         let parser = QueryParser::default();
         let query = parser.parse(text);
         let options = FuzzySearchOptions { pagination: PaginationArgs { offset: 0, limit }, ..Default::default() };
@@ -185,13 +287,7 @@ impl Full {
             .items
             .iter()
             .enumerate()
-            .map(|(i, f)| Item {
-                p: f.relative_path(picker),
-                s: f.size,
-                m: f.modified,
-                h: r.match_byte_offsets.get(i).map(|h| h.to_vec()).unwrap_or_default(),
-                ..Default::default()
-            })
+            .map(|(i, f)| Item { h: r.match_byte_offsets.get(i).map(|h| h.to_vec()).unwrap_or_default(), ..item(f, picker) })
             .collect();
         Ok((items, r.total_matched, picker.live_file_count()))
     }
@@ -222,13 +318,11 @@ impl Full {
             let Some(f) = r.files.get(m.file_index) else { continue };
             per_file[m.file_index] += 1;
             items.push(Item {
-                p: f.relative_path(picker),
-                s: f.size,
-                m: f.modified,
                 h: m.match_byte_offsets.to_vec(),
                 l: Some(m.line_number),
                 o: Some(m.byte_offset),
                 t: Some(m.line_content),
+                ..item(f, picker)
             });
         }
         let unfinished = r.next_file_offset != 0;
@@ -238,7 +332,13 @@ impl Full {
             items,
             files: picker.live_file_count(),
         })
-    }}
+    }
+}
+
+/// A path of the index, in full.
+fn full(picker: &FilePicker, p: &str) -> std::path::PathBuf {
+    picker.base_path().join(p.replace('/', "\\"))
+}
 
 /// Runs the helper on the process's own pipes.
 pub fn run() {
@@ -249,7 +349,7 @@ pub fn serve(input: impl BufRead, mut out: impl Write) -> std::io::Result<()> {
     let mut lines = input.lines();
     let Some(first) = lines.next() else { return Ok(()) };
     let opened = serde_json::from_str::<Open>(&first?).map_err(|e| e.to_string()).and_then(|o| Index::open(&o));
-    let index = match opened {
+    let mut index = match opened {
         Ok(i) => i,
         Err(error) => {
             writeln!(out, "{}", json!({ "error": error }))?;
@@ -258,6 +358,9 @@ pub fn serve(input: impl BufRead, mut out: impl Write) -> std::io::Result<()> {
     };
     for line in lines {
         let Ok(q) = serde_json::from_str::<Query>(&line?) else { continue };
+        if let Some(o) = q.opened {
+            index.set_opened(o);
+        }
         if q.rescan {
             index.rescan();
         }
@@ -349,6 +452,81 @@ mod tests {
         until("deleted file", || !paths(&i, "later.rs").contains(&"src/later.rs".to_string()));
         drop(i);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn opened(p: &str, score: i16, last: u64) -> Opened {
+        Opened { p: p.into(), score, last }
+    }
+
+    fn git(d: &Path, args: &[&str]) {
+        let id = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
+        let out = std::process::Command::new("git").arg("-C").arg(d).args(id).args(args).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    fn suggestions(i: &Index) -> Vec<(String, String, String)> {
+        let text = |t: Option<String>| t.unwrap_or_default();
+        i.search("", 50).unwrap().0.into_iter().map(|x| (x.p, text(x.w), text(x.g))).collect()
+    }
+
+    fn row(p: &str, w: &str, g: &str) -> (String, String, String) {
+        (p.into(), w.into(), g.into())
+    }
+
+    #[test]
+    fn an_empty_input_gives_opened_then_changed_files() {
+        let d = tree("changed");
+        std::fs::write(d.join(".gitignore"), "node_modules/\n").unwrap();
+        git(&d, &["init", "-q"]);
+        git(&d, &["add", "."]);
+        git(&d, &["commit", "-qm", "one"]);
+        std::fs::write(d.join("docs/readme.md"), "changed text").unwrap();
+        std::fs::write(d.join("src/new.rs"), "x").unwrap();
+        let mut i = open(&d, false);
+        until("states", || !i.busy());
+        // Written within one second: their order is open.
+        let mut all = suggestions(&i);
+        all.sort();
+        assert_eq!(all, [row("docs/readme.md", CHANGED, "modified"), row("src/new.rs", CHANGED, "untracked")]);
+        i.set_opened(vec![opened("src/new.rs", 5, 9), opened("gone.rs", 5, 8), opened("src/session.rs", 5, 7)]);
+        assert_eq!(
+            suggestions(&i),
+            [row("src/new.rs", OPENED, "untracked"), row("src/session.rs", OPENED, ""), row("docs/readme.md", CHANGED, "modified")]
+        );
+        // The state is on every row, and follows git.
+        assert_eq!(i.search("readme", 1).unwrap().0[0].g.as_deref(), Some("modified"));
+        git(&d, &["add", "."]);
+        until("staged", || suggestions(&i)[0].2 == "added");
+        git(&d, &["commit", "-qm", "two"]);
+        until("committed", || suggestions(&i).iter().all(|r| r.2.is_empty() && r.1 == OPENED));
+        drop(i);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn opened_files_rank_higher_until_the_history_is_cleared() {
+        for names in [false, true] {
+            let d = tree(if names { "ranknames" } else { "rank" });
+            for f in ["src/one/widget.ts", "src/two/widget.ts"] {
+                std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+                std::fs::write(d.join(f), "x").unwrap();
+            }
+            let mut i = open(&d, names);
+            until("scan", || !i.busy());
+            let first = paths(&i, "widget")[0].clone();
+            let other = if first.contains("one") { "src/two/widget.ts" } else { "src/one/widget.ts" };
+            i.set_opened(vec![opened(other, 5, 9)]);
+            assert_eq!(paths(&i, "widget")[0], other, "names={names}");
+            assert_eq!(suggestions(&i)[0], row(other, OPENED, ""), "names={names}");
+            // Also after the files were listed again.
+            i.rescan();
+            until("rescan", || !i.busy());
+            assert_eq!(paths(&i, "widget")[0], other, "names={names}");
+            i.set_opened(vec![]);
+            assert_eq!(paths(&i, "widget")[0], first, "names={names}");
+            drop(i);
+            let _ = std::fs::remove_dir_all(&d);
+        }
     }
 
     const LONG: Duration = Duration::from_secs(5);

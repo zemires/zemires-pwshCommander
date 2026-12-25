@@ -12,7 +12,11 @@ use serde_json::Value;
 const LONG: Duration = Duration::from_secs(600);
 
 fn host(idle: Duration) -> SearchHost {
-    SearchHost::new(PathBuf::from(env!("CARGO_BIN_EXE_pwshcommander")), idle)
+    host_with(idle, std::env::temp_dir().join("pwshcmd-host-no-such-history.json"))
+}
+
+fn host_with(idle: Duration, history: PathBuf) -> SearchHost {
+    SearchHost::new(PathBuf::from(env!("CARGO_BIN_EXE_pwshcommander")), idle, history)
 }
 
 /// A folder with one file, in a folder of its own.
@@ -135,5 +139,22 @@ fn ends_when_its_input_closes() {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+    let _ = std::fs::remove_dir_all(&top);
+}
+
+#[test]
+fn the_history_can_be_cleared_while_an_index_is_open() {
+    let (top, root) = tree("history");
+    let h = host_with(LONG, top.join("opened.json"));
+    settled(&h, &root);
+    let pid = h.pid();
+    let why = |h: &SearchHost| h.query(&text(&root), "", 10, false, None).unwrap()["items"][0]["w"].clone();
+    assert_eq!(why(&h), Value::Null);
+    h.history().record(&root.join(r"src\main.rs")).unwrap();
+    assert_eq!(why(&h), "opened");
+    h.history().clear().unwrap();
+    assert_eq!(why(&h), Value::Null);
+    assert_eq!(h.pid(), pid);
+    h.shutdown();
     let _ = std::fs::remove_dir_all(&top);
 }

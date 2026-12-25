@@ -171,6 +171,7 @@ export function createActions(s: Store): Record<string, () => void> {
       const { script, terminal } = ps.openCmd(e.n, samePath(p.path, s.shellLocation) ? null : p.path)
       const run = (): void => void s.run(script, { terminal })
       if (isShortcut(e.n)) return void s.openShortcut(joinPath(p.path, e.n), run)
+      if (!p.pcDrive && !p.content) s.noteOpened(joinPath(p.path, e.n))
       run()
     },
     openWith: () => {
@@ -217,7 +218,9 @@ export function createActions(s: Store): Record<string, () => void> {
       if (s.panel().provider === 'Archive') return s.flash('Files inside an archive cannot be edited: copy them out first (F5)')
       if (s.panel().pcDrive) return s.flash(`${s.panel().pcDrive?.name}: items of a plugin drive cannot be edited`)
       const c = s.state.config
-      s.run(ps.editCmd(c.editor, joinPath(s.panel().path, e.n)), { terminal: c.editorInTerminal })
+      const path = joinPath(s.panel().path, e.n)
+      if (s.panel().provider === 'FileSystem' && !s.panel().content) s.noteOpened(path)
+      s.run(ps.editCmd(c.editor, path), { terminal: c.editorInTerminal })
     },
 
     copy: () => s.transfer('copy'),

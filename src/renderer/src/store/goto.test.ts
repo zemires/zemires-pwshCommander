@@ -12,6 +12,7 @@ const git: SearchPlace = { root: 'D:\\r', kind: 'git', git: true }
 const searchPlace = vi.fn<(path: string) => Promise<SearchPlace>>()
 const searchQuery = vi.fn<(root: string, text: string, limit: number, rescan: boolean, budget: number | null) => Promise<SearchReply>>()
 const searchRelease = vi.fn<(paths: string[]) => Promise<void>>()
+const searchOpened = vi.fn<(path: string) => Promise<void>>()
 const ptyWrite = vi.fn()
 let run: ReturnType<typeof vi.spyOn>
 let load: ReturnType<typeof vi.spyOn>
@@ -24,11 +25,12 @@ const names = (): string[] => store.state.goto?.items.map((i) => i.p) ?? []
 
 beforeEach(() => {
   vi.useFakeTimers()
-  vi.stubGlobal('window', { pc: { searchPlace, searchQuery, searchRelease, ptyWrite, request: vi.fn().mockResolvedValue({}), setSelection: vi.fn() } })
+  vi.stubGlobal('window', { pc: { searchPlace, searchQuery, searchRelease, searchOpened, ptyWrite, request: vi.fn().mockResolvedValue({}), setSelection: vi.fn() } })
   vi.stubGlobal('requestAnimationFrame', vi.fn())
   searchPlace.mockReset().mockResolvedValue(git)
   searchQuery.mockReset().mockResolvedValue(found('src/a.ts', 'src/b.ts'))
   searchRelease.mockReset().mockResolvedValue()
+  searchOpened.mockReset().mockResolvedValue()
   run = vi.spyOn(store, 'run').mockResolvedValue(true)
   load = vi.spyOn(store, 'load').mockResolvedValue(true)
   flash = vi.spyOn(store, 'flash').mockImplementation(() => undefined)
@@ -260,5 +262,33 @@ describe('go to file: text in files', () => {
     expect(searchQuery).toHaveBeenCalledWith('D:\\r', 'a.ts', 100, false, null)
     store.gotoAction('view')
     expect(view).toHaveBeenCalledWith('D:\\r\\src\\a.ts', 'FileSystem', 1, undefined, false, false, 120)
+  })
+})
+
+describe('go to file: files opened', () => {
+  it('remembers files opened from the popup, not those only named', async () => {
+    vi.spyOn(store, 'viewPath').mockImplementation(() => undefined)
+    void store.goToFile()
+    await settle()
+    store.gotoAction('view')
+    expect(searchOpened.mock.calls).toEqual([['D:\\r\\src\\a.ts']])
+    store.gotoAction('commandLine')
+    expect(searchOpened).toHaveBeenCalledTimes(1)
+  })
+
+  it('remembers files shown and edited in a panel, and goes on when that fails', () => {
+    const view = vi.spyOn(store, 'viewPath').mockImplementation(() => undefined)
+    vi.spyOn(store, 'cursorEntry').mockReturnValue({ n: 'x.ts', d: false, s: 1, m: 1, a: '' })
+    searchOpened.mockRejectedValue(new Error('no'))
+    const at = store.panel().path
+    store.viewItem()
+    expect(view).toHaveBeenCalledTimes(1)
+    store.dispatch('edit')
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(searchOpened.mock.calls).toEqual([[`${at}\\x.ts`], [`${at}\\x.ts`]])
+    const p = store.panel()
+    vi.spyOn(store, 'panel').mockReturnValue({ ...p, provider: 'Registry' })
+    store.viewItem()
+    expect(searchOpened).toHaveBeenCalledTimes(2)
   })
 })

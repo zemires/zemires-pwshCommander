@@ -6,7 +6,7 @@
 //! helper that died or does not answer is dropped with an error; the next query starts a new one.
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::history::{History, Opened, Stamp};
 use super::place;
 use super::worker::{Open, Query, SWITCH};
 use crate::applog::{self, Level, Val};
@@ -33,6 +34,8 @@ struct Helper {
     used: Instant,
     started: Instant,
     ready: bool,
+    /// The history the helper has; None: it was not sent one.
+    history: Option<Stamp>,
 }
 
 impl Helper {
@@ -63,7 +66,7 @@ impl Helper {
             }
         });
         let now = Instant::now();
-        let mut h = Helper { root: root.into(), child, input, output, next: 0, used: now, started: now, ready: false };
+        let mut h = Helper { root: root.into(), child, input, output, next: 0, used: now, started: now, ready: false, history: None };
         // Decided here, not by the page: in a cloud folder no file may be opened.
         let open = Open { root: folder.display().to_string(), names: place::is_cloud(&folder) };
         h.send(&serde_json::to_string(&open).map_err(|e| e.to_string())?)?;
@@ -75,10 +78,10 @@ impl Helper {
         writeln!(self.input, "{line}").and_then(|()| self.input.flush()).map_err(|_| "The search helper ended".to_string())
     }
 
-    fn query(&mut self, text: &str, limit: usize, rescan: bool, budget: Option<u64>) -> Result<Value, String> {
+    fn query(&mut self, text: &str, limit: usize, rescan: bool, budget: Option<u64>, opened: Option<Vec<Opened>>) -> Result<Value, String> {
         self.next += 1;
         self.used = Instant::now();
-        let q = Query { id: self.next, text: text.into(), limit, rescan, budget };
+        let q = Query { id: self.next, text: text.into(), limit, rescan, budget, opened };
         self.send(&serde_json::to_string(&q).map_err(|e| e.to_string())?)?;
         let line = self.output.recv_timeout(ANSWER).map_err(|e| match e {
             RecvTimeoutError::Timeout => "The search helper does not answer".to_string(),
@@ -107,6 +110,7 @@ impl Drop for Helper {
 struct Inner {
     exe: PathBuf,
     idle: Duration,
+    history: History,
     helper: Mutex<Option<Helper>>,
 }
 
@@ -115,12 +119,17 @@ pub struct SearchHost(Arc<Inner>);
 
 impl SearchHost {
     pub fn from_env() -> SearchHost {
-        SearchHost::new(std::env::current_exe().unwrap_or_default(), IDLE)
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        SearchHost::new(std::env::current_exe().unwrap_or_default(), IDLE, local.join("pwshCommander").join("opened.json"))
     }
 
-    /// `exe`: the program that is the helper with SWITCH (the tests' own is not).
-    pub fn new(exe: PathBuf, idle: Duration) -> SearchHost {
-        SearchHost(Arc::new(Inner { exe, idle, helper: Mutex::default() }))
+    /// `exe`: the program that is the helper with SWITCH (the tests' own is not); `history`: the file for it.
+    pub fn new(exe: PathBuf, idle: Duration, history: PathBuf) -> SearchHost {
+        SearchHost(Arc::new(Inner { exe, idle, history: History::new(history), helper: Mutex::default() }))
+    }
+
+    pub fn history(&self) -> &History {
+        &self.0.history
     }
 
     fn helper(&self) -> MutexGuard<'_, Option<Helper>> {
@@ -136,7 +145,12 @@ impl SearchHost {
             *slot = Some(Helper::start(&self.0.exe, root)?);
             self.watch_idle();
         }
-        let r = slot.as_mut().ok_or("No search helper")?.query(text, limit, rescan, budget);
+        let helper = slot.as_mut().ok_or("No search helper")?;
+        // Also changed by another window's app, or cleared.
+        let stamp = self.0.history.stamp();
+        let opened = (helper.history != Some(stamp)).then(|| self.0.history.below(Path::new(root)));
+        helper.history = Some(stamp);
+        let r = helper.query(text, limit, rescan, budget, opened);
         if r.is_err() {
             *slot = None;
             applog::log(Level::Warn, "search_failed", vec![("step", "query".into())]);

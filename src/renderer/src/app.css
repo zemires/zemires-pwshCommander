@@ -1334,6 +1334,8 @@ kbd {
 .goto-name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; color: var(--text-strong); }
 .goto-folder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); }
 .goto-line { color: var(--text-muted); }
+.goto-git { flex: none; width: 1.2em; margin-left: auto; text-align: center; font-family: var(--font-mono); color: var(--fc); }
+.goto-group { padding: var(--sp-2) var(--sp-3) var(--sp-1); font-size: 0.85em; color: var(--text-muted); }
 .goto-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--font-mono); font-size: 0.9em; color: var(--text-muted); }
 .goto-row mark { background: none; color: var(--link); font-weight: var(--fw-semibold); }
 .goto-preview { min-width: 0; margin: 0; border: 0; border-left: 1px solid var(--border-hairline); border-radius: 0; }

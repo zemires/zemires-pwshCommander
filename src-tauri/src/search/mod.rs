@@ -4,6 +4,7 @@
 //! Go to file (Ctrl+G): fuzzy search over the files of one folder tree, from an index in memory
 //! (docs/architecture/go-to-file.md). The index lives in a helper process (`worker.rs`), a child of the app that
 //! `host.rs` starts, asks and ends; `place.rs` decides what a panel's folder may be indexed as.
+pub mod history;
 pub mod host;
 pub mod names;
 pub mod place;
@@ -63,6 +64,37 @@ pub async fn search_query(
 pub async fn search_release(host: State<'_, SearchHost>, paths: Vec<String>) -> Result<(), String> {
     let host = host.inner().clone();
     blocking(move || host.release(&paths)).await
+}
+
+/// Notes that a file was opened (shown, edited, started), which ranks it higher.
+#[tauri::command]
+pub async fn search_opened(host: State<'_, SearchHost>, path: String) -> Result<(), String> {
+    let file = std::path::PathBuf::from(path);
+    if !file.is_absolute() {
+        return Err("Not a full path".into());
+    }
+    let host = host.inner().clone();
+    blocking(move || {
+        if file.is_file() {
+            history_step(host.history().record(&file))?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+/// Forgets which files were opened.
+#[tauri::command]
+pub async fn search_history_clear(host: State<'_, SearchHost>) -> Result<(), String> {
+    let host = host.inner().clone();
+    blocking(move || history_step(host.history().clear())).await?
+}
+
+fn history_step(r: std::io::Result<()>) -> Result<(), String> {
+    r.map_err(|e| {
+        applog::log(applog::Level::Warn, "search_failed", [vec![("step", "history".into())], applog::io_error(&e)].concat());
+        e.to_string()
+    })
 }
 
 #[cfg(test)]

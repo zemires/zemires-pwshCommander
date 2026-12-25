@@ -43,7 +43,7 @@ The code enforces it, not care at each call:
 | warn | `agent_http_failed` | `provider` (its kind), `error`, `status` | A request to a model failed |
 | warn | `copilot_failed` | `command`, `error` | GitHub Copilot: a turn, sign-in, the models or the runtime's installation |
 | warn | `drop_failed`, `drag_failed`, `media_failed`, `viewer_failed`, `startup_failed` | `step`, `code`, `status`, `error` | |
-| error, warn | `search_failed` | `step` (`start`, `query`), `error`, `code` | Go to file: the search helper did not start, or ended or failed on a query |
+| error, warn | `search_failed` | `step` (`start`, `query`, `history`), `error`, `code` | Go to file: the search helper did not start, or ended or failed on a query; `history`: the list of opened files could not be written or cleared |
 | warn | `log_full`, `log_dropped` | `count` | |
 | info | `app_start`, `app_exit` | `version`, `windows`, `webview2` | |
 | info | `session_open`, `session_ready`, `session_closed` | `session`, `ms`, `pwsh` | `ms`: from the start to the bridge's hello |
