@@ -220,7 +220,7 @@ jobs:
       - name: Bridge and plugins
         run: pnpm bridge
 
-      # Right before the build, so the Azure CLI's token (about an hour) outlives the signing. The identity has
+      # Right before the build, so the signing token (about an hour, see the next step) outlives it. The identity has
       # only the signer role on the signing account, no subscription access, which signing does not need.
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -228,9 +228,21 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
 
+      # The login's OIDC assertion is valid for minutes only, less than a slow compile takes, and the Azure CLI
+      # needs it to get the first token for the signing service. So sign a throwaway file now: the CLI then has
+      # that token cached for the build, and a signing problem shows before the compile.
+      - name: Check signing and cache its token
+        timeout-minutes: 8
+        run: |
+          $probe = Join-Path $env:RUNNER_TEMP 'signing-probe.dll'
+          Copy-Item resources/bridge/PwshCommander.Bridge.dll $probe
+          ./scripts/tauri-sign.ps1 $probe
+          Remove-Item $probe
+
       # The version and the signing settings come in as a config overlay, so tauri.conf.json stays as local
       # builds need it (unsigned, version 0.0.0-dev). createUpdaterArtifacts writes <installer>.sig with the key.
       - name: Build and sign installer
+        timeout-minutes: 30
         env:
           VERSION: ${{ steps.version.outputs.version }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
