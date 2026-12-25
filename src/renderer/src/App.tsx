@@ -18,6 +18,7 @@ import { altSearchChar, chord, keyHints, printable } from './lib/keys'
 import { fontStack, listMetrics } from './lib/layout'
 import { dateWidth } from './lib/entries'
 import { windowTitle } from './lib/sessions'
+import { trapFocus } from './lib/focusTrap'
 import { applyAppTheme } from './lib/appTheme'
 import { ansiVars, psSyntaxCss } from './lib/ansi'
 
@@ -159,6 +160,9 @@ export function App(): React.JSX.Element {
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
+
+  // Tab and the focus stay in the open popup.
+  useEffect(() => trapFocus(() => store.get()), [])
 
   // Back from another app (or restored from the taskbar): the panels show what changed meanwhile.
   useEffect(() => {

@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { store } from './store'
 import { useStore } from './useStore'
+import { popupOpen } from './lib/focusTrap'
 import { chord } from './lib/keys'
 import { fontStack } from './lib/layout'
 import { agentKeyAction, foldText, recallHistory, type AgentEntry, type HistoryPos } from './lib/agent'
@@ -549,7 +550,10 @@ export function AgentPane(): React.JSX.Element {
           placeholder={
             waitingCard ? 'a change waits: Ctrl+Enter runs it, Esc dismisses it, or type why not' : running ? 'working… (Ctrl+C stops)' : 'Ask the agent'
           }
-          onFocus={() => store.setFocus('agent')}
+          onFocus={() => {
+            // Not behind an open popup: the focus goes back there (lib/focusTrap.ts).
+            if (!popupOpen(store.get())) store.setFocus('agent')
+          }}
           onChange={(e) => {
             setText(e.target.value)
             histPos.current = { pos: -1, draft: '' }

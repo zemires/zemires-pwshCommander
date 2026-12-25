@@ -8,6 +8,7 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { store } from './store'
 import { useStore } from './useStore'
+import { popupOpen } from './lib/focusTrap'
 import { chord, keyHints, terminalKeyAction } from './lib/keys'
 import { fontStack } from './lib/layout'
 import { tabTitle } from './lib/sessions'
@@ -235,7 +236,7 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
   const focus = useStore((s) => s.focus)
   // A dialog, menu, jobs dropdown or list popup takes the keyboard while it is open; the focus state stays
   // 'terminal' (a key from the terminal opened it), so the terminal takes the keyboard back when it closes.
-  const overlay = useStore((s) => s.dialog !== null || s.jobsOpen || s.contextMenu !== null || s.list !== null || s.goto !== null)
+  const overlay = useStore((s) => popupOpen(s))
   const fontFamily = useStore((s) => s.config.terminalFontFamily)
   const fontSize = useStore((s) => s.config.terminalFontSize)
   const lineHeight = useStore((s) => s.config.terminalLineHeight)
@@ -346,7 +347,10 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
         store.noteTerminalSize(cols, rows)
         if (idRef.current) window.pc.ptyResize(idRef.current, cols, rows)
       })
-      term.textarea?.addEventListener('focus', () => store.setFocus('terminal'))
+      // Not behind an open popup: the focus goes back there (lib/focusTrap.ts).
+      term.textarea?.addEventListener('focus', () => {
+        if (!popupOpen(store.get())) store.setFocus('terminal')
+      })
 
       // Windows console behaviour: a right click copies the selection (and clears it), else pastes.
       const el = host.current
