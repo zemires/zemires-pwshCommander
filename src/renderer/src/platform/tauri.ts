@@ -188,7 +188,7 @@ export function createTauriApi(
     setSelection: (active, other) => sendSelection({ active, other }),
     // Go to file (src-tauri/src/search): the index is in a helper process.
     searchPlace: (path) => t.invoke('search_place', { path }),
-    searchQuery: (root, text, limit, rescan, budget) => t.invoke('search_query', { root, text, limit, rescan, budget }),
+    searchQuery: (root, text, limit, rescan, budget, definitions) => t.invoke('search_query', { root, text, limit, rescan, budget, definitions }),
     searchOpened: (path) => t.invoke('search_opened', { path }),
     overwriteAnswer: (id, ask, answer) => t.invoke('overwrite_answer', { id, ask, answer }),
     dialogRequest: (id, op, args) => t.invoke('dialog_request', { id, op, args }),

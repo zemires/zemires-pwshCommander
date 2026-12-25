@@ -6,8 +6,8 @@
 //! left behind. One process holds one root; closing an index is ending the process, which also gives back its memory.
 //!
 //! In:  `{"root": …, "names": bool}`, then `{"id": n, "text": …, "limit": n, "rescan": bool, "budget": ms | null,
-//!      "opened": [{p,score,last}] | null}`; with a budget the text is searched for in the files; `opened` (history.rs)
-//!      is sent when it changed
+//!      "definitions": bool, "opened": [{p,score,last}] | null}`; with a budget the text is searched for in the files,
+//!      with `definitions` only in names being defined; `opened` (history.rs) is sent when it changed
 //! Out: `{"id": n, "items": [{p,s,m,h,g,w}], "total": n, "files": n, "busy": bool, "text": text search ready, "ms": n}`; for text `{p,s,m,h,l,o,t}`
 //!      and `"cut"` (the budget ran out), `"more"` (there may be more matches); `{"error": …}` when the folder
 //!      cannot be indexed
@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use fff_search::git::Status;
+use fff_search::grep::DefinitionMode;
 use fff_search::{
     FFFQuery, FileItem, FilePicker, FilePickerOptions, FuzzyQuery, FuzzySearchOptions, GrepSearchOptions, PaginationArgs, QueryParser,
     SharedFilePicker, SharedFrecency,
@@ -34,6 +35,8 @@ pub const SWITCH: &str = "--search-helper";
 const WATCHER_WAIT: Duration = Duration::from_secs(600);
 /// Matches shown of one file, so a file full of them does not push out the others.
 const PER_FILE: usize = 50;
+/// Definitions looked at before the best names of them are chosen: the engine gives them file by file.
+const DEFINITIONS: usize = 1000;
 /// Files opened recently that are shown before the changed ones.
 const RECENT: usize = 20;
 /// Why a file is in the list of an empty input (`Item::w`).
@@ -56,6 +59,9 @@ pub struct Query {
     /// Search the text in the files, for at most this many milliseconds.
     #[serde(default)]
     pub budget: Option<u64>,
+    /// Only where the text is in the name a line defines (with `budget`).
+    #[serde(default)]
+    pub definitions: bool,
     /// The files opened below the root, when that changed.
     #[serde(default)]
     pub opened: Option<Vec<Opened>>,
@@ -152,6 +158,14 @@ impl Index {
             Index::Names(_) => Ok(Found::default()),
         }
     }
+
+    /// Finds the lines that define a function, class, type… with `text` in its name, the closest names first.
+    pub fn definitions(&self, text: &str, limit: usize, budget: Duration) -> Result<Found, String> {
+        match self {
+            Index::Full(f) => f.definitions(text.trim(), limit, budget),
+            Index::Names(_) => Ok(Found::default()),
+        }
+    }
 }
 
 /// The engine's index, kept current by its watcher.
@@ -178,6 +192,19 @@ fn git_state(s: Option<Status>) -> Option<&'static str> {
     .into_iter()
     .find(|(flags, _)| s.intersects(*flags))
     .map(|(_, name)| name)
+}
+
+/// How well a definition's name fits what was typed, best first: the whole name, its start, somewhere in it.
+/// `at`: the matched part of `line`.
+fn name_rank(line: &str, at: (u32, u32)) -> u8 {
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    let before = line.get(..at.0 as usize).is_some_and(|s| s.ends_with(part));
+    let after = line.get(at.1 as usize..).is_some_and(|s| s.starts_with(part));
+    match (before, after) {
+        (false, false) => 0,
+        (false, true) => 1,
+        _ => 2,
+    }
 }
 
 fn item(f: &FileItem, picker: &FilePicker) -> Item {
@@ -298,17 +325,33 @@ impl Full {
     }
 
     fn grep(&self, text: &str, limit: usize, budget: Duration) -> Result<Found, String> {
+        self.lines(text, limit, budget, DefinitionMode::Off)
+    }
+
+    fn definitions(&self, text: &str, limit: usize, budget: Duration) -> Result<Found, String> {
+        let mut f = self.lines(text, limit.max(DEFINITIONS), budget, DefinitionMode::DefinitionOnly)?;
+        // Stable: equally good names stay in the engine's order.
+        f.items.sort_by_key(|i| i.h.iter().map(|h| name_rank(i.t.as_deref().unwrap_or_default(), *h)).min());
+        f.more |= f.items.len() > limit;
+        f.items.truncate(limit);
+        Ok(f)
+    }
+
+    fn lines(&self, text: &str, limit: usize, budget: Duration, definitions: DefinitionMode) -> Result<Found, String> {
+        let only = definitions == DefinitionMode::DefinitionOnly;
+        let per_file_max = if only { DEFINITIONS } else { PER_FILE };
         let guard = self.picker.read().map_err(|e| e.to_string())?;
         let picker = guard.as_ref().ok_or("The index is closed")?;
         // Not parsed: the engine would take `!x`, `src/` or `*.rs` in the text for filters.
         let query = FFFQuery { raw_query: text, constraints: Default::default(), fuzzy_query: FuzzyQuery::Text(text), location: None };
         let options = GrepSearchOptions {
             page_limit: limit,
-            max_matches_per_file: PER_FILE,
+            max_matches_per_file: per_file_max,
             time_budget_ms: budget.as_millis() as u64,
             // Also when nothing matched yet.
             enforce_time_budget: true,
             trim_whitespace: true,
+            classify_definitions: definitions,
             ..Default::default()
         };
         let r = picker.grep(&query, &options);
@@ -317,8 +360,13 @@ impl Full {
         for m in r.matches {
             let Some(f) = r.files.get(m.file_index) else { continue };
             per_file[m.file_index] += 1;
+            let mut h = m.match_byte_offsets.to_vec();
+            if only {
+                // The name alone, not the same text further on in the line (`fn store(store: Store)`).
+                h.retain(|r| f.is_definition_match(&m.line_content, &[*r]));
+            }
             items.push(Item {
-                h: m.match_byte_offsets.to_vec(),
+                h,
                 l: Some(m.line_number),
                 o: Some(m.byte_offset),
                 t: Some(m.line_content),
@@ -328,7 +376,7 @@ impl Full {
         let unfinished = r.next_file_offset != 0;
         Ok(Found {
             cut: unfinished && items.len() < limit,
-            more: unfinished || per_file.iter().any(|n| *n >= PER_FILE),
+            more: unfinished || per_file.iter().any(|n| *n >= per_file_max),
             items,
             files: picker.live_file_count(),
         })
@@ -369,9 +417,11 @@ pub fn serve(input: impl BufRead, mut out: impl Write) -> std::io::Result<()> {
         let start = Instant::now();
         let reply = match q.budget {
             None => index.search(&q.text, q.limit).map(|(items, total, files)| json!({ "items": items, "total": total, "files": files })),
-            Some(ms) => index
-                .grep(&q.text, q.limit, Duration::from_millis(ms))
-                .map(|f| json!({ "total": f.items.len(), "items": f.items, "files": f.files, "cut": f.cut, "more": f.more })),
+            Some(ms) => {
+                let budget = Duration::from_millis(ms);
+                if q.definitions { index.definitions(&q.text, q.limit, budget) } else { index.grep(&q.text, q.limit, budget) }
+            }
+            .map(|f| json!({ "total": f.items.len(), "items": f.items, "files": f.files, "cut": f.cut, "more": f.more })),
         };
         let reply = match reply {
             Ok(mut v) => {
@@ -559,6 +609,47 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    fn defined(i: &Index, name: &str) -> Vec<(String, u64)> {
+        i.definitions(name, 100, LONG).unwrap().items.into_iter().map(|x| (x.p, x.l.unwrap())).collect()
+    }
+
+    #[test]
+    fn finds_definitions_by_language() {
+        let d = tree("defs");
+        let ts = "import { widget } from './w'\nexport class WidgetOne {\n  widgetTwo(a: number): void {}\n}\nexport const widgetThree = (a: number) => a\nexport function widgetFour(): void {}\nwidget()\n";
+        let cs = "using Widget;\ninternal sealed class WidgetOne : Base {\n    public static int WidgetTwo(int a) => a;\n    var x = new WidgetOne();\n}\n";
+        let rs = "use a::widget;\npub struct WidgetOne;\nimpl WidgetOne {\n    pub(crate) async fn widget_two(&self) {}\n}\nfn other(w: WidgetOne) {}\n";
+        for (f, t) in [("src/w.ts", ts), ("src/W.cs", cs), ("src/w.rs", rs), ("src/w.ps1", "function Get-Widget {}\n"), ("docs/w.md", "class Widget\n")] {
+            std::fs::write(d.join(f), t).unwrap();
+        }
+        let i = open(&d, false);
+        until("text index", || !i.busy() && i.text_ready());
+        let mut all = defined(&i, "widget");
+        all.sort();
+        let at = |f: &str, lines: &[u64]| lines.iter().map(|l| (f.to_string(), *l)).collect::<Vec<_>>();
+        // Neither uses nor prose; PowerShell is not known to the engine (docs/architecture/go-to-file.md).
+        assert_eq!(all, [at("src/W.cs", &[2, 3]), at("src/w.rs", &[2, 4]), at("src/w.ts", &[2, 3, 5, 6])].concat());
+        drop(i);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_closest_name_comes_first() {
+        let d = tree("defrank");
+        std::fs::write(d.join("src/a.rs"), "fn restored() {}\nfn store_all() {}\n".to_string() + &"fn my_store() {}\n".repeat(200)).unwrap();
+        std::fs::write(d.join("src/z.rs"), "fn store(store: Store) {}\n").unwrap();
+        let i = open(&d, false);
+        until("text index", || !i.busy() && i.text_ready());
+        let f = i.definitions(" store ", 5, LONG).unwrap();
+        let first: Vec<_> = f.items.iter().take(2).map(|x| (x.p.as_str(), x.l.unwrap())).collect();
+        assert_eq!(first, [("src/z.rs", 1), ("src/a.rs", 2)]);
+        assert_eq!((f.items.len(), f.more, f.cut), (5, true, false));
+        // Only the name is marked, not the parameter.
+        assert_eq!(f.items[0].h, [(3, 8)]);
+        drop(i);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn text_follows_changes_and_one_file_does_not_fill_the_list() {
         let d = tree("greps");
@@ -579,7 +670,7 @@ mod tests {
         let d = tree("greploud");
         let i = open(&d, true);
         until("scan", || !i.busy());
-        assert!(hits(&i, "text").is_empty());
+        assert!(hits(&i, "text").is_empty() && defined(&i, "text").is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 

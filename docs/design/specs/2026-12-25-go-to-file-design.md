@@ -1,7 +1,7 @@
 # Go to file: indexed search with preview
 
 Status: 2026-12-25, epic #314. The engine was tried out (results below). Decided by the owner: the index runs in a helper
-process. Steps 1 (files by name, #307, #308, #309), 2 (text, #310) and the recent and changed files of step 3 (#311) are built, see [go-to-file.md](../../architecture/go-to-file.md);
+process. Steps 1 (files by name, #307, #308, #309), 2 (text, #310) and 3 (recent and changed files #311, definitions #312) are built, see [go-to-file.md](../../architecture/go-to-file.md);
 what came out differently is under [Changes while building](#changes-while-building).
 
 A popup for developers: type a few letters, get the file, see its content. It opens on the repository of the active panel,
@@ -179,6 +179,7 @@ Only the history of opened files is kept, so the next start indexes again.
   as the user can before `Rename-Item`, which settles open decision 2.
 - **Text is searched for literally:** the engine's own parser takes `!x`, `src/` or `*.rs` for filters. Patterns can come later.
 - **Two time budgets for text:** 100 ms, then once 1.5 s when that did not reach all files.
+- **Definitions are sorted by how well the name fits**, since the engine gives them file by file. It does not know PowerShell; the popup says so when nothing is found.
 - **Deleting and pasting a cut** close the index too, not only renaming and moving.
 - **No preview in cloud folders:** reading the file may download it.
 
