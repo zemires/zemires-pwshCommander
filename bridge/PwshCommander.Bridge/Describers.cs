@@ -36,6 +36,9 @@ public sealed record PcDescriber(
     /// <summary>The describer wants images (vision, §7.3): the target's own when it is an image, and its facts' Images.</summary>
     public bool Vision { get; init; }
 
+    /// <summary>A folder on disk that directly holds an item with one of these names (wildcards): -Contains.</summary>
+    public string[] Contains { get; init; } = [];
+
     /// <summary>The instructions' `## Per part` section: asked for each part (§4.3).</summary>
     public string PerPart { get; init; } = "";
 
@@ -50,7 +53,7 @@ public sealed record PcDescriber(
     }
 
     /// <summary>How many conditions it sets: the more specific one wins a tie of priority.</summary>
-    public int Conditions => (Extension.Length > 0 ? 1 : 0) + (Provider.Length > 0 ? 1 : 0) + (Path.Length > 0 ? 1 : 0) + (Kind.Length > 0 ? 1 : 0);
+    public int Conditions => (Extension.Length > 0 ? 1 : 0) + (Provider.Length > 0 ? 1 : 0) + (Path.Length > 0 ? 1 : 0) + (Kind.Length > 0 ? 1 : 0) + (Contains.Length > 0 ? 1 : 0);
 }
 
 /// <summary>What Get-PcDescriber -Path tells: the describer a target gets, and why.</summary>
@@ -165,14 +168,15 @@ public static class PcDescribers
     /// The describer for a target: of those whose conditions all hold, the highest priority, then the most
     /// conditions, then the latest registered. Null: the built-in describer of its kind.
     /// </summary>
-    public static PcDescriber? Match(string path, string provider, string kind) => Candidates(path, provider, kind).FirstOrDefault();
+    /// <param name="folder">The target's folder on disk, for Contains; null when it is none.</param>
+    public static PcDescriber? Match(string path, string provider, string kind, string? folder = null) => Candidates(path, provider, kind, folder).FirstOrDefault();
 
     /// <summary>Every describer that matches, the winner first.</summary>
-    public static IEnumerable<PcDescriber> Candidates(string path, string provider, string kind) =>
-        _current.Where(d => Matches(d, path, provider, kind))
+    public static IEnumerable<PcDescriber> Candidates(string path, string provider, string kind, string? folder = null) =>
+        _current.Where(d => Matches(d, path, provider, kind, folder))
             .OrderByDescending(d => d.Priority).ThenByDescending(d => d.Conditions).ThenByDescending(d => d.Order);
 
-    internal static bool Matches(PcDescriber d, string path, string provider, string kind)
+    internal static bool Matches(PcDescriber d, string path, string provider, string kind, string? folder)
     {
         if (d.Kind.Length > 0 && !d.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase)) return false;
         if (d.Provider.Length > 0 && !d.Provider.Contains(provider, StringComparer.OrdinalIgnoreCase)) return false;
@@ -186,8 +190,24 @@ public static class PcDescribers
             var full = path.TrimEnd('\\', '/');
             if (!d.Path.Any(p => new WildcardPattern(p.Replace("[", "`[").Replace("]", "`]"), WildcardOptions.IgnoreCase).IsMatch(full))) return false;
         }
-        return true;
+        // Last: it reads the disk.
+        return d.Contains.Length == 0 || (folder is not null && Holds(folder, d.Contains));
     }
+
+    /// <summary>Whether a folder on disk directly holds an item with one of the names (wildcards); false when it cannot be read.</summary>
+    private static bool Holds(string folder, string[] names)
+    {
+        try
+        {
+            return new DirectoryInfo(folder).EnumerateFileSystemInfos()
+                .Any(x => names.Any(n => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(n, x.Name)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>What is wrong with a -Contains name; null when nothing is.</summary>
+    internal static string? ContainsError(string name) =>
+        name.IndexOfAny(['\\', '/', ':']) >= 0 ? $"'{name}' must be the name of an item directly in the folder, not a path" : null;
 
     /// <summary>The extension of the path's last segment, without the dot.</summary>
     internal static string Extension(string path)
@@ -207,6 +227,7 @@ public static class PcDescribers
         if (d.Provider.Length > 0) parts.Add($"provider {string.Join(", ", d.Provider)}");
         if (d.Extension.Length > 0) parts.Add($"extension {string.Join(", ", d.Extension)}");
         if (d.Path.Length > 0) parts.Add($"path {string.Join(", ", d.Path)}");
+        if (d.Contains.Length > 0) parts.Add($"contains {string.Join(", ", d.Contains)}");
         var what = parts.Count == 0 ? "no conditions (every target)" : string.Join("; ", parts);
         return $"{what}; priority {d.Priority}";
     }
@@ -314,7 +335,7 @@ public static class PcDescribers
         var instructions = string.Join("\n", lines.Skip(body)).Trim();
 
         string name = defaultName;
-        string[] ext = [], prov = [], paths = [];
+        string[] ext = [], prov = [], paths = [], contains = [];
         string kind = "", ver = "";
         string[] tools = [];
         var vision = false;
@@ -328,6 +349,10 @@ public static class PcDescribers
                 case "extension": ext = List(value).Select(e => e.TrimStart('.')).Where(e => e.Length > 0).ToArray(); break;
                 case "provider": prov = List(value).ToArray(); break;
                 case "path": paths = List(value).ToArray(); break;
+                case "contains":
+                    contains = List(value).ToArray();
+                    bad = contains.Select(ContainsError).FirstOrDefault(e => e is not null);
+                    break;
                 case "kind":
                     if (value is string k && Kinds.FirstOrDefault(x => x.Equals(k, StringComparison.OrdinalIgnoreCase)) is { } kk) kind = kk;
                     else bad = "must be File, Folder or Item";
@@ -350,7 +375,7 @@ public static class PcDescribers
                     else bad = "must be true or false";
                     break;
                 default:
-                    errors.Add($"{leaf}: unknown key '{key}' (name, extension, provider, path, kind, maxBytes, priority, version, tools, vision) (line {line})");
+                    errors.Add($"{leaf}: unknown key '{key}' (name, extension, provider, path, contains, kind, maxBytes, priority, version, tools, vision) (line {line})");
                     continue;
             }
             if (bad is not null) errors.Add($"{leaf}: {key} {bad} (line {line})");
@@ -360,7 +385,7 @@ public static class PcDescribers
         if (instructions.Length > MaxInstructions) errors.Add($"{leaf}: the instructions are longer than {MaxInstructions} characters");
         if (errors.Count > 0) return new(null, errors.ToArray());
         if (ver.Length == 0) ver = AutoVersion(version, text);
-        return new(new PcDescriber(name, ext, prov, paths, kind, null, instructions, maxBytes, priority, ver, source) { Tools = tools, Vision = vision }.WithSections(), []);
+        return new(new PcDescriber(name, ext, prov, paths, kind, null, instructions, maxBytes, priority, ver, source) { Tools = tools, Vision = vision, Contains = contains }.WithSections(), []);
     }
 
     private static IEnumerable<string> List(object v) => v is List<string> l ? l : [(string)v.ToString()!];
@@ -533,6 +558,10 @@ public sealed class RegisterDescriberCmdlet : PSCmdlet
     [Parameter]
     public string[] Path { get; set; } = [];
 
+    /// <summary>Only a folder on disk that directly holds an item with one of these names (wildcards), API 1.20.</summary>
+    [Parameter]
+    public string[] Contains { get; set; } = [];
+
     [Parameter]
     [ValidateSet("File", "Folder", "Item")]
     public string Kind { get; set; } = "";
@@ -587,11 +616,13 @@ public sealed class RegisterDescriberCmdlet : PSCmdlet
         text = text.Trim();
         if (text.Length == 0 && Facts is null) Fail("give -Instructions, -InstructionsFile or -Facts.", "PcDescriberEmpty");
         if (text.Length > PcDescribers.MaxInstructions) Fail($"the instructions are longer than {PcDescribers.MaxInstructions} characters.", "PcDescriberInstructions");
+        var contains = Contains.Select(n => n.Trim()).Where(n => n.Length > 0).ToArray();
+        if (contains.Select(PcDescribers.ContainsError).FirstOrDefault(e => e is not null) is { } ce) Fail($"-Contains: {ce}.", "PcDescriberContains");
         var plugin = SessionState.PSVariable.GetValue("PcPlugin");
         var info = (plugin is PSObject pw ? pw.BaseObject : plugin) as PluginInfo;
         var source = info is not null ? $"plugin {info.Name}" : "keys.ps1";
         var facts = Facts?.ToString();
-        var version = Version.Trim().Length > 0 ? Version.Trim() : PcDescribers.AutoVersion(info?.Version, text, facts, string.Join(",", Extension), Kind, Vision ? "vision" : "");
+        var version = Version.Trim().Length > 0 ? Version.Trim() : PcDescribers.AutoVersion(info?.Version, text, facts, string.Join(",", Extension), Kind, Vision ? "vision" : "", string.Join(",", contains));
         var noted = SessionState.PSVariable.GetValue("__pcTestDescribers");
         if ((noted is PSObject wrapped ? wrapped.BaseObject : noted) is List<string> list)
         {
@@ -603,7 +634,7 @@ public sealed class RegisterDescriberCmdlet : PSCmdlet
             Extension.Select(e => e.Trim().TrimStart('.')).Where(e => e.Length > 0).ToArray(),
             Provider.Select(p => p.Trim()).Where(p => p.Length > 0).ToArray(),
             Path.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray(),
-            Kind, facts, text, MaxBytes, Priority, version, source) { Tools = Tools.Select(t => t.ToLowerInvariant()).Distinct().ToArray(), Vision = Vision }.WithSections());
+            Kind, facts, text, MaxBytes, Priority, version, source) { Tools = Tools.Select(t => t.ToLowerInvariant()).Distinct().ToArray(), Vision = Vision, Contains = contains }.WithSections());
     }
 
     private void Fail(string message, string id) =>
@@ -666,7 +697,7 @@ public sealed class GetDescriberCmdlet : PSCmdlet
             var container = InvokeProvider.Item.IsContainer(resolved.Path);
             kind = provider == "FileSystem" ? (container ? "folder" : "file") : (PcContentStores.TryGet(provider, out _) ? (container ? "folder" : "file") : "item");
         }
-        var all = PcDescribers.Candidates(path, provider, kind).ToList();
+        var all = PcDescribers.Candidates(path, provider, kind, provider == "FileSystem" && kind == "folder" ? path : null).ToList();
         if (all.Count > 0)
         {
             var d = all[0];

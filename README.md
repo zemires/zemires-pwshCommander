@@ -172,6 +172,7 @@ pwshCommander ships with these plugins, all on by default (Settings → Plugins 
 | **Services** | Windows services as the `Svc:` drive: start, stop, restart (with dependents) and the startup type, as administrator when needed. |
 | **Cloud drives** | OneDrive, Dropbox, Google Drive and other sync folders as drives, with a column for online-only files and "Always keep on this device" / "Free up space". |
 | **Checksums** | Create and verify `.sha256`/`.md5`/… files, and compare two files by checksum. |
+| **Repository** | Explain (Ctrl+Shift+F3) on a code repository lists its commands to open, set up, build, run and test it, each started in the terminal after you confirm. |
 | **Multi-rename**, **Dir sync**, **Disk usage** | The Ctrl+M, Shift+F2 and Ctrl+Shift+F2 features above. |
 | **ShellExtensions** | Open the selection elsewhere (see below). |
 | **OhMyPosh** | The terminal's prompt with [Oh My Posh](https://ohmyposh.dev) and a pwshCommander theme: folder, Git, .NET version, duration and exit code. Off until you run "Oh My Posh prompt…" from the command palette, which offers to install Oh My Posh with winget. |

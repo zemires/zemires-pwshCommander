@@ -212,7 +212,6 @@ const DESCRIBER_HINTS: Record<string, string> = {
   media: 'Explain this video or audio file from its metadata: what it probably is, its quality, anything notable.',
   archive: 'Explain what this archive contains and what it is probably for, from its entries. Point out anything risky inside (programs, scripts, encrypted entries).',
   executable: 'Explain what this program, library or script is, who made it, whether it is signed, and what it does as far as the facts and content show. Point out risks.',
-  repository: 'Explain what this code repository is, how it is built and how to get started, from its tree, well-known files and commands.',
   folder: 'Explain what this folder is for, from its tree and the kinds of files in it (a project, photos, downloads, backups…).',
   item: 'Explain what this item is (it is not a file: a registry key, a certificate, a process, a cloud object…) and what its properties mean.',
 }

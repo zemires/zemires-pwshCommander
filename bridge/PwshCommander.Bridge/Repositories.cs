@@ -1,23 +1,25 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
+using System.Collections;
 using System.Diagnostics;
+using System.Management.Automation;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace PwshCommander.Bridge;
 
-/// <summary>
-/// The explain viewer's repository describer: a folder that is a code repository or project gets its key commands
-/// (open in an editor, setup, build, run, test, Aspire, package.json scripts, the README's) as Markdown `run` fences,
-/// which the page shows with a Run button that asks first (RunBlock.tsx). Nothing is run here. The commands come from
-/// the repository's files, so each is one line without control characters.
-/// </summary>
-internal static partial class Describe
-{
-    internal sealed record RepoCommand(string Group, string Title, string Command);
+/// <summary>A command of a code repository (Get-PcRepositoryCommand): one line, to run in <see cref="Folder"/>.</summary>
+public sealed record PcRepositoryCommand(string Group, string Title, string Command, string Folder);
 
+/// <summary>
+/// The key commands of a code repository or project (open in an editor, setup, build, run, test, Aspire, package.json
+/// scripts, the README's), for Get-PcRepositoryCommand and the shipped Repository plugin's describer. Nothing is run
+/// here. The commands come from the repository's files, so each is one line without control characters.
+/// </summary>
+public static partial class Repositories
+{
     /// <summary>The groups, in the order they are shown.</summary>
     private static readonly string[] RepoGroups = ["Open", "Setup", "Build", "Run", "Aspire", "Test", "Infrastructure", "Scripts", "README"];
 
@@ -36,24 +38,19 @@ internal static partial class Describe
          "install", "licenses", "link", "list", "login", "ls", "outdated", "pack", "patch", "prune", "publish", "rebuild", "remove", "root", "run", "server",
          "setup", "store", "unlink", "update", "up", "upgrade", "version", "why", "ci", "clean", "search", "build", "x"], StringComparer.Ordinal);
 
-    /// <summary>The describer's facts, when <paramref name="di"/> is a repository or a project; else nothing changes.</summary>
-    private static void RepositoryFacts(Facts f, DirectoryInfo di)
+    /// <summary>What a repository or project folder holds at its top (names and wildcards): the plugin's -Contains (a test compares them).</summary>
+    public static string[] Markers => [".git", .. RepoReader.Markers, .. RepoReader.ProjectFiles, "*.tf", "*.tofu"];
+
+    /// <summary>The commands of a folder on disk by group, and its languages and tools.</summary>
+    internal static (List<PcRepositoryCommand> Commands, List<string> Technologies) Read(DirectoryInfo di)
     {
-        try
-        {
-            var r = new RepoReader(di);
-            if (!r.IsRepository) return;
-            f.Describer = "repository";
-            r.Read();
-            f.Row("Technologies", string.Join(", ", r.Technologies));
-            // First: the commands are what one looks for, the table by extension follows.
-            f.Markdown.Insert(0, RunMarkdown(r.Commands));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { f.Notes.Add("The commands could not be read: " + OneLine(ex.Message)); }
+        var r = new RepoReader(di);
+        r.Read();
+        return (RepoGroups.SelectMany(g => r.Commands.Where(c => c.Group == g)).ToList(), r.Technologies);
     }
 
     /// <summary>The commands as Markdown: per group a `run` fence, each command under its title as a comment.</summary>
-    internal static string RunMarkdown(IReadOnlyCollection<RepoCommand> commands)
+    internal static string RunMarkdown(IReadOnlyCollection<PcRepositoryCommand> commands)
     {
         var sb = new StringBuilder();
         foreach (var name in RepoGroups)
@@ -61,7 +58,7 @@ internal static partial class Describe
             var body = string.Join("\n", commands.Where(c => c.Group == name).Select(c => $"# {c.Title}\n{c.Command}"));
             if (body.Length == 0) continue;
             // Longer than any run inside: a command cannot close the fence.
-            var fence = new string('`', Math.Max(3, LongestRun(body, '`') + 1));
+            var fence = new string('`', Math.Max(3, Describe.LongestRun(body, '`') + 1));
             sb.Append($"**{name}**\n\n{fence}run\n{body}\n{fence}\n\n");
         }
         return sb.ToString();
@@ -82,7 +79,7 @@ internal static partial class Describe
         private DirectoryInfo _here;
         private FileInfo[] _top;
         private bool _java, _android, _cmake;
-        public readonly List<RepoCommand> Commands = [];
+        public readonly List<PcRepositoryCommand> Commands = [];
         public readonly List<string> Technologies = [];
 
         public RepoReader(DirectoryInfo di)
@@ -91,7 +88,7 @@ internal static partial class Describe
             _top = di.GetFiles();
         }
 
-        private static readonly string[] Markers =
+        internal static readonly string[] Markers =
         [
             "package.json", "deno.json", "deno.jsonc", "Cargo.toml", "go.mod", "go.work", "pyproject.toml", "setup.py", "requirements.txt", "Pipfile", "environment.yml",
             "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "build.xml", ".classpath",
@@ -99,9 +96,7 @@ internal static partial class Describe
             "Dockerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml", "terragrunt.hcl", "terragrunt.stack.hcl", "root.hcl",
         ];
 
-        private static readonly string[] ProjectFiles = ["*.sln", "*.slnx", "*.csproj", "*.fsproj", "*.vbproj", "*.vcxproj"];
-
-        public bool IsRepository => Path.Exists(Path.Combine(_root.FullName, ".git")) || HasMarker(_top) || Top(ProjectFiles).Any();
+        internal static readonly string[] ProjectFiles = ["*.sln", "*.slnx", "*.csproj", "*.fsproj", "*.vbproj", "*.vcxproj"];
 
         private static bool HasMarker(FileInfo[] files) => files.Any(f => Markers.Contains(f.Name, StringComparer.OrdinalIgnoreCase) || IsTerraform(f));
 
@@ -216,7 +211,7 @@ internal static partial class Describe
             }
             // A line starting with # is a title in the fence.
             if (command.Length is 0 or > MaxCommandLength || command[0] == '#' || command.Any(IsUnsafe)) return;
-            if (_seen.Add(command)) Commands.Add(new(group, OneLine(new string(title.Where(c => c is '\r' or '\n' || !IsUnsafe(c)).ToArray())), command));
+            if (_seen.Add(command)) Commands.Add(new(group, Describe.OneLine(new string(title.Where(c => c is '\r' or '\n' || !IsUnsafe(c)).ToArray())), command, _root.FullName));
         }
 
         /// <summary>Control characters (they would act as keys in the terminal) and invisible format characters (they could hide text).</summary>
@@ -861,5 +856,41 @@ internal static partial class Describe
         }
         if (joined.Length > 0) found.Add(joined.Trim());
         return found;
+    }
+}
+
+/// <summary>
+/// Get-PcRepositoryCommand: the commands to open, set up, build, run and test the code repository or project in a
+/// folder, read from its files; -AsFacts: what a describer's -Facts returns (the technologies, the commands as
+/// `run` fences).
+/// </summary>
+[Cmdlet(VerbsCommon.Get, "PcRepositoryCommand")]
+[OutputType(typeof(PcRepositoryCommand), typeof(Hashtable))]
+public sealed class GetPcRepositoryCommandCmdlet : PSCmdlet
+{
+    [Parameter(Position = 0, ValueFromPipeline = true, ValueFromPipelineByPropertyName = true)]
+    [Alias("PSPath", "FullName")]
+    public string? LiteralPath { get; set; }
+
+    [Parameter]
+    public SwitchParameter AsFacts { get; set; }
+
+    protected override void ProcessRecord()
+    {
+        if (GitPaths.Folder(this, LiteralPath) is not { } folder) return;
+        try
+        {
+            var (commands, technologies) = Repositories.Read(new DirectoryInfo(folder));
+            if (!AsFacts) WriteObject(commands, true);
+            else WriteObject(new Hashtable
+            {
+                ["Rows"] = new Hashtable { ["Technologies"] = string.Join(", ", technologies) },
+                ["Markdown"] = Repositories.RunMarkdown(commands),
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            WriteError(new ErrorRecord(ex, "PcRepositoryRead", ErrorCategory.ReadError, folder));
+        }
     }
 }

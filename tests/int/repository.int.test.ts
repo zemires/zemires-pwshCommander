@@ -1,16 +1,24 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-// Integration test (pnpm test:int): the explain viewer's repository describer and its commands (RepositoryDescriber.cs).
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+// Integration test (pnpm test:int): the shipped Repository plugin: its describer and Get-PcRepositoryCommand (Repositories.cs).
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { runCommands } from '../../src/renderer/src/lib/markdown'
 import { q } from '../../src/renderer/src/lib/ps'
-import { dir, s, useBridgeSession } from './bridgeSession'
+import { testsDir } from './helpers'
+import { evaluate, reload, root as dir, s, userDir, usePluginSession } from './pluginSession'
 
-describe('repository describer', () => {
-  useBridgeSession()
+describe('Repository (shipped)', () => {
+  usePluginSession()
+
+  beforeAll(async () => {
+    cpSync(resolve(testsDir, '../resources/plugins/Repository'), join(userDir, 'Repository'), { recursive: true })
+    const { def, plugins } = await reload()
+    expect(plugins.find((p) => p.name === 'Repository')).toMatchObject({ status: 'ok', source: 'user' })
+    expect(def.errors.filter((e) => e.includes('Repository'))).toEqual([])
+  }, 60000)
 
   const make = (name: string, files: Record<string, string>): string => {
     const root = join(dir, name)
@@ -229,6 +237,40 @@ describe('repository describer', () => {
       expect((await commands(root)).markdown).toContain('# Build (go.mod) · go is not on PATH\ngo build ./...')
     } finally {
       await s.request('run', { kind: 'silent', script: '$env:PATH = $global:keepPath' })
+    }
+  }, 60000)
+
+  it('Get-PcRepositoryCommand: objects for the terminal and scripts, of the given folder or the current one', async () => {
+    const root = make('cmdlet', { 'go.mod': 'module x', 'a.txt': '' })
+    const list = '| Where-Object Group -eq Build | ForEach-Object { "$($_.Command) in $($_.Folder)" }'
+    expect(await evaluate(`Get-PcRepositoryCommand ${q(root)} ${list}`)).toBe(`go build ./... in ${root}`)
+    expect(await evaluate(`Push-Location ${q(root)}; Get-PcRepositoryCommand ${list}; Pop-Location`)).toBe(`go build ./... in ${root}`)
+    expect(await evaluate(`Get-PcRepositoryCommand ${q(join(dir, 'missing'))} -ErrorVariable e 2>$null; $e.Count`)).toBe('1')
+  }, 60000)
+
+  it('-Contains: the names the detection knows; which describer a folder gets and why; paths are refused', async () => {
+    const sorted = (list: string): Promise<string> => evaluate(`(${list} | Sort-Object) -join ' '`)
+    expect(await sorted('(Get-PcDescriber repository).Contains')).toBe(await sorted('[PwshCommander.Bridge.Repositories]::Markers'))
+    const root = make('why', { 'App.SLN': '' })
+    const match = (p: string): Promise<string> => evaluate(`Get-PcDescriber -Path ${q(p)} | ForEach-Object { "$($_.Describer): $($_.Reason)" }`)
+    expect(await match(root)).toMatch(/^repository: kind Folder; contains \.git, /)
+    expect(await match(join(root, 'App.SLN'))).toMatch(/^\(built-in\)/)
+    // One with as many conditions, registered later (the user's), wins.
+    await evaluate("Register-PcDescriber mine -Kind Folder -Contains '*.sln' -Instructions 'Mine.'")
+    expect(await match(root)).toMatch(/^mine: /)
+    await evaluate('Unregister-PcDescriber mine')
+    expect(await evaluate("try { Register-PcDescriber bad -Contains 'a\\b' -Instructions x } catch { $_.Exception.Message }")).toMatch(/-Contains: 'a\\b' must be the name/)
+  }, 60000)
+
+  it('without the plugin a repository is a folder like others', async () => {
+    const root = make('off', { 'go.mod': 'module x' })
+    await reload(['Repository'])
+    try {
+      const { describer, groups } = await commands(root)
+      expect(describer).toBe('folder')
+      expect(groups).toEqual({})
+    } finally {
+      await reload()
     }
   }, 60000)
 

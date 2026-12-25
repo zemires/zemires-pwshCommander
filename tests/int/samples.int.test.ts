@@ -241,7 +241,7 @@ describe('plugins', () => {
         expect(def.errors.filter((e) => e.includes('Describers'))).toEqual([])
         expect(def.errors).toEqual(
           expect.arrayContaining([
-            "describer broken.md: unknown key 'colour' (name, extension, provider, path, kind, maxBytes, priority, version, tools, vision) (line 2)",
+            "describer broken.md: unknown key 'colour' (name, extension, provider, path, contains, kind, maxBytes, priority, version, tools, vision) (line 2)",
             'describer broken.md: priority must be a number from -1000 to 1000 (line 3)',
           ]),
         )
