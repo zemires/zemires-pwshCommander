@@ -32,7 +32,7 @@ fn text(p: &Path) -> String {
 fn settled(h: &SearchHost, root: &Path) -> Value {
     let end = Instant::now() + Duration::from_secs(20);
     loop {
-        let v = h.query(&text(root), "main", 10, false).unwrap();
+        let v = h.query(&text(root), "main", 10, false, None).unwrap();
         if v["busy"] == false {
             return v;
         }
@@ -53,7 +53,7 @@ fn answers_and_starts_again_after_it_was_killed() {
     assert_eq!(settled(&h, &root)["items"][0]["p"], "src/main.rs");
     let pid = h.pid().unwrap();
     assert!(Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).output().unwrap().status.success());
-    assert!(h.query(&text(&root), "main", 10, false).is_err());
+    assert!(h.query(&text(&root), "main", 10, false, None).is_err());
     assert_eq!(settled(&h, &root)["items"][0]["p"], "src/main.rs");
     assert_ne!(h.pid(), Some(pid));
     h.shutdown();
@@ -72,7 +72,7 @@ fn the_root_can_be_renamed_after_release() {
     assert!(h.pid().is_none());
     std::fs::rename(&root, top.join("renamed")).unwrap();
     // The old root is gone: an error, not an empty list.
-    assert!(h.query(&text(&root), "main", 10, false).is_err());
+    assert!(h.query(&text(&root), "main", 10, false, None).is_err());
     let _ = std::fs::remove_dir_all(&top);
 }
 
@@ -89,6 +89,25 @@ fn closes_when_unused_and_for_another_root() {
     std::thread::sleep(Duration::from_secs(4));
     assert_eq!(h.pid(), None);
     assert!(!running(second));
+    let _ = std::fs::remove_dir_all(&top);
+}
+
+#[test]
+fn finds_text_in_files() {
+    let (top, root) = tree("text");
+    let h = host(LONG);
+    let end = Instant::now() + Duration::from_secs(20);
+    let v = loop {
+        let v = h.query(&text(&root), "fn main", 10, false, Some(500)).unwrap();
+        if v["busy"] == false {
+            break v;
+        }
+        assert!(Instant::now() < end, "the text index is not ready");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!((&v["items"][0]["p"], &v["items"][0]["l"], &v["items"][0]["t"]), (&"src/main.rs".into(), &1.into(), &"fn main() {}".into()));
+    assert_eq!(v["more"], false);
+    h.shutdown();
     let _ = std::fs::remove_dir_all(&top);
 }
 

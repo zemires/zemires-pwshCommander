@@ -5,9 +5,11 @@
 //! object per line on its pipes, until its input closes: that happens too when the app is killed, so no helper is
 //! left behind. One process holds one root; closing an index is ending the process, which also gives back its memory.
 //!
-//! In:  `{"root": …, "names": bool}`, then `{"id": n, "text": …, "limit": n, "rescan": bool}`
-//! Out: `{"id": n, "items": [{p,s,m,h}], "total": n, "files": n, "busy": bool, "ms": n}`; `{"error": …}` when the
-//!      folder cannot be indexed
+//! In:  `{"root": …, "names": bool}`, then `{"id": n, "text": …, "limit": n, "rescan": bool, "budget": ms | null}`;
+//!      with a budget the text is searched for in the files
+//! Out: `{"id": n, "items": [{p,s,m,h}], "total": n, "files": n, "busy": bool, "ms": n}`; for text `{p,s,m,h,l,o,t}`
+//!      and `"cut"` (the budget ran out), `"more"` (there may be more matches); `{"error": …}` when the folder
+//!      cannot be indexed
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -15,7 +17,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use fff_search::{
-    FilePicker, FilePickerOptions, FuzzySearchOptions, PaginationArgs, QueryParser, SharedFilePicker, SharedFrecency,
+    FFFQuery, FilePicker, FilePickerOptions, FuzzyQuery, FuzzySearchOptions, GrepSearchOptions, PaginationArgs, QueryParser,
+    SharedFilePicker, SharedFrecency,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -26,6 +29,8 @@ use super::names::Names;
 pub const SWITCH: &str = "--search-helper";
 /// How long the first index may take before a missing watcher is given up.
 const WATCHER_WAIT: Duration = Duration::from_secs(600);
+/// Matches shown of one file, so a file full of them does not push out the others.
+const PER_FILE: usize = 50;
 
 #[derive(Serialize, Deserialize)]
 pub struct Open {
@@ -40,16 +45,37 @@ pub struct Query {
     pub text: String,
     pub limit: usize,
     pub rescan: bool,
+    /// Search the text in the files, for at most this many milliseconds.
+    #[serde(default)]
+    pub budget: Option<u64>,
 }
 
 /// One file: its path below the root with `/`, size, last write (Unix seconds) and the matched parts of the path as
-/// byte ranges.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// byte ranges. For a match in a file's text: its line (from 1), where that line starts in the file (bytes) and the line
+/// without its indentation, which `h` is in then.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub p: String,
     pub s: u64,
     pub m: u64,
     pub h: Vec<(u32, u32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub l: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub o: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub t: Option<String>,
+}
+
+/// Matches in files' text.
+#[derive(Default)]
+pub struct Found {
+    pub items: Vec<Item>,
+    pub files: usize,
+    /// The time budget ran out first.
+    pub cut: bool,
+    /// There may be more matches than these.
+    pub more: bool,
 }
 
 pub enum Index {
@@ -86,6 +112,23 @@ impl Index {
             Index::Names(n) => Ok(n.search(&text, limit)),
         }
     }
+
+    /// The text of every file can be searched fast; before that, a search reads the files.
+    pub fn text_ready(&self) -> bool {
+        match self {
+            Index::Full(f) => f.text_ready(),
+            Index::Names(_) => true,
+        }
+    }
+
+    /// Finds `text` as it is typed, any case unless it has a capital. Nothing in a cloud folder: that would download
+    /// its files.
+    pub fn grep(&self, text: &str, limit: usize, budget: Duration) -> Result<Found, String> {
+        match self {
+            Index::Full(f) => f.grep(text, limit, budget),
+            Index::Names(_) => Ok(Found::default()),
+        }
+    }
 }
 
 /// The engine's index, kept current by its watcher.
@@ -104,6 +147,7 @@ impl Full {
             // Drive roots and the home folder are asked about in the popup.
             enable_fs_root_scanning: true,
             enable_home_dir_scanning: true,
+            enable_content_indexing: true,
             ..Default::default()
         };
         FilePicker::new_with_shared_state(f.picker.clone(), f.frecency.clone(), options).map_err(|e| e.to_string())?;
@@ -146,11 +190,55 @@ impl Full {
                 s: f.size,
                 m: f.modified,
                 h: r.match_byte_offsets.get(i).map(|h| h.to_vec()).unwrap_or_default(),
+                ..Default::default()
             })
             .collect();
         Ok((items, r.total_matched, picker.live_file_count()))
     }
-}
+
+    fn text_ready(&self) -> bool {
+        self.settled.load(Ordering::Acquire)
+            && self.picker.read().is_ok_and(|g| g.as_ref().is_some_and(|p| p.get_scan_progress().is_warmup_complete))
+    }
+
+    fn grep(&self, text: &str, limit: usize, budget: Duration) -> Result<Found, String> {
+        let guard = self.picker.read().map_err(|e| e.to_string())?;
+        let picker = guard.as_ref().ok_or("The index is closed")?;
+        // Not parsed: the engine would take `!x`, `src/` or `*.rs` in the text for filters.
+        let query = FFFQuery { raw_query: text, constraints: Default::default(), fuzzy_query: FuzzyQuery::Text(text), location: None };
+        let options = GrepSearchOptions {
+            page_limit: limit,
+            max_matches_per_file: PER_FILE,
+            time_budget_ms: budget.as_millis() as u64,
+            // Also when nothing matched yet.
+            enforce_time_budget: true,
+            trim_whitespace: true,
+            ..Default::default()
+        };
+        let r = picker.grep(&query, &options);
+        let mut per_file = vec![0usize; r.files.len()];
+        let mut items = Vec::with_capacity(r.matches.len());
+        for m in r.matches {
+            let Some(f) = r.files.get(m.file_index) else { continue };
+            per_file[m.file_index] += 1;
+            items.push(Item {
+                p: f.relative_path(picker),
+                s: f.size,
+                m: f.modified,
+                h: m.match_byte_offsets.to_vec(),
+                l: Some(m.line_number),
+                o: Some(m.byte_offset),
+                t: Some(m.line_content),
+            });
+        }
+        let unfinished = r.next_file_offset != 0;
+        Ok(Found {
+            cut: unfinished && items.len() < limit,
+            more: unfinished || per_file.iter().any(|n| *n >= PER_FILE),
+            items,
+            files: picker.live_file_count(),
+        })
+    }}
 
 /// Runs the helper on the process's own pipes.
 pub fn run() {
@@ -174,11 +262,20 @@ pub fn serve(input: impl BufRead, mut out: impl Write) -> std::io::Result<()> {
             index.rescan();
         }
         // Before the search: a scan that ends in between makes the page ask once more, never too few times.
-        let busy = index.busy();
+        let busy = index.busy() || (q.budget.is_some() && !index.text_ready());
         let start = Instant::now();
-        let reply = match index.search(&q.text, q.limit) {
-            Ok((items, total, files)) => {
-                json!({ "id": q.id, "items": items, "total": total, "files": files, "busy": busy, "ms": start.elapsed().as_millis() as u64 })
+        let reply = match q.budget {
+            None => index.search(&q.text, q.limit).map(|(items, total, files)| json!({ "items": items, "total": total, "files": files })),
+            Some(ms) => index
+                .grep(&q.text, q.limit, Duration::from_millis(ms))
+                .map(|f| json!({ "total": f.items.len(), "items": f.items, "files": f.files, "cut": f.cut, "more": f.more })),
+        };
+        let reply = match reply {
+            Ok(mut v) => {
+                v["id"] = json!(q.id);
+                v["busy"] = json!(busy);
+                v["ms"] = json!(start.elapsed().as_millis() as u64);
+                v
             }
             Err(error) => json!({ "error": error }),
         };
@@ -251,6 +348,59 @@ mod tests {
         std::fs::remove_file(d.join("src/later.rs")).unwrap();
         until("deleted file", || !paths(&i, "later.rs").contains(&"src/later.rs".to_string()));
         drop(i);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    const LONG: Duration = Duration::from_secs(5);
+
+    fn hits(i: &Index, text: &str) -> Vec<(String, u64)> {
+        i.grep(text, 100, LONG).unwrap().items.into_iter().map(|x| (x.p, x.l.unwrap())).collect()
+    }
+
+    #[test]
+    fn finds_text_with_its_line() {
+        let d = tree("grep");
+        // CRLF, an umlaut before the match, and characters the engine would take for a filter.
+        std::fs::write(d.join("src/store/panel.ts"), "first\r\n    // grün Needle here\r\nif (a !== b) x*.ts src/\r\n").unwrap();
+        let i = open(&d, false);
+        until("text index", || !i.busy() && i.text_ready());
+        let f = i.grep("needle", 100, LONG).unwrap();
+        assert_eq!((f.items.len(), f.cut, f.more), (1, false, false));
+        let m = &f.items[0];
+        assert_eq!((m.p.as_str(), m.l, m.o), ("src/store/panel.ts", Some(2), Some(7)));
+        let line = m.t.as_deref().unwrap();
+        assert_eq!(line.trim_end(), "// grün Needle here");
+        assert_eq!(&line[m.h[0].0 as usize..m.h[0].1 as usize], "Needle");
+        // A capital makes it exact.
+        assert!(hits(&i, "NEEDLE").is_empty());
+        for literal in ["!== b", "*.ts src/", "x*.ts", "src/"] {
+            assert_eq!(hits(&i, literal), [("src/store/panel.ts".to_string(), 3)], "{literal}");
+        }
+        drop(i);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn text_follows_changes_and_one_file_does_not_fill_the_list() {
+        let d = tree("greps");
+        std::fs::write(d.join("src/many.txt"), "repeated\n".repeat(500)).unwrap();
+        std::fs::write(d.join("docs/one.md"), "repeated once\n").unwrap();
+        let i = open(&d, false);
+        until("text index", || !i.busy() && i.text_ready());
+        let f = i.grep("repeated", 100, LONG).unwrap();
+        assert_eq!((f.items.len(), f.cut, f.more), (PER_FILE + 1, false, true));
+        std::fs::write(d.join("docs/one.md"), "now with changedword\n").unwrap();
+        until("changed text", || hits(&i, "changedword") == [("docs/one.md".to_string(), 1)]);
+        drop(i);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_cloud_folder_is_never_read_for_text() {
+        let d = tree("greploud");
+        let i = open(&d, true);
+        until("scan", || !i.busy());
+        assert!(hits(&i, "text").is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 

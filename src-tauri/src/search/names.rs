@@ -80,7 +80,7 @@ impl Names {
         let items = found
             .iter()
             .take(limit)
-            .map(|&(_, i)| Item { p: files[i].path.clone(), s: files[i].size, m: files[i].modified, h: vec![] })
+            .map(|&(_, i)| Item { p: files[i].path.clone(), s: files[i].size, m: files[i].modified, ..Default::default() })
             .collect();
         (items, found.len(), files.len())
     }

@@ -178,6 +178,10 @@ pub fn parse_content(v: &Value) -> Result<Value, String> {
     if let Some(a) = o.get("anchor").filter(|a| !a.is_null()) {
         out["anchor"] = Value::String(bounded(Some(a), ANCHOR_MAX, "The anchor")?);
     }
+    // The line a search found (Go to file).
+    if let Some(l) = o.get("line").and_then(Value::as_u64).filter(|l| *l > 0) {
+        out["line"] = json!(l);
+    }
     if o.get("content") == Some(&Value::Bool(true)) {
         out["content"] = Value::Bool(true);
     }

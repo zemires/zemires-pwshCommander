@@ -158,8 +158,16 @@ export function openCmd(name: string, dir: string | null = null): { script: stri
   return { script: `Invoke-Item -LiteralPath ${q(dir ? path : name)}`, terminal: false }
 }
 
-export function editCmd(template: string, path: string): string {
-  return template.includes('{path}') ? template.split('{path}').join(q(path)) : `${template} ${q(path)}`
+/**
+ * F4: the editor's command for a file. `{line}` is the line to open at: joined to `{path}` (`{path}:{line}`) it goes
+ * into the same quotes, since PowerShell would split `'a b':3` in two. Without a line, what holds `{line}` is left out.
+ */
+export function editCmd(template: string, path: string, line?: number): string {
+  const at = line === undefined ? '' : String(line)
+  const cmd = template
+    .replace(/\{path\}([^\s'"{}]*\{line\})?/g, (_, more?: string) => q(path + (more && at ? more.replace('{line}', at) : '')))
+    .replace(/\s*[^\s'"{}]*\{line\}/g, (m) => (at ? m.replace('{line}', at) : ''))
+  return template.includes('{path}') ? cmd : `${cmd} ${q(path)}`
 }
 
 /** The Find Files dialog (Alt+F7), like Total Commander's General tab. */

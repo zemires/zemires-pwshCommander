@@ -19,6 +19,18 @@ describe('F4 editor setting', () => {
     expect(editorFor('mine {path}', true)).toEqual({ editor: 'mine {path}', editorInTerminal: true })
   })
 
+  it('opens at a line, and without one runs as before', () => {
+    const cmd = (name: string, line?: number): string => editCmd(EDITOR_PRESETS.find((p) => p.name === name)!.editor, 'D:\\a b.ts', line)
+    expect(cmd('Visual Studio Code', 12)).toBe("code -g 'D:\\a b.ts:12'")
+    expect(cmd('Visual Studio Code')).toBe("code -g 'D:\\a b.ts'")
+    expect(cmd('Vim', 12)).toBe("vim +12 'D:\\a b.ts'")
+    expect(cmd('Vim')).toBe("vim 'D:\\a b.ts'")
+    expect(cmd('Notepad++', 3)).toBe("& 'C:\\Program Files\\Notepad++\\notepad++.exe' -n3 'D:\\a b.ts'")
+    expect(cmd('Notepad (default)', 12)).toBe(cmd('Notepad (default)'))
+    for (const p of EDITOR_PRESETS) if (p.before) expect(editCmd(p.before, 'D:\\a b.ts', 9)).not.toContain('9')
+    expect(editorForProgram('C:\\Tools\\nvim.exe').editor).toBe("& 'C:\\Tools\\nvim.exe' +{line} {path}")
+  })
+
   it('quotes a chosen program and knows terminal editors', () => {
     const s = editorForProgram("C:\\Program Files\\It's\\ed.exe")
     expect(s).toEqual({ editor: "& 'C:\\Program Files\\It''s\\ed.exe' {path}", editorInTerminal: false })

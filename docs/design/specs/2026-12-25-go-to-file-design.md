@@ -1,7 +1,7 @@
 # Go to file: indexed search with preview
 
 Status: 2026-12-25, epic #314. The engine was tried out (results below). Decided by the owner: the index runs in a helper
-process. Step 1 (files by name, #307, #308, #309) is built, see [go-to-file.md](../../architecture/go-to-file.md);
+process. Steps 1 (files by name, #307, #308, #309) and 2 (text, #310) are built, see [go-to-file.md](../../architecture/go-to-file.md);
 what came out differently is under [Changes while building](#changes-while-building).
 
 A popup for developers: type a few letters, get the file, see its content. It opens on the repository of the active panel,
@@ -175,7 +175,8 @@ Only the history of opened files is kept, so the next start indexes again.
   files of an unknown type, and git's files, which would download them. The list only reads folders; `.gitignore` does not apply there.
 - **One process per index.** Closing an index ends the helper, so there is no close message, and all memory comes back.
 - **Commands:** `search_place`, `search_query` (starts the index too) and `search_release`, in place of `search_open` and `search_close`.
-- **No content index in step 1:** it would read every file for a search that does not exist yet.
+- **Text is searched for literally:** the engine's own parser takes `!x`, `src/` or `*.rs` for filters. Patterns can come later.
+- **Two time budgets for text:** 100 ms, then once 1.5 s when that did not reach all files.
 - **Deleting and pasting a cut** close the index too, not only renaming and moving.
 - **No preview in cloud folders:** reading the file may download it.
 

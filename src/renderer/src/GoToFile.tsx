@@ -2,20 +2,20 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { FileHead } from '@shared/protocol'
 import type { SearchItem } from '@shared/ipc'
 import { store } from './store'
+import { viewerRequest } from './store/viewer'
 import { useStore } from './useStore'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { chord } from './lib/keys'
 import { listMetrics } from './lib/layout'
-import { askText, fullPath, type Piece, resultPieces, statusText } from './lib/goto'
+import { askText, fullPath, linePieces, loadPreview, parseAsked, type Piece, type PreviewText, resultPieces, statusText, TEXT_MIN } from './lib/goto'
+import { findAll } from './lib/textFind'
+import { lineRange, rangesAt, scrollToRange } from './lib/textRanges'
 import type { CursorMove } from './lib/cursor'
 
 /** The preview waits for the cursor to rest, so holding Down reads no files. */
 const PREVIEW_MS = 80
-/** What the preview reads of a file: a few screens. F3 shows the rest. */
-const PREVIEW_BYTES = 128 * 1024
 
 type Action = Parameters<typeof store.gotoAction>[0]
 
@@ -59,6 +59,8 @@ export function GoToFile(): React.JSX.Element | null {
   const root = g.place?.root ?? ''
   const cloud = g.place?.kind === 'cloud'
   const current = g.items[g.cursor]
+  const asked = parseAsked(g.text)
+  const inText = asked.kind === 'text'
 
   const onKeyDown = (ev: React.KeyboardEvent): void => {
     const s = store.get()
@@ -95,7 +97,7 @@ export function GoToFile(): React.JSX.Element | null {
           <span className="list-title" title={root}>
             Go to file{root && <span className="goto-root">{root}</span>}
           </span>
-          {!g.ask && <span className="list-count">{g.error ? '' : statusText(g)}</span>}
+          {!g.ask && <span className="list-count">{g.error || (inText && cloud) ? '' : statusText(g)}</span>}
           <button type="button" className="list-close" tabIndex={-1} aria-label="Close" title="Close (Esc)" onClick={() => store.closeGoto()}>
             ×
           </button>
@@ -104,8 +106,8 @@ export function GoToFile(): React.JSX.Element | null {
           ref={input}
           className="goto-input"
           value={g.text}
-          placeholder="Part of a name or path; several words in any order"
-          aria-label="File name or path"
+          placeholder="Part of a name or path, name:120 for a line, /text to search in files"
+          aria-label="File name or path, or / and text in files"
           role="combobox"
           aria-expanded={g.items.length > 0}
           aria-controls="goto-list"
@@ -126,13 +128,22 @@ export function GoToFile(): React.JSX.Element | null {
             <div ref={list} id="goto-list" className="goto-list" role="listbox" aria-label="Files" style={{ '--goto-row': `${row}px` } as React.CSSProperties}>
               {g.error ? (
                 <p className="list-empty">{g.error}. Ctrl+R tries again.</p>
+              ) : inText && cloud ? (
+                <p className="list-empty">Text search is not available in a cloud folder: it would download the files.</p>
               ) : g.items.length === 0 && g.started && !g.busy ? (
-                <p className="list-empty">No file matches.</p>
+                <p className="list-empty">{!inText ? 'No file matches.' : asked.text.trim().length < TEXT_MIN ? 'Type the text to find in the files.' : g.more ? 'Not found in the files searched so far. Ctrl+R searches again.' : 'No file has this text.'}</p>
               ) : (
-                g.items.map((it, i) => <Result key={it.p} item={it} index={i} root={root} icons={showIcons} isCursor={i === g.cursor} />)
+                g.items.map((it, i) => <Result key={`${it.p}:${it.l ?? ''}`} item={it} index={i} root={root} icons={showIcons} isCursor={i === g.cursor} />)
               )}
             </div>
-            <Preview path={current ? fullPath(root, current) : ''} stamp={current?.m ?? 0} cloud={cloud} />
+            <Preview
+              path={current ? fullPath(root, current) : ''}
+              stamp={current?.m ?? 0}
+              cloud={cloud}
+              line={current?.l ?? asked.line}
+              offset={current?.o ?? null}
+              find={current?.l === undefined ? '' : asked.text}
+            />
           </div>
         )}
         <footer className="list-foot">
@@ -174,7 +185,7 @@ function Result({ item, index, root, icons, isCursor }: { item: SearchItem; inde
       className={`goto-row${isCursor ? ' is-cursor' : ''}`}
       role="option"
       aria-selected={isCursor}
-      title={item.p.replace(/\//g, '\\')}
+      title={item.p.replace(/\//g, '\\') + (item.l === undefined ? '' : `:${item.l}`)}
       onMouseDown={(ev) => {
         // The input keeps the keyboard.
         ev.preventDefault()
@@ -183,38 +194,84 @@ function Result({ item, index, root, icons, isCursor }: { item: SearchItem; inde
       onDoubleClick={() => store.gotoAction('open')}
     >
       {icons && (icon ? <img className="c-icon" src={icon} alt="" draggable={false} /> : <span className="c-icon" />)}
-      <span className="goto-name"><Pieces of={name} /></span>
-      <span className="goto-folder"><Pieces of={folder} /></span>
+      {item.l === undefined ? (
+        <>
+          <span className="goto-name"><Pieces of={name} /></span>
+          <span className="goto-folder"><Pieces of={folder} /></span>
+        </>
+      ) : (
+        <>
+          <span className="goto-name">{item.p.slice(at + 1)}<span className="goto-line">:{item.l}</span></span>
+          <span className="goto-text"><Pieces of={linePieces(item)} /></span>
+        </>
+      )}
     </div>
   )
 }
 
-type Shown = { path: string; head: FileHead | null; html: string | null; error: string | null }
+type Shown = { path: string; got: PreviewText | null; html: string | null; error: string | null }
 
-/** The start of the file at the cursor. Not in a cloud folder: reading a file there may download it. */
-function Preview({ path, stamp, cloud }: { path: string; stamp: number; cloud: boolean }): React.JSX.Element {
+/**
+ * The file at the cursor: its start, or the lines around `line`, with that line and `find` in it marked. Not in a
+ * cloud folder: reading a file there may download it.
+ */
+function Preview({
+  path,
+  stamp,
+  cloud,
+  line,
+  offset,
+  find,
+}: {
+  path: string
+  stamp: number
+  cloud: boolean
+  line: number | null
+  offset: number | null
+  find: string
+}): React.JSX.Element {
   const [shown, setShown] = useState<Shown | null>(null)
+  const pre = useRef<HTMLPreElement>(null)
   useEffect(() => {
     if (!path || cloud) return
     let live = true
     const timer = setTimeout(() => {
-      window.pc.request('read', { path, max: PREVIEW_BYTES }).then(
-        async (head) => {
+      loadPreview(viewerRequest, path, line, offset).then(
+        async (got) => {
           if (!live) return
-          setShown({ path, head, html: null, error: null })
-          if (head.binary || head.text === null) return
-          const m = await import('./lib/highlight')
-          const html = m.highlight(head.text, path)?.html
-          if (live && html) setShown({ path, head, html, error: null })
+          const m = got.text === null ? null : await import('./lib/highlight')
+          const html = (got.text !== null && m?.highlight(got.text, path)?.html) || null
+          if (live) setShown({ path, got, html, error: null })
         },
-        (e: Error) => live && setShown({ path, head: null, html: null, error: e.message }),
+        (e: Error) => live && setShown({ path, got: null, html: null, error: e.message }),
       )
     }, PREVIEW_MS)
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [path, stamp, cloud])
+  }, [path, stamp, cloud, line, offset])
+
+  // The line, marked with the CSS Custom Highlight API as the viewer's find: the text's markup stays as it is.
+  useLayoutEffect(() => {
+    const el = pre.current
+    if (!el || !shown?.got || shown.path !== path || line === null) return
+    const text = el.textContent ?? ''
+    const at = lineRange(text, line - shown.got.first + 1)
+    if (!at) return
+    const [whole] = rangesAt(el, [at[0]], Math.max(1, at[1] - at[0]))
+    if (!whole) return
+    const hits = rangesAt(el, findAll(text.slice(at[0], at[1]), find).map((i) => at[0] + i), find.length)
+    CSS.highlights.set('goto-line', new Highlight(whole))
+    const marks = new Highlight(...hits)
+    marks.priority = 1
+    CSS.highlights.set('goto-match', marks)
+    scrollToRange(el, hits[0] ?? whole)
+    return () => {
+      CSS.highlights.delete('goto-line')
+      CSS.highlights.delete('goto-match')
+    }
+  }, [shown, path, line, find])
 
   const note = (text: string): React.JSX.Element => <p className="goto-preview goto-note">{text}</p>
   if (!path) return note('')
@@ -222,12 +279,13 @@ function Preview({ path, stamp, cloud }: { path: string; stamp: number; cloud: b
   // The file before stays until the next one is read, so moving on does not flicker.
   if (!shown) return note('')
   if (shown.error) return note(shown.error)
-  if (!shown.head || shown.head.binary || shown.head.text === null) return note('Not a text file. F3 shows it.')
+  if (!shown.got || shown.got.text === null) return note('Not a text file. F3 shows it.')
   // A new element per file: it starts at the top.
+  const key = `${shown.path}:${shown.got.first}`
   return shown.html ? (
     // highlight.js escapes the text (lib/highlight.ts).
-    <pre key={shown.path} className="goto-preview viewer-text hljs" dangerouslySetInnerHTML={{ __html: shown.html }} />
+    <pre key={key} ref={pre} className="goto-preview viewer-text hljs" dangerouslySetInnerHTML={{ __html: shown.html }} />
   ) : (
-    <pre key={shown.path} className="goto-preview viewer-text">{shown.head.text}</pre>
+    <pre key={key} ref={pre} className="goto-preview viewer-text">{shown.got.text}</pre>
   )
 }

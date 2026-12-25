@@ -65,8 +65,9 @@ export function detachGallery(this: Store, size: number): void {
  * (or the media extracted/decoded), it opens in a window of its own. Every open reads the file as it is now
  * (`loadViewer`: media get a new URL version, so Chromium does not show an image as it was viewed before).
  * `content`: the path is in a content store (Az:…), whose images, video and audio the bridge downloads first.
+ * `line`: where text opens.
  */
-export function viewPath(this: Store, path: string, provider: string, size: number, find?: string, inWindow = false, content = false): void {
+export function viewPath(this: Store, path: string, provider: string, size: number, find?: string, inWindow = false, content = false, line?: number): void {
   const load = loadViewer(viewerRequest, path, provider, size, content)
   const settled = (): void => this.refreshViewedFolder(path)
   void load.then(settled, settled)
@@ -75,7 +76,7 @@ export function viewPath(this: Store, path: string, provider: string, size: numb
       ({ head, media }) => {
         // A binary file opens in the hex view (#164) where its bytes can be read; elsewhere there is nothing to show.
         if (head?.binary && !hasBytes(provider, content)) this.flash('Binary file: use F4 or Enter to open it with another program')
-        else this.openViewerWindow({ title: path, provider, content, head, media, find: find ?? '' })
+        else this.openViewerWindow({ title: path, provider, content, head, media, find: find ?? '', line })
       },
       (err: Error) => this.flash(`Cannot view ${path}: ${err.message}`),
     )
@@ -83,7 +84,7 @@ export function viewPath(this: Store, path: string, provider: string, size: numb
   }
   const type = viewerMedia(path, provider, content)?.type
   const kind = type?.kind
-  this.openDialog({ kind: 'viewer', title: path, head: null, error: null, find, provider, content, ...(kind ? { media: { kind, url: null, size } } : {}) })
+  this.openDialog({ kind: 'viewer', title: path, head: null, error: null, find, line, provider, content, ...(kind ? { media: { kind, url: null, size } } : {}) })
   this.showViewerLoad(load, find)
   // Flipping through a card of raws: the next one's preview is extracted meanwhile, so PgDn shows a cached file.
   if (type?.raw) void load.then(() => this.prefetchRaw(), () => undefined)
@@ -179,7 +180,7 @@ export function showViewerLoad(this: Store, load: Promise<Awaited<ReturnType<typ
 }
 
 /** Opens viewer content in a window of its own (src-tauri/src/viewer.rs), with the app's syntax colours. */
-export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find' | 'gallery' | 'mode' | 'askMore' | 'anchor'>): void {
+export function openViewerWindow(this: Store, c: Pick<ViewerContent, 'title' | 'provider' | 'content' | 'head' | 'media' | 'find' | 'gallery' | 'mode' | 'askMore' | 'anchor' | 'line'>): void {
   const content: ViewerContent = { ...c, theme: this.state.config.appTheme, syntax: this.state.config.syntaxTheme, psColors: this.state.psColors }
   window.pc.openViewerWindow(content).catch((err: Error) => this.flash(`Cannot open the viewer window: ${err.message}`))
 }
@@ -197,7 +198,7 @@ export function detachViewer(this: Store, find: string, mode: ViewMode = 'text')
     : null
   if (!media && !d.head) return
   this.openDialog(null)
-  this.openViewerWindow({ title: d.title, provider: d.provider ?? '', content: d.content, head: media ? null : d.head, media, find, mode })
+  this.openViewerWindow({ title: d.title, provider: d.provider ?? '', content: d.content, head: media ? null : d.head, media, find, mode, line: d.line })
 }
 
 /**
