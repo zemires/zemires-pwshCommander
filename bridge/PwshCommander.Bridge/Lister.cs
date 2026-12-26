@@ -174,6 +174,24 @@ internal sealed class Lister : IDisposable
         return (PcDecorations.CleanTags(tags), passed, errors);
     }
 
+    /// <summary>
+    /// Those of <paramref name="want"/> that every one of these file-system folders has from its folder infos' -Test
+    /// (only the tests that give a wanted tag run). A failing test counts as false, as its listing reports it.
+    /// </summary>
+    internal string[] CommonTags(string[] paths, string[] want)
+    {
+        if (paths.Length == 0) return [];
+        var common = PcDecorations.CleanTags(want);
+        foreach (var path in paths)
+        {
+            var infos = PcDecorations.Infos("FileSystem", PcColumns.Folders(path)).Where(i => i.Tags.Intersect(common).Any()).ToList();
+            var (tags, _, _) = FolderTags(path, infos);
+            common = common.Intersect(tags).ToArray();
+            if (common.Length == 0) break;
+        }
+        return common;
+    }
+
     /// <summary>A listing runspace's session state, without its startup script (Test-PcPlugin uses it too).</summary>
     internal static InitialSessionState NewSessionState()
     {

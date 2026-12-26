@@ -308,6 +308,13 @@ public static class Engine
             var scripts = Str(m, "scriptsPath");
             return Background(() => Hotlist.Folders(scripts).Select(f => new { group = f.Group, name = f.Name, path = f.Path, icon = f.Icon }).ToList());
         },
+        // The item menu on folders: the tags they have themselves (a repository's root in a folder that is in none).
+        ["folderTags"] = m =>
+        {
+            string[] List(string name) => Required(m, name).EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToArray();
+            var (paths, tags) = (List("paths"), List("tags"));
+            return Background(() => new { tags = _lister!.CommonTags(paths, tags) });
+        },
         // Settings' font pickers.
         ["fonts"] = _ => Background(() => Fonts.Families()),
         ["hotlistItems"] = m =>

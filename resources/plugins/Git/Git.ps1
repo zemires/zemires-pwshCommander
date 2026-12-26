@@ -139,6 +139,24 @@ function Group-GitPath {
     $groups
 }
 
+<#
+.SYNOPSIS
+The work tree the Changes list and the commit dialog are for: of the given folder, else of the active panel's, else (the
+item menu on a repository's folder, seen from outside it) of the selected folders. Throws outside a work tree, and
+when the selection is in several.
+#>
+function Resolve-GitWorkTree([string]$LiteralPath) {
+    $folder = if ($LiteralPath) { $LiteralPath } else { $global:source }
+    $r = if ($folder) { Get-PcGitRoot -LiteralPath $folder }
+    if (-not $r -and -not $LiteralPath) {
+        $roots = @(@($global:selPaths) | Where-Object { $_ } | ForEach-Object { Get-PcGitRoot -LiteralPath $_ } | Sort-Object Root -Unique)
+        if ($roots.Count -gt 1) { throw "Select one repository: the selected items are in $($roots.Count)." }
+        $r = $roots | Select-Object -First 1
+    }
+    if (-not $r) { throw "Not in a Git work tree: $folder" }
+    $r
+}
+
 # After git changed the index or the work tree: the next listing reads the status again, not the cached one.
 function Update-GitCache([string]$Root) {
     $null = Get-PcGitStatus -LiteralPath $Root -Refresh -NoIgnored
@@ -503,9 +521,7 @@ discard, Alt+C commit, Ctrl+R refresh. The list is refreshed in place after each
 function Show-GitChanges {
     [CmdletBinding()]
     param([Parameter(Position = 0)][string]$LiteralPath)
-    $folder = if ($LiteralPath) { $LiteralPath } else { $global:source }
-    $r = Get-PcGitRoot -LiteralPath $folder
-    if (-not $r) { throw "Not in a Git work tree: $folder" }
+    $r = Resolve-GitWorkTree $LiteralPath
     $s = Get-PcGitStatus -LiteralPath $r.Root -Refresh -NoIgnored
     if ($s.Error) { throw $s.Error }
     $global:GitChanges = @{ Root = $r.Root }
@@ -559,9 +575,7 @@ the preview lists what the commit will contain.
 #>
 function Show-GitCommitDialog {
     param([string]$LiteralPath)
-    $folder = if ($LiteralPath) { $LiteralPath } else { $global:source }
-    $r = Get-PcGitRoot -LiteralPath $folder
-    if (-not $r) { throw "Not in a Git work tree: $folder" }
+    $r = Resolve-GitWorkTree $LiteralPath
     $s = Get-PcGitStatus -LiteralPath $r.Root -Refresh -NoIgnored
     Show-PcDialog -Title "Commit to $(Get-GitStatusText $s) in $(Split-Path -Leaf $r.Root)" -OkLabel 'Commit' -Items @([pscustomobject]@{ Root = $r.Root }) -Fields @(
         @{ Name = 'Message'; Label = '&Message'; Type = 'Multiline'; Default = '' }
@@ -642,7 +656,8 @@ if (Get-Command git -CommandType Application -ErrorAction Ignore) {
     # As VS Code's Source Control; the others through the palette and the menu (bind your own in keys.ps1).
     Set-PcKey Ctrl+Shift+G git-changes @git
 
-    # The item menu, after "Calculate size" behind a separator: inserted last entry first, each right after it.
+    # The item menu (also on a repository's folder in one that is in none: the app asks for the folder's own tags),
+    # after "Calculate size" behind a separator: inserted last entry first, each right after it.
     Add-PcMenuItem 'Commit…' git-commit -After 'Calculate size' @git
     Add-PcMenuItem 'Changes…' git-changes -After 'Calculate size' @git
     Add-PcMenuItem 'Blame' git-blame -File -After 'Calculate size' @git

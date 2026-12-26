@@ -186,6 +186,20 @@ describe('plugins', () => {
         expect(def.menu.find((m) => m.title === 'Blame')?.target).toBe('file')
       }, 60000)
 
+      it('gives the tags of folders for their item menu: a repository root seen from its parent (#327)', async () => {
+        const plain = join(root, 'plain')
+        mkdirSync(plain, { recursive: true })
+        const tags = async (paths: string[], want = ['git']): Promise<string[]> => (await s.request('folderTags', { paths, tags: want })).tags
+        expect((await s.request('list', { path: root })).tags ?? null).toBeNull()
+        expect(await tags([repo])).toEqual(['git'])
+        expect(await tags([repo, join(repo, 'sub')])).toEqual(['git'])
+        // Only what every folder has, and only what was asked for.
+        expect(await tags([repo, plain])).toEqual([])
+        expect(await tags([join(repo, '.git')])).toEqual([])
+        expect(await tags([repo], ['other'])).toEqual([])
+        expect(await tags([])).toEqual([])
+      }, 30000)
+
       describe('commands', () => {
         let work = ''
         const wgit = (...args: string[]): string =>
@@ -331,6 +345,34 @@ describe('plugins', () => {
           expect(await typed(`Add-GitItem ${q(join(work, 'f.txt'))}; Update-GitChanges`)).toBe(true)
           expect((await list).items.length).toBe(2)
           expect(short()).toEqual(['?? new ü.txt', 'M  f.txt'])
+        }, 60000)
+
+        it('acts on a repository root selected in its parent folder (#327)', async () => {
+          const select = (...names: string[]): void =>
+            s.setSelection(
+              { dir: root, provider: 'FileSystem', cursor: join(root, names[0]), selected: names.length > 1 ? names.map((n) => join(root, n)) : [] },
+              { dir: root, provider: 'FileSystem', cursor: null, selected: [] },
+            )
+          select('gitwork')
+          expect(await evaluate('"$source|$selPaths"')).toBe(`${root}|${work}`)
+          const list = waitFor(s, 'list')
+          expect(await typed('Show-GitChanges')).toBe(true)
+          expect((await list).items.map((i) => i.p)).toContain(join(work, 'f.txt'))
+          const ev = waitFor(s, 'dialog')
+          await s.request('run', { kind: 'silent', script: 'Show-GitCommitDialog' })
+          const d = await ev
+          expect(d.title).toMatch(/ in gitwork$/)
+          await s.request('dialogClose', { dialog: d.id })
+          wgit('reset', '-q')
+          expect(await typed('Add-GitItem $selPaths')).toBe(true)
+          expect(short()).toEqual(['A  new ü.txt', 'M  f.txt'])
+          expect(await typed('Restore-GitItem -Staged $selPaths')).toBe(true)
+          expect(short()).toEqual([' M f.txt', '?? new ü.txt'])
+          // Changes and Commit are of one repository.
+          select('gitwork', 'gitrepo')
+          expect(await evaluate('try { Show-GitChanges } catch { $_.Exception.Message }')).toMatch(/Select one repository/)
+          select('plain')
+          expect(await evaluate('try { Show-GitChanges } catch { $_.Exception.Message }')).toMatch(/Not in a Git work tree/)
         }, 60000)
       })
     })

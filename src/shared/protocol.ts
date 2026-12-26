@@ -615,6 +615,11 @@ export interface BridgeOps {
   hotlistFolders: { args: { scriptsPath?: string }; reply: HotlistFolder[] }
   /** Runs Add-PcHotlistItem -Items scriptblocks (text) in the background lane, 3 s for all: one result per script. */
   hotlistItems: { args: { scripts: string[] }; reply: HotlistItemsResult[] }
+  /**
+   * The tags (Register-PcFolderInfo -Test) that all of these file-system folders have themselves, of the ones asked
+   * for: the item menu's -Tag entries for a folder listed in one without the tag (#327).
+   */
+  folderTags: { args: { paths: string[]; tags: string[] }; reply: { tags: string[] } }
   /** The installed font family names (GDI, per-user fonts included), sorted. */
   fonts: { args: Record<string, never>; reply: string[] }
 }
