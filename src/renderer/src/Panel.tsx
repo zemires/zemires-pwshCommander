@@ -265,11 +265,18 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     >
       <header
         className="panel-path"
-        title={p.path ? `${p.path}\nDouble click to copy the path` : undefined}
+        title={p.path ? `${p.path}\nDouble click to copy the path${p.provider === 'FileSystem' ? ', right click for its Windows menu' : ''}` : undefined}
         onDoubleClick={(ev) => {
           // The header's buttons (drive, history, view…) keep their own clicks.
           if ((ev.target as Element).closest('button')) return
           store.copyPanelPath(side)
+        }}
+        onContextMenu={(ev) => {
+          ev.preventDefault()
+          ev.stopPropagation()
+          if ((ev.target as Element).closest('button, input')) return
+          // Shift: with the extended verbs, as on a row.
+          void store.openFolderMenu(side, ev.clientX, ev.clientY, ev.shiftKey)
         }}
       >
         <button

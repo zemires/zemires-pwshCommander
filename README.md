@@ -99,7 +99,7 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 
 - **Keys, commands and menu in PowerShell**: every key binding, named command, right-click menu entry and toolbar button is defined in one editable script, `keys.ps1` (see [Customise](#customise)).
 - **Toolbar** in the title bar for functions the F-key bar doesn't show: back/forward, find files, pack/unpack, swap panels, hotlist and more. It shows icons, icons and text, or text only (Settings, or right click the toolbar).
-- **Item context menu** on right click or Shift+F10, with entries per file type. Shift+right-click, or Ctrl+Shift+F10, opens the Windows Explorer menu, and Alt+Enter shows Windows Properties.
+- **Item context menu** on right click or Shift+F10, with entries per file type. Shift+right-click, or Ctrl+Shift+F10, opens the Windows Explorer menu, and Alt+Enter shows Windows Properties. Right click on a panel's path opens the Windows menu of its folder.
 - **Automatic updates**: a new version is announced, and installed when you say so.
 
 ## Requirements

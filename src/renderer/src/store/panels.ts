@@ -661,10 +661,31 @@ export async function openShellMenu(this: Store, side: Side, index: number | und
   }
   const targets = this.menuTargets(side, index)
   if (!targets) return
+  if (targets.length === 0) return this.openFolderMenu(side, x, y, extended, verb)
   const dir = this.state[side].path
-  const paths = targets.length === 0 ? [dir] : targets.map((t) => joinPath(dir, t.n))
-  const r = await this.shellMenuFor(paths, x, y, extended, verb)
+  const r = await this.shellMenuFor(targets.map((t) => joinPath(dir, t.n)), x, y, extended, verb)
   if (r?.verb === 'rename' && !r.invoked) this.actions.rename()
+}
+
+/**
+ * The Windows context menu of the panel's own folder (right click on its path, or the Windows menu on "..").
+ * The cursor and the selection stay. Rename goes to the parent folder and renames the folder there.
+ */
+export async function openFolderMenu(this: Store, side: Side, x: number, y: number, extended = false, verb?: string): Promise<void> {
+  this.closeContextMenu()
+  this.activate(side)
+  const { path, parent, provider } = this.state[side]
+  if (!path) return
+  if (provider !== 'FileSystem') return this.flash('The Windows menu is only available for files and folders')
+  const r = await this.shellMenuFor([path], x, y, extended, verb)
+  if (r?.verb !== 'rename' || r.invoked) return
+  if (!parent) return this.flash('A drive cannot be renamed here')
+  const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+  if (!(await this.load(side, parent, { focusName: name }))) return
+  // A hidden folder is not listed: the cursor is on another item then.
+  if (this.cursorEntry(side)?.n.toLowerCase() !== name.toLowerCase()) return this.flash(`${name} is not shown in ${parent}: it cannot be renamed here`)
+  this.activate(side)
+  this.actions.rename()
 }
 
 /** The Windows menu (or one verb) for file-system paths; the panels reread when a verb ran. */
