@@ -9,6 +9,7 @@ import { transferable } from '../lib/transfer'
 import { driveKey } from '../lib/drives'
 import { folderGone } from '../lib/scriptDrive'
 import { focusAfter, historyEntries, moveTo, stepIndex, visit, without } from '../lib/history'
+import { folderItem, folderMenuDefs, FROM_PARENT } from '../lib/folderItem'
 import { keyHints } from '../lib/keys'
 import { menuFor, missingTags } from '../lib/menu'
 import { type ShortcutStep, shortcutStep } from '../lib/shortcut'
@@ -17,7 +18,7 @@ import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { clampThumb, stepThumb } from '../lib/thumbs'
 import { sortUsage } from '../lib/usage'
-import type { KeyContext } from '../lib/scope'
+import { commandFor, type KeyContext } from '../lib/scope'
 import type { ContextMenuItem, MenuItem, Panel, PanelView, Side } from './types'
 import type { Store } from './index'
 
@@ -404,13 +405,13 @@ export function applyHidden(this: Store, show: boolean): void {
 }
 
 export function cursorEntry(this: Store, side: Side = this.state.active): Entry | undefined {
-  const p = this.state[side]
+  const p = this.panel(side)
   return p.entries[p.cursor]
 }
 
 /** Selected names, or the cursor item (never ".."). */
 export function targets(this: Store, side: Side = this.state.active): string[] {
-  const p = this.state[side]
+  const p = this.panel(side)
   if (p.selected.size > 0) return p.entries.filter((e) => p.selected.has(e.n)).map((e) => e.n)
   const c = p.entries[p.cursor]
   return c && c !== UP ? [c.n] : []
@@ -617,6 +618,7 @@ export function activate(this: Store, side: Side): void {
  * - Keyboard (index undefined): the selection if there is one, else the item at the cursor, as F5/F8 do.
  */
 export function menuTargets(this: Store, side: Side, index?: number): Entry[] | null {
+  this.endFolderTarget()
   this.activate(side)
   const p = this.state[side]
   if (index === undefined) {
@@ -676,17 +678,108 @@ async function ownTags(paths: string[], tags: string[]): Promise<string[]> {
 }
 
 /** Shows the item menu's entries for these items in this context; their commands run in it too. */
-export function showItemMenu(this: Store, targets: Entry[], ctx: KeyContext, x: number, y: number): void {
+export function showItemMenu(
+  this: Store,
+  targets: Entry[],
+  ctx: KeyContext,
+  x: number,
+  y: number,
+  defs: PcMenuItem[] = this.state.keysDef?.menu ?? [],
+  run: (m: PcMenuItem) => void = (m) => this.runBinding(m, ctx),
+): void {
   const hints = keyHints(this.keymap)
   const item = (m: PcMenuItem): ContextMenuItem =>
     m.separator
       ? { label: '', separator: true }
-      : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => this.runBinding(m, ctx) }
-  const items = menuFor(this.state.keysDef?.menu ?? [], targets, ctx).map((m) =>
+      : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => run(m) }
+  const items = menuFor(defs, targets, ctx).map((m) =>
     m.children ? { label: m.title ?? '', children: m.children.map(item) } : item(m),
   )
   if (items.length === 0) return this.flash('No menu entries for this item (keys.ps1: Add-PcMenuItem)')
   this.set({ contextMenu: { x, y, items } })
+}
+
+/**
+ * The keys.ps1 item menu of the panel's own folder (right click on its path): the entries a right click on the folder
+ * shows in its parent, without those that make no sense on the open folder. They act on that folder alone
+ * (folderTarget); the panel's cursor and selection stay.
+ */
+export function openPathMenu(this: Store, side: Side, x: number, y: number): void {
+  this.closeContextMenu()
+  this.activate(side)
+  const p = this.state[side]
+  if (!p.path) return
+  // An item menu still waiting for its folders' tags does not open over this one.
+  this.menuToken++
+  const f = folderItem(p)
+  // As in the parent folder, with the folder's own tags (a repository's).
+  const ctx: KeyContext = { provider: f.panel.provider, path: p.parent ?? '', tags: p.tags }
+  this.folderTarget = { ...f, side, chosen: false }
+  this.scheduleSelection()
+  this.showItemMenu([f.entry], ctx, x, y, folderMenuDefs(this.state.keysDef?.menu ?? [], !p.parent), (m) => this.runOnFolder(m, ctx, x, y))
+  if (!this.state.contextMenu) this.endFolderTarget()
+}
+
+/** An entry chosen in the path's item menu: runs on the panel's folder. */
+export function runOnFolder(this: Store, m: PcMenuItem, ctx: KeyContext, x: number, y: number): void {
+  const f = this.folderTarget
+  if (!f) return
+  f.chosen = true
+  const { action } = m
+  if (action !== undefined && (this.actions as Record<string, unknown>)[action] !== undefined) {
+    if (action === 'shellMenu' || action === 'properties' || action === 'pathToCmd' || FROM_PARENT.has(action)) {
+      this.endFolderTarget()
+      if (action === 'shellMenu') void this.openFolderMenu(f.side, x, y)
+      else if (action === 'properties') void this.openFolderMenu(f.side, 0, 0, false, 'properties')
+      else if (action === 'pathToCmd') this.putOnCommandLine(ps.cmdLineToken(f.path))
+      else void this.inParent(f.side, () => this.dispatch(action))
+      return
+    }
+    // Actions take their targets when they start (their dialogs keep them), so only that part sees the folder.
+    this.folderActing = true
+    try {
+      this.dispatch(action)
+    } finally {
+      this.folderActing = false
+      this.endFolderTarget()
+    }
+    return
+  }
+  const b = action === undefined ? m : commandFor(this.state.keysDef?.commands ?? [], action, ctx)
+  if (b?.script) {
+    const done = (): void => {
+      if (this.folderTarget === f) this.endFolderTarget()
+    }
+    return void this.run(b.script, { terminal: b.terminal, kind: b.silent ? 'silent' : 'typed' }).then(done)
+  }
+  this.endFolderTarget()
+  // The prompt may be sent much later, when the selection is the panel's again: it names the folder itself.
+  if (b?.prompt) return this.agentPrompt(`The selected item is ${ps.q(f.path)}. ${b.prompt}`, b.edit)
+  if (action !== undefined) this.dispatch(action, ctx) // says why it cannot run
+}
+
+/** $sel, $selPaths and $cur are the panel's items again. */
+export function endFolderTarget(this: Store): void {
+  if (!this.folderTarget) return
+  this.folderTarget = null
+  this.scheduleSelection()
+}
+
+/** The context menu closed (DialogHost): if it was the path's and nothing was chosen, its folder is no longer the target. */
+export function pathMenuClosed(this: Store): void {
+  if (!this.folderTarget?.chosen) this.endFolderTarget()
+}
+
+/** Goes to the parent folder with the cursor on the folder left, then runs `then`; not if the parent does not show it. */
+export async function inParent(this: Store, side: Side, then: () => void): Promise<void> {
+  const { parent } = this.state[side]
+  if (!parent) return this.flash('Not possible on a drive')
+  const name = folderItem(this.state[side]).entry.n
+  if (!(await this.load(side, parent, { focusName: name }))) return
+  // A hidden folder is not listed: the cursor is on another item then.
+  if (this.cursorEntry(side)?.n.toLowerCase() !== name.toLowerCase()) return this.flash(`${name} is not shown in ${parent}`)
+  this.activate(side)
+  then()
 }
 
 /**
@@ -709,24 +802,17 @@ export async function openShellMenu(this: Store, side: Side, index: number | und
 }
 
 /**
- * The Windows context menu of the panel's own folder (right click on its path, or the Windows menu on "..").
+ * The Windows context menu of the panel's own folder (Shift+right click on its path, or the Windows menu on "..").
  * The cursor and the selection stay. Rename goes to the parent folder and renames the folder there.
  */
 export async function openFolderMenu(this: Store, side: Side, x: number, y: number, extended = false, verb?: string): Promise<void> {
   this.closeContextMenu()
   this.activate(side)
-  const { path, parent, provider } = this.state[side]
-  if (!path) return
-  if (provider !== 'FileSystem') return this.flash('The Windows menu is only available for files and folders')
+  if (!this.state[side].path) return
+  const { path, panel } = folderItem(this.state[side])
+  if (panel.provider !== 'FileSystem') return this.flash('The Windows menu is only available for files and folders')
   const r = await this.shellMenuFor([path], x, y, extended, verb)
-  if (r?.verb !== 'rename' || r.invoked) return
-  if (!parent) return this.flash('A drive cannot be renamed here')
-  const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
-  if (!(await this.load(side, parent, { focusName: name }))) return
-  // A hidden folder is not listed: the cursor is on another item then.
-  if (this.cursorEntry(side)?.n.toLowerCase() !== name.toLowerCase()) return this.flash(`${name} is not shown in ${parent}: it cannot be renamed here`)
-  this.activate(side)
-  this.actions.rename()
+  if (r?.verb === 'rename' && !r.invoked) await this.inParent(side, () => this.actions.rename())
 }
 
 /** The Windows menu (or one verb) for file-system paths; the panels reread when a verb ran. */

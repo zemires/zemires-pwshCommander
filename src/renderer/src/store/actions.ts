@@ -431,6 +431,8 @@ export function cycleFocus(this: Store, dir: 1 | -1): void {
 
 /** A UI action id, a keys.ps1 command name, or "ps:<n>" (a Set-PcKey scriptblock). */
 export function dispatch(this: Store, action: string, ctx: KeyContext = this.keyContext): void {
+  // Anything else started while an entry of the path's menu still runs is about the panel's items.
+  if (!this.folderActing) this.endFolderTarget()
   if (action.startsWith('ps:')) {
     const b = this.keyScripts[Number(action.slice(3))]
     if (b) this.runBinding(b)
