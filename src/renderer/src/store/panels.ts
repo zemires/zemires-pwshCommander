@@ -10,13 +10,14 @@ import { driveKey } from '../lib/drives'
 import { folderGone } from '../lib/scriptDrive'
 import { focusAfter, historyEntries, moveTo, stepIndex, visit, without } from '../lib/history'
 import { keyHints } from '../lib/keys'
-import { menuFor } from '../lib/menu'
+import { menuFor, missingTags } from '../lib/menu'
 import { type ShortcutStep, shortcutStep } from '../lib/shortcut'
 import type { CursorModel, CursorMove } from '../lib/cursor'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { clampThumb, stepThumb } from '../lib/thumbs'
 import { sortUsage } from '../lib/usage'
+import type { KeyContext } from '../lib/scope'
 import type { ContextMenuItem, MenuItem, Panel, PanelView, Side } from './types'
 import type { Store } from './index'
 
@@ -632,16 +633,56 @@ export function menuTargets(this: Store, side: Side, index?: number): Entry[] | 
   return cur.selected.size > 0 ? cur.entries.filter((x) => cur.selected.has(x.n)) : [e]
 }
 
-/** The keys.ps1 item menu at (x, y); index = the right-clicked row, undefined from the keyboard. */
-export function openContextMenu(this: Store, side: Side, index: number | undefined, x: number, y: number): void {
+/** How long the item menu waits for the clicked folders' tags before it opens without their entries. */
+const MENU_TAGS_MS = 500
+/** With more folders than this the item menu does not ask for their tags. */
+const MENU_TAGS_MAX = 50
+
+/**
+ * The keys.ps1 item menu at (x, y); index = the right-clicked row, undefined from the keyboard. On folders it has the
+ * -Tag entries of the panel's folder and of the clicked folders themselves (a repository's root, #327); only when an
+ * entry needs a tag the panel's folder lacks are they asked for, else it opens at once.
+ */
+export async function openContextMenu(this: Store, side: Side, index: number | undefined, x: number, y: number): Promise<void> {
+  const token = ++this.menuToken
   const targets = this.menuTargets(side, index)
   if (!targets || targets.length === 0) return
+  let ctx = this.keyContext
+  const { path, provider } = this.state[side]
+  const want = provider === 'FileSystem' && targets.length <= MENU_TAGS_MAX ? missingTags(this.state.keysDef?.menu ?? [], targets, ctx) : []
+  if (want.length > 0) {
+    const tags = await ownTags(targets.map((t) => joinPath(path, t.n)), want)
+    // The user went on meanwhile: another menu, a dialog, another panel, folder or item.
+    const s = this.state
+    if (token !== this.menuToken || s.active !== side || s[side].path !== path || s.dialog || s.list || s.goto || s.contextMenu) return
+    const now = this.menuTargets(side)
+    if (now?.length !== targets.length || now.some((t, i) => t.n !== targets[i].n)) return
+    if (tags.length > 0) ctx = { ...ctx, tags: unionTags(ctx.tags, tags) }
+  }
+  this.showItemMenu(targets, ctx, x, y)
+}
+
+/** Those of the wanted tags that all these folders have; none when the answer fails or takes too long. */
+async function ownTags(paths: string[], tags: string[]): Promise<string[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const late = new Promise<string[]>((resolve) => (timer = setTimeout(() => resolve([]), MENU_TAGS_MS)))
+    return await Promise.race([window.pc.request('folderTags', { paths, tags }).then((r) => r.tags), late])
+  } catch {
+    return []
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Shows the item menu's entries for these items in this context; their commands run in it too. */
+export function showItemMenu(this: Store, targets: Entry[], ctx: KeyContext, x: number, y: number): void {
   const hints = keyHints(this.keymap)
   const item = (m: PcMenuItem): ContextMenuItem =>
     m.separator
       ? { label: '', separator: true }
-      : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => this.runBinding(m) }
-  const items = menuFor(this.state.keysDef?.menu ?? [], targets, this.keyContext).map((m) =>
+      : { label: m.title ?? '', hint: m.action ? hints.get(m.action) : undefined, run: () => this.runBinding(m, ctx) }
+  const items = menuFor(this.state.keysDef?.menu ?? [], targets, ctx).map((m) =>
     m.children ? { label: m.title ?? '', children: m.children.map(item) } : item(m),
   )
   if (items.length === 0) return this.flash('No menu entries for this item (keys.ps1: Add-PcMenuItem)')

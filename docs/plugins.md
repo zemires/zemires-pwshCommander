@@ -906,6 +906,9 @@ Set-PcKey Ctrl+Shift+G repo-changes -Tag git     # only in folders the -Test tag
   `Add-PcMenuItem`, `Remove-PcMenuItem`, `Register-PcColumn` and `Register-PcColor`: the entry applies only in folders
   that have **all** of these tags, on top of `-Provider`/`-Path`. Tags compare case-insensitively and are part of the
   scope (a same-chord key with another `-Tag` is another entry).
+  The item menu also counts tags that the clicked folders have themselves (all of them, from `-Test`), so an entry with
+  `-Tag git` shows on a repository's folder in one that is in no repository. `$source` is not in the repository then:
+  use `$selPaths`.
 - **`Register-PcColor`**: `-Item {param($Item)}` styles one item (in the listing runspaces, after the listing),
   `-Folder {param($Folder, $Names)}` the folder's items at once (name → style). A style is a colour name (`yellow`,
   `orange`, `red`, `pink`, `purple`, `green`, `blue`: the app's theme colours; `default`), a terminal colour
@@ -1374,8 +1377,9 @@ out), so your own keys and commands can be scoped with `-Tag git`. For a reposit
 `git config pwshcommander.status false` turns the column, colours and branch off there.
 
 Its commands work on the selection (or the cursor item), are in the palette and in the item menu after "Calculate
-size", and show only in work tree folders (`-Tag git`, so also where the status is off). Each types a command you see
-in the terminal; paths of several work trees are grouped per tree.
+size", and show only in work tree folders (`-Tag git`, so also where the status is off). The item menu has them on a
+repository's folder too, seen from the folder it is in; Changes… and Commit… are for one repository at a time there.
+Each types a command you see in the terminal; paths of several work trees are grouped per tree.
 
 | Command | Menu | Types |
 |---|---|---|

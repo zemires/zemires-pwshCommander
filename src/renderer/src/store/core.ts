@@ -104,6 +104,8 @@ export class StoreCore {
   gridCols: Record<Side, number> = { left: 1, right: 1 }
   listeners = new Set<() => void>()
   loadToken: Record<Side, number> = { left: 0, right: 0 }
+  /** The newest item menu asked for (openContextMenu). */
+  menuToken = 0
   /** The disk usage view (store/usage.ts): the newest walk start, a level request on its way, one more wanted. */
   usageToken: Record<Side, number> = { left: 0, right: 0 }
   usageBusy: Record<Side, boolean> = { left: false, right: false }

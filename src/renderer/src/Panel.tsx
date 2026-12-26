@@ -691,7 +691,7 @@ const Row = memo(function Row({
         ev.stopPropagation()
         // Shift+right click: the Windows (Explorer) menu with its extended verbs, as in Explorer.
         if (ev.shiftKey) void store.openShellMenu(side, index, ev.clientX, ev.clientY, true)
-        else store.openContextMenu(side, index, ev.clientX, ev.clientY)
+        else void store.openContextMenu(side, index, ev.clientX, ev.clientY)
       }}
     >
       {renaming ? (

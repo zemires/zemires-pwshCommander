@@ -30,6 +30,22 @@ function tidy<T extends { separator?: boolean }>(list: T[]): T[] {
 }
 
 /**
+ * Tags the context lacks that entries for these folders need (#327): the clicked folders may have them themselves, as
+ * a repository's root does in a folder that is in no repository. None unless every target is a folder.
+ */
+export function missingTags(defs: PcMenuItem[], targets: Entry[], ctx: KeyContext): string[] {
+  if (targets.length === 0 || !targets.every((t) => t.d)) return []
+  const have = new Set((ctx.tags ?? []).map((t) => t.toLowerCase()))
+  const out = new Set<string>()
+  for (const d of defs) {
+    if (d.separator || !d.scope?.tag?.length || !targets.every((t) => matches(d, t))) continue
+    if (!scopeMatches({ ...d.scope, tag: [] }, ctx)) continue
+    for (const t of d.scope.tag) if (!have.has(t.toLowerCase())) out.add(t.toLowerCase())
+  }
+  return [...out]
+}
+
+/**
  * Entries that apply to every target, without leading, trailing or doubled separators. Entries with -Menu go into
  * a submenu of that title, shown where its first applying entry is; a submenu with no applying entries is left out.
  * No targets (empty folder, "..") = no menu. Scoped entries (-Provider / -Path / -Tag) show only where the context

@@ -70,7 +70,7 @@ export function GalleryPanel({ side, p, dropRow }: { side: Side; p: Panel; dropR
           ev.preventDefault()
           ev.stopPropagation()
           if (ev.shiftKey) void store.openShellMenu(side, i, ev.clientX, ev.clientY, true)
-          else store.openContextMenu(side, i, ev.clientX, ev.clientY)
+          else void store.openContextMenu(side, i, ev.clientX, ev.clientY)
         }}
       />
     )

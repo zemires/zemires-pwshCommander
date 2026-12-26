@@ -12,7 +12,7 @@ import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { driveOpBlocked } from '../lib/scriptDrive'
 import { isShortcut } from '../lib/shortcut'
-import { commandFor, commandsFor } from '../lib/scope'
+import { commandFor, commandsFor, type KeyContext } from '../lib/scope'
 import { type MenuItem, other } from './types'
 import type { Store } from './index'
 
@@ -331,7 +331,7 @@ export function createActions(s: Store): Record<string, () => void> {
     contextMenu: () => {
       const side = s.state.active
       const row = document.querySelector(`.panel[data-side="${side}"] .is-cursor[data-index]`)?.getBoundingClientRect()
-      s.openContextMenu(side, undefined, row ? row.left + 24 : 100, row ? row.bottom : 100)
+      void s.openContextMenu(side, undefined, row ? row.left + 24 : 100, row ? row.bottom : 100)
     },
     shellMenu: () => {
       const side = s.state.active
@@ -430,7 +430,7 @@ export function cycleFocus(this: Store, dir: 1 | -1): void {
 }
 
 /** A UI action id, a keys.ps1 command name, or "ps:<n>" (a Set-PcKey scriptblock). */
-export function dispatch(this: Store, action: string): void {
+export function dispatch(this: Store, action: string, ctx: KeyContext = this.keyContext): void {
   if (action.startsWith('ps:')) {
     const b = this.keyScripts[Number(action.slice(3))]
     if (b) this.runBinding(b)
@@ -444,7 +444,7 @@ export function dispatch(this: Store, action: string): void {
   }
   const commands = this.state.keysDef?.commands ?? []
   // A command defined for some panels (-Provider / -Path) runs its version for the active panel.
-  const c = commandFor(commands, action, this.keyContext)
+  const c = commandFor(commands, action, ctx)
   if (c) this.runBinding(c)
   else if (commands.some((x) => x.name.toLowerCase() === action.toLowerCase())) this.flash(`${action}: not available here`)
   else this.flash(`Unknown action: ${action}`)
@@ -456,9 +456,9 @@ export function isPromptAction(this: Store, action: string): boolean {
   return !!commandFor(this.state.keysDef?.commands ?? [], action, this.keyContext)?.prompt
 }
 
-/** A keys.ps1 binding: an action, PowerShell (typed in the terminal, or silent), or an agent prompt. */
-export function runBinding(this: Store, b: PcBinding): void {
-  if (b.action) return this.dispatch(b.action)
+/** A keys.ps1 binding: an action, PowerShell (typed in the terminal, or silent), or an agent prompt. ctx: where its command resolves. */
+export function runBinding(this: Store, b: PcBinding, ctx?: KeyContext): void {
+  if (b.action) return this.dispatch(b.action, ctx)
   if (b.prompt) return this.agentPrompt(b.prompt, b.edit)
   if (b.script) void this.run(b.script, { terminal: b.terminal, kind: b.silent ? 'silent' : 'typed' })
 }
