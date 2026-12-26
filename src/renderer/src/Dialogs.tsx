@@ -35,6 +35,7 @@ export function DialogHost(): React.JSX.Element | null {
     if (!hadMenu.current) return
     hadMenu.current = false
     store.viewerMenuClosed()
+    store.pathMenuClosed()
     if (store.state.dialog?.kind === 'viewer') {
       document.querySelector<HTMLElement>('.dialog-viewer :is(.viewer-media, .viewer-hex, .viewer-text, .viewer-md, .viewer-doc)')?.focus()
     }

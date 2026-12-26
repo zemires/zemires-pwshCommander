@@ -9,6 +9,7 @@ import { emptyAgentView, type Focus } from '../lib/agent'
 import { defaultBaseKeymap, type Keymap, keymapFor } from '../lib/keys'
 import { FileStyler } from '../lib/fileColors'
 import { contextKey, type KeyContext, keyContextOf } from '../lib/scope'
+import type { FolderItem } from '../lib/folderItem'
 import type { FindOptions } from '../lib/ps'
 import * as ps from '../lib/ps'
 import type { ExplainRunState } from './explain'
@@ -106,6 +107,13 @@ export class StoreCore {
   loadToken: Record<Side, number> = { left: 0, right: 0 }
   /** The newest item menu asked for (openContextMenu). */
   menuToken = 0
+  /**
+   * The panel's own folder while its item menu (right click on the path) is open or an entry of it runs: $sel, $selPaths
+   * and $cur are that folder. chosen: an entry runs, so the closing menu leaves it (store/panels.ts openPathMenu).
+   */
+  folderTarget: (FolderItem & { side: Side; chosen: boolean }) | null = null
+  /** An action of that menu is being started: panel() is the parent folder's, with the folder at the cursor. */
+  folderActing = false
   /** The disk usage view (store/usage.ts): the newest walk start, a level request on its way, one more wanted. */
   usageToken: Record<Side, number> = { left: 0, right: 0 }
   usageBusy: Record<Side, boolean> = { left: false, right: false }
@@ -215,7 +223,8 @@ export class StoreCore {
   }
 
   panel(side: Side = this.state.active): Panel {
-    return this.state[side]
+    const f = this.folderTarget
+    return this.folderActing && f?.side === side ? f.panel : this.state[side]
   }
 
   /**
@@ -238,6 +247,8 @@ export class StoreCore {
       this.selectionScheduled = false
       const snap = (s: Side): PanelSnapshot => {
         const p = this.state[s]
+        const f = this.folderTarget
+        if (f?.side === s) return { dir: p.path, provider: f.panel.provider, selected: [], cursor: f.path }
         const cur = p.entries[p.cursor]
         return {
           dir: p.path,
