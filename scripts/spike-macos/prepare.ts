@@ -45,6 +45,10 @@ patch('Native.cs', [['if (!OperatingSystem.IsWindows()) return false;', 'if (Eng
 patch('Engine.cs', [
   ['    private static void Wake()', `    internal static bool RequestWake() => _pipe?.TrySend(new { t = "wake" }) ?? false;\n\n    private static void Wake()`],
 ])
+// SetApartmentState throws outside Windows, and the icons' thread starts while the bridge connects.
+for (const f of ['Describe.cs', 'Icons.cs', 'NetworkProvider.cs', 'ShellMenu.cs', 'Thumbs.cs']) {
+  patch(f, [['t.SetApartmentState(ApartmentState.STA);', 't.TrySetApartmentState(ApartmentState.STA);']])
+}
 patch('init.ps1', [["-Chord 'Ctrl+Alt+Shift+F24'", "-Chord 'Ctrl+Alt+Shift+F20','Ctrl+Alt+Shift+F12'"]])
 
 execFileSync('dotnet', ['build', join(src, 'PwshCommander.Bridge.csproj'), '-c', 'Release', '-o', join(app, 'bridge'), '--nologo', '-v', 'q'], { stdio: 'inherit' })

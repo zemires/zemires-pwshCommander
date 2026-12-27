@@ -1,6 +1,6 @@
 # macOS spike
 
-Phase 0 of the [macOS analysis](../specs/2026-12-21-macos-support-analysis.md). Status: the kit is ready and passes on Windows; **it has not run on macOS yet**.
+Phase 0 of the [macOS analysis](../specs/2026-12-21-macos-support-analysis.md). Status: the kit passes on Windows; on macOS **the wake is not tested yet** (see Result).
 
 ## Question
 
@@ -50,7 +50,7 @@ The gates: start, list, wake, typed command, half-typed line, many requests at o
 
 ## Result
 
-To be filled in from the macOS report.
+- **Run 1** (2026-12-27, macOS arm64, pwsh 7.6.11, PSReadLine 2.4.5): stopped early, no verdict on the wake. pwsh started, the bridge connected over the socket and its process id matched. Then `Engine.Connect` failed: the icons' thread calls `SetApartmentState`, which throws outside Windows. The kit now patches the five places that do; phase 1 has to change them in the product.
 
 ## Afterwards
 
