@@ -17,14 +17,23 @@ const { Terminal } = require('@xterm/xterm') as typeof import('@xterm/xterm')
 const windows = process.platform === 'win32'
 
 /**
- * Ctrl+Alt+Shift+F20, a key no keyboard has, and F12 as second choice, as .NET's Unix console reads them. ConPTY does
- * not know the F20 sequence, so on Windows (checking the kit only) both are sent in its win32-input-mode.
+ * The wake keys, in the order run.ts tries them. The first are a single byte without ESC on purpose: a wake can reach
+ * pwsh while .NET waits for the terminal's answer to a cursor query (ESC [ row ; col R). It takes the first ESC [ … ;
+ * as the answer, so an escape sequence such as F20's is lost and gives a wrong cursor position; other bytes it keeps
+ * for the next key read, one by one (ConsolePal.Unix.cs, TryGetCursorPosition).
+ *   - 0xFF is no UTF-8, so .NET reads U+FFFD, which no keyboard types.
+ *   - 0x1E (Ctrl+^) arrives as Ctrl+@, as Ctrl+Space does: a key users have.
+ * On Windows (checking the kit only) ConPTY gets the function keys in its win32-input-mode.
  */
 const win32Key = (vk: number): string => `\x1b[${vk};0;0;1;26;1_\x1b[${vk};0;0;0;26;1_`
-export const WAKES = {
-  F20: windows ? win32Key(0x83) : '\x1b[34;8~',
-  F12: windows ? win32Key(0x7b) : '\x1b[24;8~',
-}
+export const WAKES: { key: string; bytes: Buffer }[] = windows
+  ? [{ key: 'F20', bytes: Buffer.from(win32Key(0x83)) }, { key: 'F12', bytes: Buffer.from(win32Key(0x7b)) }]
+  : [
+      { key: 'byte FF (U+FFFD)', bytes: Buffer.from([0xff]) },
+      { key: 'byte 1E (Ctrl+@)', bytes: Buffer.from([0x1e]) },
+      { key: 'Ctrl+Alt+Shift+F20', bytes: Buffer.from('\x1b[34;8~') },
+      { key: 'Ctrl+Alt+Shift+F12', bytes: Buffer.from('\x1b[24;8~') },
+    ]
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 export interface Msg {
@@ -48,7 +57,7 @@ export class SpikeSession {
   /** Questions of the terminal: cursor positions (CPR) and others. */
   cursorQueries = 0
   wakes = 0
-  wakeKey: keyof typeof WAKES = 'F20'
+  wake = WAKES[0]
   /** Wakes not written, because a command had started. */
   wakesDropped = 0
   raw = ''
@@ -140,7 +149,7 @@ export class SpikeSession {
       // is safe: EnterReadLine asks again while requests wait.
       if (this.atPrompt) {
         this.wakes++
-        this.child?.write(WAKES[this.wakeKey])
+        this.child?.write(this.wake.bytes)
       } else this.wakesDropped++
       return
     }
@@ -169,7 +178,7 @@ export class SpikeSession {
     })
   }
 
-  write(d: string): void {
+  write(d: string | Buffer): void {
     this.child?.write(d)
   }
 

@@ -32,7 +32,7 @@ interface Row {
 }
 const rows: Row[] = []
 const logs: string[] = []
-let wakeKey: keyof typeof WAKES = 'F20'
+let wake = WAKES[0]
 
 async function check(name: string, gate: boolean, body: () => Promise<string>, s?: SpikeSession): Promise<void> {
   const start = performance.now()
@@ -55,7 +55,7 @@ const ms = (n: number): string => `${n.toFixed(1)} ms`
 
 async function open(more: Partial<Options> = {}): Promise<SpikeSession> {
   const s = new SpikeSession({ bridgeDir, cwd: dir, pwsh, ...more })
-  s.wakeKey = wakeKey
+  s.wake = wake
   try {
     await s.start()
     await s.event('hello', 0, 45_000)
@@ -114,19 +114,22 @@ async function main(): Promise<void> {
     await check('Wake: a silent cd runs at the prompt', true, async () => {
       const from = s.events.length
       const wakes = s.wakes
-      const cd = s.request('cd', { path: sub }, 10_000)
+      const cd = s.request('cd', { path: sub }, 18_000)
       cd.catch(() => undefined)
-      // The bridge waits for the wake it asked for, so the second key can answer the same request.
-      if (!(await Promise.race([cd.then(() => true), sleep(4000)]))) {
-        s.wakeKey = wakeKey = 'F12'
-        s.write(WAKES.F12)
+      // The bridge waits for the wake it asked for, so the next key can answer the same request.
+      for (const next of WAKES.slice(1)) {
+        if (await Promise.race([cd.then(() => true), sleep(4000)])) break
+        // What an unknown key left on the line must not end up in the next checks (Ctrl+E, Ctrl+U).
+        if (!windows) s.write('\x05\x15')
+        s.wake = wake = next
+        s.write(next.bytes)
       }
       await cd
       const loc = await s.event('loc', from, 3000)
       assert(loc.path === sub, `location ${String(loc.path)}`)
       assert(s.wakes > wakes, 'no wake was written')
       await s.request('cd', { path: dir })
-      return `answered to Ctrl+Alt+Shift+${s.wakeKey}, location followed`
+      return `answered to ${wake.key}, location followed`
     }, s)
     // Everything below needs the wake: without it each check would only wait for its timeout.
     if (!rows.at(-1)!.ok) return
@@ -181,7 +184,7 @@ async function main(): Promise<void> {
         await sleep(i * 2)
         await s.request('cd', { path: i % 2 ? dir : sub }, 15_000)
         const got = await until(() => (existsSync(f) ? { hex: readFileSync(f, 'utf8') } : undefined), 10_000, `round ${i}: the program did not finish`)
-        if (got.hex.includes(Buffer.from('[34;8~').toString('hex')) || got.hex.includes(Buffer.from(WAKES[wakeKey]).toString('hex'))) leaked++
+        if (got.hex.includes(wake.bytes.toString('hex')) || got.hex.includes('efbfbd') || got.hex.includes(Buffer.from('[34;8~').toString('hex'))) leaked++
         await s.event('prompt', from, 10_000)
       }
       await s.request('cd', { path: dir }, 5000)

@@ -5,8 +5,8 @@
 // out/spike-macos/app/bridge. The product's sources are not changed: they are copied, and the copy is patched so that
 //   - it targets net8.0 without WPF, with the files that need WPF replaced by Stubs.cs;
 //   - the wake asks the app over the socket ({t:'wake'}) instead of writing into the Windows console;
-//   - the wake chord is Ctrl+Alt+Shift+F20, which .NET can read from a Unix terminal (F24 it cannot), or F12, the
-//     second choice run.ts tries when F20 does not arrive.
+//   - the wake chords are those of WAKES in session.ts, which run.ts tries in turn. F24, the chord on Windows, .NET
+//     cannot read from a Unix terminal.
 // Every patch must find its text exactly once, so a changed bridge fails here rather than in the tests.
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -49,7 +49,9 @@ patch('Engine.cs', [
 for (const f of ['Describe.cs', 'Icons.cs', 'NetworkProvider.cs', 'ShellMenu.cs', 'Thumbs.cs']) {
   patch(f, [['t.SetApartmentState(ApartmentState.STA);', 't.TrySetApartmentState(ApartmentState.STA);']])
 }
-patch('init.ps1', [["-Chord 'Ctrl+Alt+Shift+F24'", "-Chord 'Ctrl+Alt+Shift+F20','Ctrl+Alt+Shift+F12'"]])
+// Setting an execution policy throws outside Windows, which has none: the listing pool did not open.
+patch('Lister.cs', [['iss.ExecutionPolicy = ExecutionPolicy.Bypass;', 'if (OperatingSystem.IsWindows()) iss.ExecutionPolicy = ExecutionPolicy.Bypass;']])
+patch('init.ps1', [["-Chord 'Ctrl+Alt+Shift+F24'", "-Chord ([string][char]0xFFFD),'Ctrl+@','Ctrl+Alt+Shift+F20','Ctrl+Alt+Shift+F12'"]])
 
 execFileSync('dotnet', ['build', join(src, 'PwshCommander.Bridge.csproj'), '-c', 'Release', '-o', join(app, 'bridge'), '--nologo', '-v', 'q'], { stdio: 'inherit' })
 
