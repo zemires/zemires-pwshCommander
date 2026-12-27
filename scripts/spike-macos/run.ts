@@ -87,6 +87,8 @@ async function cds(s: SpikeSession, n: number): Promise<{ median: number; p95: n
   return { median: times[Math.floor(n / 2)], p95: times[Math.min(n - 1, Math.floor(n * 0.95))], queries: (s.cursorQueries - before) / n }
 }
 
+const cursorRow = (s: SpikeSession): number => s.term.buffer.active.baseY + s.term.buffer.active.cursorY
+
 /** The line the cursor is on. */
 const inputLine = (s: SpikeSession): string => {
   const b = s.term.buffer.active
@@ -172,6 +174,23 @@ async function main(): Promise<void> {
       return 'cd and command'
     }, s)
 
+    // The bridge asks for a wake as soon as a new prompt starts, while pwsh waits for the terminal's answer there.
+    await check('A wake during a cursor query is not lost', true, async () => {
+      s.answerDelay = 20
+      const queries = s.cursorQueries
+      const rounds = 20
+      for (let i = 0; i < rounds; i++) {
+        const to = i % 2 ? dir : sub
+        await s.request('run', { kind: 'typed', script: '$null = 1' }, 5000)
+        await s.request('cd', { path: to }, 5000)
+        // Nothing of the wake or the answer on the line, and the cursor right behind the prompt.
+        await until(() => inputLine(s).trimEnd() === `PS ${to}>` && s.term.buffer.active.cursorX === `PS ${to}> `.length, 3000, `round ${i}: the prompt was not clean`)
+      }
+      s.answerDelay = 0
+      return `${rounds} rounds, ${s.cursorQueries - queries} cursor queries answered after 20 ms`
+    }, s)
+    s.answerDelay = 0
+
     // Enter on a program that reads the keyboard, with a cd sent at almost the same moment.
     await check('Enter race: the session recovers', true, async () => {
       const rounds = 20
@@ -181,7 +200,7 @@ async function main(): Promise<void> {
         const f = join(dir, `probe${i}.txt`)
         const from = s.events.length
         s.write(`& ${q(process.execPath)} ${q(probe)} ${q(f)}\r`)
-        await sleep(i * 2)
+        await sleep(i % 10)
         await s.request('cd', { path: i % 2 ? dir : sub }, 15_000)
         const got = await until(() => (existsSync(f) ? { hex: readFileSync(f, 'utf8') } : undefined), 10_000, `round ${i}: the program did not finish`)
         if (got.hex.includes(wake.bytes.toString('hex')) || got.hex.includes('efbfbd') || got.hex.includes(Buffer.from('[34;8~').toString('hex'))) leaked++
@@ -196,6 +215,20 @@ async function main(): Promise<void> {
       await check(`cd until the prompt shows it, terminal answers after ${delay} ms`, false, async () => {
         const r = await cds(s, 20)
         return `median ${ms(r.median)}, p95 ${ms(r.p95)}, ${r.queries.toFixed(1)} cursor queries per cd`
+      }, s)
+      await check(`command until the next prompt, terminal answers after ${delay} ms`, false, async () => {
+        const times: number[] = []
+        const queries = s.cursorQueries
+        for (let i = 0; i < 20; i++) {
+          const row = cursorRow(s)
+          const start = performance.now()
+          await s.request('run', { kind: 'typed', script: '$null = 1' })
+          await until(() => cursorRow(s) > row && inputLine(s).trimEnd() === `PS ${dir}>`, 5000, 'no new prompt')
+          times.push(performance.now() - start)
+          await sleep(4 * delay + 60)
+        }
+        times.sort((a, b) => a - b)
+        return `median ${ms(times[10])}, p95 ${ms(times[19])}, ${((s.cursorQueries - queries) / 20).toFixed(1)} cursor queries per command`
       }, s)
     }
     s.answerDelay = 0
