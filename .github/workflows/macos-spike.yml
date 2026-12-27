@@ -13,7 +13,12 @@ permissions:
 
 jobs:
   spike:
-    runs-on: macos-latest
+    # Apple silicon and Intel: the arm64 machines are not always available.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,6 +52,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: macos-spike-report
+          name: macos-spike-report-${{ matrix.os }}
           path: out/spike-macos/report.md
           if-no-files-found: ignore
