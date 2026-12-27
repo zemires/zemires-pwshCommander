@@ -1,15 +1,15 @@
 # macOS support: options, architecture, risk and impact
 
-Status: analysis, nothing decided. First written 2026-12-21 at `e77e2cd`, redone 2026-12-27 at `4ae9791`.
+Status: analysis, nothing decided. First written 2026-12-21 at `e77e2cd`, redone 2026-12-27 at `4ae9791`, updated the same day with the [spike's result](../plans/2026-12-27-macos-spike.md#result).
 
-How sure each statement is: **measured** (built or counted here), **source** (read in the source of .NET 8.0.0 or PSReadLine 2.3.6), otherwise judgement. Nothing has run on a Mac.
+How sure each statement is: **measured** (built or counted here), **source** (read in the source of .NET 8.0.0 or PSReadLine 2.3.6), **spike** (ran on macOS 26, arm64 and Intel), otherwise judgement.
 
 ## 1. Verdict
 
-macOS support is **feasible, as a port in the same codebase**. The bridge is in better shape than the first analysis assumed, the key wake has a concrete candidate, and the app and the features around media carry most of the work.
+macOS support is **feasible, as a port in the same codebase**. The bridge is in better shape than the first analysis assumed, the key wake works on a Mac, and the app and the features around media carry most of the work.
 
-- **The bridge's core already compiles without Windows** (measured). Built for plain `net8.0` without WPF, 6 of its 73 C# files had to be left out, with 2 small stubs in their place: 0 errors. That proves compiling, not running.
-- **The wake has a key sequence that should work** (source): `ESC[34;8~`, which .NET reads as Ctrl+Alt+Shift+F20. See §4.
+- **The bridge's core already compiles without Windows** (measured). Built for plain `net8.0` without WPF, 6 of its 73 C# files had to be left out, with 2 small stubs in their place: 0 errors. With six Windows-only calls patched it also runs in pwsh on macOS (spike).
+- **The wake works** (spike), as the single byte `FF` written into the terminal. See §4.
 - **The Rust app has no platform separation** (measured): no `cfg(windows)` anywhere, and 19 of its 31 source files use a Windows API or a Windows folder variable.
 - **The gap grows with each release.** See §2.
 
@@ -93,18 +93,19 @@ A plugin needs a way to state its platforms in `plugin.psd1`, checked by the loa
 
 Today `Native.cs` writes a key press into the Windows console's input. macOS has no such buffer: PSReadLine reads terminal bytes through .NET.
 
-**Proposal:** the bridge asks the app over the socket, and the app writes a reserved key sequence into the terminal it owns. The queue in `Engine.cs` and `__PwshCmd_OnWake` stay as they are.
+**Proposal:** the bridge asks the app over the socket, and the app writes a reserved key, the byte `FF`, into the terminal it owns. The queue in `Engine.cs` and `__PwshCmd_OnWake` stay as they are.
 
 What .NET's `KeyParser` and PSReadLine say (source):
 
 - Ctrl+Alt+Shift+F24 cannot be sent: the parser knows function keys up to F20.
-- `ESC[34;8~` gives **Ctrl+Alt+Shift+F20**. No Mac keyboard shortcut is likely to produce it. `ESC[24;8~` (F12) works too, but a user can press it.
+- `ESC[34;8~` gives Ctrl+Alt+Shift+F20, the first candidate. It works at a quiet prompt but is lost, and spoils the cursor position, when it arrives during a cursor query (spike): .NET takes it for the answer. Any escape sequence has this problem.
+- The byte `FF` is no UTF-8, so .NET reads **U+FFFD**, which no keyboard types and PSReadLine can bind. .NET keeps it when it arrives during a cursor query (spike).
 - PSReadLine's idle event is no way out: it comes after 300 ms and only while the input line is empty, so a half-typed command would block every panel action.
 
-Two things the spike must test:
+What the spike found on the two open points:
 
-1. **Cursor position queries.** On Unix, .NET asks the terminal where the cursor is and waits for the answer on the input (source). That answer comes from xterm.js in the page, so prompt redraws now depend on the page, also in hidden tabs, before the page has loaded, and in tests without a terminal. ConPTY answers this itself today. If it is slow, the Rust side has to answer.
-2. **The Enter race.** A wake sent just as a command starts reaches that command's input as stray characters. The bridge only asks while PSReadLine reads, which keeps the window small, not zero.
+1. **Cursor position queries.** On Unix, .NET asks the terminal where the cursor is and waits for the answer on the input (source). That answer comes from xterm.js in the page, so prompt redraws now depend on the page, also in hidden tabs, before the page has loaded, and in tests without a terminal. ConPTY answers this itself today. **Rust has to answer** (spike): each command costs two queries, and without an answer the first prompt takes 13 s.
+2. **The Enter race.** A wake sent just as a command starts reaches that command's input as stray characters. The bridge only asks while PSReadLine reads, which keeps the window small, not zero. The spike never hit it in 20 rounds, and the session recovers if it happens.
 
 ## 5. Architecture
 
@@ -128,8 +129,8 @@ For option A:
 
 | Phase | Content | Done when | Size |
 |---|---|---|---|
-| 0. Spike | Terminal, socket, portable bridge and wake on a Mac | A panel `cd` and a typed command work at the prompt, a half-typed line survives, redraw time is measured | 1–2 weeks |
-| 1. Seams | Bridge split, `platform` module, path functions, CI on both | Windows tests unchanged and green; the app starts on macOS | 3–4 weeks |
+| 0. Spike (**done**, passed) | Terminal, socket, portable bridge and wake on a Mac | A panel `cd` and a typed command work at the prompt, a half-typed line survives, redraw time is measured | 1–2 weeks |
+| 1. Seams | Bridge split, `platform` module, cursor answers in Rust, path functions, CI on both | Windows tests unchanged and green; the app starts on macOS | 3–4 weeks |
 | 2. Usable | Panels, terminal, copy/move/Trash, viewer for text and common images, Go to file, archives, Mac keys, Keychain, signed `.dmg` | Daily use on Apple Silicon | 5–7 weeks |
 | 3. Parity | Thumbnails, clipboard, drag and drop, image conversion, administrator, plugins, updater | Release quality | 8–12 weeks |
 
@@ -139,8 +140,8 @@ Signing moved into phase 2: macOS privacy permissions are tied to the app's sign
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| Prompt redraws slow or stuck on cursor queries | Medium | High | Measure in the spike; answer from Rust |
-| Wake sequence not bound as expected | Low | High | Spike; F12 as second choice |
+| Prompt stuck on cursor queries | High unless answered in Rust | High | Answer from Rust (phase 1) |
+| A later .NET or PSReadLine reads the wake byte differently | Low | High | A macOS CI test of the wake |
 | Privacy prompts for Desktop, Documents, Downloads, volumes | High | High | Usage texts, guidance to Full Disk Access |
 | Windows regressions from the split | Medium | High | Move code without changing it; existing tests gate each step |
 | macOS falls behind as features are added | High | High | macOS in CI from phase 1; decide per feature whether it is Windows only |
