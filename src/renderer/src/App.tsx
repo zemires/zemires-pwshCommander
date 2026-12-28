@@ -127,6 +127,12 @@ export function App(): React.JSX.Element {
   // One central keymap for the panels. The terminal handles its own keys (see Terminal.tsx).
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && store.cancelDrag) {
+        e.preventDefault()
+        e.stopPropagation()
+        store.cancelDrag()
+        return
+      }
       const s = store.get()
       // The list popup (Show-PcList) and Go to file handle their own keys.
       if (s.dialog || s.jobsOpen || s.contextMenu || s.list || s.goto || s.focus !== 'panel') return

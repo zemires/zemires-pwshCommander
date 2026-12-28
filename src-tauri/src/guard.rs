@@ -21,7 +21,7 @@ pub fn default_config() -> &'static Map<String, Value> {
 }
 
 /// A config patch keeps only known settings whose value has the default's type, a choice setting only one of
-/// its values, and `agent` as parseAgentConfig gives it (ipcGuard.configPatch). mergeConfig clamps the ranges
+/// its values, `agent` as parseAgentConfig gives it and `columns` as parseColumnLayouts does (ipcGuard.configPatch). mergeConfig clamps the ranges
 /// when the file is read.
 pub fn config_patch(patch: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let mut out = Map::new();
@@ -30,6 +30,8 @@ pub fn config_patch(patch: &Map<String, Value>) -> Result<Map<String, Value>, St
         let bad = || format!("Invalid value for {k}");
         let v = if k == "agent" {
             agent_config(x.as_object().ok_or_else(bad)?)
+        } else if k == "columns" {
+            column_layouts(x.as_object().ok_or_else(bad)?)
         } else if let Some(choices) = CONFIG["choices"].get(k).and_then(Value::as_array) {
             choices.contains(x).then(|| x.clone()).ok_or_else(bad)?
         } else {
@@ -45,6 +47,62 @@ pub fn config_patch(patch: &Map<String, Value>) -> Result<Map<String, Value>, St
         out.insert(k.clone(), v);
     }
     Ok(out)
+}
+
+/// parseColumnLayouts (src/shared/columns.ts): invalid parts dropped, widths clamped, the first of an id wins.
+fn column_layouts(o: &Map<String, Value>) -> Value {
+    let limits = &CONFIG["columnLimits"];
+    let count = |k: &str| limits[k].as_u64().unwrap_or(0) as usize;
+    let (lo, hi) = (&limits["width"][0], &limits["width"][1]);
+    // Lengths as JavaScript counts them (UTF-16).
+    let is_text = |s: &str| {
+        !s.is_empty() && s.encode_utf16().count() <= count("text") && !s.chars().any(|c| c < ' ')
+    };
+    let is_id = |s: &str| {
+        matches!(s, "name" | "ext" | "size" | "time" | "attr")
+            || s.strip_prefix("plugin:").is_some_and(|n| !n.is_empty()) && is_text(s)
+    };
+    let layout = |a: &Vec<Value>| -> Value {
+        let mut out: Vec<Value> = Vec::new();
+        for x in a {
+            if out.len() == count("columns") {
+                break;
+            }
+            let Some(id) = x.get("id").and_then(Value::as_str).filter(|s| is_id(s)) else {
+                continue;
+            };
+            if out.iter().any(|c| c["id"] == id) {
+                continue;
+            }
+            let mut c = json!({ "id": id });
+            // Name takes the rest of the width and always shows.
+            if id != "name" {
+                if let Some(n) = x.get("width").and_then(Value::as_f64) {
+                    // A number in range keeps its JSON form (9 stays 9, not 9.0).
+                    c["width"] = if lo.as_f64().is_some_and(|l| n < l) {
+                        lo.clone()
+                    } else if hi.as_f64().is_some_and(|h| n > h) {
+                        hi.clone()
+                    } else {
+                        x["width"].clone()
+                    };
+                }
+                if x.get("hidden") == Some(&Value::Bool(true)) {
+                    c["hidden"] = json!(true);
+                }
+            }
+            out.push(c);
+        }
+        Value::Array(out)
+    };
+    Value::Object(
+        o.iter()
+            .filter(|(k, _)| is_text(k))
+            .filter_map(|(k, v)| Some((k, v.as_array()?)))
+            .take(count("layouts"))
+            .map(|(k, a)| (k.clone(), layout(a)))
+            .collect(),
+    )
 }
 
 /// parseAgentConfig (src/shared/agent.ts): invalid parts replaced by defaults, providers of a known kind with
@@ -339,6 +397,47 @@ mod tests {
             ),
             (json!(3), json!(0))
         );
+    }
+
+    #[test]
+    fn column_layouts_are_parsed_as_parse_column_layouts() {
+        assert!(patch(json!({ "columns": [] })).is_err());
+        // The same cases as src/shared/columns.test.ts.
+        let out = patch(json!({ "columns": {
+            "FileSystem": [
+                { "id": "name", "width": 20, "hidden": true },
+                { "id": "ext", "hidden": true, "extra": 1 },
+                { "id": "size", "width": 500 },
+                { "id": "time", "width": 1 },
+                { "id": "attr", "width": "9", "hidden": "no" },
+                { "id": "size", "width": 9 },
+                { "id": "plugin:Git", "width": 8.5 },
+                { "id": "plugin:" },
+                { "id": "plugin:a\nb" },
+                { "id": "owner" },
+                "ext",
+                null,
+            ],
+            "Registry": "wide",
+            "": [{ "id": "ext" }],
+        } }))
+        .unwrap();
+        assert_eq!(
+            out["columns"],
+            json!({ "FileSystem": [
+                { "id": "name" },
+                { "id": "ext", "hidden": true },
+                { "id": "size", "width": 120 },
+                { "id": "time", "width": 2 },
+                { "id": "attr" },
+                { "id": "plugin:Git", "width": 8.5 },
+            ] })
+        );
+        let cols: Vec<Value> = (0..80).map(|i| json!({ "id": format!("plugin:{i}") })).collect();
+        let many: Map<String, Value> = (0..150).map(|i| (format!("p{i}"), json!(cols))).collect();
+        let out = patch(json!({ "columns": many })).unwrap();
+        assert_eq!(out["columns"].as_object().unwrap().len(), 100);
+        assert_eq!(out["columns"]["p0"].as_array().unwrap().len(), 64);
     }
 
     #[test]

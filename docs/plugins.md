@@ -295,6 +295,7 @@ cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWit
 toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow explain explainFactsOnly edit copy copyHere move rename
 mkdir delete deletePermanent pack unpack drivesLeft drivesRight find goToFile openInOther swapPanels equalPanels back forward
+columnsDialog fitColumns resetColumns
 folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd toggleHidden
 toggleTerminal focusNext focusPrev commandPalette settings about intro registerLicence jobs quickFilter quickSearch clearFilter contextMenu
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
@@ -857,7 +858,7 @@ function Get-PcLineCount($Item) {
 Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Align Right -Value { param($Item) Get-PcLineCount $Item }
 ```
 
-- The column shows after Ext in the panels' normal view (not in the PowerShell format view, not inside
+- The column shows after Ext (unless the user's `columns` in config.json has it elsewhere or hides it) in the panels' normal view (not in the PowerShell format view, not inside
   archives), in folders of the `-Provider`s and, with `-Path`, only where the folder or a folder above it matches one
   of the wildcards (`*`, `?`; `[` and `]` are plain characters).
 - `-Value` gets each item (a `FileInfo`/`DirectoryInfo` on disk, the provider's item elsewhere) and returns the

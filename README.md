@@ -42,6 +42,7 @@ Need a hand? Open the **built-in AI agent**. It sees your panels, your selection
 - **Overwrite questions** done right: Overwrite, Skip, Overwrite all, Skip all, with sizes and dates side by side; also for background jobs and archives.
 - **Folder sizes** on Space, file icons, a command palette (Ctrl+Shift+P), a directory hotlist (Ctrl+D) and font settings (Ctrl+,).
 - **Four views per panel**, one click in the panel header: the classic list, the PowerShell format view, a **gallery** of thumbnails (Ctrl+Shift+F1; Ctrl+wheel sizes them from 48 to 512 px) and a **disk usage** view (Ctrl+Shift+F2) that counts a folder tree in the background and sorts it by size on disk, with bars and percentages.
+- **Your columns**: drag a header's edge to resize a column (double click fits it), drag the header to move it, right click to show and hide columns; or do it all with the keyboard in "Columns…" (command palette). Each kind of location keeps its own, and dragging the bar between the panels resizes those (double click: 50:50).
 - **Drive space at a glance**: free and total size and a usage bar in each panel header. Type a drive's name in the drive menu (Alt+F1/F2) to jump to it.
 - **File colours**: colour names by pattern, attributes, size or age (`Set-PcColor *.log orange -OlderThan 30d`, or Settings → File colours), and pick the colour of the selection.
 - **Multi-rename** (Ctrl+M): Total Commander-style masks (`[N]`, `[E]`, `[C]` counters, dates, case), search and replace with regex, a live preview, and `Undo-PcRename`.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { THUMB_MAX, THUMB_MIN } from '@shared/ipc'
 import type { Entry, FileStyle, FormatColumn, PluginColumn } from '@shared/protocol'
 import { store, type Side } from './store'
@@ -21,7 +21,9 @@ import {
   type SortKey,
 } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
-import { formatColumns, listMetrics, narrowColumns, usageColumns } from './lib/layout'
+import { COLUMN_LABELS, columnTexts, layoutKey, panelColumns, withoutColumns, type PanelColumn } from './lib/columns'
+import { columnRoom, columnTracks, draggedWidth, formatColumns, listMetrics, narrowColumns, usageColumns, widthInChars } from './lib/layout'
+import { textWidth } from './lib/textWidth'
 import { barShare, cellTitle, largest, percentText, progressText, usageCell } from './lib/usage'
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
 import { countText, panelCounts, sizeText, statusTitle } from './lib/panelStatus'
@@ -36,6 +38,9 @@ const OVERSCAN = 6
 
 /** No plugin columns (one array, so memoized rows do not re-render). */
 const NO_COLUMNS: PluginColumn[] = []
+
+/** How far a pressed header moves before it is dragged: less is a click (sort). */
+const DRAG_START = 4
 
 export function Panel({ side }: { side: Side }): React.JSX.Element {
   const p = useStore((s) => s[side])
@@ -60,9 +65,15 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const [width, setWidth] = useState(0)
   // Built-in columns nothing in this folder fills (outside the file system): left out, so the rest get the room.
   const empty = useMemo(() => (fmt ? '' : emptyColumns(p.raw, p.provider)), [fmt, p.raw, p.provider])
-  // And those that would push the names out of a narrow panel.
-  const hide = fmt ? '' : narrowColumns(empty, fontSize, showIcons, dateWidth(), width, extra.length)
-  const metrics = listMetrics(fontSize, showIcons, extra, dateWidth(), width || undefined, hide)
+  // The user's layout of this provider's columns (config.columns), and without those that would push the names out of
+  // a narrow panel. The rows are memoized on this list: it changes only when the columns do.
+  const layout = useStore((s) => s.config.columns[layoutKey(p)])
+  const allCols = useMemo(() => panelColumns(layout, extra, empty), [layout, extra, empty])
+  const narrow = narrowColumns(allCols, fontSize, showIcons, dateWidth(), width)
+  const cols = useMemo(() => withoutColumns(allCols, narrow), [allCols, narrow])
+  // A header being dragged to another place: its column, and where the marker is in the header row (null: no move).
+  const [colDrag, setColDrag] = useState<{ id: string; mark: number | null } | null>(null)
+  const metrics = listMetrics(fontSize, showIcons)
   const ROW = metrics.row
   const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
   // Drag and drop: rows drag out of file-system panels; files drop on a folder row (dropRow) or the panel
@@ -130,8 +141,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         nameCol={nameCol}
         draggable={canDrag && e !== UP}
         isDropTarget={dropRow === i}
-        columns={extra}
-        hide={hide}
+        columns={cols}
         usage={usage ? usageRow(e, level, usageMax, usageTotal) : undefined}
         fileStyle={e === UP ? undefined : store.fileStyler.styleOf(e, styleCtx)}
       />,
@@ -152,6 +162,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     const on = p.sort.key === k
     return (
       <button
+        key={k}
         type="button"
         tabIndex={-1}
         className={`panel-col c-${k}${on ? ' is-sorted' : ''}`}
@@ -168,6 +179,127 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         )}
       </button>
     )
+  }
+
+  /**
+   * Drags a column's left edge, the one that faces Name: Name takes up the slack, so the right one stays put. Only
+   * the panel's --cols changes meanwhile (no render per move); the width is saved on release. Not a click on the
+   * panel or the header: the keyboard stays where it is, and nothing is sorted.
+   */
+  const startResize = (ev: React.MouseEvent<HTMLElement>, id: string): void => {
+    ev.preventDefault()
+    ev.stopPropagation()
+    const cell = ev.currentTarget.parentElement
+    const section = ev.currentTarget.closest<HTMLElement>('.panel')
+    if (ev.button !== 0 || !cell || !section) return
+    const startX = ev.clientX
+    const start = cell.getBoundingClientRect().width
+    const room = Math.max(start, columnRoom(cols, id, fontSize, showIcons, dateWidth(), width))
+    // None until the mouse moves: a press alone (a double click has two) changes nothing.
+    let chars: number | undefined
+    const move = (e: MouseEvent): void => {
+      if (chars === undefined && e.clientX === startX) return
+      const w = draggedWidth(cols, id, Math.max(0, Math.min(room, start + startX - e.clientX)), fontSize, showIcons, dateWidth(), width)
+      chars = w
+      const dragged = cols.map((c) => (c.id === id ? { ...c, width: w } : c))
+      section.style.setProperty('--cols', columnTracks(dragged, fontSize, showIcons, dateWidth(), width || undefined))
+    }
+    const up = (e: MouseEvent): void => {
+      move(e)
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      if (chars !== undefined) store.setColumnWidths(side, [[id, chars]])
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+
+  /**
+   * Makes columns as wide as their widest text or header, as far as the names leave room; plugin columns and Ext
+   * without that limit, as they give way to the names when drawn.
+   */
+  const fitColumns = (which: readonly PanelColumn[]): void => {
+    const header = list.current?.closest('.panel')?.querySelector('.panel-cols')
+    const row = list.current?.querySelector('.row:not(.is-selected)') ?? list.current
+    if (!header || !row) return
+    const style = getComputedStyle(row)
+    const fits = which.flatMap((c) => {
+      const cell = header.querySelector(`[data-col="${CSS.escape(c.id)}"]`)
+      const label = cell?.querySelector('.panel-col-label')
+      if (!cell || !label) return []
+      // A sorted column's header has the arrow too (9px and its gap); room for it, so sorting later does not cut the name.
+      const head = label.scrollWidth + (cell.querySelector('button') ? 12 : 0)
+      const texts = columnTexts(c, p.entries, (e) => folderSize(e, p.dirSizes))
+      return [{ c, now: cell.getBoundingClientRect().width, want: Math.max(head, textWidth(texts, style, c.id !== 'ext')) + 2 }]
+    })
+    // Those that get narrower first: they make room for the others.
+    fits.sort((a, b) => a.want - a.now - (b.want - b.now))
+    let fitted = cols
+    const widths = fits.map(({ c, now, want }) => {
+      const givesWay = c.def !== undefined || c.id === 'ext'
+      const room = givesWay ? want : Math.max(now, columnRoom(fitted, c.id, fontSize, showIcons, dateWidth(), width))
+      const w = widthInChars(want, fontSize, room)
+      fitted = fitted.map((x) => (x.id === c.id ? { ...x, width: w } : x))
+      return [c.id, w] as const
+    })
+    if (widths.length > 0) store.setColumnWidths(side, widths)
+  }
+
+  // For the header menu and the fitColumns action, with what the panel shows now.
+  useEffect(() => {
+    store.columnFitter[side] = fmt || usage || gallery ? null : () => fitColumns(cols)
+  })
+
+  /**
+   * Drags a header to another place among those after Name; a marker shows where. Less than DRAG_START px is a click
+   * (sort), and Esc cancels (store.cancelDrag).
+   */
+  const startMove = (ev: React.MouseEvent<HTMLElement>, id: string): void => {
+    ev.preventDefault()
+    const header = ev.currentTarget.parentElement
+    if (ev.button !== 0 || !header) return
+    const startX = ev.clientX
+    let dragging = false
+    let cancelled = false
+    // The column it goes after; undefined: it stays.
+    let after: string | undefined
+    const move = (e: MouseEvent): void => {
+      if (cancelled || (!dragging && Math.abs(e.clientX - startX) < DRAG_START)) return
+      if (!dragging) {
+        dragging = true
+        store.cancelDrag = () => {
+          cancelled = true
+          store.cancelDrag = null
+          setColDrag(null)
+        }
+      }
+      const cells = [...header.querySelectorAll<HTMLElement>('[data-col]')].map((el) => ({ id: el.dataset.col ?? '', r: el.getBoundingClientRect() }))
+      // It goes before the first column whose middle is right of the pointer.
+      const next = cells.findIndex(({ r }) => e.clientX < r.left + r.width / 2)
+      const at = next < 0 ? cells.length : next
+      const from = cells.findIndex((c) => c.id === id)
+      const stays = at === from || at === from + 1
+      after = stays ? undefined : at === 0 ? 'name' : cells[at - 1].id
+      // In the middle of the gap between two columns (8px).
+      const x = at === cells.length ? cells[at - 1].r.right + 4 : cells[at].r.left - 4
+      const mark = stays ? null : Math.round(x - header.getBoundingClientRect().left)
+      setColDrag((d) => (d?.id === id && d.mark === mark ? d : { id, mark }))
+    }
+    const up = (): void => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      if (!dragging) return
+      // Released over its own button, a click would follow: not a sort.
+      const swallow = (e: MouseEvent): void => e.stopPropagation()
+      window.addEventListener('click', swallow, true)
+      setTimeout(() => window.removeEventListener('click', swallow, true))
+      if (cancelled) return
+      store.cancelDrag = null
+      setColDrag(null)
+      if (after !== undefined) store.moveColumn(side, id, after)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
   }
 
   const hints = keyHints(store.keymap)
@@ -258,9 +390,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           ? ({ '--cols': usageColumns(fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
           : fmt
           ? ({ '--cols': formatColumns(fmt.columns, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
-          : extra.length > 0 || hide
-            ? ({ '--cols': metrics.columns } as React.CSSProperties)
-            : undefined
+          : ({ '--cols': columnTracks(cols, fontSize, showIcons, dateWidth(), width || undefined) } as React.CSSProperties)
       }
       onMouseDown={() => store.activate(side)}
       onContextMenu={(ev) => ev.preventDefault()}
@@ -418,22 +548,46 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           ))}
         </div>
       ) : (
-        <div className="panel-cols">
+        <div
+          className="panel-cols"
+          onContextMenu={(ev) => {
+            ev.preventDefault()
+            ev.stopPropagation()
+            // Not in the middle of a drag.
+            if (!store.cancelDrag) store.openColumnMenu(side, ev.clientX, ev.clientY)
+          }}
+        >
+          {colDrag?.mark != null && <span className="panel-col-mark" style={{ left: colDrag.mark }} />}
           {showIcons && <span />}
-          {col('name', 'Name')}
-          {!hide.includes('e') && col('ext', 'Ext')}
-          {extra.map((c, i) => (
-            <span
-              key={i}
-              className={`panel-col plugin-col a-${c.align}${c.error ? ' has-error' : ''}`}
-              title={c.error ? `${c.name}: ${c.error}` : p.columnsCut ? `${c.name}: not computed for every item (too many, or too slow)` : c.name}
-            >
-              <span className="panel-col-label">{c.name}</span>
-            </span>
-          ))}
-          {!hide.includes('s') && col('size', 'Size')}
-          {!hide.includes('t') && col('time', 'Date')}
-          {!hide.includes('a') && <span className="c-attr">Attr</span>}
+          {cols.map((column) => {
+            const { id, def: c } = column
+            if (id === 'name') return col('name', 'Name')
+            return (
+              <div key={id} data-col={id} className={`panel-col-cell${colDrag?.id === id ? ' is-dragged' : ''}`} onMouseDown={(ev) => startMove(ev, id)}>
+                {/* Beside the header's button, not in it: a drag that ends on the button must not click it. */}
+                <span
+                  className="panel-col-grip"
+                  title="Drag to resize, double click to fit"
+                  onMouseDown={(ev) => startResize(ev, id)}
+                  onDoubleClick={() => fitColumns([column])}
+                />
+                {c ? (
+                  <span
+                    className={`panel-col plugin-col a-${c.align}${c.error ? ' has-error' : ''}`}
+                    title={c.error ? `${c.name}: ${c.error}` : p.columnsCut ? `${c.name}: not computed for every item (too many, or too slow)` : c.name}
+                  >
+                    <span className="panel-col-label">{c.name}</span>
+                  </span>
+                ) : id === 'attr' ? (
+                  <span className="c-attr">
+                    <span className="panel-col-label">Attr</span>
+                  </span>
+                ) : (
+                  col(id as SortKey, COLUMN_LABELS[id])
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
       {!gallery && (
@@ -579,10 +733,8 @@ interface RowProps {
   draggable: boolean
   /** Files dragged over this folder row would drop into it. */
   isDropTarget: boolean
-  /** Built-in columns left out (emptyColumns, narrowColumns: e Ext, s Size, t Date, a Attr). */
-  hide: string
-  /** Plugin columns (normal view): the row shows the entry's cells (Entry.c) after Ext. */
-  columns?: PluginColumn[]
+  /** The normal view's columns, in order (lib/columns.ts); a plugin column shows the entry's cell (Entry.c). */
+  columns: readonly PanelColumn[]
   /** The item's style (Set-PcColor rules and Register-PcColor scripts, lib/fileColors.ts). */
   fileStyle?: FileStyle
   /** The disk usage view's cells (#33). */
@@ -659,7 +811,6 @@ const Row = memo(function Row({
   draggable,
   isDropTarget,
   columns,
-  hide,
   usage,
   fileStyle,
 }: RowProps) {
@@ -736,31 +887,53 @@ const Row = memo(function Row({
       ) : (
         <>
           {icon !== null && <RowIcon icon={icon} />}
-          {/* A cut name shows in full (extension included) as a tooltip. */}
-          <span
-            className={`c-name ${fs.className}`}
-            style={fs.style as React.CSSProperties | undefined}
-            onMouseEnter={(ev) => titleIfCut(ev.currentTarget, e === UP ? '..' : e.n)}
-          >
-            {e === UP ? '..' : e.d ? e.n : base}
-          </span>
-          {!hide.includes('e') && (
-            <span className={`c-ext ${fs.className}`} style={fs.style as React.CSSProperties | undefined} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
-              {ext}
-            </span>
-          )}
-          {columns?.map((c, i) => (
-            <span key={i} className={`c-plugin a-${c.align}`} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
-              {e === UP ? '' : (e.c?.[i] ?? '')}
-            </span>
-          ))}
-          {!hide.includes('s') && (
-            <span className="c-size" title={e === UP ? undefined : exactSize(e.d ? dirSize : e.s)}>
-              {sizeCell(e, dirSize)}
-            </span>
-          )}
-          {!hide.includes('t') && <span className="c-time">{formatTime(e.m)}</span>}
-          {!hide.includes('a') && <span className="c-attr">{e.a.replace('a', '')}</span>}
+          {columns.map((c) => {
+            if (c.def)
+              return (
+                <span key={c.id} className={`c-plugin a-${c.def.align}`} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
+                  {e === UP ? '' : (e.c?.[c.plugin] ?? '')}
+                </span>
+              )
+            switch (c.id) {
+              case 'name':
+                // A cut name shows in full (extension included) as a tooltip.
+                return (
+                  <span
+                    key={c.id}
+                    className={`c-name ${fs.className}`}
+                    style={fs.style as React.CSSProperties | undefined}
+                    onMouseEnter={(ev) => titleIfCut(ev.currentTarget, e === UP ? '..' : e.n)}
+                  >
+                    {/* Without an Ext column (the user hid it) the name has its extension. */}
+                    {e === UP ? '..' : e.d || !columns.some((x) => x.id === 'ext') ? e.n : base}
+                  </span>
+                )
+              case 'ext':
+                return (
+                  <span key={c.id} className={`c-ext ${fs.className}`} style={fs.style as React.CSSProperties | undefined} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
+                    {ext}
+                  </span>
+                )
+              case 'size':
+                return (
+                  <span key={c.id} className="c-size" title={e === UP ? undefined : exactSize(e.d ? dirSize : e.s)}>
+                    {sizeCell(e, dirSize)}
+                  </span>
+                )
+              case 'time':
+                return (
+                  <span key={c.id} className="c-time">
+                    {formatTime(e.m)}
+                  </span>
+                )
+              default:
+                return (
+                  <span key={c.id} className="c-attr">
+                    {e.a.replace('a', '')}
+                  </span>
+                )
+            }
+          })}
         </>
       )}
     </div>

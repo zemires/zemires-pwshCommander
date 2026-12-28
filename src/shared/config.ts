@@ -5,6 +5,7 @@
 // Key mappings, commands and the item menu live in keys.ps1 (resources/keys.ps1 is the default).
 
 import { AGENT_LIMITS, DEFAULT_AGENT, parseAgentConfig, parseDock, type AgentConfig, type AgentDock } from './agent'
+import { parseColumnLayouts, type ColumnLayouts } from './columns'
 import { isDate, parseUsage, type Usage } from './licence'
 
 export interface Config {
@@ -23,6 +24,8 @@ export interface Config {
   terminalHeight: number
   /** The left panel's share of the panels' width, 0.15–0.85 */
   panelSplit: number
+  /** The panels' columns by provider: order, widths and hidden ones (src/shared/columns.ts). None: the defaults. */
+  columns: ColumnLayouts
   /** File list font. "" = design-system font (Stack Sans Text). */
   listFontFamily: string
   listFontSize: number
@@ -107,6 +110,7 @@ export const DEFAULT_CONFIG: Config = {
   editorInTerminal: false,
   terminalHeight: 0.4,
   panelSplit: 0.5,
+  columns: {},
   listFontFamily: '',
   listFontSize: 13,
   showIcons: true,
@@ -151,6 +155,7 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     ...rest,
     listFontSize: clamp(user.listFontSize, LIMITS.listFontSize, DEFAULT_CONFIG.listFontSize),
     panelSplit: clamp(user.panelSplit, LIMITS.panelSplit, DEFAULT_CONFIG.panelSplit),
+    columns: parseColumnLayouts(user.columns),
     // `fontSize` was the terminal font size before the settings screen existed.
     terminalFontSize: clamp(user.terminalFontSize ?? user.fontSize, LIMITS.terminalFontSize, DEFAULT_CONFIG.terminalFontSize),
     terminalLineHeight: clamp(user.terminalLineHeight, LIMITS.terminalLineHeight, DEFAULT_CONFIG.terminalLineHeight),
