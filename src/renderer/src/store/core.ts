@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import type { HotlistFolder, PanelSnapshot, PcBinding } from '@shared/protocol'
-import { DEFAULT_CONFIG } from '@shared/config'
+import { DEFAULT_CONFIG, LIMITS } from '@shared/config'
 import { type LastPaths, THUMB_DEFAULT } from '@shared/ipc'
 import { joinPath, samePath, selectedInOrder, UP } from '../lib/entries'
 import { emptyAgentView, type Focus } from '../lib/agent'
@@ -282,6 +282,14 @@ export class StoreCore {
 
   setTerminalHeight(h: number): void {
     this.set({ terminalHeight: Math.min(0.85, Math.max(0.15, h)) })
+  }
+
+  /** The left panel's share of the width: a preview while the splitter is dragged, saved with commit. */
+  setPanelSplit(share: number, commit = false): void {
+    const [lo, hi] = LIMITS.panelSplit
+    const panelSplit = Math.min(hi, Math.max(lo, share))
+    this.set({ config: { ...this.state.config, panelSplit } })
+    if (commit) void window.pc.saveConfig({ panelSplit }).catch(() => undefined)
   }
 
   /**

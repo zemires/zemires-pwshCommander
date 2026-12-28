@@ -59,6 +59,27 @@ export function listMetrics(
   return { fontSize, row, icon, columns: `${name}${ext ? ` ${px(ext)}` : ''}${plugin}${tail}` }
 }
 
+/**
+ * The built-in columns to leave out (letters as in `hide`) so that the Name keeps its minimum in a narrow panel:
+ * Attr goes first, then Date, then Size. Ext stays, as it belongs to the name. plugins: how many plugin columns
+ * show (they shrink to nothing first, listMetrics, but keep their gaps). listWidth 0: not known yet.
+ */
+export function narrowColumns(hide: string, fontSize: number, showIcons: boolean, dateChars: number, listWidth: number, plugins = 0): string {
+  if (!listWidth) return hide
+  const icon = listMetrics(fontSize, showIcons).icon
+  const nameMin = Math.min(12 * fontSize, listWidth * 0.4)
+  const em: Record<string, number> = { e: 4.3, s: 5.2, t: Math.max(6, dateChars * 0.58), a: 2.6 }
+  let out = hide
+  for (const c of 'ats') {
+    const shown = [...'esta'].filter((k) => !out.includes(k))
+    const tracks = (showIcons ? 1 : 0) + 1 + shown.length + plugins
+    const fixed = (showIcons ? icon : 0) + shown.reduce((sum, k) => sum + em[k], 0) * fontSize + (tracks - 1) * 8 + 34
+    if (listWidth - fixed >= nameMin) break
+    if (!out.includes(c)) out += c
+  }
+  return out
+}
+
 /** grid-template-columns of the disk usage view (#33): name, bar, percent, size on disk, files. */
 export function usageColumns(fontSize: number, icon: number | null): string {
   const px = (em: number): string => `${Math.round(em * fontSize)}px`
@@ -79,6 +100,18 @@ export function formatColumns(cols: readonly { width: number }[], fontSize: numb
       : `minmax(${Math.round(8 * ch)}px, 1fr)`,
   )
   return (icon !== null ? `${icon}px ` : '') + tracks.join(' ')
+}
+
+/** Width of the splitter between the panels, in px. */
+export const PANEL_SPLITTER = 5
+
+/**
+ * The left panel's share that puts the panel splitter under the pointer. grab: where in the splitter it was
+ * grabbed; left, width: the panels' box. Not clamped (store.setPanelSplit does that).
+ */
+export function panelShare(x: number, grab: number, left: number, width: number): number {
+  const room = width - PANEL_SPLITTER
+  return room > 0 ? (x - grab - left) / room : 0.5
 }
 
 /** Quote a font family for CSS unless it already is quoted. */

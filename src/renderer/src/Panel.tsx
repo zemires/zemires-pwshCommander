@@ -21,7 +21,7 @@ import {
   type SortKey,
 } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
-import { formatColumns, listMetrics, usageColumns } from './lib/layout'
+import { formatColumns, listMetrics, narrowColumns, usageColumns } from './lib/layout'
 import { barShare, cellTitle, largest, percentText, progressText, usageCell } from './lib/usage'
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
 import { countText, panelCounts, sizeText, statusTitle } from './lib/panelStatus'
@@ -59,7 +59,9 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   // The list's width: plugin columns give way to the name in a narrow panel (listMetrics).
   const [width, setWidth] = useState(0)
   // Built-in columns nothing in this folder fills (outside the file system): left out, so the rest get the room.
-  const hide = useMemo(() => (fmt ? '' : emptyColumns(p.raw, p.provider)), [fmt, p.raw, p.provider])
+  const empty = useMemo(() => (fmt ? '' : emptyColumns(p.raw, p.provider)), [fmt, p.raw, p.provider])
+  // And those that would push the names out of a narrow panel.
+  const hide = fmt ? '' : narrowColumns(empty, fontSize, showIcons, dateWidth(), width, extra.length)
   const metrics = listMetrics(fontSize, showIcons, extra, dateWidth(), width || undefined, hide)
   const ROW = metrics.row
   const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
@@ -577,7 +579,7 @@ interface RowProps {
   draggable: boolean
   /** Files dragged over this folder row would drop into it. */
   isDropTarget: boolean
-  /** Built-in columns left out (emptyColumns: e Ext, s Size, t Date, a Attr). */
+  /** Built-in columns left out (emptyColumns, narrowColumns: e Ext, s Size, t Date, a Attr). */
   hide: string
   /** Plugin columns (normal view): the row shows the entry's cells (Entry.c) after Ext. */
   columns?: PluginColumn[]
