@@ -3,6 +3,7 @@
 
 // Font-dependent sizes of the file list. One place, so virtualization and CSS always agree.
 
+import { COLUMN_LIMITS } from '@shared/columns'
 import type { PluginColumn } from '@shared/protocol'
 import { panelColumns, type PanelColumn } from './columns'
 
@@ -86,7 +87,10 @@ export function listMetrics(
   listWidth?: number,
   hide = '',
 ): ListMetrics {
-  const cols = panelColumns(undefined, extra as readonly PluginColumn[], hide)
+  const cols = panelColumns(undefined, [], hide)
+  // Put in here, not by panelColumns, which tells them apart by name: these may have none.
+  const plugins = extra.map((c, plugin): PanelColumn => ({ id: `plugin:${plugin}`, plugin, def: c as PluginColumn }))
+  cols.splice(cols.some((c) => c.id === 'ext') ? 2 : 1, 0, ...plugins)
   return { fontSize, row: rowHeight(fontSize), icon: iconSize(fontSize), columns: columnTracks(cols, fontSize, showIcons, dateChars, listWidth) }
 }
 
@@ -107,6 +111,39 @@ export function narrowColumns(cols: readonly PanelColumn[], fontSize: number, sh
     out += letter
   }
   return out
+}
+
+/** The most px a column can have while the others keep their full widths and the Name its minimum. */
+export function columnRoom(cols: readonly PanelColumn[], id: string, fontSize: number, showIcons: boolean, dateChars: number, listWidth: number): number {
+  const flexible = cols.filter(givesWay).reduce((sum, c) => sum + columnPx(c, fontSize, dateChars), 0)
+  const own = cols.filter((c) => c.id === id).reduce((sum, c) => sum + columnPx(c, fontSize, dateChars), 0)
+  return Math.floor(listWidth - fixedPx(cols, fontSize, showIcons, dateChars) - flexible + own - Math.min(12 * fontSize, listWidth * 0.4))
+}
+
+/**
+ * The width in characters to store for a column dragged to px. Columns that give way show less than their width in
+ * a narrow list (columnTracks): the full width is worked back from the one shown, so the edge follows the pointer
+ * and the column has its room again in a wider panel.
+ */
+export function draggedWidth(cols: readonly PanelColumn[], id: string, px: number, fontSize: number, showIcons: boolean, dateChars: number, listWidth: number): number {
+  // With a width of its own an Ext gives way too.
+  const next = cols.map((c) => (c.id === id ? { ...c, width: 0 } : c))
+  let full = px
+  if (listWidth && next.some((c) => c.id === id && givesWay(c))) {
+    const others = next.filter((c) => c.id !== id && givesWay(c)).reduce((sum, c) => sum + columnPx(c, fontSize, dateChars), 0)
+    const room = listWidth - fixedPx(next, fontSize, showIcons, dateChars) - Math.min(12 * fontSize, listWidth * 0.4)
+    // Shown is full * room / (full + others).
+    if (px + others > room && px < room) full = (px * others) / (room - px)
+  }
+  return widthInChars(full, fontSize, full)
+}
+
+/** A column's width in characters, as it is stored, for px on the screen, at most maxPx. */
+export function widthInChars(px: number, fontSize: number, maxPx: number): number {
+  const [lo, hi] = COLUMN_LIMITS.width
+  // Two decimals: finer than a pixel. Down, so that maxPx is kept.
+  const chars = Math.floor((Math.min(px, maxPx) / (fontSize * 0.6) - 1) * 100 + 1e-6) / 100
+  return Math.min(hi, Math.max(lo, chars))
 }
 
 /** grid-template-columns of the disk usage view (#33): name, bar, percent, size on disk, files. */

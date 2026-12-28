@@ -349,6 +349,13 @@ html, body, #root {
   cursor: pointer;
   text-align: inherit;
 }
+/* A header after Name, with the grip that resizes the column: it fills the gap left of it (column-gap). */
+.panel-col-cell { position: relative; display: flex; align-items: center; min-width: 0; height: 100%; }
+.panel-col-cell > :not(.panel-col-grip) { flex: 1 1 0; min-width: 0; }
+.panel-col-grip { position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--sp-2)); width: var(--sp-2); cursor: col-resize; }
+.panel-col-grip::after { content: ''; position: absolute; top: 4px; bottom: 4px; left: 50%; width: 1px; background: transparent; }
+.panel-cols:hover .panel-col-grip::after { background: var(--border-hairline); }
+.panel-cols .panel-col-grip:hover::after { background: var(--text-muted); }
 .panel-col.c-size, .panel-col.c-time { justify-content: flex-end; }
 .panel-col:hover { color: var(--text-strong); }
 .panel-col.is-sorted { color: var(--text-strong); font-weight: var(--fw-medium); }

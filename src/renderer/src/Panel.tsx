@@ -21,8 +21,9 @@ import {
   type SortKey,
 } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
-import { layoutKey, panelColumns, withoutColumns, type PanelColumn } from './lib/columns'
-import { columnTracks, formatColumns, listMetrics, narrowColumns, usageColumns } from './lib/layout'
+import { columnTexts, layoutKey, panelColumns, withoutColumns, type PanelColumn } from './lib/columns'
+import { columnRoom, columnTracks, draggedWidth, formatColumns, listMetrics, narrowColumns, usageColumns, widthInChars } from './lib/layout'
+import { textWidth } from './lib/textWidth'
 import { barShare, cellTitle, largest, percentText, progressText, usageCell } from './lib/usage'
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
 import { countText, panelCounts, sizeText, statusTitle } from './lib/panelStatus'
@@ -175,6 +176,57 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         )}
       </button>
     )
+  }
+
+  /**
+   * Drags a column's left edge, the one that faces Name: Name takes up the slack, so the right one stays put. Only
+   * the panel's --cols changes meanwhile (no render per move); the width is saved on release. Not a click on the
+   * panel or the header: the keyboard stays where it is, and nothing is sorted.
+   */
+  const startResize = (ev: React.MouseEvent<HTMLElement>, id: string): void => {
+    ev.preventDefault()
+    ev.stopPropagation()
+    const cell = ev.currentTarget.parentElement
+    const section = ev.currentTarget.closest<HTMLElement>('.panel')
+    if (ev.button !== 0 || !cell || !section) return
+    const startX = ev.clientX
+    const start = cell.getBoundingClientRect().width
+    const room = Math.max(start, columnRoom(cols, id, fontSize, showIcons, dateWidth(), width))
+    // None until the mouse moves: a press alone (a double click has two) changes nothing.
+    let chars: number | undefined
+    const move = (e: MouseEvent): void => {
+      if (chars === undefined && e.clientX === startX) return
+      const w = draggedWidth(cols, id, Math.max(0, Math.min(room, start + startX - e.clientX)), fontSize, showIcons, dateWidth(), width)
+      chars = w
+      const dragged = cols.map((c) => (c.id === id ? { ...c, width: w } : c))
+      section.style.setProperty('--cols', columnTracks(dragged, fontSize, showIcons, dateWidth(), width || undefined))
+    }
+    const up = (e: MouseEvent): void => {
+      move(e)
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      if (chars !== undefined) store.setColumnWidth(side, id, chars)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+
+  /**
+   * Makes a column as wide as its widest text or its header, as far as the names leave room; plugin columns and Ext
+   * without that limit, as they give way to the names when drawn.
+   */
+  const fitColumn = (ev: React.MouseEvent<HTMLElement>, c: PanelColumn): void => {
+    const cell = ev.currentTarget.parentElement
+    const label = cell?.querySelector('.panel-col-label')
+    const row = list.current?.querySelector('.row:not(.is-selected)') ?? list.current
+    if (!cell || !label || !row) return
+    // A sorted column's header has the arrow too (9px and its gap); room for it, so sorting later does not cut the name.
+    const header = label.scrollWidth + (cell.querySelector('button') ? 12 : 0)
+    const texts = columnTexts(c, p.entries, (e) => folderSize(e, p.dirSizes))
+    const want = Math.max(header, textWidth(texts, getComputedStyle(row), c.id !== 'ext')) + 2
+    const givesWay = c.def !== undefined || c.id === 'ext'
+    const room = givesWay ? want : Math.max(cell.getBoundingClientRect().width, columnRoom(cols, c.id, fontSize, showIcons, dateWidth(), width))
+    store.setColumnWidth(side, c.id, widthInChars(want, fontSize, room))
   }
 
   const hints = keyHints(store.keymap)
@@ -425,23 +477,35 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       ) : (
         <div className="panel-cols">
           {showIcons && <span />}
-          {cols.map(({ id, def: c }) =>
-            c ? (
-              <span
-                key={id}
-                className={`panel-col plugin-col a-${c.align}${c.error ? ' has-error' : ''}`}
-                title={c.error ? `${c.name}: ${c.error}` : p.columnsCut ? `${c.name}: not computed for every item (too many, or too slow)` : c.name}
-              >
-                <span className="panel-col-label">{c.name}</span>
-              </span>
-            ) : id === 'attr' ? (
-              <span key={id} className="c-attr">
-                Attr
-              </span>
-            ) : (
-              col(id as SortKey, SORT_LABELS[id as SortKey])
-            ),
-          )}
+          {cols.map((column) => {
+            const { id, def: c } = column
+            if (id === 'name') return col('name', 'Name')
+            return (
+              <div key={id} className="panel-col-cell">
+                {/* Beside the header's button, not in it: a drag that ends on the button must not click it. */}
+                <span
+                  className="panel-col-grip"
+                  title="Drag to resize, double click to fit"
+                  onMouseDown={(ev) => startResize(ev, id)}
+                  onDoubleClick={(ev) => fitColumn(ev, column)}
+                />
+                {c ? (
+                  <span
+                    className={`panel-col plugin-col a-${c.align}${c.error ? ' has-error' : ''}`}
+                    title={c.error ? `${c.name}: ${c.error}` : p.columnsCut ? `${c.name}: not computed for every item (too many, or too slow)` : c.name}
+                  >
+                    <span className="panel-col-label">{c.name}</span>
+                  </span>
+                ) : id === 'attr' ? (
+                  <span className="c-attr">
+                    <span className="panel-col-label">Attr</span>
+                  </span>
+                ) : (
+                  col(id as SortKey, SORT_LABELS[id as SortKey])
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
       {!gallery && (

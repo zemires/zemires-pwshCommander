@@ -4,8 +4,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ColumnLayout } from '@shared/columns'
 import type { PluginColumn } from '@shared/protocol'
-import { layoutKey, panelColumns, withoutColumns } from './columns'
-import { columnTracks, listMetrics, narrowColumns } from './layout'
+import type { Entry } from '@shared/protocol'
+import { columnTexts, layoutKey, panelColumns, withColumnWidth, withoutColumns } from './columns'
+import { UP } from './entries'
+import { columnRoom, columnTracks, draggedWidth, listMetrics, narrowColumns, widthInChars } from './layout'
 
 const plugin = (name: string, width = 4): PluginColumn => ({ name, width, align: 'left' })
 const ids = (layout: ColumnLayout | undefined, extra: PluginColumn[] = [], hide = ''): string => panelColumns(layout, extra, hide).map((c) => c.id).join(' ')
@@ -76,5 +78,94 @@ describe('column tracks', () => {
     const drop = (layout?: ColumnLayout): string => narrowColumns(panelColumns(layout, []), 13, true, 16, 600)
     expect(drop()).toBe('')
     expect(drop([{ id: 'size', width: 20 }])).toBe('a')
+  })
+})
+
+describe('resizing a column', () => {
+  it('saves the whole order, so nothing moves', () => {
+    const layout = withColumnWidth(undefined, [plugin('Git')], 'size', 9)
+    expect(layout).toEqual([{ id: 'name' }, { id: 'ext' }, { id: 'plugin:Git' }, { id: 'size', width: 9 }, { id: 'time' }, { id: 'attr' }])
+    expect(ids(layout, [plugin('Git')])).toBe(ids(undefined, [plugin('Git')]))
+  })
+
+  it('keeps hidden columns, and those this folder does not have', () => {
+    const stored: ColumnLayout = [{ id: 'name' }, { id: 'attr', hidden: true }, { id: 'plugin:Git', width: 7 }, { id: 'ext' }, { id: 'size' }, { id: 'time' }]
+    expect(withColumnWidth(stored, [], 'ext', 6)).toEqual([
+      { id: 'name' },
+      { id: 'attr', hidden: true },
+      { id: 'plugin:Git', width: 7 },
+      { id: 'ext', width: 6 },
+      { id: 'size' },
+      { id: 'time' },
+    ])
+  })
+
+  it('turns px into characters and back within a pixel, between 2 characters and the room', () => {
+    for (const px of [30, 61, 137]) {
+      const layout: ColumnLayout = [{ id: 'ext' }, { id: 'size', width: widthInChars(px, 13, 500) }]
+      const track = columnTracks(panelColumns(layout, []), 13, false).split(' ').at(-3)
+      expect(track).toBe(`${px}px`)
+    }
+    expect(widthInChars(1, 13, 500)).toBe(2)
+    expect(widthInChars(9999, 10, 9999)).toBe(120)
+    expect(widthInChars(400, 10, 60)).toBe(9)
+  })
+
+  it('follows the pointer where columns are squeezed, and stores the full width', () => {
+    const extra = [plugin('A', 20), plugin('B', 30)]
+    const cols = panelColumns(undefined, extra)
+    const shown = (layout: ColumnLayout | undefined): number[] =>
+      [...columnTracks(panelColumns(layout, extra), 13, true, 16, 600).matchAll(/minmax\(0, (\d+)px\)/g)].map((m) => Number(m[1]))
+    const [a, b] = shown(undefined)
+    expect(a).toBeLessThan(21 * 13 * 0.6)
+    // Where it is: about its own width, not the squeezed one.
+    expect(draggedWidth(cols, 'plugin:A', a, 13, true, 16, 600)).toBeGreaterThan(19)
+    // 10px narrower: the column is, and the other one gets the room.
+    const after = shown(withColumnWidth(undefined, extra, 'plugin:A', draggedWidth(cols, 'plugin:A', a - 10, 13, true, 16, 600)))
+    expect(Math.abs(after[0] - (a - 10))).toBeLessThanOrEqual(1)
+    expect(after[1]).toBeGreaterThan(b)
+    // A column that does not give way is as wide as it is dragged.
+    expect(draggedWidth(cols, 'size', 78, 13, true, 16, 600)).toBe(9)
+  })
+
+  it('leaves the name its minimum: at the most room no column is left out', () => {
+    for (const extra of [[], [plugin('Git')]]) {
+      const cols = panelColumns(undefined, extra)
+      const room = columnRoom(cols, 'size', 13, true, 16, 700)
+      const at = (px: number): string =>
+        narrowColumns(panelColumns(withColumnWidth(undefined, extra, 'size', widthInChars(px, 13, px)), extra), 13, true, 16, 700)
+      expect(room).toBeGreaterThan(68)
+      expect(at(room)).toBe('')
+    }
+  })
+})
+
+describe('the texts a column is fitted to', () => {
+  const file: Entry = { n: 'a.txt', d: false, s: 2048, m: 0, a: 'ra', c: ['M '] }
+  const dir: Entry = { n: 'd.x', d: true, s: -1, m: 0, a: '' }
+  const entries = [UP, file, dir, { ...file, n: 'b.txt' }]
+  const of = (id: string, extra: PluginColumn[] = []): string[] => {
+    const c = panelColumns(undefined, extra).find((x) => x.id === id)
+    return c ? columnTexts(c, entries, () => undefined) : []
+  }
+
+  it('are the cells, each once, without the up row', () => {
+    expect(of('ext')).toEqual(['txt'])
+    expect(of('size')).toEqual(['2.0 k', '<DIR>'])
+    expect(of('attr')).toEqual(['r'])
+    expect(of('plugin:Git', [plugin('Git')])).toEqual(['M '])
+  })
+
+  it('have a folder’s size once it is calculated', () => {
+    const size = panelColumns(undefined, []).find((c) => c.id === 'size')!
+    expect(columnTexts(size, [dir], () => 5 * 1024 * 1024)).toEqual(['5.0 M'])
+    expect(columnTexts(size, [dir], () => null)).toEqual(['…'])
+  })
+
+  it('are only the longest in a large folder', () => {
+    const many = Array.from({ length: 5000 }, (_, i) => ({ ...file, n: `x.${'e'.repeat(i % 1000)}` }))
+    const texts = columnTexts(panelColumns(undefined, [])[1], many, () => undefined)
+    expect(texts).toHaveLength(300)
+    expect(texts[0]).toHaveLength(999)
   })
 })

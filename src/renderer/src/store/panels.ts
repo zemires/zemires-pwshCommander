@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
+import { layoutKey, withColumnWidth } from '../lib/columns'
 import type { DecorateEvent, Entry, Listing, PcMenuItem } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import { applyDecorate, carryOver, remapEntries, unionTags } from '../lib/decorations'
@@ -390,6 +391,16 @@ export async function saveConfig(this: Store, patch: Partial<Config>): Promise<v
   } catch (e) {
     this.flash(`Could not save settings: ${(e as Error).message}`)
   }
+}
+
+/** A column's width in characters, saved in the layout of the panel's provider (#198). */
+export function setColumnWidth(this: Store, side: Side, id: string, width: number): void {
+  const p = this.state[side]
+  const key = layoutKey(p)
+  const { config } = this.state
+  const columns = { ...config.columns, [key]: withColumnWidth(config.columns[key], p.columns, id, width) }
+  this.set({ config: { ...config, columns } })
+  void window.pc.saveConfig({ columns }).catch(() => undefined)
 }
 
 /** Shows or hides hidden items in both panels, keeping the cursor on its item. */
