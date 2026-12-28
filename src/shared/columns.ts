@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-// The panels' column layouts in config.json (#198): one per provider, in the order the columns show.
+// The column layouts in config.json (#198), in the order the columns show: the panels' (`columns`), one per provider,
+// and the format view's and list popup's (`formatColumns`), one per provider and type.
 
-/** 'name' | 'ext' | 'size' | 'time' | 'attr' | 'plugin:<Name>' (Register-PcColumn). */
+/** 'name' | 'ext' | 'size' | 'time' | 'attr' | 'plugin:<Name>' (Register-PcColumn); in formatColumns 'fmt:<label>'. */
 export type ColumnId = string
 
 export interface ColumnEntry {
@@ -14,7 +15,7 @@ export interface ColumnEntry {
 }
 
 export type ColumnLayout = ColumnEntry[]
-/** By provider (lib/columns.ts `layoutKey`). */
+/** By provider (lib/columns.ts `layoutKey`), or by provider and type (lib/formatLayout.ts `formatKey`). */
 export type ColumnLayouts = Record<string, ColumnLayout>
 
 /** width: characters; columns: per layout; layouts: in all; text: the length of a key or an id. */
@@ -23,7 +24,7 @@ export const COLUMN_LIMITS = { width: [2, 120], columns: 64, layouts: 100, text:
 const BUILTIN: readonly string[] = ['name', 'ext', 'size', 'time', 'attr']
 // eslint-disable-next-line no-control-regex
 const isText = (s: string): boolean => s.length > 0 && s.length <= COLUMN_LIMITS.text && !/[\u0000-\u001f]/.test(s)
-const isId = (v: unknown): v is string => typeof v === 'string' && (BUILTIN.includes(v) || (v.startsWith('plugin:') && v.length > 7 && isText(v)))
+const isId = (v: unknown): v is string => typeof v === 'string' && (BUILTIN.includes(v) || (/^(plugin|fmt):./.test(v) && isText(v)))
 
 function parseLayout(v: readonly unknown[]): ColumnLayout {
   const out: ColumnLayout = []

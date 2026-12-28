@@ -157,6 +157,9 @@ export function usageColumns(fontSize: number, icon: number | null): string {
   return `${icon !== null ? `${icon}px ` : ''}minmax(0, 1fr) minmax(${px(3)}, ${px(10)}) ${px(3.8)} ${px(5.2)} ${px(5.4)}`
 }
 
+/** The least a format view's column that takes the rest keeps, in em (8 characters). */
+export const FORMAT_MIN = 4.8
+
 /**
  * grid-template-columns for the PowerShell format view. Widths are in characters, as in the format data:
  * those columns shrink when the panel is narrow; width 0 takes the remaining space, and with none the
@@ -168,7 +171,7 @@ export function formatColumns(cols: readonly { width: number }[], fontSize: numb
   const tracks = cols.map((c, i) =>
     c.width > 0 && !(flexLast && i === cols.length - 1)
       ? `minmax(0, ${Math.round((c.width + 1) * ch)}px)`
-      : `minmax(${Math.round(8 * ch)}px, 1fr)`,
+      : `minmax(${Math.round(FORMAT_MIN * fontSize)}px, 1fr)`,
   )
   return (icon !== null ? `${icon}px ` : '') + tracks.join(' ')
 }

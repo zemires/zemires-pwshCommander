@@ -3,7 +3,9 @@
 
 import type { ListAction, ListItem } from '@shared/protocol'
 import { isArchiveName } from '@shared/archives'
-import { itemProvider, splitPath } from '../lib/entries'
+import { formatModel, type ColumnTarget } from '../lib/columnModel'
+import { itemProvider, listShowsFolder, splitPath } from '../lib/entries'
+import { formatKey, formatTitle, listColumns } from '../lib/formatLayout'
 import type { CursorModel, CursorMove } from '../lib/cursor'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
@@ -24,6 +26,18 @@ export function closeList(this: Store): void {
   if (!this.state.list) return
   this.set({ list: null })
   this.scheduleSelection()
+}
+
+/** The popup's column layout: the format view's of its provider and type (#198). */
+export function listColumnTarget(this: Store): ColumnTarget {
+  const l = this.state.list
+  const { type, columns, nameCol } = listColumns(l?.format ?? null)
+  return {
+    setting: 'formatColumns',
+    key: formatKey(l?.provider ?? '', type),
+    title: type ? formatTitle(type) : 'Columns: list',
+    model: formatModel(columns, Math.max(0, nameCol), listShowsFolder(l?.items ?? [])),
+  }
 }
 
 /** The popup's cursor and selection for lib/cursor: selection by index. */
@@ -209,6 +223,15 @@ export function listAction(this: Store, action: string): boolean {
       void this.listShellMenu(row ? row.left + 24 : 100, row ? row.bottom : 100, false, action === 'properties' ? 'properties' : undefined)
       return true
     }
+    case 'columnsDialog':
+      this.openColumnsDialog('list')
+      return true
+    case 'fitColumns':
+      this.fitAllColumns('list')
+      return true
+    case 'resetColumns':
+      this.changeColumns('list', () => [])
+      return true
     default:
       return false
   }

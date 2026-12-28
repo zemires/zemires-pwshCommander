@@ -2,11 +2,13 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import type { ColumnLayout } from '@shared/columns'
-import { columnChoices, isDefaultLayout, layoutKey, resetColumnOrder, resetColumnWidths, showColumn, withColumnAfter, withColumnWidth } from '../lib/columns'
-import type { DecorateEvent, Entry, Listing, PcMenuItem, PluginColumn } from '@shared/protocol'
+import { layoutKey } from '../lib/columns'
+import { formatModel, listViewModel, type ColumnModel, type ColumnTarget } from '../lib/columnModel'
+import { formatKey, formatTitle } from '../lib/formatLayout'
+import type { DecorateEvent, Entry, Listing, PcMenuItem } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import { applyDecorate, carryOver, remapEntries, unionTags } from '../lib/decorations'
-import { emptyColumns, findMatch, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
+import { emptyColumns, findMatch, formatNameColumn, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
 import { transferable } from '../lib/transfer'
 import { driveKey } from '../lib/drives'
 import { folderGone } from '../lib/scriptDrive'
@@ -21,7 +23,7 @@ import * as ps from '../lib/ps'
 import { clampThumb, stepThumb } from '../lib/thumbs'
 import { sortUsage } from '../lib/usage'
 import { commandFor, type KeyContext } from '../lib/scope'
-import type { ContextMenuItem, MenuItem, Panel, PanelView, Side } from './types'
+import type { ColumnPlace, ContextMenuItem, MenuItem, Panel, PanelView, Side } from './types'
 import type { Store } from './index'
 
 /** The panels: listing, cursor and selection, quick filter and search, sorting, renaming, item menus. */
@@ -394,72 +396,77 @@ export async function saveConfig(this: Store, patch: Partial<Config>): Promise<v
   }
 }
 
-/** Changes and saves the column layout of the panel's provider (#198); one that is back to the defaults goes. */
-export function changeColumns(this: Store, side: Side, change: (layout: ColumnLayout | undefined, extra: PluginColumn[]) => ColumnLayout): void {
-  const p = this.state[side]
+/** The column layout a panel's view (or the list popup) follows, and its columns now (#198). */
+export function columnTarget(this: Store, where: ColumnPlace): ColumnTarget {
+  if (where === 'list') return this.listColumnTarget()
+  const p = this.state[where]
   const key = layoutKey(p)
-  this.saveColumns(key, p.columns, change(this.state.config.columns[key], p.columns))
+  if (p.view === 'format' && p.format && p.format.columns.length > 0) {
+    const { type, columns } = p.format
+    return { setting: 'formatColumns', key: formatKey(key, type), title: formatTitle(type), model: formatModel(columns, formatNameColumn(columns, p.entries), false) }
+  }
+  const title = `Columns: ${p.pcDrive ? `${p.pcDrive.name}:` : key}`
+  return { setting: 'columns', key, title, model: listViewModel(p.columns, emptyColumns(p.raw, p.provider)) }
 }
 
-/** Saves a layout under its key in config.columns. extra: the plugin columns it was made with. */
-export function saveColumns(this: Store, key: string, extra: readonly PluginColumn[], layout: ColumnLayout): void {
+/** Changes and saves the column layout of a view; one that is back to the defaults goes. */
+export function changeColumns(this: Store, where: ColumnPlace, change: (m: ColumnModel, layout: ColumnLayout | undefined) => ColumnLayout): void {
+  const target = this.columnTarget(where)
+  this.saveColumns(target, change(target.model, this.state.config[target.setting][target.key]))
+}
+
+/** Saves a layout where the target says. */
+export function saveColumns(this: Store, { setting, key, model }: ColumnTarget, layout: ColumnLayout): void {
   const { config } = this.state
-  const { [key]: _old, ...others } = config.columns
-  const columns = isDefaultLayout(layout, extra) ? others : { ...config.columns, [key]: layout }
-  this.set({ config: { ...config, columns } })
-  void window.pc.saveConfig({ columns }).catch(() => undefined)
+  const { [key]: _old, ...others } = config[setting]
+  const patch = { [setting]: model.isDefault(layout) ? others : { ...config[setting], [key]: layout } }
+  this.set({ config: { ...config, ...patch } })
+  void window.pc.saveConfig(patch).catch(() => undefined)
 }
 
 /** Columns' widths, in characters. */
-export function setColumnWidths(this: Store, side: Side, widths: readonly (readonly [id: string, width: number])[]): void {
-  this.changeColumns(side, (layout, extra) => widths.reduce<ColumnLayout | undefined>((l, [id, w]) => withColumnWidth(l, extra, id, w), layout) ?? [])
+export function setColumnWidths(this: Store, where: ColumnPlace, widths: readonly (readonly [id: string, width: number])[]): void {
+  this.changeColumns(where, (m, layout) => widths.reduce<ColumnLayout | undefined>((l, [id, w]) => m.width(l, id, w), layout) ?? [])
 }
 
-/** Moves a column right after another one ('name': to the front). */
-export function moveColumn(this: Store, side: Side, id: string, after: string): void {
-  this.changeColumns(side, (layout, extra) => withColumnAfter(layout, extra, id, after))
+/** Moves a column right after another one (the front: ColumnModel.move). */
+export function moveColumn(this: Store, where: ColumnPlace, id: string, after: string): void {
+  this.changeColumns(where, (m, layout) => m.move(layout, id, after))
 }
 
-/** Fits all columns of a panel's list view. */
-export function fitAllColumns(this: Store, side: Side = this.state.active): void {
-  const fit = this.columnFitter[side]
+/** Fits all columns of a view. */
+export function fitAllColumns(this: Store, where: ColumnPlace = this.state.active): void {
+  const fit = this.columnFitter[where]
   if (fit) fit()
-  else this.flash('Only the columns of the list view can be fitted')
+  else this.flash('This view has no columns to fit')
 }
 
-/** "Columns…": the list view's columns of the panel's provider. */
-export function openColumnsDialog(this: Store, side: Side = this.state.active): void {
-  const p = this.state[side]
-  const key = layoutKey(p)
-  this.openDialog({
-    kind: 'columns',
-    title: `Columns: ${p.pcDrive ? `${p.pcDrive.name}:` : key}`,
-    key,
-    layout: this.state.config.columns[key],
-    columns: p.columns,
-    hide: emptyColumns(p.raw, p.provider),
-  })
+/** "Columns…": the columns of a view. */
+export function openColumnsDialog(this: Store, where: ColumnPlace = this.state.active): void {
+  const target = this.columnTarget(where)
+  this.openDialog({ kind: 'columns', title: target.title, target, layout: this.state.config[target.setting][target.key] })
 }
 
-/** The menu of a panel's column headers: which columns show, and their widths and order. */
-export function openColumnMenu(this: Store, side: Side, x: number, y: number): void {
+/** The menu of a view's column headers: which columns show, and their widths and order. */
+export function openColumnMenu(this: Store, where: ColumnPlace, x: number, y: number): void {
   this.closeContextMenu()
   // An item menu still waiting for its folders' tags does not open over this one.
   this.menuToken++
-  const p = this.state[side]
-  const choices = columnChoices(this.state.config.columns[layoutKey(p)], p.columns, emptyColumns(p.raw, p.provider))
+  const { model, setting, key } = this.columnTarget(where)
+  // The column with the names always shows: not in the menu.
+  const choices = model.choices(this.state.config[setting][key]).filter((c) => !c.locked)
   const items: ContextMenuItem[] = choices.map((c) => ({
     label: c.label,
     hint: c.shown ? '✓' : undefined,
-    run: () => this.changeColumns(side, (layout, extra) => showColumn(layout, extra, c.id, !c.shown)),
+    run: () => this.changeColumns(where, (m, layout) => m.show(layout, c.id, !c.shown)),
   }))
+  if (items.length > 0) items.push({ label: '', separator: true })
   items.push(
+    { label: 'Fit all columns', run: () => this.fitAllColumns(where) },
+    { label: 'Reset widths', run: () => this.changeColumns(where, (m, layout) => m.resetWidths(layout)) },
+    { label: 'Reset order', run: () => this.changeColumns(where, (m, layout) => m.resetOrder(layout)) },
     { label: '', separator: true },
-    { label: 'Fit all columns', run: () => this.fitAllColumns(side) },
-    { label: 'Reset widths', run: () => this.changeColumns(side, resetColumnWidths) },
-    { label: 'Reset order', run: () => this.changeColumns(side, resetColumnOrder) },
-    { label: '', separator: true },
-    { label: 'Columns…', hint: keyHints(this.keymap).get('columnsDialog'), run: () => this.openColumnsDialog(side) },
+    { label: 'Columns…', hint: keyHints(this.keymap).get('columnsDialog'), run: () => this.openColumnsDialog(where) },
   )
   this.set({ contextMenu: { x, y, items } })
 }

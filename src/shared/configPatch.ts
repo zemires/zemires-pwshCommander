@@ -32,7 +32,7 @@ export function configPatch(v: unknown): Partial<Config> {
       out[k] = parseAgentConfig(x)
       continue
     }
-    if (k === 'columns') {
+    if (k === 'columns' || k === 'formatColumns') {
       out[k] = parseColumnLayouts(obj(x))
       continue
     }

@@ -2,26 +2,19 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { FileStyle, FormatColumn, ListItem } from '@shared/protocol'
+import type { FileStyle, ListItem } from '@shared/protocol'
 import { store } from './store'
 import { useStore } from './useStore'
 import { exactSize, formatSize, formatTime, itemProvider, listShowsFolder, splitExt, splitPath, titleIfCut } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
+import { formatKey, listColumns, shownFormatColumns, withFolder, type ShownFormatColumn } from './lib/formatLayout'
 import { formatColumns, listMetrics } from './lib/layout'
 import { chord, keyHints } from './lib/keys'
 import { fileStyleProps } from './lib/decorations'
+import { FormatHeader } from './FormatHeader'
 import { SgrText } from './SgrText'
 
 const OVERSCAN = 6
-
-/** Columns without a format view: like the panels' normal view, plus the folder. */
-const PLAIN: FormatColumn[] = [
-  { label: 'Name', width: 0, align: 'left' },
-  { label: 'Ext', width: 6, align: 'left' },
-  { label: 'Size', width: 9, align: 'right' },
-  { label: 'Date', width: 16, align: 'right' },
-]
-const FOLDER: FormatColumn = { label: 'Folder', width: 0, align: 'left' }
 
 /** Keys the popup understands even when keys.ps1 binds them to nothing. */
 const FALLBACK: Record<string, string> = {
@@ -69,9 +62,12 @@ export function ListPopup(): React.JSX.Element | null {
   const [height, setHeight] = useState(400)
 
   const items = l?.items
-  const format = l?.format && l.format.columns.length > 0 ? l.format : null
+  const { type, columns: own, nameCol } = listColumns(l?.format ?? null)
+  // Whether the items' format data gives the columns, or they are like a panel's (listColumns).
+  const format = type !== ''
+  const layout = useStore((s) => (s.list ? s.config.formatColumns[formatKey(s.list.provider, type)] : undefined))
   const folder = useMemo(() => (items ? listShowsFolder(items) : false), [items])
-  const columns = useMemo(() => [...(format ? format.columns : PLAIN), ...(folder ? [FOLDER] : [])], [format, folder])
+  const columns = useMemo(() => withFolder(shownFormatColumns(own, layout, Math.max(0, nameCol), folder), folder), [own, layout, nameCol, folder])
 
   // Keyboard focus while open, and back after a dialog (viewer, copy, delete) on top of it closes.
   const open = l !== null
@@ -108,6 +104,8 @@ export function ListPopup(): React.JSX.Element | null {
     ev.stopPropagation()
     const c = chord(ev.nativeEvent)
     if (c === 'Esc') {
+      // A header being dragged first.
+      if (store.cancelDrag) return store.cancelDrag()
       ev.preventDefault()
       store.closeList()
       return
@@ -144,8 +142,8 @@ export function ListPopup(): React.JSX.Element | null {
         index={i}
         item={it}
         provider={l.provider}
-        format={!!format}
-        folder={folder}
+        format={format}
+        nameCol={nameCol}
         columns={columns}
         icons={showIcons}
         top={i * ROW}
@@ -181,14 +179,13 @@ export function ListPopup(): React.JSX.Element | null {
             ×
           </button>
         </header>
-        <div className="panel-cols">
-          {showIcons && <span />}
-          {columns.map((c, i) => (
-            <span key={i} className={`panel-col fmt-col a-${c.align}`} title={c.label}>
-              <span className="panel-col-label">{c.label}</span>
-            </span>
-          ))}
-        </div>
+        <FormatHeader
+          where="list"
+          columns={columns}
+          fontSize={fontSize}
+          icon={showIcons ? m.icon : null}
+          texts={(c) => l.items.map((it) => cellText(it, c, format, nameCol, columns))}
+        />
         <div ref={list} className="panel-list list-rows" onScroll={(ev) => setScrollTop(ev.currentTarget.scrollTop)}>
           {l.items.length === 0 ? (
             <p className="list-empty">No items.</p>
@@ -217,13 +214,26 @@ export function ListPopup(): React.JSX.Element | null {
   )
 }
 
+/** An item's text in a column. */
+function cellText(it: ListItem, c: ShownFormatColumn, format: boolean, nameCol: number, columns: readonly ShownFormatColumn[]): string {
+  const [dir, leaf] = it.p ? splitPath(it.p) : ['', it.n]
+  const name = leaf || it.n
+  if (c.index < 0) return dir
+  // Format views whose name column is empty for this item (another type): its name.
+  if (format) return it.f?.[c.index] || (c.index === nameCol ? name : '')
+  const [base, ext] = splitExt({ ...it, n: name })
+  if (c.index === 0) return it.d || !columns.some((x) => x.index === 1) ? name : base
+  if (c.index === 1) return ext
+  return c.index === 2 ? (it.d ? '<DIR>' : it.s >= 0 ? formatSize(it.s) : '') : formatTime(it.m)
+}
+
 interface RowProps {
   index: number
   item: ListItem
   provider: string
   format: boolean
-  folder: boolean
-  columns: FormatColumn[]
+  nameCol: number
+  columns: readonly ShownFormatColumn[]
   icons: boolean
   top: number
   isCursor: boolean
@@ -232,30 +242,18 @@ interface RowProps {
   fileStyle?: FileStyle
 }
 
-function Row({ index, item: it, provider, format, folder, columns, icons, top, isCursor, isSelected, fileStyle }: RowProps): React.JSX.Element {
+function Row({ index, item: it, provider, format, nameCol, columns, icons, top, isCursor, isSelected, fileStyle }: RowProps): React.JSX.Element {
   const [dir, leaf] = it.p ? splitPath(it.p) : ['', it.n]
   let icon: string | null = null
   if (icons) {
     const req = it.p ? iconKey({ ...it, n: leaf || it.n }, dir, itemProvider(it.p, provider) || provider) : null
     icon = req ? (getIcon(req) ?? '') : ''
   }
-  const cells: string[] = format
-    ? columns.map((c, i) => (c === FOLDER ? dir : (it.f?.[i] ?? '')))
-    : (() => {
-        const [base, ext] = splitExt({ ...it, n: leaf || it.n })
-        return [it.d ? leaf || it.n : base, ext, it.d ? '<DIR>' : it.s >= 0 ? formatSize(it.s) : '', formatTime(it.m), ...(folder ? [dir] : [])]
-      })()
-  // Format views whose name column is empty for this item (another type): its name.
-  if (format) {
-    const nameCol = columns.findIndex((c) => /name/i.test(c.label))
-    if (nameCol >= 0 && !cells[nameCol]) cells[nameCol] = leaf || it.n
-  }
   // The name (and in the plain view the extension) takes the item's style.
   const fs = fileStyleProps(fileStyle)
-  const nameCell = format ? columns.findIndex((c) => /name/i.test(c.label)) : 0
   // $PSStyle's own styling of a format cell (Entry.fa) shows as in the terminal, and wins over the rules.
-  const sgr = (i: number): string => (format && columns[i] !== FOLDER ? (it.fa?.[i] ?? '') : '')
-  const styled = (i: number): boolean => !!fileStyle && !sgr(i) && (i === nameCell || (!format && i === 1))
+  const sgr = (i: number): string => (format && i >= 0 ? (it.fa?.[i] ?? '') : '')
+  const styled = (i: number): boolean => !!fileStyle && i >= 0 && !sgr(i) && (i === nameCol || (!format && i === 1))
   const cls = 'row' + (it.d ? ' is-dir' : '') + (isCursor ? ' is-cursor' : '') + (isSelected ? ' is-selected' : '')
   // The plain view's Size column has the exact size as its tooltip; other cells show their text when cut.
   const sizeTitle = !format && !it.d ? exactSize(it.s) : undefined
@@ -278,17 +276,21 @@ function Row({ index, item: it, provider, format, folder, columns, icons, top, i
       }}
     >
       {icon !== null && (icon ? <img className="c-icon" src={icon} alt="" draggable={false} /> : <span className="c-icon" />)}
-      {cells.map((text, i) => (
-        <span
-          key={i}
-          className={`c-fmt a-${columns[i]?.align ?? 'left'}${/name/i.test(columns[i]?.label ?? '') ? ' c-name' : ''}${columns[i] === FOLDER ? ' c-folder' : ''}${styled(i) && fs.className ? ` ${fs.className}` : ''}`}
-          style={styled(i) ? (fs.style as React.CSSProperties | undefined) : undefined}
-          title={columns[i] === PLAIN[2] ? sizeTitle : undefined}
-          onMouseEnter={columns[i] === PLAIN[2] ? undefined : (ev) => titleIfCut(ev.currentTarget, !format && i === 0 ? leaf || it.n : undefined)}
-        >
-          {sgr(i) ? <SgrText text={sgr(i)} /> : text}
-        </span>
-      ))}
+      {columns.map((c) => {
+        const i = c.index
+        const exact = !format && i === 2
+        return (
+          <span
+            key={c.id}
+            className={`c-fmt a-${c.align}${/name/i.test(c.label) ? ' c-name' : ''}${i < 0 ? ' c-folder' : ''}${styled(i) && fs.className ? ` ${fs.className}` : ''}`}
+            style={styled(i) ? (fs.style as React.CSSProperties | undefined) : undefined}
+            title={exact ? sizeTitle : undefined}
+            onMouseEnter={exact ? undefined : (ev) => titleIfCut(ev.currentTarget, !format && i === 0 ? leaf || it.n : undefined)}
+          >
+            {sgr(i) ? <SgrText text={sgr(i)} /> : cellText(it, c, format, nameCol, columns)}
+          </span>
+        )
+      })}
     </div>
   )
 }

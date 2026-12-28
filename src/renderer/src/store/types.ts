@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
+import type { ColumnTarget } from '../lib/columnModel'
 import type { ColumnLayout } from '@shared/columns'
 import type { DateFormat, DialogEvent, DiskSpace, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
 import type { Config } from '@shared/config'
@@ -19,6 +20,8 @@ import type { ExplainAnswer, ExplainItem } from '../lib/explain'
 import type { UsageState } from '../lib/usage'
 
 export type Side = 'left' | 'right'
+/** What has columns of its own to change (#198): a panel, or the list popup. */
+export type ColumnPlace = Side | 'list'
 export const other = (s: Side): Side => (s === 'left' ? 'right' : 'left')
 
 export interface Panel {
@@ -170,8 +173,8 @@ export type Dialog =
   /** F3 on a folder (#163): its files as thumbnails; Enter views one, Esc there comes back. title = the folder. */
   | { kind: 'gallery'; title: string; gallery: GalleryContent; content?: boolean }
   | { kind: 'settings'; title: string }
-  /** A provider's columns (#198). key: its layout's in config.columns; columns, hide: the plugin columns of the folder it was opened in, and the built-in ones nothing there fills. */
-  | { kind: 'columns'; title: string; key: string; layout: ColumnLayout | undefined; columns: PluginColumn[]; hide: string }
+  /** A view's columns (#198). target: where the layout is stored, and the columns the view had when it was opened. */
+  | { kind: 'columns'; title: string; target: ColumnTarget; layout: ColumnLayout | undefined }
   | { kind: 'about'; title: string }
   /** A new version: Download and install / Skip this version / Later, then the download's progress. */
   | { kind: 'update'; title: string }
