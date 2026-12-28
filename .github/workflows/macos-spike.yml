@@ -1,0 +1,57 @@
+# macOS spike (docs/design/plans/2026-12-27-macos-spike.md): the bridge without its Windows parts in a real macOS
+# terminal. Runs only for branches named spike/macos… or by hand; it is not part of CI and builds no app.
+# The result is in the run's summary and in the artifact. Remove this file when the spike is decided.
+name: macOS spike
+
+on:
+  push:
+    branches: ['spike/macos**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    # Apple silicon and Intel: the arm64 machines are not always available.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.18.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Portable bridge
+        run: node scripts/spike-macos/prepare.ts
+
+      - name: Checks
+        run: node scripts/spike-macos/run.ts
+
+      - name: Summary
+        if: always()
+        run: if [ -f out/spike-macos/report.md ]; then cat out/spike-macos/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-spike-report-${{ matrix.os }}
+          path: out/spike-macos/report.md
+          if-no-files-found: ignore
