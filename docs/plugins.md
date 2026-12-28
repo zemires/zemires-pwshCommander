@@ -294,7 +294,7 @@ Add-PcCommand reg-export { reg export … } -Provider Registry                 #
 cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWith openArchive parent root switchPanel
 toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow explain explainFactsOnly edit copy copyHere move rename
-mkdir delete deletePermanent pack unpack drivesLeft drivesRight find goToFile openInOther swapPanels back forward
+mkdir delete deletePermanent pack unpack drivesLeft drivesRight find goToFile openInOther swapPanels equalPanels back forward
 folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd toggleHidden
 toggleTerminal focusNext focusPrev commandPalette settings about intro registerLicence jobs quickFilter quickSearch clearFilter contextMenu
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys
@@ -692,7 +692,7 @@ Paths reach the scriptblocks relative to the drive's root, without the drive: `'
 - **Items** are objects with a `Name` (no `\`) and `IsContainer` (or `PSIsContainer`) `$true` for folders.
   `Length` (bytes) and `LastWriteTime` (a DateTime) fill the Size and Date columns; a folder with a `Length` shows
   it too (and sorts by it) instead of `<DIR>`. Ext, Size, Date and Attr columns that no item of a folder fills are
-  left out there (a folder fills Size with `<DIR>`), so plugin columns get the room; on disk they always show. Any other properties are yours: `$cur`, `Get-Item` and `Show-PcList`
+  left out there (a folder fills Size with `<DIR>`), so plugin columns get the room; on disk they show, unless the panel is too narrow (Attr, then Date, then Size give way to the names). Any other properties are yours: `$cur`, `Get-Item` and `Show-PcList`
   hand the objects back as they are.
 - **F3** shows an item's properties, as `Format-List` writes them (your list view, if your format file has one),
   folders included. Give `-Item` when the listing does not carry everything worth showing.

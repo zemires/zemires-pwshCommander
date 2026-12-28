@@ -21,6 +21,8 @@ export interface Config {
   editorInTerminal: boolean
   /** Terminal share of the window height, 0.15–0.85 */
   terminalHeight: number
+  /** The left panel's share of the panels' width, 0.15–0.85 */
+  panelSplit: number
   /** File list font. "" = design-system font (Stack Sans Text). */
   listFontFamily: string
   listFontSize: number
@@ -104,6 +106,7 @@ export const DEFAULT_CONFIG: Config = {
   editor: 'Start-Process notepad.exe -ArgumentList {path}',
   editorInTerminal: false,
   terminalHeight: 0.4,
+  panelSplit: 0.5,
   listFontFamily: '',
   listFontSize: 13,
   showIcons: true,
@@ -130,6 +133,7 @@ export const DEFAULT_CONFIG: Config = {
 
 export const LIMITS = {
   agentSize: AGENT_LIMITS.agentSize,
+  panelSplit: [0.15, 0.85],
   listFontSize: [9, 24],
   terminalFontSize: [8, 32],
   terminalLineHeight: [0.8, 2],
@@ -146,6 +150,7 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     ...DEFAULT_CONFIG,
     ...rest,
     listFontSize: clamp(user.listFontSize, LIMITS.listFontSize, DEFAULT_CONFIG.listFontSize),
+    panelSplit: clamp(user.panelSplit, LIMITS.panelSplit, DEFAULT_CONFIG.panelSplit),
     // `fontSize` was the terminal font size before the settings screen existed.
     terminalFontSize: clamp(user.terminalFontSize ?? user.fontSize, LIMITS.terminalFontSize, DEFAULT_CONFIG.terminalFontSize),
     terminalLineHeight: clamp(user.terminalLineHeight, LIMITS.terminalLineHeight, DEFAULT_CONFIG.terminalLineHeight),

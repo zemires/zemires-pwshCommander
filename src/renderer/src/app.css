@@ -225,13 +225,14 @@ html, body, #root {
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---------------------------------------------------------------- panels */
+/* The columns (left panel, splitter, right panel) are set in App.tsx from config.panelSplit. */
 .panels {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1px;
-  background: var(--border-hairline);
   min-height: 0;
 }
+
+.panel-splitter { background: var(--border-hairline); cursor: col-resize; }
+.panel-splitter:hover { background: var(--border-strong); }
 
 .panel {
   display: flex;

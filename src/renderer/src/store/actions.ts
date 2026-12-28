@@ -43,6 +43,7 @@ export const ACTION_TITLES: Record<string, string> = {
   find: 'Find files',
   goToFile: 'Go to file (indexed search with preview)',
   swapPanels: 'Swap panels',
+  equalPanels: 'Panels: 50:50',
   openInOther: 'Open in other panel',
   reread: 'Reread',
   selectMask: 'Expand selection (by mask)',
@@ -276,6 +277,7 @@ export function createActions(s: Store): Record<string, () => void> {
       s.syncShell()
       s.rememberPaths()
     },
+    equalPanels: () => s.setPanelSplit(0.5, true),
     back: () => s.historyStep(-1),
     forward: () => s.historyStep(1),
     folderHistory: () => s.historyMenu(),

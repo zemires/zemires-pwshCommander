@@ -15,7 +15,7 @@ import { TitleBar } from './TitleBar'
 import { ACTION_TITLES, store } from './store'
 import { useStore } from './useStore'
 import { altSearchChar, chord, keyHints, printable } from './lib/keys'
-import { fontStack, listMetrics } from './lib/layout'
+import { fontStack, listMetrics, PANEL_SPLITTER, panelShare } from './lib/layout'
 import { dateWidth } from './lib/entries'
 import { windowTitle } from './lib/sessions'
 import { panelsTakeFocus, trapFocus } from './lib/focusTrap'
@@ -57,6 +57,7 @@ function fkeys(titles: ReadonlyMap<string, string>, commands: { name: string; ti
 export function App(): React.JSX.Element {
   const focus = useStore((s) => s.focus)
   const terminalHeight = useStore((s) => s.terminalHeight)
+  const panelSplit = useStore((s) => s.config.panelSplit)
   const agentDock = useStore((s) => s.config.agentDock)
   const agentSize = useStore((s) => s.config.agentSize)
   const termRowRef = useRef<HTMLDivElement>(null)
@@ -196,6 +197,33 @@ export function App(): React.JSX.Element {
     window.addEventListener('mouseup', up)
   }
 
+  // The panels' widths: the splitter follows the pointer, and the share is saved on release. A press without
+  // movement changes nothing (a double click, back to 50:50, starts with two).
+  const startPanelDrag = (e: React.MouseEvent<HTMLElement>): void => {
+    // Not a click on the panels: the keyboard stays where it is.
+    e.preventDefault()
+    e.stopPropagation()
+    const panels = panelsRef.current
+    if (e.button !== 0 || !panels) return
+    const startX = e.clientX
+    const grab = startX - e.currentTarget.getBoundingClientRect().left
+    let moved = false
+    const drag = (ev: MouseEvent, commit: boolean): void => {
+      if (ev.clientX !== startX) moved = true
+      if (!moved) return
+      const r = panels.getBoundingClientRect()
+      store.setPanelSplit(panelShare(ev.clientX, grab, r.left, r.width), commit)
+    }
+    const move = (ev: MouseEvent): void => drag(ev, false)
+    const up = (ev: MouseEvent): void => {
+      drag(ev, true)
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+
   // The agent pane's size: a share of the terminal row (width when docked right, height when below).
   const startAgentDrag = (e: React.MouseEvent): void => {
     e.preventDefault()
@@ -226,9 +254,18 @@ export function App(): React.JSX.Element {
         ref={panelsRef}
         className="panels"
         tabIndex={-1}
+        style={{ gridTemplateColumns: `minmax(0, ${panelSplit}fr) ${PANEL_SPLITTER}px minmax(0, ${1 - panelSplit}fr)` }}
         onMouseDown={() => store.setFocus('panel')}
       >
         <Panel side="left" />
+        <div
+          className="panel-splitter"
+          onMouseDown={startPanelDrag}
+          onDoubleClick={() => store.dispatch('equalPanels')}
+          role="separator"
+          aria-orientation="vertical"
+          title="Drag to resize the panels, double click for 50:50"
+        />
         <Panel side="right" />
       </div>
 
