@@ -226,13 +226,14 @@ Clear-PcKeys [-Keys] [-Commands] [-Menu] [-Toolbar] [-Hotlist] [-Colors]
   `dirToCmd`) are not taken from the agent's input.
 - **Menu entries** show for an item only if every target matches: `-Extension` takes extensions without the dot,
   `-File` and `-Directory` limit the entry to files or folders. `-Before`/`-After` place an entry next to another
-  one by title. The default menu has Open, View, Edit, Copy, Move, Rename, Delete, Calculate size, Extract here,
-  Unpack…, Pack…, Ask the agent…, Path to command line, Windows menu… and Properties.
+  one by title. The default menu has Open, View, Edit, Copy, Move, Rename, New folder…, Delete, Calculate size,
+  Extract here, Unpack…, Pack…, Ask the agent…, Path to command line, Windows menu… and Properties.
 - **In the F3 viewer** the "⋯" button in its bar (Shift+F10, the Menu key) shows the same menu for the viewed file,
-  without View, so a plugin's entries work there with nothing more to do. It acts on that file alone (`$selPaths`
+  without View and New folder…, so a plugin's entries work there with nothing more to do. It acts on that file alone (`$selPaths`
   is the file; the panel's selection is set aside and comes back afterwards). An entry typed in the terminal runs
   with the viewer open, which then reads the file again (a turned image shows turned); a `-Silent` entry (by
-  convention a dialog), a `-Terminal` one or a prompt closes the viewer first; a UI action runs as from the panel.
+  convention a dialog), a `-Terminal` one or a prompt closes the viewer first; a UI action runs as from the panel
+  (Rename closes the viewer, since the name is edited in the panel).
   Only the viewer dialog over a panel has it: not a viewer window (Alt+F3), the gallery or files viewed from a list.
 - **Submenus** (`-Menu`, API 1.11): entries (and separators) with `-Menu 'Resize'` show under one entry
   "Resize ▸", which opens beside it (hover, Right arrow or Enter; Left arrow or Escape goes back). The submenu

@@ -727,9 +727,11 @@ export function runOnFolder(this: Store, m: PcMenuItem, ctx: KeyContext, x: numb
   f.chosen = true
   const { action } = m
   if (action !== undefined && (this.actions as Record<string, unknown>)[action] !== undefined) {
-    if (action === 'shellMenu' || action === 'properties' || action === 'pathToCmd' || FROM_PARENT.has(action)) {
+    // New folder: in the open folder, so from the panel as it is.
+    if (action === 'mkdir' || action === 'shellMenu' || action === 'properties' || action === 'pathToCmd' || FROM_PARENT.has(action)) {
       this.endFolderTarget()
-      if (action === 'shellMenu') void this.openFolderMenu(f.side, x, y)
+      if (action === 'mkdir') this.dispatch(action)
+      else if (action === 'shellMenu') void this.openFolderMenu(f.side, x, y)
       else if (action === 'properties') void this.openFolderMenu(f.side, 0, 0, false, 'properties')
       else if (action === 'pathToCmd') this.putOnCommandLine(ps.cmdLineToken(f.path))
       else void this.inParent(f.side, () => this.dispatch(action))

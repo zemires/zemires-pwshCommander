@@ -40,6 +40,9 @@ describe('PwshSession + bridge', () => {
       expect(extract).toMatchObject({ target: 'file', ext: ARCHIVE_EXTENSIONS.filter((e) => e.lastIndexOf('.') === 0).map((e) => e.slice(1)).sort() })
       expect(extract?.script).toContain('Expand-PcArchive')
       expect(def.menu.find((m) => m.title === 'Calculate size')).toMatchObject({ target: 'dir', action: 'toggleSelectSize' })
+      const titles = def.menu.map((m) => m.title)
+      expect(titles.slice(titles.indexOf('Rename'), titles.indexOf('Delete') + 1)).toEqual(['Rename', 'New folder…', 'Delete'])
+      expect(def.menu.find((m) => m.title === 'New folder…')).toMatchObject({ action: 'mkdir' })
       const bar = def.toolbar ?? []
       expect(bar.slice(0, 2)).toMatchObject([
         { title: 'Back', action: 'back' },

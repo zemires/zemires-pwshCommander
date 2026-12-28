@@ -11,11 +11,14 @@ export function viewedEntryIn(entries: readonly Entry[], dir: string, path: stri
   return entries.find((e) => e !== UP && !e.d && samePath(joinPath(dir, e.n), path)) ?? null
 }
 
-/** The menu as the viewer shows it: without View (the file is open), nor the separators that leaves at the ends or doubled. */
+/**
+ * The menu as the viewer shows it: without View (the file is open) and New folder (not about the file), nor the
+ * separators that leaves at the ends or doubled.
+ */
 export function viewerMenuNodes(nodes: readonly MenuNode[]): MenuNode[] {
   const out: MenuNode[] = []
   for (const n of nodes) {
-    if (!n.children && n.action === 'view') continue
+    if (!n.children && (n.action === 'view' || n.action === 'mkdir')) continue
     if (n.separator && (out.length === 0 || out[out.length - 1].separator)) continue
     out.push(n)
   }

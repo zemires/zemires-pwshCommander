@@ -184,6 +184,7 @@ Add-PcMenuItem -Separator
 Add-PcMenuItem 'Copy' copy
 Add-PcMenuItem 'Move' move
 Add-PcMenuItem 'Rename' rename
+Add-PcMenuItem 'New folder…' mkdir
 Add-PcMenuItem 'Delete' delete
 Add-PcMenuItem -Separator
 Add-PcMenuItem 'Calculate size' -Directory toggleSelectSize

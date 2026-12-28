@@ -18,7 +18,7 @@ import { altSearchChar, chord, keyHints, printable } from './lib/keys'
 import { fontStack, listMetrics } from './lib/layout'
 import { dateWidth } from './lib/entries'
 import { windowTitle } from './lib/sessions'
-import { trapFocus } from './lib/focusTrap'
+import { panelsTakeFocus, trapFocus } from './lib/focusTrap'
 import { applyAppTheme } from './lib/appTheme'
 import { ansiVars, psSyntaxCss } from './lib/ansi'
 
@@ -180,7 +180,9 @@ export function App(): React.JSX.Element {
   // Panels own keyboard focus whenever the terminal does not (and no dialog, jobs dropdown, item menu or list
   // popup is open: a prompt returning focus to the panels must not take the keyboard from a plugin's form).
   useEffect(() => {
-    if (focus === 'panel' && !dialogOpen && !jobsOpen && !menuOpen && !listOpen) panelsRef.current?.focus()
+    if (focus !== 'panel' || dialogOpen || jobsOpen || menuOpen || listOpen) return
+    const el = panelsRef.current
+    if (el && panelsTakeFocus(el, document.activeElement)) el.focus()
   }, [focus, dialogOpen, jobsOpen, menuOpen, listOpen])
 
   const startDrag = (e: React.MouseEvent): void => {
