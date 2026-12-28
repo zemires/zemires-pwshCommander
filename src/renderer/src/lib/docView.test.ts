@@ -8,6 +8,9 @@ describe('docKind', () => {
   it('knows Markdown, CSV and TSV by extension', () => {
     expect(docKind('C:\\docs\\README.md')).toBe('markdown')
     expect(docKind('a.MARKDOWN')).toBe('markdown')
+    expect(docKind('rules.mdc')).toBe('markdown')
+    // Holds JSX.
+    expect(docKind('page.mdx')).toBeNull()
     expect(docKind('C:\\x.zip\\data.csv')).toBe('csv')
     expect(docKind('t.tsv')).toBe('tsv')
     expect(docKind('notes.txt')).toBeNull()

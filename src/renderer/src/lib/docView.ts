@@ -12,7 +12,7 @@ export const RENDER_MAX = 1024 * 1024
 export function docKind(name: string): DocKind | null {
   const leaf = name.split(/[\\/]/).pop() ?? ''
   const ext = leaf.includes('.') ? leaf.slice(leaf.lastIndexOf('.') + 1).toLowerCase() : ''
-  if (ext === 'md' || ext === 'markdown') return 'markdown'
+  if (ext === 'md' || ext === 'markdown' || ext === 'mdc') return 'markdown'
   if (ext === 'csv') return 'csv'
   if (ext === 'tsv' || ext === 'tab') return 'tsv'
   return null
