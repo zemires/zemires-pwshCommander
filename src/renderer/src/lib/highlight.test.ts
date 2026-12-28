@@ -28,7 +28,7 @@ describe('languages', () => {
     ['Containerfile', 'dockerfile'], ['Containerfile.dev', 'dockerfile'], ['Jenkinsfile', 'groovy'], ['Gemfile', 'ruby'], ['x.pyi', 'python'],
     ['chat_template.jinja', 'jinja'], ['play.yml.j2', 'jinja'], ['p.hbs', 'handlebars'], ['onnx.proto', 'protobuf'], ['CMakeLists.txt', 'cmake'],
     ['nginx.conf', 'nginx'], ['other.conf', 'ini'], ['build.gradle', 'gradle'], ['build.gradle.kts', 'kotlin'], ['a.R', 'r'],
-    ['main.bicep', 'bicep'], ['main.bicepparam', 'bicep'], ['main.tf', 'hcl'], ['.terraform.lock.hcl', 'hcl'], ['Modelfile', 'modelfile'], ['Modelfile.coder', 'modelfile'],
+    ['main.bicep', 'bicep'], ['main.bicepparam', 'bicep'], ['main.tf', 'hcl'], ['main.tofu', 'hcl'], ['.terraform.lock.hcl', 'hcl'], ['Modelfile', 'modelfile'], ['Modelfile.coder', 'modelfile'],
   ])('%s is %s', (file, lang) => expect(languageFor(file)).toBe(lang))
 
   it('leaves other names plain, also those of object members', () => {

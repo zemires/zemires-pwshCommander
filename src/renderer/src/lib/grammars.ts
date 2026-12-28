@@ -54,7 +54,7 @@ export const bicep: LanguageFn = (hljs) => {
   }
 }
 
-/** HCL: Terraform / OpenTofu (.tf, .tfvars) and other HashiCorp files. */
+/** HCL: Terraform / OpenTofu (.tf, .tofu, .tfvars) and other HashiCorp files. */
 export const hcl: LanguageFn = (hljs) => {
   const KEYWORDS = { keyword: 'for in if else endif endfor', literal: 'true false null', type: 'string number bool list map set object tuple any' }
   // ${ … } and %{ … }; the doubled $${ and %%{ are text.

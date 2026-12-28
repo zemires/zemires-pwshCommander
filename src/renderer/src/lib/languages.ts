@@ -30,7 +30,7 @@ const BY_EXT: Record<string, string> = {
   r: 'r', jl: 'julia', swift: 'swift', dart: 'dart', scala: 'scala', sc: 'scala', sbt: 'scala', pl: 'perl', pm: 'perl',
   groovy: 'groovy', gradle: 'gradle', fs: 'fsharp', fsx: 'fsharp', fsi: 'fsharp', vb: 'vbnet', vbs: 'vbscript',
   nix: 'nix', tex: 'latex', sty: 'latex',
-  bicep: 'bicep', bicepparam: 'bicep', tf: 'hcl', tfvars: 'hcl', hcl: 'hcl', tfstate: 'json', modelfile: 'modelfile',
+  bicep: 'bicep', bicepparam: 'bicep', tf: 'hcl', tofu: 'hcl', tfvars: 'hcl', hcl: 'hcl', tfstate: 'json', modelfile: 'modelfile',
 }
 
 const BY_NAME: Record<string, string> = {
