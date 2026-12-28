@@ -261,7 +261,7 @@ export function viewedEntry(this: Store): Entry | null {
 
 /**
  * The viewer's item menu (its "⋯" button, Shift+F10): what a right-click on the viewed file in the panel shows,
- * without View. It acts on that file alone, as a right-click on an unselected item does: the panel's selection is
+ * without View and New folder. It acts on that file alone, as a right-click on an unselected item does: the panel's selection is
  * set aside while the menu is open (so $selPaths is the file once the snapshot reaches the session) and comes back
  * when it closes without a choice, or once a PowerShell entry ran.
  */
@@ -306,7 +306,11 @@ export function viewerMenuRun(this: Store, m: PcMenuItem, restore: () => void): 
   const binding = m.action === undefined ? m : ui ? undefined : commandFor(this.state.keysDef?.commands ?? [], m.action, this.keyContext)
   if (m.action !== undefined && !ui && !binding) return this.dispatch(m.action) // says why it cannot run
   const kind = viewerRunKind(binding)
-  if (kind === 'action') return this.runBinding(m)
+  if (kind === 'action') {
+    // The name is edited in the panel, behind the viewer.
+    if (m.action === 'rename') this.openDialog(null)
+    return this.runBinding(m)
+  }
   const script = binding?.script ?? ''
   if (kind === 'stay') {
     // Typed in the terminal; the viewer stays and reads the file again once it ran (a turned or cleaned file shows

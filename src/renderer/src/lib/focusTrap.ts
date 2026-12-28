@@ -33,6 +33,15 @@ export function wrapStop<T>(stops: readonly T[], back: boolean, side: ((stop: T)
   return stops[back ? stops.length - 1 : 0] ?? null
 }
 
+/**
+ * Whether the panels take the focus when nothing else owns the keyboard: not from their own text fields (rename,
+ * quick filter). A menu entry that opens one closes the menu in the same render, so the field already has the
+ * focus then, and leaving the rename field cancels it (#357).
+ */
+export function panelsTakeFocus(panels: Pick<Element, 'contains'>, active: Element | null): boolean {
+  return !(active?.matches('input') && panels.contains(active))
+}
+
 const STOPS = 'a[href], button, input, select, textarea, summary, iframe, audio[controls], video[controls], [tabindex]'
 
 /** What Tab stops at in the popup. Of a radio group only the checked button is a stop, as in the browser. */

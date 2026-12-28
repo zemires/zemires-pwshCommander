@@ -31,13 +31,14 @@ describe('viewerMenuNodes', () => {
     { title: 'View', action: 'view', target: 'file' },
     { separator: true },
     { title: 'Copy', action: 'copy' },
+    { title: 'New folder…', action: 'mkdir' },
     { separator: true },
     { title: '90° right', action: 'media-rotate-right', menu: 'Rotate', ext: ['jpg'] },
     { title: 'Remove metadata', action: 'media-strip', ext: ['jpg'] },
   ]
   const titles = (nodes: ReturnType<typeof viewerMenuNodes>): string[] => nodes.map((n) => (n.separator ? '-' : `${n.title}${n.children ? ' ▸' : ''}`))
 
-  it('leaves out View and keeps the rest, submenus included', () => {
+  it('leaves out View and New folder and keeps the rest, submenus included', () => {
     expect(titles(viewerMenuNodes(menuFor(defs, [file('a.jpg')])))).toEqual(['Open', '-', 'Copy', '-', 'Rotate ▸', 'Remove metadata'])
   })
   it('drops separators left at the ends or doubled', () => {

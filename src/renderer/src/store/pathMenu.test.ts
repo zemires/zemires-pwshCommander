@@ -56,6 +56,7 @@ beforeEach(() => {
         { separator: true },
         { title: 'Copy', action: 'copy' },
         { title: 'Rename', action: 'rename' },
+        { title: 'New folder…', action: 'mkdir' },
         { title: 'Delete', action: 'delete' },
         { title: 'Calculate size', action: 'toggleSelectSize', target: 'dir' },
         { title: 'Stage', action: 'git-stage', scope: git },
@@ -78,7 +79,7 @@ describe("the item menu on a panel's path", () => {
   it("shows the folder's entries, activates the panel and makes the folder $selPaths while open", () => {
     store.openPathMenu('left', 5, 6)
     expect(store.state.active).toBe('left')
-    expect(labels()).toEqual(['Copy', 'Rename', 'Delete', 'Stage', 'Ask', 'Path', 'Windows menu…'])
+    expect(labels()).toEqual(['Copy', 'Rename', 'New folder…', 'Delete', 'Stage', 'Ask', 'Path', 'Windows menu…'])
     expect(target()).toMatchObject({ selected: [], cursor: 'D:\\r\\src' })
     store.closeContextMenu()
     store.pathMenuClosed()
@@ -125,6 +126,25 @@ describe("the item menu on a panel's path", () => {
     if (label === 'Delete') expect(store.state.dialog).toMatchObject({ message: expect.stringContaining('"src"') })
   })
 
+  it('New folder creates it in the open folder', () => {
+    store.openPathMenu('left', 5, 6)
+    choose('New folder…')
+    const d = store.state.dialog
+    expect(d).toMatchObject({ kind: 'input', title: 'New folder' })
+    if (d?.kind === 'input') d.onSubmit('new', false, false)
+    // The shell is in that folder, so the name is relative.
+    expect(store.shellLocation).toBe('D:\\r\\src')
+    expect(run.mock.lastCall?.[0]).toContain("-Path 'new'")
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('New folder below the Azure root is a container, not a connection', () => {
+    store.setPanel('left', { provider: 'Azure', path: 'Az:\\acct', parent: 'Az:\\', tags: [] })
+    store.openPathMenu('left', 5, 6)
+    choose('New folder…')
+    expect(store.state.dialog).toMatchObject({ title: 'New folder' })
+  })
+
   it('an agent prompt names the folder, the command line gets its path, the Windows menu is the folder’s', () => {
     const prompt = vi.spyOn(store, 'agentPrompt').mockImplementation(() => undefined)
     const put = vi.spyOn(store, 'putOnCommandLine').mockImplementation(() => undefined)
@@ -142,7 +162,7 @@ describe("the item menu on a panel's path", () => {
   it('a drive root has no copy, rename or delete', () => {
     store.setPanel('left', { path: 'D:\\', parent: null })
     store.openPathMenu('left', 5, 6)
-    expect(labels()).toEqual(['Stage', 'Ask', 'Path', 'Windows menu…'])
+    expect(labels()).toEqual(['New folder…', 'Stage', 'Ask', 'Path', 'Windows menu…'])
     expect(target()?.cursor).toBe('D:\\')
   })
 

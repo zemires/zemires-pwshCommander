@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { describe, expect, it } from 'vitest'
-import { popupOpen, popupSelector, wrapStop } from './focusTrap'
+import { panelsTakeFocus, popupOpen, popupSelector, wrapStop } from './focusTrap'
 
 const closed = { contextMenu: null, dialog: null, goto: null, list: null, jobsOpen: false }
 
@@ -22,6 +22,19 @@ describe('popupSelector', () => {
     expect(popupSelector({ ...all, contextMenu: null })).toBe('.overlay > .dialog')
     expect(popupSelector({ ...all, contextMenu: null, dialog: null })).toBe('.list-popup')
     expect(popupSelector({ ...closed, jobsOpen: true })).toBe('.jobs-menu')
+  })
+})
+
+describe('panelsTakeFocus', () => {
+  const el = (tag: string): Element => ({ matches: (s: string) => s === tag }) as unknown as Element
+  const panels = (inside: boolean) => ({ contains: () => inside })
+  it('leaves the focus in their own text fields: rename from the item menu (#357), quick filter', () => {
+    expect(panelsTakeFocus(panels(true), el('input'))).toBe(false)
+  })
+  it('take it from anything else', () => {
+    expect(panelsTakeFocus(panels(false), null)).toBe(true)
+    expect(panelsTakeFocus(panels(false), el('input'))).toBe(true)
+    expect(panelsTakeFocus(panels(true), el('button'))).toBe(true)
   })
 })
 
