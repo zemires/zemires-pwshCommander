@@ -9,6 +9,7 @@ import { cameraText, dimensionsText, infoFields } from './exif'
 import { RAW_EXTENSIONS } from '@shared/media'
 import { formatBytes, formatTime, splitPath } from './entries'
 import { codeFactRows, codeFacts } from './codeFacts'
+import { withoutSentTrees } from './tree'
 
 /** A row as shown: grouped under a section heading (File, Image, Camera). */
 export interface ExplainRow {
@@ -240,7 +241,9 @@ export function explainPrompt(d: Described, rows: ExplainRow[], images = 0): str
     `Path: ${d.path}`,
     `## Facts\n\n${explainSummary(d)}\n\n${factsTable(rows)}`,
   ]
-  if (d.facts.markdown) parts.push(d.facts.markdown)
+  // A folder's tree is in its content too: sent once.
+  const markdown = withoutSentTrees(d.facts.markdown ?? '', several ? undefined : d.text)
+  if (markdown) parts.push(markdown)
   if (readsProject(d)) {
     parts.push(
       `## Reading files\n\nYou may read files of its project folder \`${d.project}\` with read_file, list_dir and find_items ` +

@@ -7,10 +7,14 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { alertKind, remarkAlerts } from './lib/alerts'
+import { isAnsiFence, stripAnsi } from './lib/ansi'
+import { isDiffFence } from './lib/diff'
 import { fenceLanguage, isWebUrl, looksLikeStatement, RUN_FENCE } from './lib/markdown'
 import { rehypeAnchors } from './lib/docLinks'
 import { isMermaidFence } from './lib/mermaid'
 import { DocImage, DocLink } from './DocLinks'
+import { Alert, AnsiText, CopyButton, DiffText, TreeBlock } from './MarkdownBlocks'
 import { MermaidBlock } from './Mermaid'
 import { RunBlock } from './RunBlock'
 
@@ -41,21 +45,25 @@ function useHighlighter(): HighlightModule | null {
 
 const noFocus = (e: React.MouseEvent): void => e.preventDefault()
 
-/** A code block with a copy button; `lang` is the fence's language ('' = PowerShell, see `languageForFence`). */
+/**
+ * A code block with a copy button; `lang` is the fence's language ('' = PowerShell, see `languageForFence`). Diffs are
+ * coloured by line and terminal output (`ansi`) by its escape sequences, which the copy leaves out (#191).
+ */
 export function CodeBlock({ lang, text }: { lang: string; text: string }): React.JSX.Element {
   const hl = useHighlighter()
-  const html = useMemo(() => hl?.highlightCode(text, lang) ?? null, [hl, text, lang])
+  const diff = isDiffFence(lang)
+  const ansi = isAnsiFence(lang)
+  const html = useMemo(() => (diff || ansi ? null : (hl?.highlightCode(text, lang) ?? null)), [hl, text, lang, diff, ansi])
+  if (diff || ansi)
+    return (
+      <div className={`agent-code ${diff ? 'md-diff' : 'md-ansi'}`}>
+        <CopyButton text={diff ? text : stripAnsi(text)} />
+        <pre>{diff ? <DiffText text={text} /> : <AnsiText text={text} />}</pre>
+      </div>
+    )
   return (
     <div className="agent-code">
-      <button
-        className="agent-code-copy"
-        title="Copy"
-        tabIndex={-1}
-        onMouseDown={noFocus}
-        onClick={() => void navigator.clipboard.writeText(text)}
-      >
-        copy
-      </button>
+      <CopyButton text={text} />
       {html !== null ? <pre dangerouslySetInnerHTML={{ __html: html }} /> : <pre>{text}</pre>}
     </div>
   )
@@ -100,6 +108,17 @@ function WebLink({ url, id, children }: { url: string; id?: string; children?: R
 
 const imageLabel = (alt: string | undefined): string => `[image${alt ? `: ${alt}` : ''}]`
 
+/** A fence that is code, or a directory tree. */
+function Fence({ lang, text }: { lang: string; text: string }): React.JSX.Element {
+  return /^tree$/i.test(lang) ? (
+    <TreeBlock text={text}>
+      <CodeBlock lang="text" text={text} />
+    </TreeBlock>
+  ) : (
+    <CodeBlock lang={lang} text={text} />
+  )
+}
+
 const COMPONENTS: Components = {
   // A fence: the <pre> holds one <code class="language-x">; it becomes a CodeBlock (the code override below
   // only sees inline code then).
@@ -110,8 +129,13 @@ const COMPONENTS: Components = {
         <CodeBlock lang="powershell" text={text} />
       </RunBlock>
     ) : (
-      <CodeBlock lang={lang} text={text} />
+      <Fence lang={lang} text={text} />
     )
+  },
+  // GitHub alerts (remarkAlerts marked them) are callouts, any other quote stays one.
+  blockquote({ className, children }) {
+    const kind = alertKind(className)
+    return kind ? <Alert kind={kind}>{children}</Alert> : <blockquote>{children}</blockquote>
   },
   code({ children }) {
     return <InlineCode text={String(children ?? '')} />
@@ -172,12 +196,12 @@ const DOC_COMPONENTS: Components = {
         <CodeBlock lang="text" text={text} />
       </MermaidBlock>
     ) : (
-      <CodeBlock lang={lang} text={text} />
+      <Fence lang={lang} text={text} />
     )
   },
 }
 
-const PLUGINS = [remarkGfm]
+const PLUGINS = [remarkGfm, remarkAlerts]
 const DOC_PLUGINS = [rehypeAnchors]
 
 /** Markdown as React elements; `diagrams`: as a document (DOC_COMPONENTS), with heading ids. */

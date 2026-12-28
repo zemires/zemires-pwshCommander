@@ -1103,6 +1103,45 @@ html, body, #root {
 .agent-code:hover .agent-code-copy { opacity: 1; }
 .agent-code-copy:hover { background: var(--surface-raised); color: var(--text-strong); }
 
+/* Richer Markdown blocks (#191, MarkdownBlocks.tsx): alerts, ansi, diff, tree, front matter. Diffs and terminal output
+   use the ANSI palette on the page's own background, not a syntax theme's (its light or dark may differ). */
+.md-glyph { flex: none; width: 1.15em; height: 1.15em; object-fit: contain; }
+:is(.agent-entry.is-assistant, .viewer-md) .md-alert { --md-alert: var(--accent); border-left: 3px solid var(--md-alert); color: inherit; }
+:is(.agent-entry.is-assistant, .viewer-md) .md-alert-tip { --md-alert: var(--ansi-2); }
+:is(.agent-entry.is-assistant, .viewer-md) .md-alert-important { --md-alert: var(--ansi-5); }
+:is(.agent-entry.is-assistant, .viewer-md) .md-alert-warning { --md-alert: var(--ansi-3); }
+:is(.agent-entry.is-assistant, .viewer-md) .md-alert-caution { --md-alert: var(--ansi-1); }
+.md-alert > :last-child { margin-bottom: 0 !important; }
+.md-alert > .md-alert-title { display: flex; align-items: center; gap: 0.6ch; color: var(--md-alert); font-weight: 600; }
+/* The accent as text: --link, which the light theme darkens. */
+.md-alert-note > .md-alert-title { color: var(--link); }
+.agent-code:is(.md-ansi, .md-diff, .md-tree-block) { background: transparent; color: inherit; }
+.md-ansi { --ansi-fg: var(--agent-fg); --ansi-bg: var(--agent-bg, var(--surface-page)); }
+.md-diff .diff-lines { display: block; }
+.md-diff .diff-line { display: block; position: relative; padding-left: var(--diff-gutter); }
+.md-diff .diff-line[data-nums]::before { content: attr(data-nums); position: absolute; left: 0; white-space: pre; color: var(--text-muted); opacity: 0.75; user-select: none; }
+.md-diff .is-add { background: color-mix(in srgb, var(--ansi-2) 16%, transparent); }
+.md-diff .is-del { background: color-mix(in srgb, var(--ansi-1) 16%, transparent); }
+.md-diff .is-add > .diff-mark { color: var(--ansi-2); font-weight: 600; }
+.md-diff .is-del > .diff-mark { color: var(--ansi-1); font-weight: 600; }
+.md-diff .is-hunk { color: color-mix(in srgb, var(--ansi-6) 75%, var(--text-muted)); }
+.md-diff .is-file { font-weight: 600; }
+.md-diff .is-note { color: var(--text-muted); }
+/* The viewer does not wrap: the tints go as far as the longest line. */
+.viewer-text.md-diff .diff-lines { width: max-content; min-width: 100%; }
+.md-tree { outline: none; }
+.md-tree-row { display: flex; align-items: center; gap: 0.6ch; border-radius: 3px; cursor: default; }
+.md-tree-row.is-foldable { cursor: pointer; }
+.md-tree-row.is-foldable:hover { background: color-mix(in srgb, var(--text-muted) 14%, transparent); }
+.md-tree:focus .md-tree-row.is-cursor { outline: 1px solid var(--accent); outline-offset: -1px; }
+.md-tree-row > svg.md-glyph { color: var(--text-muted); }
+.md-tree-fold { flex: none; display: flex; width: 1.15em; color: var(--text-muted); }
+.md-tree-fold.is-open > svg { transform: rotate(90deg); }
+.md-tree-row.is-dir > .md-tree-name { color: var(--text-strong); }
+.md-tree-comment { margin-left: 1ch; color: var(--text-muted); }
+/* A folder's tree must not push the explanation under it out of reach. */
+.explain-md .md-tree { max-height: 24em; overflow: auto; }
+
 .agent-input {
   display: flex;
   gap: 0.6ch;
@@ -2103,6 +2142,8 @@ select.input[multiple] { appearance: auto; }
 }
 .viewer-md > * { max-width: 80ch; }
 .viewer-md > .agent-table-wrap, .viewer-md > .agent-code { max-width: none; }
+.viewer-md > .md-front-matter { margin: 0 0 var(--sp-4); }
+.md-front-matter td { white-space: pre-wrap; }
 .viewer-md h1 { font-size: 1.6em !important; }
 .viewer-md h2 { font-size: 1.3em !important; padding-bottom: 0.2em; border-bottom: 1px solid var(--border-hairline); }
 .viewer-md h3 { font-size: 1.12em; }
@@ -2247,12 +2288,12 @@ select.input[multiple] { appearance: auto; }
 /* The window has its own close button (and Esc). */
 .viewer-window .dialog-actions { display: none; }
 
-/* Syntax highlighting (highlight.js classes) in the F3 viewer and the agent pane, by config.json syntaxTheme
+/* Syntax highlighting (highlight.js classes) in the F3 viewer (text, rendered Markdown) and the agent pane, by config.json syntaxTheme
    (App.tsx sets <html data-syntax>).
    powershell (default): PSReadLine's token colours through the terminal's ANSI palette (--ansi-N, set from
    Terminal.tsx's THEME), on the window's own background. The values below are PSReadLine's defaults; the session's
    actual colours (Get-PSReadLineOption) arrive as a rule App.tsx adds (lib/ansi.ts psSyntaxCss). */
-.viewer-text.hljs, .agent-pane {
+.viewer-text.hljs, .agent-pane, .viewer-md {
   --syn-builtin: var(--ansi-11);   /* Command: bright yellow */
   --syn-name: var(--ansi-11);
   --syn-keyword: var(--ansi-10);   /* Keyword: bright green */
@@ -2270,15 +2311,14 @@ select.input[multiple] { appearance: auto; }
 /* The agent pane always has the terminal's dark background; the viewer follows the app theme, so on a light one
    the ANSI colours are darker versions (the same hue, readable on paper). */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme]) .viewer-text.hljs {
+  :root:not([data-theme]) :is(.viewer-text.hljs, .viewer-text.md-diff, .viewer-md) {
     --ansi-0: #1d1b1a; --ansi-1: #b3261e; --ansi-2: #1e7a3c; --ansi-3: #8a5400;
     --ansi-4: #2a52be; --ansi-5: #6a3fc2; --ansi-6: #00739a; --ansi-7: #4a4440;
     --ansi-8: #7a726c; --ansi-9: #c0392b; --ansi-10: #145f33; --ansi-11: #7a5d00;
     --ansi-12: #3c5fa8; --ansi-13: #a3195b; --ansi-14: #006a8e; --ansi-15: #1d1b1a;
   }
 }
-:root[data-theme='light'] .viewer-text.hljs,
-:root[data-theme='zem-light'] .viewer-text.hljs {
+:root:is([data-theme='light'], [data-theme='zem-light']) :is(.viewer-text.hljs, .viewer-text.md-diff, .viewer-md) {
   --ansi-0: #1d1b1a; --ansi-1: #b3261e; --ansi-2: #1e7a3c; --ansi-3: #8a5400;
   --ansi-4: #2a52be; --ansi-5: #6a3fc2; --ansi-6: #00739a; --ansi-7: #4a4440;
   --ansi-8: #7a726c; --ansi-9: #c0392b; --ansi-10: #145f33; --ansi-11: #7a5d00;

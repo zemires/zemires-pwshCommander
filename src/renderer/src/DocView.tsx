@@ -7,10 +7,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { mediaVersion } from '@shared/media'
 import type { ViewerRequest } from '@shared/viewer'
-import { Markdown } from './AgentMarkdown'
+import { CodeBlock, Markdown } from './AgentMarkdown'
 import { DocContext, type DocContextValue } from './DocLinks'
 import { anchorIds } from './lib/docLinks'
-import { columnWidths, parseCsv, sniffDelimiter } from './lib/docView'
+import { columnWidths, parseCsv, sniffDelimiter, splitFrontMatter } from './lib/docView'
+import { FrontMatterTable } from './MarkdownBlocks'
 import { readFontInfo, SAMPLE_SIZES, type FontInfo, type ReadBytes } from './lib/fontInfo'
 
 /** Opens another Markdown file in a viewer window, at `anchor` ('' = its start); rejects when it cannot be read. */
@@ -21,7 +22,7 @@ const IMAGE_VERSION = mediaVersion()
 
 /**
  * A Markdown file as a document, Mermaid fences drawn as diagrams (#189); `zoom` scales its text and its diagrams
- * (fitted to the width up to 100 %, wider ones scroll past it). Its links and images: DocLinks.tsx. `path`: '' for text
+ * (fitted to the width up to 100 %, wider ones scroll past it). YAML front matter shows as a table above it (#191). Its links and images: DocLinks.tsx. `path`: '' for text
  * with no file; `version`: a number per read of the file; `anchor`: where it opens.
  */
 export function MarkdownDoc({
@@ -47,6 +48,7 @@ export function MarkdownDoc({
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string | null>(null)
+  const { front, body } = useMemo(() => splitFrontMatter(text), [text])
   const jump = useCallback((to: string): void => {
     const el = box.current
     if (!el) return
@@ -95,7 +97,8 @@ export function MarkdownDoc({
         className={`viewer-doc viewer-md${zoom > 1 ? ' is-zoomed' : ''}`}
         style={{ fontSize: `calc(0.9375rem * ${zoom})`, '--md-zoom': zoom } as React.CSSProperties}
       >
-        <Markdown text={text} diagrams />
+        {front && (front.rows === null ? <CodeBlock lang="yaml" text={front.source} /> : front.rows.length > 0 && <FrontMatterTable rows={front.rows} />)}
+        <Markdown text={body} diagrams />
       </div>
     </DocContext.Provider>
   )

@@ -50,7 +50,9 @@ describe('PwshSession + bridge', () => {
     expect(row(f, 'Files')?.value).toBe('3')
     expect(row(f, 'Folders')?.value).toBe('1')
     expect(f.facts.markdown).toContain('By extension')
-    expect(f.text).toContain('sub\\a.md')
+    // Its tree, for the model and (as a ```tree fence) for the dialog.
+    expect(f.text).toBe('blob.pcx-unknown  # 48 bytes\nnotes.txt  # 18 bytes\nsub/\n  a.md  # 3 bytes')
+    expect(f.facts.markdown).toContain(`**Contents**\n\n\`\`\`tree\n${f.text}\n\`\`\``)
 
     // A zip archive, an entry in it and a folder in it.
     const zip = join(dir, 'explain.zip')

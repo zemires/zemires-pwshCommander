@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-// Text files the F3 viewer can also show rendered (#169): Markdown as a document, CSV/TSV as a table. Pure.
+// Text files the F3 viewer can also show rendered (#169): Markdown as a document (its YAML front matter
+// as a table, #191), CSV/TSV as a table. Pure.
 
 export type DocKind = 'markdown' | 'csv' | 'tsv'
 
@@ -102,4 +103,116 @@ export function columnWidths(rows: readonly string[][], min = 3, max = 40, sampl
     })
   }
   return widths.map((w) => w ?? min)
+}
+
+/** The front matter of a Markdown file: its properties, or null when they could not be read (`source` then shows). */
+export interface FrontMatter {
+  rows: [key: string, value: string][] | null
+  source: string
+}
+
+/** Splits a leading `---` … `---` block (at the very start of the file) off a Markdown text. */
+export function splitFrontMatter(text: string): { front: FrontMatter | null; body: string } {
+  const m = /^\ufeff?---[ \t]*(?:\r\n?|\n)(?:([\s\S]*?)(?:\r\n?|\n))??(?:---|\.\.\.)[ \t]*(?:\r\n?|\n|$)/.exec(text)
+  if (!m) return { front: null, body: text }
+  const source = m[1] ?? ''
+  return { front: { rows: parseFrontMatter(source), source }, body: text.slice(m[0].length) }
+}
+
+/** `key: value`, `"key": value`; the colon ends the line or a space follows it. */
+const YAML_KEY = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"'#[\]{},&*!|>%@`?-][^#]*?|[-?][^\s#][^#]*?)\s*:(?:\s+(.*))?$/
+const YAML_ESCAPES: Record<string, string> = { n: '\n', t: '\t', r: '\r', '0': '\0', '"': '"', '\\': '\\', '/': '/' }
+
+/** A value without the comment after it (` # …` outside quotes). */
+function stripComment(s: string): string {
+  let quote = ''
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (quote) {
+      if (c === '\\' && quote === '"') i++
+      else if (c === quote) quote = ''
+    } else if ((c === '"' || c === "'") && (i === 0 || /[\s,[]/.test(s[i - 1]))) quote = c
+    else if (c === '#' && (i === 0 || /\s/.test(s[i - 1]))) return s.slice(0, i).trim()
+  }
+  return s.trim()
+}
+
+/** A scalar's text; null for what this parser does not read (flow maps, anchors, tags, an open quote). */
+function yamlScalar(s: string): string | null {
+  if (/^"(?:[^"\\]|\\.)*"$/.test(s)) return s.slice(1, -1).replace(/\\(.)/g, (_, c: string) => YAML_ESCAPES[c] ?? `\\${c}`)
+  if (/^'(?:[^']|'')*'$/.test(s)) return s.slice(1, -1).replace(/''/g, "'")
+  return /^["'[\]{}&*!|>%@`]/.test(s) || /:(?:\s|$)/.test(s) ? null : s
+}
+
+/** A value on one line: a scalar, or `[a, b]` joined with `, `. */
+function yamlValue(s: string): string | null {
+  if (!s.startsWith('[')) return yamlScalar(s)
+  if (!s.endsWith(']')) return null
+  const inner = s.slice(1, -1).trim().replace(/,$/, '')
+  if (!inner) return ''
+  const items = (inner.match(/(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,])+/g) ?? []).map((x) => yamlScalar(x.trim()))
+  return items.includes(null) ? null : items.join(', ')
+}
+
+/**
+ * The properties of a front matter block, in order: scalars, `[a, b]` and `- a` lists (joined with `, `), nested maps
+ * as `key.sub`, `|` and `>` blocks, quotes and `#` comments. Null when it holds anything else.
+ */
+export function parseFrontMatter(source: string): [key: string, value: string][] | null {
+  const lines = source.split(/\r\n?|\n/)
+  const rows: [string, string][] = []
+  const indentOf = (l: string): number => l.length - l.trimStart().length
+  const blank = (l: string): boolean => /^\s*(?:#.*)?$/.test(l)
+  let i = 0
+  /** The next line that says something, or null. */
+  const peek = (): string | null => {
+    while (i < lines.length && blank(lines[i])) i++
+    return i < lines.length ? lines[i] : null
+  }
+  /** The items of a list at `indent`; null when one is not a scalar. */
+  const list = (indent: number): string | null => {
+    const items: string[] = []
+    for (let l = peek(); l !== null && indentOf(l) === indent && /^-(?:\s|$)/.test(l.trimStart()); l = peek()) {
+      const item = yamlValue(stripComment(l.trimStart().slice(1)))
+      if (item === null) return null
+      items.push(item)
+      i++
+    }
+    return items.join(', ')
+  }
+  /** A `|` or `>` block: the lines indented deeper than its key. */
+  const block = (indent: number, folded: boolean): string => {
+    const taken: string[] = []
+    while (i < lines.length && (lines[i].trim() === '' || indentOf(lines[i]) > indent)) taken.push(lines[i++])
+    const cut = Math.min(...taken.filter((l) => l.trim()).map(indentOf))
+    const text = taken.map((l) => l.slice(cut).trimEnd()).join('\n').trimEnd()
+    return folded ? text.replace(/([^\n])\n(?=[^\n])/g, '$1 ').replace(/\n\n/g, '\n') : text
+  }
+  const map = (indent: number, prefix: string): boolean => {
+    for (let l = peek(); l !== null && indentOf(l) >= indent; l = peek()) {
+      const m = indentOf(l) === indent && !l.slice(0, indent).includes('\t') ? YAML_KEY.exec(l.trim()) : null
+      const name = m && yamlScalar(m[1])
+      if (!m || name === null) return false
+      const key = prefix + name
+      const value = stripComment(m[2] ?? '')
+      i++
+      let text: string | null
+      if (/^[|>][+-]?\d?[+-]?$/.test(value)) text = block(indent, value[0] === '>')
+      else if (value) text = yamlValue(value)
+      else {
+        const next = peek()
+        const at = next === null ? -1 : indentOf(next)
+        if (next !== null && at >= indent && /^-(?:\s|$)/.test(next.trimStart())) text = list(at)
+        else if (at > indent) {
+          if (!map(at, `${key}.`)) return false
+          continue
+        } else text = ''
+      }
+      if (text === null) return false
+      rows.push([key, text])
+    }
+    return true
+  }
+  // A line left over is indented less than the first one.
+  return map(0, '') && peek() === null ? rows : null
 }

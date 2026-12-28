@@ -79,6 +79,11 @@ export function getIcon(req: IconRequest): string | undefined {
   return undefined
 }
 
+/** The icon a name's type has in the cache already ('' = none known); never fetched, so viewer windows may ask too. */
+export function peekIcon(name: string, dir: boolean): string {
+  return cache.get(dir ? DIR.key : extIcon(name, name).key) ?? ''
+}
+
 /** Re-render when newly fetched icons arrive. */
 export function useIconVersion(): number {
   return useSyncExternalStore(
@@ -86,6 +91,7 @@ export function useIconVersion(): number {
       listeners.add(fn)
       return () => listeners.delete(fn)
     },
+    () => version,
     () => version,
   )
 }
