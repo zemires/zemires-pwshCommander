@@ -1,6 +1,6 @@
 # macOS support: options, architecture, risk and impact
 
-Status: analysis, nothing decided. First written 2026-12-21 at `e77e2cd`, redone 2026-12-27 at `4ae9791`, updated the same day with the [spike's result](../plans/2026-12-27-macos-spike.md#result).
+Status: analysis; the decisions of 2026-12-28 are in §9 and the design that follows from them is [macOS design](2026-12-28-macos-design.md). First written 2026-12-21 at `e77e2cd`, redone 2026-12-27 at `4ae9791`, updated the same day with the [spike's result](../plans/2026-12-27-macos-spike.md#result).
 
 How sure each statement is: **measured** (built or counted here), **source** (read in the source of .NET 8.0.0 or PSReadLine 2.3.6), **spike** (ran on macOS 26, arm64 and Intel), otherwise judgement.
 
@@ -13,7 +13,7 @@ macOS support is **feasible, as a port in the same codebase**. The bridge is in 
 - **The Rust app has no platform separation** (measured): no `cfg(windows)` anywhere, and 19 of its 31 source files use a Windows API or a Windows folder variable.
 - **The gap grows with each release.** See §2.
 
-Rough size for one developer who knows the code: 1–2 weeks for a go/no-go spike, 2–3 months to a usable version, 4–6 months to near parity.
+Rough size for one developer who knows the code: 2–3 months to a usable version, about 4 months for the agreed scope.
 
 ## 2. What changed since the first analysis (56 commits)
 
@@ -127,14 +127,7 @@ For option A:
 
 ## 6. Plan
 
-| Phase | Content | Done when | Size |
-|---|---|---|---|
-| 0. Spike (**done**, passed) | Terminal, socket, portable bridge and wake on a Mac | A panel `cd` and a typed command work at the prompt, a half-typed line survives, redraw time is measured | 1–2 weeks |
-| 1. Seams | Bridge split, `platform` module, cursor answers in Rust, path functions, CI on both | Windows tests unchanged and green; the app starts on macOS | 3–4 weeks |
-| 2. Usable | Panels, terminal, copy/move/Trash, viewer for text and common images, Go to file, archives, Mac keys, Keychain, signed `.dmg` | Daily use on Apple Silicon | 5–7 weeks |
-| 3. Parity | Thumbnails, clipboard, drag and drop, image conversion, administrator, plugins, updater | Release quality | 8–12 weeks |
-
-Signing moved into phase 2: macOS privacy permissions are tied to the app's signature, so testing them unsigned misleads.
+Moved to the [implementation plan](../plans/2026-12-28-macos.md). The spike (phase 0) is done and passed.
 
 ## 7. Risks
 
@@ -159,11 +152,11 @@ Signing moved into phase 2: macOS privacy permissions are tied to the app's sign
 - **Costs:** Apple developer membership, macOS CI time, a Mac for testing.
 - **Documents:** README, `COMMERCIAL.md` (company device check), `docs/plugins.md` and most architecture pages describe Windows only.
 
-## 9. Decisions needed
+## 9. Decisions (2026-12-28)
 
-1. Is there enough demand to accept the lasting cost of a second platform?
-2. Apple Silicon only, or Intel too?
-3. PowerShell installed by the user, or bundled?
-4. Mac keys or Total Commander keys by default?
-5. Which features may be missing in the first version? Proposal: image conversion, administrator, services, cloud files, Explorer menu.
-6. What does the company device check do on macOS?
+1. **Need:** yes, macOS is supported.
+2. **Processors:** Apple silicon only for now.
+3. **PowerShell:** installed by the user.
+4. **Keys:** a Mac set, similar to Nimble Commander's and Midnight Commander's.
+5. **Scope:** no administrator and no services. Image conversion yes, without the Windows-specific routines. Cloud files later. A native macOS menu in place of the Explorer menu.
+6. **Company device check:** skipped.
