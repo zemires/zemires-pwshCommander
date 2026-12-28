@@ -9,9 +9,9 @@ const html = (text: string, file: string): string => highlight(text, file)?.html
 /** The texts of the spans of a scope, without nested markup. */
 const scoped = (text: string, file: string, scope: string): string[] =>
   [...html(text, file).matchAll(new RegExp(`<span class="hljs-${scope}">([^<]*)`, 'g'))].map((m) => m[1])
-/** The text the markup shows. */
+/** The text the markup shows: what is between highlight.js's spans. Any other tag stays in part, so a text not escaped differs. */
 const plain = (markup: string): string =>
-  markup.replace(/<[^>]*>/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&amp;', '&')
+  [...markup.matchAll(/<\/?span[^>]*>|([^<]+)/g)].map((m) => m[1] ?? '').join('').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&amp;', '&')
 
 describe('languages', () => {
   it('registers and names every language a name can map to', () => {
