@@ -39,7 +39,7 @@ describe('psSyntaxCss', () => {
   it('builds the powershell theme rule from the session colours', () => {
     const css = psSyntaxCss({ command: `${E}[93m`, string: `${E}[38;2;1;2;3m`, parameter: `${E}[1m` })
     expect(css).toBe(
-      ":root[data-syntax='powershell'] :is(.viewer-text.hljs, .agent-pane) { --syn-builtin: var(--ansi-11); --syn-name: var(--ansi-11); --syn-string: #010203; }",
+      ":root[data-syntax='powershell'] :is(.viewer-text.hljs, .agent-pane, .viewer-md) { --syn-builtin: var(--ansi-11); --syn-name: var(--ansi-11); --syn-string: #010203; }",
     )
   })
   it('gives nothing when no colour is usable', () => {

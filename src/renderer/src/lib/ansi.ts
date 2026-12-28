@@ -236,7 +236,7 @@ export const SYNTAX_FROM_PS: Record<string, PsColorToken> = {
 }
 
 /**
- * CSS for the 'powershell' syntax theme from the session's PSReadLine colours: declared on the viewer and the
+ * CSS for the 'powershell' syntax theme from the session's PSReadLine colours: declared on the viewer, rendered Markdown and the
  * agent pane themselves, so `var(--ansi-N)` resolves there (the viewer's light-theme ANSI colours apply).
  * Tokens without a usable colour keep app.css's defaults (PSReadLine's own).
  */
@@ -248,5 +248,5 @@ export function psSyntaxCss(colors: PsColors): string {
       return css ? `${slot}: ${css};` : ''
     })
     .filter(Boolean)
-  return decls.length ? `:root[data-syntax='powershell'] :is(.viewer-text.hljs, .agent-pane) { ${decls.join(' ')} }` : ''
+  return decls.length ? `:root[data-syntax='powershell'] :is(.viewer-text.hljs, .agent-pane, .viewer-md) { ${decls.join(' ')} }` : ''
 }

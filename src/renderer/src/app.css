@@ -2285,12 +2285,12 @@ select.input[multiple] { appearance: auto; }
 /* The window has its own close button (and Esc). */
 .viewer-window .dialog-actions { display: none; }
 
-/* Syntax highlighting (highlight.js classes) in the F3 viewer and the agent pane, by config.json syntaxTheme
+/* Syntax highlighting (highlight.js classes) in the F3 viewer (text, rendered Markdown) and the agent pane, by config.json syntaxTheme
    (App.tsx sets <html data-syntax>).
    powershell (default): PSReadLine's token colours through the terminal's ANSI palette (--ansi-N, set from
    Terminal.tsx's THEME), on the window's own background. The values below are PSReadLine's defaults; the session's
    actual colours (Get-PSReadLineOption) arrive as a rule App.tsx adds (lib/ansi.ts psSyntaxCss). */
-.viewer-text.hljs, .agent-pane {
+.viewer-text.hljs, .agent-pane, .viewer-md {
   --syn-builtin: var(--ansi-11);   /* Command: bright yellow */
   --syn-name: var(--ansi-11);
   --syn-keyword: var(--ansi-10);   /* Keyword: bright green */
