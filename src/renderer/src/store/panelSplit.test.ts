@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONFIG, mergeConfig } from '@shared/config'
 import { narrowColumns, PANEL_SPLITTER, panelShare } from '../lib/layout'
+import { panelColumns } from '../lib/columns'
 import { store } from './index'
 
 const saveConfig = vi.fn()
@@ -48,15 +49,16 @@ describe('the panel splitter (#198)', () => {
   })
 
   it('leaves out Attr, then Date, then Size in a narrow panel, never Ext', () => {
-    const at = (width: number, hide = '', plugins = 0): string => narrowColumns(hide, 13, true, 16, width, plugins)
+    const git = { name: 'Git', width: 2, align: 'left' } as const
+    const at = (width: number, hide = '', plugins = 0): string => narrowColumns(panelColumns(undefined, plugins ? [git] : [], hide), 13, true, 16, width)
     expect(at(0)).toBe('')
     expect(at(600)).toBe('')
     expect(at(500)).toBe('a')
     expect(at(360)).toBe('at')
     expect(at(180)).toBe('ats')
-    // Columns already left out stay out, once; a plugin column's gap counts.
-    expect(at(600, 'e')).toBe('e')
-    expect(at(180, 'st')).toBe('sta')
+    // Only what is left to leave out; a plugin column's gap counts.
+    expect(at(600, 'e')).toBe('')
+    expect(at(180, 'st')).toBe('a')
     expect(at(530)).toBe('')
     expect(at(530, '', 1)).toBe('a')
   })

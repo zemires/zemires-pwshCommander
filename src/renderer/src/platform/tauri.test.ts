@@ -3,6 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { AGENT_DOCKS, AGENT_LIMITS, PROVIDER_DEFAULTS } from '@shared/agent'
+import { COLUMN_LIMITS } from '@shared/columns'
 import { APP_THEMES, DEFAULT_CONFIG, LOG_LEVELS, SELECTION_COLORS, SYNTAX_THEMES, TOOLBAR_STYLES } from '@shared/config'
 import { USAGES } from '@shared/licence'
 import type { PanelSnapshot } from '@shared/protocol'
@@ -109,6 +110,7 @@ describe('tauri window.pc', () => {
       defaults: JSON.parse(JSON.stringify(DEFAULT_CONFIG)),
       choices: { agentDock: AGENT_DOCKS, toolbarStyle: TOOLBAR_STYLES, appTheme: APP_THEMES, syntaxTheme: SYNTAX_THEMES, selectionColor: SELECTION_COLORS, usage: USAGES, logLevel: LOG_LEVELS },
       providerKinds: Object.keys(PROVIDER_DEFAULTS),
+      columnLimits: COLUMN_LIMITS,
       agentLimits: { maxSteps: AGENT_LIMITS.maxSteps, temperature: AGENT_LIMITS.temperature, explainMaxBytes: AGENT_LIMITS.explainMaxBytes, explainMaxCalls: AGENT_LIMITS.explainMaxCalls, explainMaxFiles: AGENT_LIMITS.explainMaxFiles, contextLength: AGENT_LIMITS.contextLength },
     })
   })

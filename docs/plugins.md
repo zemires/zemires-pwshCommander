@@ -857,7 +857,7 @@ function Get-PcLineCount($Item) {
 Register-PcColumn -Name Lines -Provider FileSystem -Path 'C:\src*' -Width 6 -Align Right -Value { param($Item) Get-PcLineCount $Item }
 ```
 
-- The column shows after Ext in the panels' normal view (not in the PowerShell format view, not inside
+- The column shows after Ext (unless the user's `columns` in config.json has it elsewhere or hides it) in the panels' normal view (not in the PowerShell format view, not inside
   archives), in folders of the `-Provider`s and, with `-Path`, only where the folder or a folder above it matches one
   of the wildcards (`*`, `?`; `[` and `]` are plain characters).
 - `-Value` gets each item (a `FileInfo`/`DirectoryInfo` on disk, the provider's item elsewhere) and returns the

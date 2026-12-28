@@ -8,6 +8,7 @@
     "editorInTerminal": false,
     "terminalHeight": 0.4,
     "panelSplit": 0.5,
+    "columns": {},
     "listFontFamily": "",
     "listFontSize": 13,
     "showIcons": true,
@@ -72,5 +73,6 @@
     "logLevel": ["off", "error", "warn", "info", "debug"]
   },
   "providerKinds": ["anthropic", "openai", "azure", "ollama", "openaiCompatible", "copilot"],
+  "columnLimits": { "width": [2, 120], "columns": 64, "layouts": 100, "text": 200 },
   "agentLimits": { "maxSteps": [1, 50], "temperature": [0, 2], "explainMaxBytes": [4096, 1048576], "explainMaxCalls": [1, 50], "explainMaxFiles": [1, 100], "contextLength": [2048, 1048576] }
 }

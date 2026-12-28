@@ -5,6 +5,7 @@
 // repeats in Rust against src-tauri/config-defaults.json. Pure, unit-tested in configPatch.test.ts.
 
 import { parseAgentConfig, parseDock } from './agent'
+import { parseColumnLayouts } from './columns'
 import { DEFAULT_CONFIG, parseAppTheme, parseLogLevel, parseSyntaxTheme, parseToolbarStyle, type Config } from './config'
 import { parseUsage } from './licence'
 
@@ -29,6 +30,10 @@ export function configPatch(v: unknown): Partial<Config> {
     if (k === 'agent') {
       obj(x)
       out[k] = parseAgentConfig(x)
+      continue
+    }
+    if (k === 'columns') {
+      out[k] = parseColumnLayouts(obj(x))
       continue
     }
     if (k === 'agentDock' && parseDock(x) !== x) throw new ConfigPatchError(`Invalid value for ${k}`)

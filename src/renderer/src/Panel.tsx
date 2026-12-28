@@ -21,7 +21,8 @@ import {
   type SortKey,
 } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
-import { formatColumns, listMetrics, narrowColumns, usageColumns } from './lib/layout'
+import { layoutKey, panelColumns, withoutColumns, type PanelColumn } from './lib/columns'
+import { columnTracks, formatColumns, listMetrics, narrowColumns, usageColumns } from './lib/layout'
 import { barShare, cellTitle, largest, percentText, progressText, usageCell } from './lib/usage'
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
 import { countText, panelCounts, sizeText, statusTitle } from './lib/panelStatus'
@@ -36,6 +37,8 @@ const OVERSCAN = 6
 
 /** No plugin columns (one array, so memoized rows do not re-render). */
 const NO_COLUMNS: PluginColumn[] = []
+
+const SORT_LABELS: Record<SortKey, string> = { name: 'Name', ext: 'Ext', size: 'Size', time: 'Date' }
 
 export function Panel({ side }: { side: Side }): React.JSX.Element {
   const p = useStore((s) => s[side])
@@ -60,9 +63,13 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const [width, setWidth] = useState(0)
   // Built-in columns nothing in this folder fills (outside the file system): left out, so the rest get the room.
   const empty = useMemo(() => (fmt ? '' : emptyColumns(p.raw, p.provider)), [fmt, p.raw, p.provider])
-  // And those that would push the names out of a narrow panel.
-  const hide = fmt ? '' : narrowColumns(empty, fontSize, showIcons, dateWidth(), width, extra.length)
-  const metrics = listMetrics(fontSize, showIcons, extra, dateWidth(), width || undefined, hide)
+  // The user's layout of this provider's columns (config.columns), and without those that would push the names out of
+  // a narrow panel. The rows are memoized on this list: it changes only when the columns do.
+  const layout = useStore((s) => s.config.columns[layoutKey(p)])
+  const allCols = useMemo(() => panelColumns(layout, extra, empty), [layout, extra, empty])
+  const narrow = narrowColumns(allCols, fontSize, showIcons, dateWidth(), width)
+  const cols = useMemo(() => withoutColumns(allCols, narrow), [allCols, narrow])
+  const metrics = listMetrics(fontSize, showIcons)
   const ROW = metrics.row
   const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
   // Drag and drop: rows drag out of file-system panels; files drop on a folder row (dropRow) or the panel
@@ -130,8 +137,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         nameCol={nameCol}
         draggable={canDrag && e !== UP}
         isDropTarget={dropRow === i}
-        columns={extra}
-        hide={hide}
+        columns={cols}
         usage={usage ? usageRow(e, level, usageMax, usageTotal) : undefined}
         fileStyle={e === UP ? undefined : store.fileStyler.styleOf(e, styleCtx)}
       />,
@@ -152,6 +158,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     const on = p.sort.key === k
     return (
       <button
+        key={k}
         type="button"
         tabIndex={-1}
         className={`panel-col c-${k}${on ? ' is-sorted' : ''}`}
@@ -258,9 +265,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           ? ({ '--cols': usageColumns(fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
           : fmt
           ? ({ '--cols': formatColumns(fmt.columns, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
-          : extra.length > 0 || hide
-            ? ({ '--cols': metrics.columns } as React.CSSProperties)
-            : undefined
+          : ({ '--cols': columnTracks(cols, fontSize, showIcons, dateWidth(), width || undefined) } as React.CSSProperties)
       }
       onMouseDown={() => store.activate(side)}
       onContextMenu={(ev) => ev.preventDefault()}
@@ -420,20 +425,23 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       ) : (
         <div className="panel-cols">
           {showIcons && <span />}
-          {col('name', 'Name')}
-          {!hide.includes('e') && col('ext', 'Ext')}
-          {extra.map((c, i) => (
-            <span
-              key={i}
-              className={`panel-col plugin-col a-${c.align}${c.error ? ' has-error' : ''}`}
-              title={c.error ? `${c.name}: ${c.error}` : p.columnsCut ? `${c.name}: not computed for every item (too many, or too slow)` : c.name}
-            >
-              <span className="panel-col-label">{c.name}</span>
-            </span>
-          ))}
-          {!hide.includes('s') && col('size', 'Size')}
-          {!hide.includes('t') && col('time', 'Date')}
-          {!hide.includes('a') && <span className="c-attr">Attr</span>}
+          {cols.map(({ id, def: c }) =>
+            c ? (
+              <span
+                key={id}
+                className={`panel-col plugin-col a-${c.align}${c.error ? ' has-error' : ''}`}
+                title={c.error ? `${c.name}: ${c.error}` : p.columnsCut ? `${c.name}: not computed for every item (too many, or too slow)` : c.name}
+              >
+                <span className="panel-col-label">{c.name}</span>
+              </span>
+            ) : id === 'attr' ? (
+              <span key={id} className="c-attr">
+                Attr
+              </span>
+            ) : (
+              col(id as SortKey, SORT_LABELS[id as SortKey])
+            ),
+          )}
         </div>
       )}
       {!gallery && (
@@ -579,10 +587,8 @@ interface RowProps {
   draggable: boolean
   /** Files dragged over this folder row would drop into it. */
   isDropTarget: boolean
-  /** Built-in columns left out (emptyColumns, narrowColumns: e Ext, s Size, t Date, a Attr). */
-  hide: string
-  /** Plugin columns (normal view): the row shows the entry's cells (Entry.c) after Ext. */
-  columns?: PluginColumn[]
+  /** The normal view's columns, in order (lib/columns.ts); a plugin column shows the entry's cell (Entry.c). */
+  columns: readonly PanelColumn[]
   /** The item's style (Set-PcColor rules and Register-PcColor scripts, lib/fileColors.ts). */
   fileStyle?: FileStyle
   /** The disk usage view's cells (#33). */
@@ -659,7 +665,6 @@ const Row = memo(function Row({
   draggable,
   isDropTarget,
   columns,
-  hide,
   usage,
   fileStyle,
 }: RowProps) {
@@ -736,31 +741,53 @@ const Row = memo(function Row({
       ) : (
         <>
           {icon !== null && <RowIcon icon={icon} />}
-          {/* A cut name shows in full (extension included) as a tooltip. */}
-          <span
-            className={`c-name ${fs.className}`}
-            style={fs.style as React.CSSProperties | undefined}
-            onMouseEnter={(ev) => titleIfCut(ev.currentTarget, e === UP ? '..' : e.n)}
-          >
-            {e === UP ? '..' : e.d ? e.n : base}
-          </span>
-          {!hide.includes('e') && (
-            <span className={`c-ext ${fs.className}`} style={fs.style as React.CSSProperties | undefined} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
-              {ext}
-            </span>
-          )}
-          {columns?.map((c, i) => (
-            <span key={i} className={`c-plugin a-${c.align}`} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
-              {e === UP ? '' : (e.c?.[i] ?? '')}
-            </span>
-          ))}
-          {!hide.includes('s') && (
-            <span className="c-size" title={e === UP ? undefined : exactSize(e.d ? dirSize : e.s)}>
-              {sizeCell(e, dirSize)}
-            </span>
-          )}
-          {!hide.includes('t') && <span className="c-time">{formatTime(e.m)}</span>}
-          {!hide.includes('a') && <span className="c-attr">{e.a.replace('a', '')}</span>}
+          {columns.map((c) => {
+            if (c.def)
+              return (
+                <span key={c.id} className={`c-plugin a-${c.def.align}`} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
+                  {e === UP ? '' : (e.c?.[c.plugin] ?? '')}
+                </span>
+              )
+            switch (c.id) {
+              case 'name':
+                // A cut name shows in full (extension included) as a tooltip.
+                return (
+                  <span
+                    key={c.id}
+                    className={`c-name ${fs.className}`}
+                    style={fs.style as React.CSSProperties | undefined}
+                    onMouseEnter={(ev) => titleIfCut(ev.currentTarget, e === UP ? '..' : e.n)}
+                  >
+                    {/* Without an Ext column (the user hid it) the name has its extension. */}
+                    {e === UP ? '..' : e.d || !columns.some((x) => x.id === 'ext') ? e.n : base}
+                  </span>
+                )
+              case 'ext':
+                return (
+                  <span key={c.id} className={`c-ext ${fs.className}`} style={fs.style as React.CSSProperties | undefined} onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}>
+                    {ext}
+                  </span>
+                )
+              case 'size':
+                return (
+                  <span key={c.id} className="c-size" title={e === UP ? undefined : exactSize(e.d ? dirSize : e.s)}>
+                    {sizeCell(e, dirSize)}
+                  </span>
+                )
+              case 'time':
+                return (
+                  <span key={c.id} className="c-time">
+                    {formatTime(e.m)}
+                  </span>
+                )
+              default:
+                return (
+                  <span key={c.id} className="c-attr">
+                    {e.a.replace('a', '')}
+                  </span>
+                )
+            }
+          })}
         </>
       )}
     </div>
