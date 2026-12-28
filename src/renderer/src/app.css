@@ -2371,6 +2371,6 @@ select.input[multiple] { appearance: auto; }
 .hljs-title, .hljs-title.function_, .hljs-section, .hljs-name, .hljs-tag .hljs-name { color: var(--syn-name); }
 .hljs-variable, .hljs-template-variable, .hljs-deletion, .hljs-params .hljs-variable { color: var(--syn-variable); }
 .hljs-attr, .hljs-attribute, .hljs-property { color: var(--syn-member); }
-.hljs-meta, .hljs-meta .hljs-keyword, .hljs-subst, .hljs-selector-attr, .hljs-selector-pseudo { color: var(--syn-meta); }
+.hljs-meta, .hljs-meta .hljs-keyword, .hljs-template-tag, .hljs-subst, .hljs-selector-attr, .hljs-selector-pseudo { color: var(--syn-meta); }
 .hljs-section, .hljs-strong { font-weight: 600; }
 .hljs-emphasis { font-style: italic; }
