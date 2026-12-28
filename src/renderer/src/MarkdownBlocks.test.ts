@@ -12,7 +12,7 @@ const render = (text: string, diagrams = false): string => renderToStaticMarkup(
 const doc = (text: string): string => renderToStaticMarkup(createElement(MarkdownDoc, { text, path: '', provider: '', version: 1 }))
 const fence = (lang: string, text: string): string => `\`\`\`${lang}\n${text}\n\`\`\``
 /** The text of the markup, as the DOM would give it. */
-const textOf = (html: string): string => html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+const textOf = (html: string): string => [...html.matchAll(/(?:^|>)([^<]*)/g)].map((m) => m[1]).join('').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
 
 describe('Markdown blocks', () => {
   it('draws alerts as callouts, in replies and documents', () => {
