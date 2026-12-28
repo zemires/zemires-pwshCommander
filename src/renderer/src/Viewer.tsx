@@ -14,6 +14,7 @@ import { bytesText, fromBase64, hasBytes, parseHexQuery, RANGE_MAX } from './lib
 import { HexView, rangeFetch, type FindBytes, type HexFindStep } from './HexView'
 import { docKind, RENDER_MAX } from './lib/docView'
 import type { ReadBytes } from './lib/fontInfo'
+import { DiffText } from './MarkdownBlocks'
 import { CsvTable, FontPreview, MarkdownDoc, useCsv, type OpenDoc } from './DocView'
 import { useCtrlWheel, ZoomControl } from './Zoom'
 import { mediaType, mediaUrl, mediaVersion, RAW_EXTENSION_URL } from '@shared/media'
@@ -617,14 +618,16 @@ export function Viewer({
   // A plugin drive's item has no extension: its -Read may name the language instead.
   const lang = d.head?.language
   const name = lang && languageFor(`x.${lang}`) ? `x.${lang}` : docName
+  // Diffs and patches are coloured by line (#191), as in Markdown; one too large to is plain, like other code.
+  const diff = text !== null && !binary && text.length <= RENDER_MAX && languageFor(name) === 'diff'
   useEffect(() => {
-    if (text === null || binary || !languageFor(name)) return
+    if (text === null || binary || diff || !languageFor(name)) return
     let live = true
     void import('./lib/highlight').then((m) => live && setHl({ text, result: m.highlight(text, name) }))
     return () => {
       live = false
     }
-  }, [text, name, binary])
+  }, [text, name, binary, diff])
   const shown = hl && hl.text === text ? hl.result : null
   // The view group: rendered (Markdown, CSV), text, hex, the media; the keys stay (R, 1, 3, Ctrl+Q).
   const MEDIA_LABEL = { image: 'Image', video: 'Video', audio: 'Audio', font: 'Font', document: 'PDF' } as const
@@ -638,7 +641,7 @@ export function Viewer({
   ]
   const currentView: ViewChoice['id'] = mode === 'hex' ? 'hex' : d.media ? 'media' : rendered ? 'doc' : 'text'
   const viewButtons = <ViewButtons views={views} current={currentView} />
-  const find = useTextFind(ref, text, shown !== null, d.find, d.line)
+  const find = useTextFind(ref, text, diff || shown !== null, d.find, d.line)
   // Opened at a line without a text to find: that line is marked and shown.
   useEffect(() => {
     const el = ref.current
@@ -814,7 +817,7 @@ export function Viewer({
             <p className="viewer-meta">
               {sizeText(d.head.size)}
               {d.head.binary ? (d.head.size < 0 || d.head.size > RANGE_MAX ? ' · the first 256 KB as text' : ' · as text') : d.head.truncated ? ' · showing the first 4 MB' : ''}
-              {rendered ? (doc === 'markdown' ? ' · Markdown' : ` · ${Math.max(0, csv.rows.length - 1)} rows`) : shown ? ` · ${shown.language}` : ''}
+              {rendered ? (doc === 'markdown' ? ' · Markdown' : ` · ${Math.max(0, csv.rows.length - 1)} rows`) : diff ? ' · Diff' : shown ? ` · ${shown.language}` : ''}
               {!doc && !binary && (d.head.size < 0 || d.head.size > RENDER_MAX) && docKind(docName) ? ' · too large to render' : ''}
               {' · '}Esc to close
             </p>
@@ -852,6 +855,10 @@ export function Viewer({
             />
           ) : rendered ? (
             <CsvTable key={d.title} rows={csv.rows} zoom={zoom} />
+          ) : diff ? (
+            <pre ref={ref} tabIndex={0} className="viewer-text md-diff" style={textZoom}>
+              <DiffText text={text} />
+            </pre>
           ) : shown ? (
             <pre ref={ref} tabIndex={0} className="viewer-text hljs" style={textZoom} dangerouslySetInnerHTML={{ __html: shown.html }} />
           ) : (

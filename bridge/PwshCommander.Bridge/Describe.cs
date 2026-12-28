@@ -642,9 +642,31 @@ internal static partial class Describe
         if (cut) f.Notes.Add("Counted for 5 s or 200 000 entries only: the numbers are a lower bound.");
         ExtensionTable(f, byExt);
         f.Summary = Join("Folder", $"{files:N0}{more} files in {dirs:N0}{more} folders", Size(size) + more);
-        var treeText = string.Join("\n", tree.OrderBy(t => t.Item1, StringComparer.OrdinalIgnoreCase).Take(200)
-            .Select(t => t.Item2 < 0 ? t.Item1 : $"{t.Item1} ({Size(t.Item2)})"));
+        var treeText = FolderTree(tree);
+        if (treeText.Length > 0)
+        {
+            var fence = new string('`', Math.Max(3, LongestRun(treeText, '`') + 1));
+            f.Markdown.Append($"**Contents**\n\n{fence}tree\n{treeText}\n{fence}\n\n");
+        }
         f.Text = treeText + WellKnownFiles(f, di, Math.Max(0, maxBytes - treeText.Length));
+    }
+
+    /// <summary>
+    /// Relative paths (a folder's ends in `\`) as an indented tree, at most 200 lines: `sub/`, `  a.txt  # 1.2 KB`. The
+    /// page shows it as a foldable tree (```tree, lib/tree.ts) and the model reads the same text.
+    /// </summary>
+    private static string FolderTree(List<(string Rel, long Length)> items)
+    {
+        const int max = 200;
+        // By folder: `\` sorts first, so a folder's items follow it.
+        var lines = items.OrderBy(t => t.Rel.Replace('\\', '\u0001'), StringComparer.OrdinalIgnoreCase).Take(max).Select(t =>
+        {
+            var path = t.Rel.TrimEnd('\\');
+            var indent = new string(' ', 2 * path.Count(c => c == '\\'));
+            return indent + Path.GetFileName(path) + (t.Length < 0 ? "/" : $"  # {Size(t.Length)}");
+        });
+        var text = string.Join("\n", lines);
+        return items.Count > max ? $"{text}\n# … {items.Count - max:N0} more" : text;
     }
 
     /// <summary>Files that say what a folder is (design §1), in this order; wildcards match top-level names.</summary>

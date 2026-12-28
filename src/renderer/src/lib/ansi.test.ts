@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { describe, expect, it } from 'vitest'
-import { ansiVars, psSyntaxCss, sgrColor, sgrRuns } from './ansi'
+import { ansiToSpans, ansiVars, isAnsiFence, psSyntaxCss, sgrColor, sgrRuns, stripAnsi } from './ansi'
 
 const E = '\x1b'
 
@@ -65,6 +65,52 @@ describe('sgrRuns', () => {
     ])
     // A sequence that changes nothing does not split the run.
     expect(sgrRuns(`${E}[1mab${E}[1mcd${E}[m`)).toEqual([{ text: 'abcd', st: { b: true } }])
+  })
+})
+
+describe('ansiToSpans', () => {
+  it('gives 16, 256 and true colours for text and background', () => {
+    expect(ansiToSpans(`a${E}[31mb${E}[0m${E}[97;44mc${E}[m${E}[38;5;214;48;5;9md${E}[39;49me${E}[48;2;1;2;3mf`)).toEqual([
+      { text: 'a' },
+      { text: 'b', st: { color: 'var(--ansi-1)' } },
+      { text: 'c', st: { color: 'var(--ansi-15)', backgroundColor: 'var(--ansi-4)' } },
+      { text: 'd', st: { color: '#ffaf00', backgroundColor: 'var(--ansi-9)' } },
+      { text: 'e' },
+      { text: 'f', st: { backgroundColor: '#010203' } },
+    ])
+  })
+  it('gives bold, dim, italic, underline and strike, and turns each off', () => {
+    expect(ansiToSpans(`${E}[1ma${E}[22;2mb${E}[22;3mc${E}[23;4md${E}[9me${E}[24;29mf`)).toEqual([
+      { text: 'a', st: { fontWeight: 700 } },
+      { text: 'b', st: { opacity: 0.65 } },
+      { text: 'c', st: { fontStyle: 'italic' } },
+      { text: 'd', st: { textDecoration: 'underline' } },
+      { text: 'e', st: { textDecoration: 'underline line-through' } },
+      { text: 'f' },
+    ])
+    expect(ansiToSpans(`${E}[4:3ma${E}[4:0mb`)).toEqual([{ text: 'a', st: { textDecoration: 'underline' } }, { text: 'b' }])
+  })
+  it('swaps the colours for inverse', () => {
+    expect(ansiToSpans(`${E}[7ma${E}[32mb${E}[45mc${E}[27md`)).toEqual([
+      { text: 'a', st: { color: 'var(--ansi-bg)', backgroundColor: 'var(--ansi-fg)' } },
+      { text: 'b', st: { color: 'var(--ansi-bg)', backgroundColor: 'var(--ansi-2)' } },
+      { text: 'c', st: { color: 'var(--ansi-5)', backgroundColor: 'var(--ansi-2)' } },
+      { text: 'd', st: { color: 'var(--ansi-2)', backgroundColor: 'var(--ansi-5)' } },
+    ])
+  })
+  it('drops other escape sequences', () => {
+    const text = `${E}]0;title\x07${E}[2J${E}[1;1Ha${E}[?25l${E}[Kb${E}]8;;https://x.ch${E}\\link${E}]8;;${E}\\${E}(B${E}7c${E}[32md${E}`
+    expect(ansiToSpans(text)).toEqual([{ text: 'ablinkc' }, { text: 'd', st: { color: 'var(--ansi-2)' } }])
+    expect(stripAnsi(text)).toBe('ablinkcd')
+    // An OSC without its end takes no more than its line.
+    expect(stripAnsi(`${E}]0;title\nnext`)).toBe('\nnext')
+  })
+  it('leaves plain text as it is', () => {
+    expect(ansiToSpans('[31m plain')).toEqual([{ text: '[31m plain' }])
+    expect(ansiToSpans('')).toEqual([])
+  })
+  it('knows its fences', () => {
+    expect(['ansi', 'ANSI', 'console-ansi', 'console', ''].map(isAnsiFence)).toEqual([true, true, true, false, false])
   })
 })
 

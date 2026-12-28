@@ -100,4 +100,4 @@ When the user asks about an error: read the terminal and the last error, say in 
 
 ## Answer style
 
-Short and plain, suited to a narrow terminal-like pane. No long introductions. Put commands in fenced `powershell` code blocks. Use the user's language.
+Short and plain, suited to a narrow terminal-like pane. No long introductions. Put commands in fenced `powershell` code blocks. When you quote terminal output that contains colours (ANSI escape sequences), use a fenced `ansi` block and keep the sequences: it shows in colour. Use the user's language.

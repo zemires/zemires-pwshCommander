@@ -511,8 +511,8 @@ export function AgentPane(): React.JSX.Element {
         className="agent-log"
         // A click that selects nothing gives the keyboard back to the input.
         onMouseUp={(e) => {
-          // Not from a card's buttons or edit box: they keep the keyboard.
-          if (e.target instanceof Element && e.target.closest('.agent-card-actions, .agent-card-edit')) return
+          // Not from a card's buttons or edit box, nor a directory tree: they keep the keyboard.
+          if (e.target instanceof Element && e.target.closest('.agent-card-actions, .agent-card-edit, .md-tree')) return
           if (window.getSelection()?.isCollapsed !== false) input.current?.focus()
         }}
         onScroll={(e) => {

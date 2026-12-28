@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { describe, expect, it } from 'vitest'
-import { columnWidths, docKind, parseCsv, sniffDelimiter } from './docView'
+import { columnWidths, docKind, parseCsv, parseFrontMatter, sniffDelimiter, splitFrontMatter } from './docView'
 
 describe('docKind', () => {
   it('knows Markdown, CSV and TSV by extension', () => {
@@ -67,5 +67,64 @@ describe('sniffDelimiter', () => {
 describe('columnWidths', () => {
   it('sizes columns from their longest cells, within bounds', () => {
     expect(columnWidths([['id', 'a very long description that goes on and on and on'], ['12345', 'x'], ['1']], 3, 20)).toEqual([5, 20])
+  })
+})
+
+describe('splitFrontMatter', () => {
+  it('takes a block at the very start off the text', () => {
+    expect(splitFrontMatter('---\ntitle: A\n---\n# Head\n')).toEqual({ front: { rows: [['title', 'A']], source: 'title: A' }, body: '# Head\n' })
+    expect(splitFrontMatter('\ufeff---\r\ntitle: A\r\n--- \r\nText')).toEqual({ front: { rows: [['title', 'A']], source: 'title: A' }, body: 'Text' })
+    expect(splitFrontMatter('---\na: 1\n...')).toEqual({ front: { rows: [['a', '1']], source: 'a: 1' }, body: '' })
+    expect(splitFrontMatter('---\n---\nText')).toEqual({ front: { rows: [], source: '' }, body: 'Text' })
+  })
+  it('leaves other texts alone', () => {
+    for (const text of ['# Head\n---\na: 1\n---\n', '\n---\na: 1\n---\n', '---\na: 1\n', '----\na: 1\n----\n', '--- a: 1\n---\n', '']) {
+      expect(splitFrontMatter(text)).toEqual({ front: null, body: text })
+    }
+  })
+  it('gives the source when it cannot be read', () => {
+    expect(splitFrontMatter('---\njust text\n---\nBody')).toEqual({ front: { rows: null, source: 'just text' }, body: 'Body' })
+  })
+})
+
+describe('parseFrontMatter', () => {
+  it('reads scalars, quotes and comments', () => {
+    expect(parseFrontMatter('# head\ntitle: My file # really\nurl: https://x.ch/#a\n"a b": "x # \\"y\\""\nit: \'it\'\'s\'\nempty:\nog:title: T\ndate: 2026-12-28 10:30')).toEqual([
+      ['title', 'My file'],
+      ['url', 'https://x.ch/#a'],
+      ['a b', 'x # "y"'],
+      ['it', "it's"],
+      ['empty', ''],
+      ['og:title', 'T'],
+      ['date', '2026-12-28 10:30'],
+    ])
+  })
+  it('joins lists', () => {
+    expect(parseFrontMatter('a: [x, "y, z", 3]\nb:\n  - one\n  - \'two\' # 2\nc:\n- three\nd: []')).toEqual([
+      ['a', 'x, y, z, 3'],
+      ['b', 'one, two'],
+      ['c', 'three'],
+      ['d', ''],
+    ])
+  })
+  it('names nested maps key.sub', () => {
+    expect(parseFrontMatter('author:\n  name: A\n  links:\n    web: x.ch\n    tags: [p, q]\nlast: 1')).toEqual([
+      ['author.name', 'A'],
+      ['author.links.web', 'x.ch'],
+      ['author.links.tags', 'p, q'],
+      ['last', '1'],
+    ])
+  })
+  it('reads text blocks', () => {
+    expect(parseFrontMatter('a: |\n  one\n  # two\n\n  three\nb: >-\n  one\n  two\nc: x')).toEqual([
+      ['a', 'one\n# two\n\nthree'],
+      ['b', 'one two'],
+      ['c', 'x'],
+    ])
+  })
+  it('gives null for anything else', () => {
+    for (const s of ['text', 'a: {b: 1}', 'a: [1, 2', 'a: "open', 'a: &x 1', 'a: !!str 1', 'a:\n  - b: 1', 'a: b: c', 'a: 1\n  b: 2', 'a:\n    b: 1\n  c: 2', 'a:\n\tb: 1', '- a\n- b', '  a: 1\nb: 2', 'a: one\n  two']) {
+      expect(parseFrontMatter(s), s).toBeNull()
+    }
   })
 })
