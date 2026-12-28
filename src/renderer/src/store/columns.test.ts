@@ -10,15 +10,20 @@ const saveConfig = vi.fn()
 
 beforeEach(() => {
   saveConfig.mockReset().mockResolvedValue(DEFAULT_CONFIG)
-  vi.stubGlobal('window', { pc: { saveConfig } })
+  vi.stubGlobal('window', { pc: { saveConfig }, setTimeout: vi.fn() })
   store.set({
     config: { ...DEFAULT_CONFIG, columns: { S3: [{ id: 'ext', width: 5 }] } },
     left: { ...emptyPanel(), provider: 'FileSystem' },
     contextMenu: null,
+    dialog: null,
+    active: 'left',
     right: { ...emptyPanel(), provider: 'PcScript', pcDrive: { name: 'Proc', ops: [], refresh: 0 }, columns: [{ name: 'User', width: 8, align: 'left' }] },
   })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  store.columnFitter.left = null
+  vi.unstubAllGlobals()
+})
 
 it("saves a column's width in the layout of the panel's provider, with every other layout", () => {
   store.setColumnWidths('right', [['plugin:User', 12]])
@@ -40,18 +45,19 @@ it('drops a layout that is back to the defaults, and keeps the others', () => {
 
 it('has a header menu that shows and hides columns, fits and resets them', () => {
   const fitAll = vi.fn()
+  store.columnFitter.left = fitAll
   const pick = (label: string): void => {
-    store.openColumnMenu('left', 1, 2, fitAll)
+    store.openColumnMenu('left', 1, 2)
     store.state.contextMenu?.items.find((i) => i.label === label)?.run?.()
   }
-  store.openColumnMenu('left', 1, 2, fitAll)
+  store.openColumnMenu('left', 1, 2)
   expect(store.state.contextMenu?.items.map((i) => (i.separator ? '-' : i.label + (i.hint ?? '')))).toEqual([
-    'Ext✓', 'Size✓', 'Date✓', 'Attr✓', '-', 'Fit all columns', 'Reset widths', 'Reset order',
+    'Ext✓', 'Size✓', 'Date✓', 'Attr✓', '-', 'Fit all columns', 'Reset widths', 'Reset order', '-', 'Columns…',
   ])
   const left = (): unknown => store.get().config.columns.FileSystem
   pick('Attr')
   expect(left()).toContainEqual({ id: 'attr', hidden: true })
-  store.openColumnMenu('left', 1, 2, fitAll)
+  store.openColumnMenu('left', 1, 2)
   expect(store.state.contextMenu?.items[3]).toMatchObject({ label: 'Attr', hint: undefined })
   pick('Attr')
   expect(left()).toBeUndefined()
@@ -63,4 +69,34 @@ it('has a header menu that shows and hides columns, fits and resets them', () =>
   expect(left()).toBeUndefined()
   pick('Fit all columns')
   expect(fitAll).toHaveBeenCalledOnce()
+})
+
+it('has actions for the dialog, fitting and resetting, for the active panel', () => {
+  store.set({ active: 'right' })
+  store.dispatch('columnsDialog')
+  expect(store.state.dialog).toMatchObject({ kind: 'columns', title: 'Columns: Proc:', key: 'PcScript:Proc', layout: undefined })
+  store.set({ active: 'left', dialog: null })
+  store.dispatch('columnsDialog')
+  expect(store.state.dialog).toMatchObject({ title: 'Columns: FileSystem', key: 'FileSystem' })
+
+  const fit = vi.fn()
+  store.columnFitter.left = fit
+  store.dispatch('fitColumns')
+  expect(fit).toHaveBeenCalledOnce()
+  // Another view has other columns: a message, nothing changes.
+  store.columnFitter.left = null
+  store.dispatch('fitColumns')
+  expect(saveConfig).not.toHaveBeenCalled()
+
+  store.moveColumn('left', 'time', 'name')
+  store.setColumnWidths('left', [['size', 9]])
+  store.dispatch('resetColumns')
+  expect(store.get().config.columns).toEqual({ S3: [{ id: 'ext', width: 5 }] })
+})
+
+it('saves the dialog under the provider it was opened for, also when the panel has gone elsewhere', () => {
+  const { left } = store.state
+  store.set({ left: { ...left, provider: 'Registry' } })
+  store.saveColumns('FileSystem', [], [{ id: 'name' }, { id: 'ext', hidden: true }, { id: 'size' }, { id: 'time' }, { id: 'attr' }])
+  expect(Object.keys(store.get().config.columns)).toEqual(['S3', 'FileSystem'])
 })

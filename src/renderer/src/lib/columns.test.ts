@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest'
 import type { ColumnLayout } from '@shared/columns'
 import type { PluginColumn } from '@shared/protocol'
 import type { Entry } from '@shared/protocol'
-import { columnChoices, columnTexts, layoutKey, panelColumns, resetColumnOrder, resetColumnWidths, showColumn, withColumnAfter, withColumnWidth, withoutColumns } from './columns'
+import { columnChoices, columnStep, columnTexts, layoutKey, panelColumns, parseWidth, resetColumnOrder, resetColumnWidths, showColumn, withColumnAfter, withColumnWidth, withoutColumns } from './columns'
 import { UP } from './entries'
-import { columnRoom, columnTracks, draggedWidth, listMetrics, narrowColumns, widthInChars } from './layout'
+import { columnRoom, columnTracks, defaultWidth, draggedWidth, listMetrics, narrowColumns, widthInChars } from './layout'
 
 const plugin = (name: string, width = 4): PluginColumn => ({ name, width, align: 'left' })
 const ids = (layout: ColumnLayout | undefined, extra: PluginColumn[] = [], hide = ''): string => panelColumns(layout, extra, hide).map((c) => c.id).join(' ')
@@ -185,6 +185,36 @@ describe('moving, hiding and resetting columns', () => {
       { id: 'ext', label: 'Ext', shown: true },
       { id: 'plugin:Git', label: 'Git', shown: true },
     ])
+  })
+})
+
+describe('the columns dialog', () => {
+  const git = [plugin('Git')]
+
+  it('moves a column one place among those it lists', () => {
+    expect(ids(columnStep(undefined, git, 'size', -1), git)).toBe('name ext size plugin:Git time attr')
+    expect(ids(columnStep(undefined, git, 'size', 1), git)).toBe('name ext plugin:Git time size attr')
+    expect(ids(columnStep(undefined, git, 'plugin:Git', -1), git)).toBe('name plugin:Git ext size time attr')
+    // At either end there is nowhere to go.
+    expect(columnStep(undefined, git, 'ext', -1)).toBeUndefined()
+    expect(columnStep(undefined, git, 'attr', 1)).toBeUndefined()
+    // Past what is not listed (nothing here fills Size).
+    expect(ids(columnStep(undefined, [], 'time', -1, 's'))).toBe('name time ext size attr')
+  })
+
+  it('reads a width: empty is the default, else a number within the limits', () => {
+    expect(['', '  ', '12', '7.5', '7,5', '1', '999'].map(parseWidth)).toEqual([undefined, undefined, 12, 7.5, 7.5, 2, 120])
+    for (const bad of ['x', '5em', '-', '1.2.3', 'Infinity']) expect(parseWidth(bad)).toBeNull()
+  })
+
+  it('clears a width again', () => {
+    expect(withColumnWidth(withColumnWidth(undefined, [], 'size', 9), [], 'size', undefined)[2]).toEqual({ id: 'size' })
+  })
+
+  it('knows the default widths in characters', () => {
+    const cols = panelColumns(undefined, [plugin('Display name', 4)])
+    expect(cols.slice(1).map((c) => defaultWidth(c, 16))).toEqual([6, 12, 8, 14, 3])
+    expect(defaultWidth({ ...cols[1], width: 30 }, 16)).toBe(6)
   })
 })
 

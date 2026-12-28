@@ -4,7 +4,7 @@
 // The columns a panel's normal view shows (#198): the stored layout (config.columns) merged with what the
 // listing has. The header, the rows and the grid tracks (lib/layout.ts) all follow this one list.
 
-import type { ColumnEntry, ColumnId, ColumnLayout } from '@shared/columns'
+import { COLUMN_LIMITS, type ColumnEntry, type ColumnId, type ColumnLayout } from '@shared/columns'
 import type { Entry, PcDriveInfo, PluginColumn } from '@shared/protocol'
 import { formatSize, formatTime, splitExt, UP } from './entries'
 
@@ -66,9 +66,9 @@ export function panelColumns(layout: ColumnLayout | undefined, extra: readonly P
   return withoutColumns(cols, hide)
 }
 
-/** The layout with a column's width changed. It holds every column: one that named only this column would move it. */
-export function withColumnWidth(layout: ColumnLayout | undefined, extra: readonly PluginColumn[], id: ColumnId, width: number): ColumnLayout {
-  return wholeLayout(layout, extra).map((c) => (c.id === id ? { ...c, width } : c))
+/** The layout with a column's width changed (undefined: back to its default). It holds every column: one that named only this column would move it. */
+export function withColumnWidth(layout: ColumnLayout | undefined, extra: readonly PluginColumn[], id: ColumnId, width: number | undefined): ColumnLayout {
+  return wholeLayout(layout, extra).map((c) => (c.id !== id ? c : width === undefined ? without(c, 'width') : { ...c, width }))
 }
 
 /** The layout with a column moved right after another one ('name': to the front). Name stays first. */
@@ -118,6 +118,23 @@ export function columnChoices(layout: ColumnLayout | undefined, extra: readonly 
   return panelColumns(all.map((c) => without(c, 'hidden')), extra, hide)
     .slice(1)
     .map(({ id, def }) => ({ id, label: def?.name ?? COLUMN_LABELS[id], shown: !all.find((c) => c.id === id)?.hidden }))
+}
+
+/** The layout with a column one place further among the choices (hide as there); undefined: it is at the end. */
+export function columnStep(layout: ColumnLayout | undefined, extra: readonly PluginColumn[], id: ColumnId, delta: 1 | -1, hide = ''): ColumnLayout | undefined {
+  const ids = ['name', ...columnChoices(layout, extra, hide).map((c) => c.id)]
+  const i = ids.indexOf(id)
+  const after = delta === 1 ? ids[i + 1] : ids[i - 2]
+  return i < 1 || after === undefined ? undefined : withColumnAfter(layout, extra, id, after)
+}
+
+/** A width as typed: undefined for none (the default), null when it is not a number; kept within the limits. */
+export function parseWidth(text: string): number | undefined | null {
+  const t = text.trim().replace(',', '.')
+  if (t === '') return undefined
+  if (!/^\d+(\.\d*)?$/.test(t)) return null
+  const [lo, hi] = COLUMN_LIMITS.width
+  return Math.min(hi, Math.max(lo, Number(t)))
 }
 
 /** How many of a column's texts are measured to fit it. */

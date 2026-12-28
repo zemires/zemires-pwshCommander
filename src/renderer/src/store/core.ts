@@ -105,6 +105,8 @@ export class StoreCore {
   gridCols: Record<Side, number> = { left: 1, right: 1 }
   listeners = new Set<() => void>()
   loadToken: Record<Side, number> = { left: 0, right: 0 }
+  /** Fits all of a panel's columns to their texts: set by the panel, which measures them; null: not in this view. */
+  columnFitter: Record<Side, (() => void) | null> = { left: null, right: null }
   /** Ends a drag with the mouse that Esc cancels (a panel's column header); null: none is going on. */
   cancelDrag: (() => void) | null = null
   /** The newest item menu asked for (openContextMenu). */

@@ -36,6 +36,11 @@ function columnPx(c: PanelColumn, fontSize: number, dateChars: number): number {
   return builtinEm(c.id, dateChars) * fontSize
 }
 
+/** A column's own width in whole characters, without the user's. */
+export function defaultWidth(c: PanelColumn, dateChars: number): number {
+  return Math.round(columnPx({ ...c, width: undefined }, 10, dateChars) / 6 - 1)
+}
+
 /** Columns that shrink to leave the Name its minimum: the plugins', and an Ext the user made wider. */
 const givesWay = (c: PanelColumn): boolean => c.plugin >= 0 || (c.id === 'ext' && c.width !== undefined)
 

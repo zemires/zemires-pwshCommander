@@ -398,10 +398,14 @@ export async function saveConfig(this: Store, patch: Partial<Config>): Promise<v
 export function changeColumns(this: Store, side: Side, change: (layout: ColumnLayout | undefined, extra: PluginColumn[]) => ColumnLayout): void {
   const p = this.state[side]
   const key = layoutKey(p)
+  this.saveColumns(key, p.columns, change(this.state.config.columns[key], p.columns))
+}
+
+/** Saves a layout under its key in config.columns. extra: the plugin columns it was made with. */
+export function saveColumns(this: Store, key: string, extra: readonly PluginColumn[], layout: ColumnLayout): void {
   const { config } = this.state
-  const { [key]: old, ...others } = config.columns
-  const layout = change(old, p.columns)
-  const columns = isDefaultLayout(layout, p.columns) ? others : { ...config.columns, [key]: layout }
+  const { [key]: _old, ...others } = config.columns
+  const columns = isDefaultLayout(layout, extra) ? others : { ...config.columns, [key]: layout }
   this.set({ config: { ...config, columns } })
   void window.pc.saveConfig({ columns }).catch(() => undefined)
 }
@@ -416,8 +420,29 @@ export function moveColumn(this: Store, side: Side, id: string, after: string): 
   this.changeColumns(side, (layout, extra) => withColumnAfter(layout, extra, id, after))
 }
 
-/** The menu of a panel's column headers: which columns show, and their widths and order. fitAll: the panel measures. */
-export function openColumnMenu(this: Store, side: Side, x: number, y: number, fitAll: () => void): void {
+/** Fits all columns of a panel's list view. */
+export function fitAllColumns(this: Store, side: Side = this.state.active): void {
+  const fit = this.columnFitter[side]
+  if (fit) fit()
+  else this.flash('Only the columns of the list view can be fitted')
+}
+
+/** "Columns…": the list view's columns of the panel's provider. */
+export function openColumnsDialog(this: Store, side: Side = this.state.active): void {
+  const p = this.state[side]
+  const key = layoutKey(p)
+  this.openDialog({
+    kind: 'columns',
+    title: `Columns: ${p.pcDrive ? `${p.pcDrive.name}:` : key}`,
+    key,
+    layout: this.state.config.columns[key],
+    columns: p.columns,
+    hide: emptyColumns(p.raw, p.provider),
+  })
+}
+
+/** The menu of a panel's column headers: which columns show, and their widths and order. */
+export function openColumnMenu(this: Store, side: Side, x: number, y: number): void {
   this.closeContextMenu()
   // An item menu still waiting for its folders' tags does not open over this one.
   this.menuToken++
@@ -430,9 +455,11 @@ export function openColumnMenu(this: Store, side: Side, x: number, y: number, fi
   }))
   items.push(
     { label: '', separator: true },
-    { label: 'Fit all columns', run: fitAll },
+    { label: 'Fit all columns', run: () => this.fitAllColumns(side) },
     { label: 'Reset widths', run: () => this.changeColumns(side, resetColumnWidths) },
     { label: 'Reset order', run: () => this.changeColumns(side, resetColumnOrder) },
+    { label: '', separator: true },
+    { label: 'Columns…', hint: keyHints(this.keymap).get('columnsDialog'), run: () => this.openColumnsDialog(side) },
   )
   this.set({ contextMenu: { x, y, items } })
 }

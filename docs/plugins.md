@@ -295,6 +295,7 @@ cursorUp cursorDown cursorLeft cursorRight pageUp pageDown home end open openWit
 toggleSelect toggleSelectSize selectUp selectDown selectPageUp selectPageDown selectHome selectEnd
 selectMask deselectMask invertSelection selectAll deselectAll reread view viewWindow explain explainFactsOnly edit copy copyHere move rename
 mkdir delete deletePermanent pack unpack drivesLeft drivesRight find goToFile openInOther swapPanels equalPanels back forward
+columnsDialog fitColumns resetColumns
 folderHistory nameToCmd pathToCmd dirToCmd paste sortName sortExt sortTime sortSize hotlist hotlistAdd toggleHidden
 toggleTerminal focusNext focusPrev commandPalette settings about intro registerLicence jobs quickFilter quickSearch clearFilter contextMenu
 shellMenu properties reloadKeys reloadPlugins openPlugins pluginSettings editKeys viewDefaultKeys

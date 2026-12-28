@@ -1819,6 +1819,19 @@ select.input[multiple] { appearance: auto; }
 .find-depth { height: 28px; width: auto; flex: 1; }
 .find code { font: var(--text-code-inline); color: var(--link); }
 
+/* "Columns…" (ColumnsDialog.tsx). */
+.dialog-columns { width: min(480px, 92vw); }
+.columns { display: flex; flex-direction: column; min-height: 0; }
+.columns-list { min-height: 0; overflow-y: auto; padding: 3px; }
+.columns-row { display: flex; align-items: center; gap: var(--sp-3); padding: 3px var(--sp-2); border-radius: var(--radius-sm); }
+.columns-row.is-current { background: var(--surface-raised); }
+.columns-show { display: flex; flex: 1; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-small); color: var(--text-body); }
+.columns-show > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.columns-show .checkbox { flex: none; }
+.columns-width { width: 110px; height: 26px; }
+.columns-width[aria-invalid] { border-color: var(--status-crit); }
+.columns-error { margin: var(--sp-2) 0 0; font-size: var(--fs-caption); color: var(--status-crit); }
+
 .dialog-form { width: min(760px, 94vw); }
 .pcform { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; }
 .pcform-fields { display: flex; flex-direction: column; gap: var(--sp-2); }

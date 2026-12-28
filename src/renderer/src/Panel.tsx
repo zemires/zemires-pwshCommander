@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { THUMB_MAX, THUMB_MIN } from '@shared/ipc'
 import type { Entry, FileStyle, FormatColumn, PluginColumn } from '@shared/protocol'
 import { store, type Side } from './store'
@@ -244,6 +244,11 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     })
     if (widths.length > 0) store.setColumnWidths(side, widths)
   }
+
+  // For the header menu and the fitColumns action, with what the panel shows now.
+  useEffect(() => {
+    store.columnFitter[side] = fmt || usage || gallery ? null : () => fitColumns(cols)
+  })
 
   /**
    * Drags a header to another place among those after Name; a marker shows where. Less than DRAG_START px is a click
@@ -549,7 +554,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
             ev.preventDefault()
             ev.stopPropagation()
             // Not in the middle of a drag.
-            if (!store.cancelDrag) store.openColumnMenu(side, ev.clientX, ev.clientY, () => fitColumns(cols))
+            if (!store.cancelDrag) store.openColumnMenu(side, ev.clientX, ev.clientY)
           }}
         >
           {colDrag?.mark != null && <span className="panel-col-mark" style={{ left: colDrag.mark }} />}

@@ -15,6 +15,7 @@ import { GalleryViewer } from './GalleryViewer'
 import { panelThumbs } from './GalleryPanel'
 import { Settings } from './Settings'
 import { About } from './About'
+import { ColumnsDialog } from './ColumnsDialog'
 import { FindDialog } from './FindDialog'
 import { FormDialog } from './FormDialog'
 import { Mn, handleAccel } from './Accel'
@@ -104,6 +105,7 @@ export function DialogHost(): React.JSX.Element | null {
         )}
         {d.kind === 'settings' && <Settings close={close} />}
         {d.kind === 'about' && <About close={close} />}
+        {d.kind === 'columns' && <ColumnsDialog d={d} close={close} />}
         {d.kind === 'find' && <FindDialog d={d} close={close} />}
         {d.kind === 'overwrite' && <Overwrite d={d} />}
         {d.kind === 'form' && <FormDialog key={`${d.form.session}:${d.form.e.id}`} d={d} />}
