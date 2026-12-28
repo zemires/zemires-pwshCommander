@@ -13,7 +13,7 @@ macOS support is **feasible, as a port in the same codebase**. The bridge is in 
 - **The Rust app has no platform separation** (measured): no `cfg(windows)` anywhere, and 19 of its 31 source files use a Windows API or a Windows folder variable.
 - **The gap grows with each release.** See §2.
 
-Rough size for one developer who knows the code: 2–3 months to a usable version, about 4 months for the agreed scope.
+Rough size for one developer who knows the code: 3–4 months to a usable version, about 5–6 months for the agreed scope (raised after a review of the plan).
 
 ## 2. What changed since the first analysis (56 commits)
 
@@ -156,7 +156,7 @@ Moved to the [implementation plan](../plans/2026-12-28-macos.md). The spike (pha
 
 1. **Need:** yes, macOS is supported.
 2. **Processors:** Apple silicon only for now.
-3. **PowerShell:** installed by the user.
+3. **PowerShell:** installed by the user, 7.6 or later on macOS.
 4. **Keys:** a Mac set, similar to Nimble Commander's and Midnight Commander's.
 5. **Scope:** no administrator and no services. Image conversion yes, without the Windows-specific routines. Cloud files later. A native macOS menu in place of the Explorer menu.
 6. **Company device check:** skipped.
