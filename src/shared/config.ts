@@ -26,6 +26,8 @@ export interface Config {
   panelSplit: number
   /** The panels' columns by provider: order, widths and hidden ones (src/shared/columns.ts). None: the defaults. */
   columns: ColumnLayouts
+  /** The same for the PowerShell format view and the list popup, by provider and type. */
+  formatColumns: ColumnLayouts
   /** File list font. "" = design-system font (Stack Sans Text). */
   listFontFamily: string
   listFontSize: number
@@ -111,6 +113,7 @@ export const DEFAULT_CONFIG: Config = {
   terminalHeight: 0.4,
   panelSplit: 0.5,
   columns: {},
+  formatColumns: {},
   listFontFamily: '',
   listFontSize: 13,
   showIcons: true,
@@ -156,6 +159,7 @@ export function mergeConfig(user: (Partial<Config> & { fontSize?: number; keys?:
     listFontSize: clamp(user.listFontSize, LIMITS.listFontSize, DEFAULT_CONFIG.listFontSize),
     panelSplit: clamp(user.panelSplit, LIMITS.panelSplit, DEFAULT_CONFIG.panelSplit),
     columns: parseColumnLayouts(user.columns),
+    formatColumns: parseColumnLayouts(user.formatColumns),
     // `fontSize` was the terminal font size before the settings screen existed.
     terminalFontSize: clamp(user.terminalFontSize ?? user.fontSize, LIMITS.terminalFontSize, DEFAULT_CONFIG.terminalFontSize),
     terminalLineHeight: clamp(user.terminalLineHeight, LIMITS.terminalLineHeight, DEFAULT_CONFIG.terminalLineHeight),

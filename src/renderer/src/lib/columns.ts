@@ -151,7 +151,12 @@ export function columnTexts(c: PanelColumn, entries: readonly Entry[], dirSize: 
     const size = dirSize(e)
     return size === undefined ? '<DIR>' : size === null ? '…' : formatSize(size)
   }
-  const texts = new Set(entries.filter((e) => e !== UP).map(text))
+  return longestTexts(entries.filter((e) => e !== UP).map(text))
+}
+
+/** The texts to measure of all a column shows: each once, the longest first and at most FIT_TEXTS. */
+export function longestTexts(all: readonly string[]): string[] {
+  const texts = new Set(all)
   texts.delete('')
   return [...texts].sort((x, y) => y.length - x.length).slice(0, FIT_TEXTS)
 }

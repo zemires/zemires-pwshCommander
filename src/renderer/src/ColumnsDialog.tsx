@@ -4,9 +4,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { COLUMN_LIMITS, type ColumnLayout } from '@shared/columns'
 import { store, type Dialog } from './store'
-import { columnChoices, columnStep, panelColumns, parseWidth, showColumn, withColumnWidth } from './lib/columns'
-import { dateWidth } from './lib/entries'
-import { defaultWidth } from './lib/layout'
+import { parseWidth } from './lib/columns'
 import { Mn, accelOf, handleAccel } from './Accel'
 
 type Props = { d: Extract<Dialog, { kind: 'columns' }>; close: () => void }
@@ -26,7 +24,8 @@ export function ColumnsDialog({ d, close }: Props): React.JSX.Element {
   // The widths as typed; a column without an entry has the layout's.
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [invalid, setInvalid] = useState<string | null>(null)
-  const choices = columnChoices(layout, d.columns, d.hide)
+  const { model } = d.target
+  const choices = model.choices(layout)
   const [at, setAt] = useState<Place>({ id: choices[0]?.id ?? '', part: 'show' })
   const list = useRef<HTMLDivElement>(null)
   // Set by a move: its row is another element's neighbour now, which takes the focus from it.
@@ -46,11 +45,10 @@ export function ColumnsDialog({ d, close }: Props): React.JSX.Element {
   }, [layout])
 
   const widthText = (id: string): string => typed[id] ?? String(layout?.find((c) => c.id === id)?.width ?? '')
-  const defaults = new Map(panelColumns(undefined, d.columns).map((c) => [c.id, defaultWidth(c, dateWidth())]))
   const index = choices.findIndex((c) => c.id === at.id)
 
   const move = (delta: 1 | -1): void => {
-    const next = columnStep(layout, d.columns, at.id, delta, d.hide)
+    const next = model.step(layout, at.id, delta)
     if (!next) return focus(at)
     refocus.current = at
     setLayout(next)
@@ -62,17 +60,17 @@ export function ColumnsDialog({ d, close }: Props): React.JSX.Element {
   }
   const submit = (): void => {
     let result = layout
-    for (const { id } of choices) {
-      if (typed[id] === undefined) continue
+    for (const { id, rest } of choices) {
+      if (typed[id] === undefined || rest) continue
       const width = parseWidth(typed[id])
       if (width === null) {
         setInvalid(id)
         return focus({ id, part: 'width' }, true)
       }
-      result = withColumnWidth(result, d.columns, id, width)
+      result = model.width(result, id, width)
     }
     close()
-    store.saveColumns(d.key, d.columns, result ?? [])
+    store.saveColumns(d.target, result ?? [])
   }
 
   return (
@@ -96,19 +94,22 @@ export function ColumnsDialog({ d, close }: Props): React.JSX.Element {
         }
       }}
     >
-      <p className="dialog-hint">Name is always first and takes the rest of the width. Widths are in characters; empty: automatic.</p>
+      <p className="dialog-hint">{model.hint}</p>
       <div ref={list} className="columns-list">
         {choices.map((c) => (
           <div key={c.id} className={`columns-row${c.id === at.id ? ' is-current' : ''}`}>
-            <label className="columns-show">
+            <label className={`columns-show${c.locked ? ' is-locked' : ''}`} title={c.locked ? 'The names always show' : undefined}>
               <input
                 type="checkbox"
                 className="checkbox"
                 data-id={c.id}
                 data-part="show"
                 checked={c.shown}
+                aria-disabled={c.locked || undefined}
                 onFocus={() => setAt({ id: c.id, part: 'show' })}
-                onChange={(e) => setLayout(showColumn(layout, d.columns, c.id, e.target.checked))}
+                onChange={(e) => {
+                  if (!c.locked) setLayout(model.show(layout, c.id, e.target.checked))
+                }}
               />
               <span>{c.label}</span>
             </label>
@@ -118,10 +119,12 @@ export function ColumnsDialog({ d, close }: Props): React.JSX.Element {
               data-part="width"
               aria-label={`Width of ${c.label}`}
               aria-invalid={invalid === c.id || undefined}
-              title={`${COLUMN_LIMITS.width[0]} to ${COLUMN_LIMITS.width[1]} characters`}
-              placeholder={`auto (${defaults.get(c.id) ?? ''})`}
+              title={c.rest ? 'This column takes the rest of the width' : `${COLUMN_LIMITS.width[0]} to ${COLUMN_LIMITS.width[1]} characters`}
+              // Not disabled: Up and Down go through it.
+              readOnly={c.rest}
+              placeholder={c.auto}
               inputMode="decimal"
-              value={widthText(c.id)}
+              value={c.rest ? '' : widthText(c.id)}
               onFocus={() => setAt({ id: c.id, part: 'width' })}
               onChange={(e) => {
                 setTyped({ ...typed, [c.id]: e.target.value })

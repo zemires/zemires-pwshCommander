@@ -30,7 +30,7 @@ pub fn config_patch(patch: &Map<String, Value>) -> Result<Map<String, Value>, St
         let bad = || format!("Invalid value for {k}");
         let v = if k == "agent" {
             agent_config(x.as_object().ok_or_else(bad)?)
-        } else if k == "columns" {
+        } else if k == "columns" || k == "formatColumns" {
             column_layouts(x.as_object().ok_or_else(bad)?)
         } else if let Some(choices) = CONFIG["choices"].get(k).and_then(Value::as_array) {
             choices.contains(x).then(|| x.clone()).ok_or_else(bad)?
@@ -60,7 +60,10 @@ fn column_layouts(o: &Map<String, Value>) -> Value {
     };
     let is_id = |s: &str| {
         matches!(s, "name" | "ext" | "size" | "time" | "attr")
-            || s.strip_prefix("plugin:").is_some_and(|n| !n.is_empty()) && is_text(s)
+            || ["plugin:", "fmt:"]
+                .iter()
+                .any(|p| s.strip_prefix(p).is_some_and(|n| !n.is_empty()))
+                && is_text(s)
     };
     let layout = |a: &Vec<Value>| -> Value {
         let mut out: Vec<Value> = Vec::new();
@@ -433,6 +436,15 @@ mod tests {
                 { "id": "plugin:Git", "width": 8.5 },
             ] })
         );
+        let out = patch(json!({ "formatColumns": { "FileSystem|T": [
+            { "id": "fmt:Length", "width": 9 }, { "id": "fmt:" }, { "id": "fmt" },
+        ] } }))
+        .unwrap();
+        assert_eq!(
+            out["formatColumns"],
+            json!({ "FileSystem|T": [{ "id": "fmt:Length", "width": 9 }] })
+        );
+        assert!(patch(json!({ "formatColumns": 1 })).is_err());
         let cols: Vec<Value> = (0..80).map(|i| json!({ "id": format!("plugin:{i}") })).collect();
         let many: Map<String, Value> = (0..150).map(|i| (format!("p{i}"), json!(cols))).collect();
         let out = patch(json!({ "columns": many })).unwrap();

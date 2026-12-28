@@ -54,5 +54,11 @@ describe('parseColumnLayouts', () => {
     expect(mergeConfig({ columns: { S3: [{ id: 'ext', width: 5 }, 3] } as never }).columns).toEqual({ S3: [{ id: 'ext', width: 5 }] })
     expect(configPatch({ columns: { S3: [{ id: 'x' }, { id: 'ext' }] } })).toEqual({ columns: { S3: [{ id: 'ext' }] } })
     expect(() => configPatch({ columns: [] })).toThrow()
+    // The format view's, with ids of their own.
+    const formatColumns = { 'FileSystem|T': [{ id: 'fmt:Length', width: 9 }, { id: 'fmt:' }, { id: 'fmt' }] }
+    const kept = { 'FileSystem|T': [{ id: 'fmt:Length', width: 9 }] }
+    expect(configPatch({ formatColumns })).toEqual({ formatColumns: kept })
+    expect(mergeConfig({ formatColumns }).formatColumns).toEqual(kept)
+    expect(() => configPatch({ formatColumns: 1 })).toThrow()
   })
 })

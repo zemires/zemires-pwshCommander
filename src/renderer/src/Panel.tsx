@@ -3,7 +3,7 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { THUMB_MAX, THUMB_MIN } from '@shared/ipc'
-import type { Entry, FileStyle, FormatColumn, PluginColumn } from '@shared/protocol'
+import type { Entry, FileStyle, PluginColumn } from '@shared/protocol'
 import { store, type Side } from './store'
 import { useStore } from './useStore'
 import {
@@ -23,6 +23,7 @@ import {
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
 import { COLUMN_LABELS, columnTexts, layoutKey, panelColumns, withoutColumns, type PanelColumn } from './lib/columns'
 import { columnRoom, columnTracks, draggedWidth, formatColumns, listMetrics, narrowColumns, usageColumns, widthInChars } from './lib/layout'
+import { formatKey, shownFormatColumns, type ShownFormatColumn } from './lib/formatLayout'
 import { textWidth } from './lib/textWidth'
 import { barShare, cellTitle, largest, percentText, progressText, usageCell } from './lib/usage'
 import { spaceLevel, spaceText, spaceTitle, usedShare } from './lib/diskSpace'
@@ -30,6 +31,8 @@ import { countText, panelCounts, sizeText, statusTitle } from './lib/panelStatus
 import { fileStyleProps } from './lib/decorations'
 import { SgrText } from './SgrText'
 import { altSearchChar, keyHints } from './lib/keys'
+import { startColumnMove, type ColumnDrag } from './columnDrag'
+import { FormatHeader } from './FormatHeader'
 import { GalleryPanel } from './GalleryPanel'
 import { RenameInput } from './RenameInput'
 import type { PanelView } from './store/types'
@@ -38,9 +41,6 @@ const OVERSCAN = 6
 
 /** No plugin columns (one array, so memoized rows do not re-render). */
 const NO_COLUMNS: PluginColumn[] = []
-
-/** How far a pressed header moves before it is dragged: less is a click (sort). */
-const DRAG_START = 4
 
 export function Panel({ side }: { side: Side }): React.JSX.Element {
   const p = useStore((s) => s[side])
@@ -71,11 +71,14 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const allCols = useMemo(() => panelColumns(layout, extra, empty), [layout, extra, empty])
   const narrow = narrowColumns(allCols, fontSize, showIcons, dateWidth(), width)
   const cols = useMemo(() => withoutColumns(allCols, narrow), [allCols, narrow])
-  // A header being dragged to another place: its column, and where the marker is in the header row (null: no move).
-  const [colDrag, setColDrag] = useState<{ id: string; mark: number | null } | null>(null)
+  const [colDrag, setColDrag] = useState<ColumnDrag | null>(null)
   const metrics = listMetrics(fontSize, showIcons)
   const ROW = metrics.row
   const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
+  // The format view's columns with their own layout (config.formatColumns); the rows are memoized on them too.
+  const fmtLayout = useStore((s) => (fmt ? s.config.formatColumns[formatKey(layoutKey(p), fmt.type)] : undefined))
+  const fmtColumns = fmt?.columns
+  const fmtCols = useMemo(() => (fmtColumns ? shownFormatColumns(fmtColumns, fmtLayout, nameCol, false) : []), [fmtColumns, fmtLayout, nameCol])
   // Drag and drop: rows drag out of file-system panels; files drop on a folder row (dropRow) or the panel
   // (dropRow -1). null = no drag over this panel. The drag itself comes from the app's drop target
   // (store/drops.ts), which finds the panel and row under the pointer (data-side, the row's data-index).
@@ -137,7 +140,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         isSelected={p.selected.has(e.n)}
         dirSize={e.d ? folderSize(e, p.dirSizes) : undefined}
         renaming={p.renaming && i === p.cursor}
-        format={fmt?.columns}
+        format={fmt ? fmtCols : undefined}
         nameCol={nameCol}
         draggable={canDrag && e !== UP}
         isDropTarget={dropRow === i}
@@ -245,62 +248,10 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
     if (widths.length > 0) store.setColumnWidths(side, widths)
   }
 
-  // For the header menu and the fitColumns action, with what the panel shows now.
+  // For the header menu and the fitColumns action, with what the panel shows now. FormatHeader does it for its view.
   useEffect(() => {
-    store.columnFitter[side] = fmt || usage || gallery ? null : () => fitColumns(cols)
+    if (!fmt) store.columnFitter[side] = usage || gallery ? null : () => fitColumns(cols)
   })
-
-  /**
-   * Drags a header to another place among those after Name; a marker shows where. Less than DRAG_START px is a click
-   * (sort), and Esc cancels (store.cancelDrag).
-   */
-  const startMove = (ev: React.MouseEvent<HTMLElement>, id: string): void => {
-    ev.preventDefault()
-    const header = ev.currentTarget.parentElement
-    if (ev.button !== 0 || !header) return
-    const startX = ev.clientX
-    let dragging = false
-    let cancelled = false
-    // The column it goes after; undefined: it stays.
-    let after: string | undefined
-    const move = (e: MouseEvent): void => {
-      if (cancelled || (!dragging && Math.abs(e.clientX - startX) < DRAG_START)) return
-      if (!dragging) {
-        dragging = true
-        store.cancelDrag = () => {
-          cancelled = true
-          store.cancelDrag = null
-          setColDrag(null)
-        }
-      }
-      const cells = [...header.querySelectorAll<HTMLElement>('[data-col]')].map((el) => ({ id: el.dataset.col ?? '', r: el.getBoundingClientRect() }))
-      // It goes before the first column whose middle is right of the pointer.
-      const next = cells.findIndex(({ r }) => e.clientX < r.left + r.width / 2)
-      const at = next < 0 ? cells.length : next
-      const from = cells.findIndex((c) => c.id === id)
-      const stays = at === from || at === from + 1
-      after = stays ? undefined : at === 0 ? 'name' : cells[at - 1].id
-      // In the middle of the gap between two columns (8px).
-      const x = at === cells.length ? cells[at - 1].r.right + 4 : cells[at].r.left - 4
-      const mark = stays ? null : Math.round(x - header.getBoundingClientRect().left)
-      setColDrag((d) => (d?.id === id && d.mark === mark ? d : { id, mark }))
-    }
-    const up = (): void => {
-      window.removeEventListener('mousemove', move)
-      window.removeEventListener('mouseup', up)
-      if (!dragging) return
-      // Released over its own button, a click would follow: not a sort.
-      const swallow = (e: MouseEvent): void => e.stopPropagation()
-      window.addEventListener('click', swallow, true)
-      setTimeout(() => window.removeEventListener('click', swallow, true))
-      if (cancelled) return
-      store.cancelDrag = null
-      setColDrag(null)
-      if (after !== undefined) store.moveColumn(side, id, after)
-    }
-    window.addEventListener('mousemove', move)
-    window.addEventListener('mouseup', up)
-  }
 
   const hints = keyHints(store.keymap)
   const driveKey = hints.get(side === 'left' ? 'drivesLeft' : 'drivesRight')
@@ -389,7 +340,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
         usage
           ? ({ '--cols': usageColumns(fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
           : fmt
-          ? ({ '--cols': formatColumns(fmt.columns, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
+          ? ({ '--cols': formatColumns(fmtCols, fontSize, showIcons ? metrics.icon : null) } as React.CSSProperties)
           : ({ '--cols': columnTracks(cols, fontSize, showIcons, dateWidth(), width || undefined) } as React.CSSProperties)
       }
       onMouseDown={() => store.activate(side)}
@@ -539,14 +490,13 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           <span className="panel-col c-files">Files</span>
         </div>
       ) : fmt ? (
-        <div className="panel-cols">
-          {showIcons && <span />}
-          {fmt.columns.map((c, i) => (
-            <span key={i} className={`panel-col fmt-col a-${c.align}`} title={c.label}>
-              <span className="panel-col-label">{c.label}</span>
-            </span>
-          ))}
-        </div>
+        <FormatHeader
+          where={side}
+          columns={fmtCols}
+          fontSize={fontSize}
+          icon={showIcons ? metrics.icon : null}
+          texts={(c) => p.entries.flatMap((e) => (e === UP ? [] : [e.f?.[c.index] ?? (c.index === nameCol ? e.n : '')]))}
+        />
       ) : (
         <div
           className="panel-cols"
@@ -563,7 +513,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
             const { id, def: c } = column
             if (id === 'name') return col('name', 'Name')
             return (
-              <div key={id} data-col={id} className={`panel-col-cell${colDrag?.id === id ? ' is-dragged' : ''}`} onMouseDown={(ev) => startMove(ev, id)}>
+              <div key={id} data-col={id} className={`panel-col-cell${colDrag?.id === id ? ' is-dragged' : ''}`} onMouseDown={(ev) => startColumnMove(ev, id, 'name', setColDrag, (after) => store.moveColumn(side, id, after))}>
                 {/* Beside the header's button, not in it: a drag that ends on the button must not click it. */}
                 <span
                   className="panel-col-grip"
@@ -726,7 +676,7 @@ interface RowProps {
   dirSize: number | null | undefined
   renaming: boolean
   /** The PowerShell format view's columns: the row shows the entry's cells (Entry.f) instead. */
-  format?: FormatColumn[]
+  format?: readonly ShownFormatColumn[]
   /** The format column holding the item's name: ".." goes there. */
   nameCol: number
   /** Can be dragged out (a file-system item, not ".."). */
@@ -868,13 +818,14 @@ const Row = memo(function Row({
       ) : format ? (
         <>
           {icon !== null && <RowIcon icon={icon} />}
-          {format.map((c, i) => {
+          {format.map((c) => {
+            const i = c.index
             // $PSStyle's own styling (Entry.fa) shows as in the terminal; a name cell without any takes the colour rules.
             const sgr = e === UP ? '' : (e.fa?.[i] ?? '')
             const ruled = i === nameCol && !sgr && fs.className
             return (
             <span
-              key={i}
+              key={c.id}
               className={`c-fmt a-${c.align}${i === nameCol ? ' c-name' : ''}${ruled ? ` ${fs.className}` : ''}`}
               style={ruled ? (fs.style as React.CSSProperties | undefined) : undefined}
               onMouseEnter={(ev) => titleIfCut(ev.currentTarget)}

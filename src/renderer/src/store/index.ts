@@ -26,6 +26,7 @@ export type {
   Panel,
   PanelView,
   SessionInfo,
+  ColumnPlace,
   Side,
   State,
 } from './types'

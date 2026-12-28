@@ -9,6 +9,7 @@
     "terminalHeight": 0.4,
     "panelSplit": 0.5,
     "columns": {},
+    "formatColumns": {},
     "listFontFamily": "",
     "listFontSize": 13,
     "showIcons": true,
