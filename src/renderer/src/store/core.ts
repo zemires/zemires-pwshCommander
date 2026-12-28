@@ -105,6 +105,8 @@ export class StoreCore {
   gridCols: Record<Side, number> = { left: 1, right: 1 }
   listeners = new Set<() => void>()
   loadToken: Record<Side, number> = { left: 0, right: 0 }
+  /** Ends a drag with the mouse that Esc cancels (a panel's column header); null: none is going on. */
+  cancelDrag: (() => void) | null = null
   /** The newest item menu asked for (openContextMenu). */
   menuToken = 0
   /**

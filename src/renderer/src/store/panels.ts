@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-import { layoutKey, withColumnWidth } from '../lib/columns'
-import type { DecorateEvent, Entry, Listing, PcMenuItem } from '@shared/protocol'
+import type { ColumnLayout } from '@shared/columns'
+import { columnChoices, isDefaultLayout, layoutKey, resetColumnOrder, resetColumnWidths, showColumn, withColumnAfter, withColumnWidth } from '../lib/columns'
+import type { DecorateEvent, Entry, Listing, PcMenuItem, PluginColumn } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import { applyDecorate, carryOver, remapEntries, unionTags } from '../lib/decorations'
-import { findMatch, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
+import { emptyColumns, findMatch, joinPath, nextSort, type QuickMode, quickPattern, samePath, sortEntries, type SortKey, type SortSpec, UP } from '../lib/entries'
 import { transferable } from '../lib/transfer'
 import { driveKey } from '../lib/drives'
 import { folderGone } from '../lib/scriptDrive'
@@ -393,14 +394,47 @@ export async function saveConfig(this: Store, patch: Partial<Config>): Promise<v
   }
 }
 
-/** A column's width in characters, saved in the layout of the panel's provider (#198). */
-export function setColumnWidth(this: Store, side: Side, id: string, width: number): void {
+/** Changes and saves the column layout of the panel's provider (#198); one that is back to the defaults goes. */
+export function changeColumns(this: Store, side: Side, change: (layout: ColumnLayout | undefined, extra: PluginColumn[]) => ColumnLayout): void {
   const p = this.state[side]
   const key = layoutKey(p)
   const { config } = this.state
-  const columns = { ...config.columns, [key]: withColumnWidth(config.columns[key], p.columns, id, width) }
+  const { [key]: old, ...others } = config.columns
+  const layout = change(old, p.columns)
+  const columns = isDefaultLayout(layout, p.columns) ? others : { ...config.columns, [key]: layout }
   this.set({ config: { ...config, columns } })
   void window.pc.saveConfig({ columns }).catch(() => undefined)
+}
+
+/** Columns' widths, in characters. */
+export function setColumnWidths(this: Store, side: Side, widths: readonly (readonly [id: string, width: number])[]): void {
+  this.changeColumns(side, (layout, extra) => widths.reduce<ColumnLayout | undefined>((l, [id, w]) => withColumnWidth(l, extra, id, w), layout) ?? [])
+}
+
+/** Moves a column right after another one ('name': to the front). */
+export function moveColumn(this: Store, side: Side, id: string, after: string): void {
+  this.changeColumns(side, (layout, extra) => withColumnAfter(layout, extra, id, after))
+}
+
+/** The menu of a panel's column headers: which columns show, and their widths and order. fitAll: the panel measures. */
+export function openColumnMenu(this: Store, side: Side, x: number, y: number, fitAll: () => void): void {
+  this.closeContextMenu()
+  // An item menu still waiting for its folders' tags does not open over this one.
+  this.menuToken++
+  const p = this.state[side]
+  const choices = columnChoices(this.state.config.columns[layoutKey(p)], p.columns, emptyColumns(p.raw, p.provider))
+  const items: ContextMenuItem[] = choices.map((c) => ({
+    label: c.label,
+    hint: c.shown ? '✓' : undefined,
+    run: () => this.changeColumns(side, (layout, extra) => showColumn(layout, extra, c.id, !c.shown)),
+  }))
+  items.push(
+    { label: '', separator: true },
+    { label: 'Fit all columns', run: fitAll },
+    { label: 'Reset widths', run: () => this.changeColumns(side, resetColumnWidths) },
+    { label: 'Reset order', run: () => this.changeColumns(side, resetColumnOrder) },
+  )
+  this.set({ contextMenu: { x, y, items } })
 }
 
 /** Shows or hides hidden items in both panels, keeping the cursor on its item. */

@@ -18,6 +18,9 @@ export interface PanelColumn {
   width?: number
 }
 
+/** The built-in columns' headers. */
+export const COLUMN_LABELS: Readonly<Record<string, string>> = { name: 'Name', ext: 'Ext', size: 'Size', time: 'Date', attr: 'Attr' }
+
 /** The built-in columns after Name as letters: how `emptyColumns` and `narrowColumns` name the ones to leave out. */
 const LETTERS: Readonly<Record<string, string>> = { ext: 'e', size: 's', time: 't', attr: 'a' }
 
@@ -66,6 +69,55 @@ export function panelColumns(layout: ColumnLayout | undefined, extra: readonly P
 /** The layout with a column's width changed. It holds every column: one that named only this column would move it. */
 export function withColumnWidth(layout: ColumnLayout | undefined, extra: readonly PluginColumn[], id: ColumnId, width: number): ColumnLayout {
   return wholeLayout(layout, extra).map((c) => (c.id === id ? { ...c, width } : c))
+}
+
+/** The layout with a column moved right after another one ('name': to the front). Name stays first. */
+export function withColumnAfter(layout: ColumnLayout | undefined, extra: readonly PluginColumn[], id: ColumnId, after: ColumnId): ColumnLayout {
+  const all = wholeLayout(layout, extra)
+  const moved = all.find((c) => c.id === id)
+  if (!moved || id === 'name' || id === after) return all
+  return all.filter((c) => c !== moved).flatMap((c) => (c.id === after ? [c, moved] : [c]))
+}
+
+function without(c: ColumnEntry, key: 'width' | 'hidden'): ColumnEntry {
+  const rest = { ...c }
+  delete rest[key]
+  return rest
+}
+
+/** The layout with a column shown or hidden, at its place and with its width. Name always shows. */
+export function showColumn(layout: ColumnLayout | undefined, extra: readonly PluginColumn[], id: ColumnId, shown: boolean): ColumnLayout {
+  return wholeLayout(layout, extra).map((c) => {
+    if (c.id !== id || id === 'name') return c
+    return shown ? without(c, 'hidden') : { ...c, hidden: true }
+  })
+}
+
+/** The layout with every column at its default width; the order and what is hidden stay. */
+export function resetColumnWidths(layout: ColumnLayout | undefined, extra: readonly PluginColumn[]): ColumnLayout {
+  return wholeLayout(layout, extra).map((c) => without(c, 'width'))
+}
+
+/** The layout in the default order (plugin columns this folder does not have after its own); widths and what is hidden stay. */
+export function resetColumnOrder(layout: ColumnLayout | undefined, extra: readonly PluginColumn[]): ColumnLayout {
+  const all = wholeLayout(layout, extra)
+  const own = extra.map((c) => `plugin:${c.name}`)
+  const others = all.map((c) => c.id).filter((id) => id.startsWith('plugin:') && !own.includes(id))
+  return ['name', 'ext', ...own, ...others, 'size', 'time', 'attr'].flatMap((id) => all.find((c) => c.id === id) ?? [])
+}
+
+/** Nothing set and in the default order: such a layout need not be stored. */
+export function isDefaultLayout(layout: ColumnLayout, extra: readonly PluginColumn[]): boolean {
+  const order = resetColumnOrder(layout, extra)
+  return layout.every((c, i) => c.width === undefined && !c.hidden && c.id === order[i].id)
+}
+
+/** The columns the header menu shows and hides: this folder's, after Name, without those nothing here fills. */
+export function columnChoices(layout: ColumnLayout | undefined, extra: readonly PluginColumn[], hide = ''): { id: ColumnId; label: string; shown: boolean }[] {
+  const all = wholeLayout(layout, extra)
+  return panelColumns(all.map((c) => without(c, 'hidden')), extra, hide)
+    .slice(1)
+    .map(({ id, def }) => ({ id, label: def?.name ?? COLUMN_LABELS[id], shown: !all.find((c) => c.id === id)?.hidden }))
 }
 
 /** How many of a column's texts are measured to fit it. */

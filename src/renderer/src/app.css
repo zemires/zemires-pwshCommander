@@ -326,6 +326,7 @@ html, body, #root {
   align-items: center;
 }
 .panel-cols {
+  position: relative;
   height: 22px;
   font-size: var(--fs-caption);
   color: var(--text-muted);
@@ -356,6 +357,9 @@ html, body, #root {
 .panel-col-grip::after { content: ''; position: absolute; top: 4px; bottom: 4px; left: 50%; width: 1px; background: transparent; }
 .panel-cols:hover .panel-col-grip::after { background: var(--border-hairline); }
 .panel-cols .panel-col-grip:hover::after { background: var(--text-muted); }
+/* A header dragged to another place, and the marker of where it goes. */
+.panel-col-cell.is-dragged { opacity: 0.45; }
+.panel-col-mark { position: absolute; z-index: 1; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--text-strong); pointer-events: none; }
 .panel-col.c-size, .panel-col.c-time { justify-content: flex-end; }
 .panel-col:hover { color: var(--text-strong); }
 .panel-col.is-sorted { color: var(--text-strong); font-weight: var(--fw-medium); }

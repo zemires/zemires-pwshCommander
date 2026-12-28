@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { ColumnLayout } from '@shared/columns'
 import type { PluginColumn } from '@shared/protocol'
 import type { Entry } from '@shared/protocol'
-import { columnTexts, layoutKey, panelColumns, withColumnWidth, withoutColumns } from './columns'
+import { columnChoices, columnTexts, layoutKey, panelColumns, resetColumnOrder, resetColumnWidths, showColumn, withColumnAfter, withColumnWidth, withoutColumns } from './columns'
 import { UP } from './entries'
 import { columnRoom, columnTracks, draggedWidth, listMetrics, narrowColumns, widthInChars } from './layout'
 
@@ -137,6 +137,54 @@ describe('resizing a column', () => {
       expect(room).toBeGreaterThan(68)
       expect(at(room)).toBe('')
     }
+  })
+})
+
+describe('moving, hiding and resetting columns', () => {
+  const git = [plugin('Git')]
+
+  it('moves a column after another one, Name included', () => {
+    expect(ids(withColumnAfter(undefined, git, 'time', 'name'), git)).toBe('name time ext plugin:Git size attr')
+    expect(ids(withColumnAfter(undefined, git, 'ext', 'attr'), git)).toBe('name plugin:Git size time attr ext')
+    // Nothing goes before Name, and Name does not move.
+    expect(ids(withColumnAfter(undefined, git, 'name', 'size'), git)).toBe('name ext plugin:Git size time attr')
+  })
+
+  it('keeps widths, hidden columns and those this folder does not have', () => {
+    const stored: ColumnLayout = [{ id: 'name' }, { id: 'ext', width: 7 }, { id: 'plugin:Git', width: 3 }, { id: 'size', hidden: true }, { id: 'time' }, { id: 'attr' }]
+    expect(withColumnAfter(stored, [], 'ext', 'time')).toEqual([stored[0], stored[2], stored[3], stored[4], stored[1], stored[5]])
+  })
+
+  it('hides a column and shows it again at its place, with its width', () => {
+    const wide = withColumnWidth(undefined, [], 'size', 9)
+    const hidden = showColumn(wide, [], 'size', false)
+    expect(ids(hidden)).toBe('name ext time attr')
+    expect(showColumn(hidden, [], 'size', true)).toEqual(wide)
+    expect(ids(showColumn(undefined, [], 'name', false))).toBe('name ext size time attr')
+  })
+
+  it('resets the widths or the order, each alone', () => {
+    const stored: ColumnLayout = [{ id: 'name' }, { id: 'attr', width: 4 }, { id: 'plugin:Gone', width: 3 }, { id: 'time', hidden: true }, { id: 'ext' }, { id: 'plugin:Git' }, { id: 'size' }]
+    expect(resetColumnWidths(stored, git)).toEqual(stored.map((c) => (c.hidden ? { id: c.id, hidden: true } : { id: c.id })))
+    expect(resetColumnOrder(stored, git)).toEqual([
+      { id: 'name' },
+      { id: 'ext' },
+      { id: 'plugin:Git' },
+      { id: 'plugin:Gone', width: 3 },
+      { id: 'size' },
+      { id: 'time', hidden: true },
+      { id: 'attr', width: 4 },
+    ])
+  })
+
+  it('offers the folder’s columns after Name, in their order, without the empty ones', () => {
+    const stored: ColumnLayout = [{ id: 'name' }, { id: 'size', hidden: true }, { id: 'plugin:Gone' }, { id: 'ext' }]
+    expect(columnChoices(stored, git, 'a')).toEqual([
+      { id: 'size', label: 'Size', shown: false },
+      { id: 'time', label: 'Date', shown: true },
+      { id: 'ext', label: 'Ext', shown: true },
+      { id: 'plugin:Git', label: 'Git', shown: true },
+    ])
   })
 })
 

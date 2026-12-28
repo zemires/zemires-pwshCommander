@@ -21,7 +21,7 @@ import {
   type SortKey,
 } from './lib/entries'
 import { getIcon, iconKey, useIconVersion } from './lib/icons'
-import { columnTexts, layoutKey, panelColumns, withoutColumns, type PanelColumn } from './lib/columns'
+import { COLUMN_LABELS, columnTexts, layoutKey, panelColumns, withoutColumns, type PanelColumn } from './lib/columns'
 import { columnRoom, columnTracks, draggedWidth, formatColumns, listMetrics, narrowColumns, usageColumns, widthInChars } from './lib/layout'
 import { textWidth } from './lib/textWidth'
 import { barShare, cellTitle, largest, percentText, progressText, usageCell } from './lib/usage'
@@ -39,7 +39,8 @@ const OVERSCAN = 6
 /** No plugin columns (one array, so memoized rows do not re-render). */
 const NO_COLUMNS: PluginColumn[] = []
 
-const SORT_LABELS: Record<SortKey, string> = { name: 'Name', ext: 'Ext', size: 'Size', time: 'Date' }
+/** How far a pressed header moves before it is dragged: less is a click (sort). */
+const DRAG_START = 4
 
 export function Panel({ side }: { side: Side }): React.JSX.Element {
   const p = useStore((s) => s[side])
@@ -70,6 +71,8 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
   const allCols = useMemo(() => panelColumns(layout, extra, empty), [layout, extra, empty])
   const narrow = narrowColumns(allCols, fontSize, showIcons, dateWidth(), width)
   const cols = useMemo(() => withoutColumns(allCols, narrow), [allCols, narrow])
+  // A header being dragged to another place: its column, and where the marker is in the header row (null: no move).
+  const [colDrag, setColDrag] = useState<{ id: string; mark: number | null } | null>(null)
   const metrics = listMetrics(fontSize, showIcons)
   const ROW = metrics.row
   const nameCol = fmt ? formatNameColumn(fmt.columns, p.entries) : -1
@@ -205,28 +208,93 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
       move(e)
       window.removeEventListener('mousemove', move)
       window.removeEventListener('mouseup', up)
-      if (chars !== undefined) store.setColumnWidth(side, id, chars)
+      if (chars !== undefined) store.setColumnWidths(side, [[id, chars]])
     }
     window.addEventListener('mousemove', move)
     window.addEventListener('mouseup', up)
   }
 
   /**
-   * Makes a column as wide as its widest text or its header, as far as the names leave room; plugin columns and Ext
+   * Makes columns as wide as their widest text or header, as far as the names leave room; plugin columns and Ext
    * without that limit, as they give way to the names when drawn.
    */
-  const fitColumn = (ev: React.MouseEvent<HTMLElement>, c: PanelColumn): void => {
-    const cell = ev.currentTarget.parentElement
-    const label = cell?.querySelector('.panel-col-label')
+  const fitColumns = (which: readonly PanelColumn[]): void => {
+    const header = list.current?.closest('.panel')?.querySelector('.panel-cols')
     const row = list.current?.querySelector('.row:not(.is-selected)') ?? list.current
-    if (!cell || !label || !row) return
-    // A sorted column's header has the arrow too (9px and its gap); room for it, so sorting later does not cut the name.
-    const header = label.scrollWidth + (cell.querySelector('button') ? 12 : 0)
-    const texts = columnTexts(c, p.entries, (e) => folderSize(e, p.dirSizes))
-    const want = Math.max(header, textWidth(texts, getComputedStyle(row), c.id !== 'ext')) + 2
-    const givesWay = c.def !== undefined || c.id === 'ext'
-    const room = givesWay ? want : Math.max(cell.getBoundingClientRect().width, columnRoom(cols, c.id, fontSize, showIcons, dateWidth(), width))
-    store.setColumnWidth(side, c.id, widthInChars(want, fontSize, room))
+    if (!header || !row) return
+    const style = getComputedStyle(row)
+    const fits = which.flatMap((c) => {
+      const cell = header.querySelector(`[data-col="${CSS.escape(c.id)}"]`)
+      const label = cell?.querySelector('.panel-col-label')
+      if (!cell || !label) return []
+      // A sorted column's header has the arrow too (9px and its gap); room for it, so sorting later does not cut the name.
+      const head = label.scrollWidth + (cell.querySelector('button') ? 12 : 0)
+      const texts = columnTexts(c, p.entries, (e) => folderSize(e, p.dirSizes))
+      return [{ c, now: cell.getBoundingClientRect().width, want: Math.max(head, textWidth(texts, style, c.id !== 'ext')) + 2 }]
+    })
+    // Those that get narrower first: they make room for the others.
+    fits.sort((a, b) => a.want - a.now - (b.want - b.now))
+    let fitted = cols
+    const widths = fits.map(({ c, now, want }) => {
+      const givesWay = c.def !== undefined || c.id === 'ext'
+      const room = givesWay ? want : Math.max(now, columnRoom(fitted, c.id, fontSize, showIcons, dateWidth(), width))
+      const w = widthInChars(want, fontSize, room)
+      fitted = fitted.map((x) => (x.id === c.id ? { ...x, width: w } : x))
+      return [c.id, w] as const
+    })
+    if (widths.length > 0) store.setColumnWidths(side, widths)
+  }
+
+  /**
+   * Drags a header to another place among those after Name; a marker shows where. Less than DRAG_START px is a click
+   * (sort), and Esc cancels (store.cancelDrag).
+   */
+  const startMove = (ev: React.MouseEvent<HTMLElement>, id: string): void => {
+    ev.preventDefault()
+    const header = ev.currentTarget.parentElement
+    if (ev.button !== 0 || !header) return
+    const startX = ev.clientX
+    let dragging = false
+    let cancelled = false
+    // The column it goes after; undefined: it stays.
+    let after: string | undefined
+    const move = (e: MouseEvent): void => {
+      if (cancelled || (!dragging && Math.abs(e.clientX - startX) < DRAG_START)) return
+      if (!dragging) {
+        dragging = true
+        store.cancelDrag = () => {
+          cancelled = true
+          store.cancelDrag = null
+          setColDrag(null)
+        }
+      }
+      const cells = [...header.querySelectorAll<HTMLElement>('[data-col]')].map((el) => ({ id: el.dataset.col ?? '', r: el.getBoundingClientRect() }))
+      // It goes before the first column whose middle is right of the pointer.
+      const next = cells.findIndex(({ r }) => e.clientX < r.left + r.width / 2)
+      const at = next < 0 ? cells.length : next
+      const from = cells.findIndex((c) => c.id === id)
+      const stays = at === from || at === from + 1
+      after = stays ? undefined : at === 0 ? 'name' : cells[at - 1].id
+      // In the middle of the gap between two columns (8px).
+      const x = at === cells.length ? cells[at - 1].r.right + 4 : cells[at].r.left - 4
+      const mark = stays ? null : Math.round(x - header.getBoundingClientRect().left)
+      setColDrag((d) => (d?.id === id && d.mark === mark ? d : { id, mark }))
+    }
+    const up = (): void => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      if (!dragging) return
+      // Released over its own button, a click would follow: not a sort.
+      const swallow = (e: MouseEvent): void => e.stopPropagation()
+      window.addEventListener('click', swallow, true)
+      setTimeout(() => window.removeEventListener('click', swallow, true))
+      if (cancelled) return
+      store.cancelDrag = null
+      setColDrag(null)
+      if (after !== undefined) store.moveColumn(side, id, after)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
   }
 
   const hints = keyHints(store.keymap)
@@ -475,19 +543,28 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
           ))}
         </div>
       ) : (
-        <div className="panel-cols">
+        <div
+          className="panel-cols"
+          onContextMenu={(ev) => {
+            ev.preventDefault()
+            ev.stopPropagation()
+            // Not in the middle of a drag.
+            if (!store.cancelDrag) store.openColumnMenu(side, ev.clientX, ev.clientY, () => fitColumns(cols))
+          }}
+        >
+          {colDrag?.mark != null && <span className="panel-col-mark" style={{ left: colDrag.mark }} />}
           {showIcons && <span />}
           {cols.map((column) => {
             const { id, def: c } = column
             if (id === 'name') return col('name', 'Name')
             return (
-              <div key={id} className="panel-col-cell">
+              <div key={id} data-col={id} className={`panel-col-cell${colDrag?.id === id ? ' is-dragged' : ''}`} onMouseDown={(ev) => startMove(ev, id)}>
                 {/* Beside the header's button, not in it: a drag that ends on the button must not click it. */}
                 <span
                   className="panel-col-grip"
                   title="Drag to resize, double click to fit"
                   onMouseDown={(ev) => startResize(ev, id)}
-                  onDoubleClick={(ev) => fitColumn(ev, column)}
+                  onDoubleClick={() => fitColumns([column])}
                 />
                 {c ? (
                   <span
@@ -501,7 +578,7 @@ export function Panel({ side }: { side: Side }): React.JSX.Element {
                     <span className="panel-col-label">Attr</span>
                   </span>
                 ) : (
-                  col(id as SortKey, SORT_LABELS[id as SortKey])
+                  col(id as SortKey, COLUMN_LABELS[id])
                 )}
               </div>
             )
