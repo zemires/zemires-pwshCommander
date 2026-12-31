@@ -905,6 +905,8 @@ export type BridgeEvent =
   | OverwriteEvent
   /** Edit-PcItem sent a save of a file to its drive (`SFTP:\web01\etc\hosts`), or could not (error). */
   | { t: 'saved'; path: string; error: string | null }
+  /** After an app update: skills folders whose edited copy of the plugin skill was left as it is. One event per folder, once per app version. */
+  | { t: 'skill'; outdated: string[] }
   /** The question was withdrawn (the command was stopped): close its dialog. */
   | { t: 'overwriteDone'; ask: string }
   /** An index cmdlet (Start-PcFileIndex…) asks the app, which answers with the `index` op; the page never sees it. */

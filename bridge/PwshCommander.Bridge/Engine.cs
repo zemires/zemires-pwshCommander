@@ -107,6 +107,18 @@ public static class Engine
                 FileIndex.CancelAll();
             });
         ThreadPool.QueueUserWorkItem(_ => _lister.WarmUp());
+        // After an app update: files only, no runspace. Whatever fails is tried again at the next start.
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            // An exception that got out of a pool thread would end the user's shell.
+            try
+            {
+                AgentSkill.Refresh(
+                    ex => SendLog("skill", "refreshing the agent skill: ", ex, "warn"),
+                    folder => _pipe?.TrySend(new { t = "skill", outdated = new[] { folder } }) == true);
+            }
+            catch (Exception) { }
+        });
     }
 
     /// <summary>Closes the pipe to the app; pwsh goes on without it (the app's pending requests fail). For tests.</summary>

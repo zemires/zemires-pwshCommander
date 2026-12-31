@@ -70,6 +70,8 @@ internal sealed class JsonLines : IDisposable
         }
         catch (IOException) { return false; }
         catch (ObjectDisposedException) { return false; }
+        // The pipe was closed during the write.
+        catch (OperationCanceledException) { return false; }
     }
 
     /// <summary>
