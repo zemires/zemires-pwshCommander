@@ -300,6 +300,174 @@ describe('an action sent to another tab', () => {
   })
 })
 
+describe('the shell’s folder after a late action', () => {
+  const cds = (): Sent[] => sent.filter((s) => s.op === 'cd')
+  /** The action waits; the user browses to D:\b before it runs. */
+  const late = async (kind: 'typed' | 'silent' = 'typed'): Promise<void> => {
+    busy()
+    void store.run('x', { kind })
+    await settle(1000)
+    store.answerBusy(ask(), 'later')
+    browse('D:\\b')
+    prompt(1, 'D:\\b')
+    await settle()
+    sent = sent.filter((s) => s.op !== 'cd')
+  }
+  const browse = (path: string): void => {
+    store.set({ left: { ...store.state.left, path } })
+    store.syncShell()
+  }
+
+  it('is the panel’s again', async () => {
+    await late()
+    expect(runs()[0].args.dir).toBe(DIR)
+    busy(1, 'x')
+    runs()[0].reply({ success: true })
+    prompt(1, DIR)
+    await settle()
+    expect(cds().map((c) => c.args.path)).toEqual(['D:\\b'])
+    expect(load).not.toHaveBeenCalled()
+    expect(store.state.left.path).toBe('D:\\b')
+    // Once: the next prompt sends nothing more.
+    prompt(1, 'D:\\b')
+    expect(cds()).toHaveLength(1)
+  })
+
+  it('is the one the user browsed to while the action ran', async () => {
+    await late()
+    busy(1, 'x')
+    browse('D:\\c')
+    prompt(1, DIR)
+    await settle()
+    expect(cds().at(-1)?.args.path).toBe('D:\\c')
+    expect(store.shellLocation).toBe('D:\\c')
+  })
+
+  it('stays where the action itself went', async () => {
+    await late()
+    busy(1, 'x')
+    store.onEvent(1, { t: 'loc', path: 'D:\\new', provider: 'FileSystem' })
+    runs()[0].reply({ success: true })
+    await settle()
+    prompt(1, 'D:\\new')
+    await settle()
+    expect(cds()).toEqual([])
+  })
+
+  it('comes back after a silent action, which gives no prompt', async () => {
+    await late('silent')
+    runs()[0].reply(null)
+    await settle()
+    expect(cds().map((c) => c.args.path)).toEqual(['D:\\b'])
+  })
+
+  it('is left alone when the action could not go to its folder', async () => {
+    await late()
+    runs()[0].fail(new Error('gone'))
+    await settle()
+    prompt(1, 'D:\\b')
+    expect(cds()).toEqual([])
+  })
+
+  it('is the tab’s own again when the user is in another tab', async () => {
+    store.set({ sessions: [...store.state.sessions, { ...newSessionInfo(2, 2), ready: true, location: 'D:\\x' }] })
+    await late()
+    store.switchSession(2, false, { keepPanel: true })
+    busy(1, 'x')
+    prompt(1, DIR)
+    await settle()
+    expect(cds()).toMatchObject([{ session: 1, args: { path: 'D:\\b' } }])
+  })
+})
+
+describe('closing the file index before a move', () => {
+  it('asks once, about the move, and closes it with the move', async () => {
+    store.gotoRoot = DIR
+    busy()
+    store.releaseIndex(['D:\\w\\a'], () => void store.run('Move-Item a b'))
+    await settle(1000)
+    expect(ask().script).toBe('Move-Item a b')
+    expect(store.gotoRoot).toBe(DIR)
+    store.answerBusy(ask(), 'later')
+    prompt()
+    await settle()
+    expect(scripts()).toEqual(['Stop-PcFileIndex; Move-Item a b'])
+    expect(store.gotoRoot).toBe('')
+  })
+
+  it('keeps it when the move is cancelled', async () => {
+    store.gotoRoot = DIR
+    busy()
+    store.releaseIndex(['D:\\w\\a'], () => void store.run('Move-Item a b'))
+    await settle(1000)
+    store.answerBusy(ask(), 'cancel')
+    await settle()
+    expect(store.gotoRoot).toBe(DIR)
+    prompt()
+    void store.run('other')
+    expect(scripts()).toEqual(['other'])
+  })
+})
+
+describe('what belongs to its session', () => {
+  it('OK in a plugin’s dialog waits for it, without another tab', async () => {
+    const dialogRequest = vi.fn().mockResolvedValue({ success: true })
+    window.pc.dialogRequest = dialogRequest
+    busy()
+    select('a')
+    store.formOk({ session: 1, e: { id: '1f', title: 'Rename files' } } as never, { n: 1 }, false)
+    await settle(1000)
+    expect(ask()).toMatchObject({ script: 'Rename files', tabs: false })
+    expect(dialogRequest).not.toHaveBeenCalled()
+    store.answerBusy(ask(), 'later')
+    select('b')
+    prompt()
+    await settle()
+    expect(dialogRequest).toHaveBeenCalledWith(1, 'dialogOk', expect.objectContaining({ dialog: '1f', values: { n: 1 }, dir: DIR, sel: expect.objectContaining({ active: expect.objectContaining({ selected: ['D:\\w\\a'] }) }) }))
+  })
+
+  it('a cancelled OK forgets the dialog', async () => {
+    const dialogRequest = vi.fn().mockResolvedValue({})
+    window.pc.dialogRequest = dialogRequest
+    busy()
+    store.formOk({ session: 1, e: { id: '1f', title: 'Rename files' } } as never, {}, false)
+    await settle(1000)
+    store.answerBusy(ask(), 'cancel')
+    await settle()
+    expect(dialogRequest.mock.calls).toEqual([[1, 'dialogClose', { dialog: '1f' }]])
+  })
+
+  const agentToolResult = vi.fn()
+  const change = async (): Promise<void> => {
+    agentToolResult.mockReset()
+    window.pc.agentToolResult = agentToolResult
+    window.pc.agentCancel = vi.fn()
+    store.set({ agentAllowChanges: true })
+    busy()
+    void store.runChange({ id: 'c1', name: 'new_folder', args: JSON.stringify({ path: 'n' }) } as never)
+    await settle(1000)
+  }
+
+  it('an agent’s command asks, and Cancel tells the agent', async () => {
+    await change()
+    expect(ask().tabs).toBe(false)
+    store.answerBusy(ask(), 'cancel')
+    await settle()
+    expect(agentToolResult).toHaveBeenCalledWith('c1', expect.stringContaining('The user declined this change'))
+    expect(runs()).toEqual([])
+  })
+
+  it('an agent’s command that waits is dropped when the agent is stopped', async () => {
+    await change()
+    store.answerBusy(ask(), 'later')
+    store.agentCancel()
+    prompt()
+    await settle()
+    expect(runs()).toEqual([])
+    expect(store.session(1)?.waiting).toBe(0)
+  })
+})
+
 describe('the retry as administrator', () => {
   it('keeps the selection of the action', async () => {
     select('a')

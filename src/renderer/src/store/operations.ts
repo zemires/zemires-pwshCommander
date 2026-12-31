@@ -189,10 +189,12 @@ export async function pasteFiles(this: Store): Promise<void> {
       : cut
         ? ps.moveCmd(arg, p.path)
         : ps.copyCmd(arg, p.path)
-  if (cut) await new Promise<void>((done) => this.releaseIndex(plan.paths, done))
-  const ok = await this.run(script)
-  // A cut is pasted once: Explorer empties the clipboard after the move.
-  if (ok && cut) window.pc.request('clipboard', { clear: true }).catch(() => undefined)
+  this.releaseIndex(cut ? plan.paths : [], () => {
+    void this.run(script).then((ok) => {
+      // A cut is pasted once: Explorer empties the clipboard after the move.
+      if (ok && cut) window.pc.request('clipboard', { clear: true }).catch(() => undefined)
+    })
+  })
 }
 
 /**

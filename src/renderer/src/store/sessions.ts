@@ -140,6 +140,7 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       void this.reload('right')
       if (this.gotoEchoes > 0) this.gotoEchoes--
       else this.gotoStale = true
+      this.shellBack(id, e.location)
       this.runNext(id)
       if (!isActive) break
       this.flushIndexEcho()
@@ -539,6 +540,7 @@ export function removeSession(this: Store, id: number): void {
   if (id === this.state.activeSession && list.length > 1) this.switchSession(list[i + 1 < list.length ? i + 1 : i - 1].id, false)
   this.set({ sessions: this.state.sessions.filter((s) => s.id !== id) })
   this.shells.delete(id)
+  this.lateDirs.delete(id)
   this.terminals.delete(id)
   this.terminalReaders.delete(id)
   this.termBuffers.delete(id)

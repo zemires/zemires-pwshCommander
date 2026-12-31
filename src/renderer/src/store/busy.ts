@@ -15,13 +15,14 @@ const STOP_MS = 3000
 /**
  * Resolves with where `script` runs: at once when the session is at its prompt, else once the running command ended
  * or as the user answered; null when they cancelled or the session is gone. tabs: false for what belongs to its
- * session (the agent, a plugin's dialog), which another tab cannot run.
+ * session (a plugin's dialog; the agent, which needs the output), which another tab cannot run. ask: false when
+ * nothing will run after all.
  */
-export function whenFree(this: Store, script: string, o: { session?: number; tabs?: boolean } = {}): Promise<RunTarget | null> {
+export function whenFree(this: Store, script: string, o: { session?: number; tabs?: boolean; agent?: boolean; ask?: boolean } = {}): Promise<RunTarget | null> {
   const session = o.session ?? this.state.activeSession
-  if (!this.session(session)?.busy) return Promise.resolve({ session, late: false, focus: true })
+  if (o.ask === false || !this.session(session)?.busy) return Promise.resolve({ session, late: false, focus: true })
   return new Promise((settle) => {
-    const a: BusyAsk = { session, script, tabs: o.tabs !== false, stage: 'grace', stopFailed: false, under: null, timer: null, settle }
+    const a: BusyAsk = { session, script, tabs: o.tabs !== false && !o.agent, agent: !!o.agent, stage: 'grace', stopFailed: false, under: null, timer: null, settle }
     this.busyAsks.push(a)
     a.timer = setTimeout(() => show(this, a), GRACE_MS)
   })
@@ -74,6 +75,11 @@ export function runNext(this: Store, id: number): void {
 /** The actions waiting in a session are given up. */
 export function dropWaiting(this: Store, session: number): void {
   for (const a of this.busyAsks.filter((x) => x.session === session && x.stage === 'waiting')) finish(this, a, null)
+}
+
+/** The agent was stopped: its command, asked about or waiting, does not run any more. */
+export function dropAgentAsks(this: Store): void {
+  for (const a of this.busyAsks.filter((x) => x.agent)) finish(this, a, null)
 }
 
 /** A session is gone, and with it every action meant for it. */

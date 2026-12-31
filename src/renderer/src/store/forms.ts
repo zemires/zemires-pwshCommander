@@ -33,13 +33,18 @@ export function formPreview(this: Store, a: FormAsk, values: PcDialogValues): Pr
 
 /**
  * OK (or Shift+Enter, as job): the dialog closes at once and the plugin's command is typed in its session.
- * When the command cannot be built (-Command failed or returned nothing), its error flashes.
+ * When the command cannot be built (-Command failed or returned nothing), its error flashes. While a command runs in
+ * that session, the user is asked what to do (store/busy.ts); Cancel forgets the dialog.
  */
 export function formOk(this: Store, a: FormAsk, values: PcDialogValues, asJob: boolean): void {
   done(this, a)
   const start = this.startNow()
-  window.pc
-    .dialogRequest(a.session, 'dialogOk', { dialog: a.e.id, values, asJob })
+  this.whenFree(a.e.title, { session: a.session, tabs: false })
+    .then((target) => {
+      if (target) return this.begin(target, start, (args) => window.pc.dialogRequest(a.session, 'dialogOk', { dialog: a.e.id, values, asJob, ...args }))
+      if (this.session(a.session)) void window.pc.dialogRequest(a.session, 'dialogClose', { dialog: a.e.id }).catch(() => undefined)
+      return null
+    })
     .then((r) => {
       // Like any typed command: "access denied" offers to run it again as administrator (in the active session).
       if (r?.denied && r.command && a.session === this.state.activeSession && !ps.isAdminCmd(r.command)) void this.offerAdmin(r.command, start)

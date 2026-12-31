@@ -311,6 +311,10 @@ export class StoreCore {
   busyAsks: BusyAsk[] = []
   /** Another tab got a command that needs the keyboard: the terminal takes it once that command runs. */
   focusOnBusy = 0
+  /** Sessions with a late action on its way or running: its folder, where the session was before, and whether it was answered. */
+  lateDirs = new Map<number, { dir: string; back: string; done: boolean }>()
+  /** Set while releaseIndex starts an action: a command that goes in front of the action's own. */
+  runFirst = ''
   formQueue: FormAsk[] = []
   /** The update question waits until other dialogs close (store.askUpdate). */
   updateAsk = false
@@ -384,11 +388,53 @@ export class StoreCore {
   run(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent'; queue?: boolean; start?: RunStart } = {}): Promise<boolean> {
     if (!this.state.ready) return Promise.resolve(false)
     const start = opts.start ?? this.startNow()
-    if (opts.queue || !this.state.busy) return this.sendRun(script, opts, start, { session: this.state.activeSession, late: !!opts.start, focus: true })
-    return this.untilFree(script).then((target) => (target ? this.sendRun(script, opts, start, target) : false))
+    const first = this.runFirst
+    if (opts.queue || !this.state.busy) return this.sendRun(script, opts, start, { session: this.state.activeSession, late: !!opts.start, focus: true }, first)
+    return this.untilFree(script).then((target) => (target ? this.sendRun(script, opts, start, target, first) : false))
   }
 
-  private sendRun(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent' }, start: RunStart, target: RunTarget): Promise<boolean> {
+  /**
+   * Sends an action to the session it runs in, with what it was started with. A late one goes to its own folder, which
+   * is no place for the session to stay: it goes back at the prompt (shellBack), or at once when no prompt follows.
+   */
+  async begin<T>(target: RunTarget, start: RunStart, send: (args: { sel: SelectionPair; dir?: string }) => Promise<T>, silent = false): Promise<T> {
+    if (!target.late) return send({ sel: start.sel })
+    const id = target.session
+    const late = { dir: start.dir, back: this.shells.get(id) ?? '', done: false }
+    this.lateDirs.set(id, late)
+    try {
+      const r = await send({ sel: start.sel, dir: start.dir })
+      late.done = true
+      if (silent) {
+        this.shells.set(id, start.dir)
+        this.shellBack(id, start.dir)
+      }
+      return r
+    } catch (e) {
+      // It never got there.
+      if (this.lateDirs.get(id) === late) this.lateDirs.delete(id)
+      throw e
+    } finally {
+      this.lateRunEnded(id)
+    }
+  }
+
+  /** Session `id` is at its prompt in `location`: after a late action it leaves that action's folder, unless the action went elsewhere itself. */
+  shellBack(id: number, location: string): void {
+    const late = this.lateDirs.get(id)
+    if (!late) return
+    if (!samePath(location, late.dir)) {
+      if (late.done) this.lateDirs.delete(id)
+      return
+    }
+    this.lateDirs.delete(id)
+    if (id === this.state.activeSession) return this.syncShell()
+    if (!late.back || samePath(late.back, location)) return
+    this.shells.set(id, late.back)
+    window.pc.request('cd', { path: late.back }, id).catch((e: Error) => this.flash(e.message))
+  }
+
+  private sendRun(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent' }, start: RunStart, target: RunTarget, first: string): Promise<boolean> {
     if (opts.terminal && target.focus) {
       const s = this.state.sessions.find((x) => x.id === target.session)
       if (s?.ready) {
@@ -396,11 +442,11 @@ export class StoreCore {
         this.setFocus('terminal')
       } else this.focusOnBusy = target.session // a new tab: its first prompt comes before the command
     }
-    const args = { script, kind: opts.kind ?? 'typed', sel: start.sel }
-    const sent = target.late
-      ? window.pc.request('run', { ...args, dir: start.dir }, target.session).finally(() => this.lateRunEnded(target.session))
-      : window.pc.request('run', args)
-    return sent
+    const kind = opts.kind ?? 'typed'
+    // The index lets go of the folder in the same line; until now it was still open (releaseIndex).
+    if (first) this.gotoRoot = ''
+    const line = first ? `${first}; ${script}` : script
+    return this.begin(target, start, (args) => window.pc.request('run', { script: line, kind, ...args }, target.late ? target.session : undefined), kind === 'silent')
       .then((r) => (r?.denied && !ps.isAdminCmd(script) ? this.offerAdmin(script, start) : r?.success !== false))
       .catch((e: Error) => {
         this.flash(e.message)

@@ -290,6 +290,8 @@ export interface BusyAsk {
   script: string
   /** false: it belongs to its session, so no other tab is offered. */
   tabs: boolean
+  /** The agent's command: given up when the agent is stopped. */
+  agent: boolean
   stage: BusyStage
   /** Ctrl+C did not end the command. */
   stopFailed: boolean
