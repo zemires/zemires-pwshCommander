@@ -305,6 +305,12 @@ export interface PanelSnapshot {
   cursor: string | null
 }
 
+/** Both panels' snapshots: what $sel, $selPaths, $cur, $other, $target… are made of. */
+export interface SelectionPair {
+  active: PanelSnapshot
+  other: PanelSnapshot
+}
+
 export type RunKind = 'typed' | 'silent'
 
 /** A gallery thumbnail to make (the thumbs op). */
@@ -529,8 +535,12 @@ export interface BridgeOps {
    * exist), other (no file-system path: This PC, a URL, an advertised MSI link; target null).
    */
   shortcut: { args: { path: string }; reply: ShortcutInfo }
-  /** Typed: replies at the next prompt; denied = the command failed with "access denied" (offer admin). */
-  run: { args: { script: string; kind: RunKind }; reply: { success?: boolean; denied?: boolean; command?: string | null } | null }
+  /**
+   * Typed: replies at the next prompt; denied = the command failed with "access denied" (offer admin). sel: the
+   * selection variables read this until the command ends, whatever is selected meanwhile. dir: go there first
+   * (without a `loc` event); when that fails, nothing runs and the request fails.
+   */
+  run: { args: { script: string; kind: RunKind; sel?: SelectionPair; dir?: string }; reply: { success?: boolean; denied?: boolean; command?: string | null } | null }
   cd: { args: { path: string }; reply: { superseded?: boolean } | null }
   /** Shell icons as PNG data URLs keyed like the requests ("" = none). */
   icons: { args: { items: IconRequest[] }; reply: Record<string, string> }
@@ -608,7 +618,7 @@ export interface BridgeOps {
    * OK: the dialog's -Command builds the text in the background lane, which is then typed in the session like
    * `run` (the reply comes with the next prompt). The dialog is gone afterwards.
    */
-  dialogOk: { args: { dialog: string; values: PcDialogValues; asJob?: boolean }; reply: { success?: boolean; denied?: boolean; command?: string | null } | null }
+  dialogOk: { args: { dialog: string; values: PcDialogValues; asJob?: boolean; sel?: SelectionPair; dir?: string }; reply: { success?: boolean; denied?: boolean; command?: string | null } | null }
   /** The dialog was cancelled: forget it. */
   dialogClose: { args: { dialog: string }; reply: Record<string, never> }
   /** The hotlist's common folders that exist (known folders, OneDrive, system, PowerShell, source roots). scriptsPath: the agent's scripts folder ('' = default). */

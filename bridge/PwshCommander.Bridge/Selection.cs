@@ -51,6 +51,28 @@ internal static class Selection
 {
     private static volatile PanelState _active = PanelState.Empty;
     private static volatile PanelState _other = PanelState.Empty;
+    /// <summary>The selection the running command was started with; null when nothing pinned one.</summary>
+    private static volatile Pair? _pinned;
+
+    /// <summary>Both panels as a request carries them (SelectionPair in protocol.ts).</summary>
+    internal sealed record Pair(PanelState Active, PanelState Other)
+    {
+        public static Pair From(JsonElement e) => new(
+            e.TryGetProperty("active", out var a) ? PanelState.From(a) : PanelState.Empty,
+            e.TryGetProperty("other", out var o) ? PanelState.From(o) : PanelState.Empty);
+    }
+
+    /// <summary>What the variables read: the running command's own selection, else the live one.</summary>
+    private static PanelState Active => _pinned?.Active ?? _active;
+    private static PanelState Other => _pinned?.Other ?? _other;
+
+    /// <summary>
+    /// The variables read <paramref name="pair"/> until Unpin: a command that waited, or runs for long, must not
+    /// work on what is selected meanwhile. null: the live selection.
+    /// </summary>
+    internal static void Pin(Pair? pair) => _pinned = pair;
+
+    internal static void Unpin() => _pinned = null;
 
     public static void Update(JsonElement msg)
     {
@@ -59,9 +81,9 @@ internal static class Selection
     }
 
     /// <summary>Both panels in the shape Update reads: the elevated helper gets the same selection variables.</summary>
-    internal static object Snapshot() => new { active = Dto(_active), other = Dto(_other) };
+    internal static object Snapshot() => new { active = Dto(Active), other = Dto(Other) };
 
-    /// <summary>The active or the inactive panel as last reported (Select-PcItem matches items against its folder).</summary>
+    /// <summary>The active or the inactive panel as last reported, never a pinned one (Select-PcItem matches items against its folder).</summary>
     internal static PanelState Panel(bool other) => other ? _other : _active;
 
     private static object Dto(PanelState p) => new { dir = p.Dir, provider = p.Provider, selected = p.Selected, cursor = p.Cursor };
@@ -82,13 +104,13 @@ internal static class Selection
     {
         void Add(string name, string desc, Func<object?> get) => vars.Set(new LazyVariable(name, desc, get));
 
-        Add("sel", "pwshCommander: selected items of the active panel (or the item under the cursor)", () => Items(_active));
-        Add("selPaths", "pwshCommander: full paths of $sel", () => _active.Effective);
+        Add("sel", "pwshCommander: selected items of the active panel (or the item under the cursor)", () => Items(Active));
+        Add("selPaths", "pwshCommander: full paths of $sel", () => Active.Effective);
         Add("cur", "pwshCommander: item under the cursor in the active panel",
-            () => _active.Cursor is null ? null : ToItem(_active.Cursor, _active.Provider));
-        Add("other", "pwshCommander: selected items of the inactive panel (or its cursor item)", () => Items(_other));
-        Add("otherPaths", "pwshCommander: full paths of $other", () => _other.Effective);
-        Add("target", "pwshCommander: directory of the inactive panel (copy/move target)", () => _other.Dir);
-        Add("source", "pwshCommander: directory of the active panel", () => _active.Dir);
+            () => Active is { Cursor: { } cursor } p ? ToItem(cursor, p.Provider) : null);
+        Add("other", "pwshCommander: selected items of the inactive panel (or its cursor item)", () => Items(Other));
+        Add("otherPaths", "pwshCommander: full paths of $other", () => Other.Effective);
+        Add("target", "pwshCommander: directory of the inactive panel (copy/move target)", () => Other.Dir);
+        Add("source", "pwshCommander: directory of the active panel", () => Active.Dir);
     }
 }

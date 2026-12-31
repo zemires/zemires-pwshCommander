@@ -68,6 +68,17 @@ function global:__PwshCmd_OnWake {
     $__PwshCmd_NeedsRedraw = $false
     while ($null -ne ($__PwshCmd_Req = [PwshCommander.Bridge.Engine]::Dequeue())) {
         $__PwshCmd_ReqId = $__PwshCmd_Req.Id
+        $__PwshCmd_Entered = $false
+        if ($__PwshCmd_Req.Dir) {
+            # The folder the action was started in; without it nothing runs.
+            try {
+                $__PwshCmd_Entered = __PwshCmd_Enter $__PwshCmd_Req.Dir
+            }
+            catch {
+                [PwshCommander.Bridge.Engine]::Reply($__PwshCmd_ReqId, $_.Exception)
+                continue
+            }
+        }
         if ($__PwshCmd_Req.Kind -eq 'typed') {
             $__PwshCmd_Line = $null; $__PwshCmd_Cursor = 0
             [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$__PwshCmd_Line, [ref]$__PwshCmd_Cursor)
@@ -82,6 +93,9 @@ function global:__PwshCmd_OnWake {
                 __PwshCmd_Redraw
                 [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
             }
+            # The prompt above the command names the folder it runs in.
+            if ($__PwshCmd_Entered) { __PwshCmd_Redraw }
+            [PwshCommander.Bridge.Engine]::BeginSelection($__PwshCmd_Req)
             [Microsoft.PowerShell.PSConsoleReadLine]::Insert($__PwshCmd_Req.Script)
             # The newest error so far: errors after it belong to this command (access denied → retry as admin).
             [PwshCommander.Bridge.Engine]::MarkTyped($__PwshCmd_ReqId, $(if ($global:Error.Count) { $global:Error[0] }))
@@ -89,11 +103,15 @@ function global:__PwshCmd_OnWake {
             return
         }
         try {
+            [PwshCommander.Bridge.Engine]::BeginSelection($__PwshCmd_Req)
             . ([scriptblock]::Create($__PwshCmd_Req.Script)) | Out-Null
             [PwshCommander.Bridge.Engine]::Reply($__PwshCmd_ReqId, $true, $null, $null)
         }
         catch {
             [PwshCommander.Bridge.Engine]::Reply($__PwshCmd_ReqId, $_.Exception)
+        }
+        finally {
+            [PwshCommander.Bridge.Engine]::EndSelection()
         }
         $__PwshCmd_NeedsRedraw = $true
     }
@@ -103,6 +121,24 @@ function global:__PwshCmd_OnWake {
         [Microsoft.PowerShell.PSConsoleReadLine]::SetCursorPosition($__PwshCmd_Cursor)
     }
     if ($__PwshCmd_NeedsRedraw) { __PwshCmd_Redraw }
+}
+
+# Goes to a request's folder without telling the app; $true when that changed the location. The error of a missing
+# folder is the caller's, so it is kept out of $Error.
+function global:__PwshCmd_Enter([string]$Dir) {
+    $before = $ExecutionContext.SessionState.Path.CurrentLocation.Path
+    [PwshCommander.Bridge.Engine]::Entering($true)
+    try {
+        Microsoft.PowerShell.Management\Set-Location -LiteralPath $Dir -ErrorAction Stop
+    }
+    catch {
+        if ($global:Error.Count -and [object]::ReferenceEquals($global:Error[0].Exception, $_.Exception)) { $global:Error.RemoveAt(0) }
+        throw
+    }
+    finally {
+        [PwshCommander.Bridge.Engine]::Entering($false)
+    }
+    $before -ne $ExecutionContext.SessionState.Path.CurrentLocation.Path
 }
 
 # True when PSReadLine failed because the row it last drew the prompt on lies below the buffer. Such an error is
