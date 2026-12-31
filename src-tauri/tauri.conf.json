@@ -50,6 +50,7 @@
       "../resources/bridge/": "bridge/",
       "../resources/plugins/": "plugins/",
       "../resources/agent/": "agent/",
+      "../resources/skills/": "skills/",
       "../resources/keys.ps1": "keys.ps1",
       "../resources/icon.png": "icon.png",
       "../resources/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt",

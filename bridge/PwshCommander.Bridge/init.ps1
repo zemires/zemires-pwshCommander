@@ -368,6 +368,38 @@ function global:Show-PcColorDialog {
     }
 }
 
+<#
+.SYNOPSIS
+Opens the dialog that installs the agent skill for writing plugins (Install-PcSkill): the folders of the known agents
+with their state, those of the agents found ticked. In the palette and in Settings → Plugins.
+#>
+function global:Show-PcSkillDialog {
+    $found = [PwshCommander.Bridge.GetSkillCmdlet]::FoundAgents()
+    Show-PcDialog -Title 'Install plugin skill for AI agents' -OkLabel 'Install' -Fields @(
+        @{ Name = 'Claude'; Label = '&Claude Code'; Type = 'Bool'; Default = $found -contains 'Claude' }
+        @{ Name = 'Agents'; Label = 'Code&x, Copilot, Gemini CLI'; Type = 'Bool'; Default = $found -contains 'Codex' }
+        @{ Name = 'Force'; Label = '&Replace edited copies (the old one goes to the Recycle Bin)'; Type = 'Bool'; Default = $false }
+    ) -Preview {
+        param($Values)
+        $states = @{ NotInstalled = 'not installed'; Current = 'up to date'; Outdated = 'outdated'; Edited = 'edited'; Foreign = 'not ours' }
+        foreach ($s in Get-PcSkill) {
+            $row = [ordered]@{
+                Agents = if ($s.Agents -contains 'Claude') { 'Claude Code' } else { 'Codex, Copilot, Gemini CLI' }
+                # Both are <home>\.<agent>\skills.
+                Folder = '~\' + ((Split-Path -Parent $s.Path) -split '\\' | Select-Object -Last 2 | Join-String -Separator '\')
+                State  = $states[$s.State]
+            }
+            if ($s.State -in 'Edited', 'Foreign') { $row.PcState = 'warning' }
+            [pscustomobject]$row
+        }
+    } -Command {
+        param($Values)
+        $agents = @(if ($Values.Claude) { 'Claude' }; if ($Values.Agents) { 'Codex' })
+        if (-not $agents) { throw 'Tick at least one.' }
+        "Install-PcSkill -Agent $($agents -join ', ')$(if ($Values.Force) { ' -Force' })"
+    }
+}
+
 # PSReadLine's token colours (escape sequences, e.g. "`e[93m"), so the app highlights code (F3 viewer, agent) in
 # the colours the terminal uses. Sent with the key mappings: after $PROFILE and startup.ps1, and on reload.
 function global:__pcPublishColors {

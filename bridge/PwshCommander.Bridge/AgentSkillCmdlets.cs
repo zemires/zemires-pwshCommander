@@ -13,6 +13,9 @@ namespace PwshCommander.Bridge;
 [OutputType(typeof(PcSkillInfo))]
 public sealed class GetSkillCmdlet : PSCmdlet
 {
+    /// <summary>The first agent of each folder whose agents seem to be installed: what the dialog ticks.</summary>
+    public static string[] FoundAgents() => AgentSkill.KnownTargets().Where(AgentSkill.Found).Select(t => t.Agents[0]).ToArray();
+
     protected override void EndProcessing()
     {
         foreach (var t in AgentSkill.KnownTargets())

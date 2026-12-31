@@ -373,6 +373,7 @@ them:
 | `Get-PcGitStatus [[-LiteralPath] <folder>] [-MaxAge <ms>] [-Refresh] [-NoIgnored]` | `git status` of that work tree, parsed and cached for the process (API 1.7): see Git below. |
 | `Get-PcRepositoryCommand [[-LiteralPath] <folder>] [-AsFacts]` | The commands to open, set up, build, run and test the code repository or project in a folder, read from its files; nothing is run: `Group`, `Title`, `Command`, `Folder` (where to run it). `-AsFacts` returns what a describer's `-Facts` does, with the commands as `run` fences (API 1.20): see [Repository](#shipped-repository). |
 | `Install-PcSkill [[-Agent] Claude\|Codex\|Copilot\|Gemini] [-Path <folder>] [-Force] [-WhatIf]` | Installs or updates the agent skill for writing plugins, by default for the agents found; `-Path` is the skills folder of another agent or of a project. `-Force` replaces an edited copy, which goes to the Recycle Bin. Only in the app's terminal, not while a plugin loads in the background (API 1.23). |
+| `Show-PcSkillDialog` | The dialog that installs that skill (the palette's "Install plugin skill for AI agents…"; Settings → Plugins): the agents' folders with their state (API 1.23): see [Writing plugins with an AI agent](#writing-plugins-with-an-ai-agent). |
 | `Uninstall-PcSkill` (the same parameters) | Removes the skill again, by default from both folders `Get-PcSkill` lists (API 1.23). |
 | `Get-PcSkill` | The skill in the folders of the known agents: `Agents`, `Path`, `State` (`NotInstalled`, `Current`, `Outdated`, `Edited`, `Foreign`), `AppVersion` (API 1.23). |
 | `Get-PcCloudRoot [-Refresh]` | The cloud folders of the user: OneDrive, Dropbox, Google Drive for desktop and other Cloud Files providers (API 1.6): see Cloud files below. |
@@ -1930,6 +1931,30 @@ seconds in the plugin's `$script:` state, so a listing never runs git per item. 
 stay empty. It is a simple per-item column (`-Value`, the listing waits for it): the shipped Git plugin does this
 properly, without holding up the listing.
 
+## Writing plugins with an AI agent
+
+pwshCommander brings an [Agent Skill](https://agentskills.io): instructions, this reference and the samples, for the
+coding agent you already use. Install it with **Install plugin skill for AI agents…** in the command palette or in
+Settings → Plugins, or in the terminal:
+
+```powershell
+Install-PcSkill                                    # for the agents found on this computer
+Install-PcSkill -Agent Claude, Codex               # for these
+Install-PcSkill -Path C:\work\repo\.agents\skills   # in the skills folder of a project or of another agent
+```
+
+Then ask your agent, for example: "Write me a pwshCommander plugin that copies the selected files' MD5 hashes as a
+Markdown table." It should check the plugin and ask you before it installs it. Read what it wrote: a plugin runs with your
+rights (see [Security](#security)).
+
+- **Folders:** `~\.claude\skills` for Claude Code, `~\.agents\skills` for Codex, GitHub Copilot and Gemini CLI, which share
+  it. The skill is the folder `pwshcommander-plugins` in there.
+- **After an app update**, run the command again: the skill describes the app version it came with.
+- **States** (`Get-PcSkill`): `NotInstalled`; `Current`, the same as the app's; `Outdated`, from another app version, which
+  installing replaces; `Edited`, changed by you, which only `-Force` replaces, with your copy going to the Recycle Bin;
+  `Foreign`, a link or a folder pwshCommander did not install, which it never touches.
+- **Removing:** `Uninstall-PcSkill`. Uninstalling pwshCommander leaves the skill where it is, so remove it first.
+
 ## Problems and troubleshooting
 
 **Settings → Plugins** shows every plugin found, with its status:
@@ -1995,7 +2020,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`; 1.18 `Show-PcIntro` and the action id `intro`; 1.19 `Get-PcFileIndex`, `Start-PcFileIndex`, `Update-PcFileIndex`, `Stop-PcFileIndex`, `Clear-PcFileHistory`; 1.20 `Register-PcDescriber -Contains`, `run` fences in a describer's `Markdown`, `Get-PcRepositoryCommand`; 1.21 `Get-PcPort`; 1.22 `IPcContentStore.TryMoveWithin`; 1.23 `Install-PcSkill`, `Uninstall-PcSkill`, `Get-PcSkill`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`; 1.18 `Show-PcIntro` and the action id `intro`; 1.19 `Get-PcFileIndex`, `Start-PcFileIndex`, `Update-PcFileIndex`, `Stop-PcFileIndex`, `Clear-PcFileHistory`; 1.20 `Register-PcDescriber -Contains`, `run` fences in a describer's `Markdown`, `Get-PcRepositoryCommand`; 1.21 `Get-PcPort`; 1.22 `IPcContentStore.TryMoveWithin`; 1.23 `Install-PcSkill`, `Uninstall-PcSkill`, `Get-PcSkill`, `Show-PcSkillDialog`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

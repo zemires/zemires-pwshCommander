@@ -9,8 +9,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { q } from '../../src/renderer/src/lib/ps'
-import { bridgeDir, testsDir } from './helpers'
-import { evaluate, makePlugin, root as sessionRoot, usePluginSession } from './pluginSession'
+import type { DialogEvent, PcDialogValues } from '../../src/shared/protocol'
+import { bridgeDir, testsDir, waitFor } from './helpers'
+import { evaluate, makePlugin, reload, root as sessionRoot, s, usePluginSession } from './pluginSession'
 
 describe('Test-Plugin.ps1: Test-PcPlugin outside the app', () => {
   const script = resolve(testsDir, '../skills/pwshcommander-plugins/scripts/Test-Plugin.ps1')
@@ -340,4 +341,78 @@ describe('Install-PcSkill, Uninstall-PcSkill, Get-PcSkill', () => {
     const reads = makePlugin(sessionRoot, 'Reads', {}, ["if (@(Get-PcSkill).Count -ne 2) { throw 'no rows' }"])
     expect(await evaluate(`(Test-PcPlugin ${q(reads)} 3>$null).Problems.Count`)).toBe('0')
   }, 60000)
+
+  describe('the dialog', () => {
+    const show = async (): Promise<DialogEvent> => {
+      const ev = waitFor(s, 'dialog')
+      await s.request('run', { kind: 'silent', script: 'Show-PcSkillDialog' })
+      return ev
+    }
+    const none = { Claude: false, Agents: false, Force: false }
+
+    it('offers the two folders, the agents found ticked', async () => {
+      mkdirSync(join(home, '.claude'))
+      const d = await show()
+      expect(d).toMatchObject({ title: 'Install plugin skill for AI agents', ok: 'Install', preview: true })
+      expect(d.fields.map((f) => [f.name, f.type, f.default])).toEqual([
+        ['Claude', 'bool', true],
+        ['Agents', 'bool', false],
+        ['Force', 'bool', false],
+      ])
+      await s.request('dialogClose', { dialog: d.id })
+    }, 60000)
+
+    it('previews the folders and their state', async () => {
+      const d = await show()
+      const preview = (): Promise<{ columns: string[]; rows: string[][]; states?: (string | null)[] } | null> => s.request('dialogPreview', { dialog: d.id, values: none })
+      const cells = async (): Promise<unknown[]> => {
+        const p = await preview()
+        return [p?.rows[0][2], p?.states?.[0] ?? null]
+      }
+      expect(await preview()).toMatchObject({
+        columns: ['Agents', 'Folder', 'State'],
+        rows: [
+          ['Claude Code', '~\\.claude\\skills', 'not installed'],
+          ['Codex, Copilot, Gemini CLI', '~\\.agents\\skills', 'not installed'],
+        ],
+      })
+      await install()
+      expect(await cells()).toEqual(['up to date', null])
+      age()
+      expect(await cells()).toEqual(['outdated', null])
+      writeFileSync(join(copy(), 'mine.md'), 'mine')
+      expect(await cells()).toEqual(['edited', 'warning'])
+      rmSync(join(copy(), 'skill.json'))
+      expect(await cells()).toEqual(['not ours', 'warning'])
+      await s.request('dialogClose', { dialog: d.id })
+    }, 60000)
+
+    it('types the command on OK', async () => {
+      let typed = ''
+      const on = (data: string): void => void (typed += data)
+      const ok = async (values: PcDialogValues): Promise<string> => {
+        const d = await show()
+        typed = ''
+        s.on('data', on)
+        try {
+          await s.request('dialogOk', { dialog: d.id, values })
+        } finally {
+          s.off('data', on)
+        }
+        // eslint-disable-next-line no-control-regex
+        return typed.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
+      }
+      expect(await ok({ Claude: true, Agents: true, Force: false })).toMatch(/Install-PcSkill -Agent Claude, Codex(?! -Force)/)
+      expect(existsSync(copy())).toBe(true)
+      expect(await ok({ Claude: false, Agents: true, Force: true })).toContain('Install-PcSkill -Agent Codex -Force')
+      const d = await show()
+      await expect(s.request('dialogOk', { dialog: d.id, values: { ...none, Force: true } })).rejects.toThrow('Tick at least one.')
+      await s.request('dialogClose', { dialog: d.id })
+    }, 60000)
+
+    it('is in the palette', async () => {
+      const { def } = await reload()
+      expect(def.commands.find((c) => c.name === 'install-skill')).toMatchObject({ title: 'Install plugin skill for AI agents…', silent: true })
+    }, 60000)
+  })
 })
