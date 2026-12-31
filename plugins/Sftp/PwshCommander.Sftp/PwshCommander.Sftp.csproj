@@ -37,7 +37,7 @@
     <PackageReference Include="SSH.NET" Version="2026.0.1" GeneratePathProperty="true" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.3" GeneratePathProperty="true" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.2" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" GeneratePathProperty="true" />
     <None Include="$(PkgSSH_NET)/lib/net8.0/Renci.SshNet.dll;$(PkgBouncyCastle_Cryptography)/lib/net6.0/BouncyCastle.Cryptography.dll;$(PkgMicrosoft_Extensions_Logging_Abstractions)/lib/net8.0/Microsoft.Extensions.Logging.Abstractions.dll;$(PkgMicrosoft_Extensions_DependencyInjection_Abstractions)/lib/net8.0/Microsoft.Extensions.DependencyInjection.Abstractions.dll"
           Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
