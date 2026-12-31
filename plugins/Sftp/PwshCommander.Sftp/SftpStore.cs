@@ -31,7 +31,8 @@ public sealed class SftpStore(SftpCatalog catalog) : IPcContentStore
 
     // ---- reading
 
-    public PcEntry? Stat(string path, CancellationToken ct) => catalog.Find(SftpPath.Parse(path), ct) is { } i ? Entry(i) : null;
+    /// <summary>Always the server's word: whether a file is replaced unasked, and what the question shows, depends on it.</summary>
+    public PcEntry? Stat(string path, CancellationToken ct) => catalog.Find(SftpPath.Parse(path), ct, now: true) is { } i ? Entry(i) : null;
 
     /// <summary>The children, for transfers. What could not be copied whole fails instead of being left out: names no path
     /// can address, links to folders (which may lead back up, without end), devices.</summary>

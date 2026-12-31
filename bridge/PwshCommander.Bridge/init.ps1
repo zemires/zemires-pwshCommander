@@ -262,6 +262,75 @@ function global:Start-PcJob {
     }
 }
 
+<#
+.SYNOPSIS
+Opens a file in the editor (F4 on drives like SFTP:). A file that is not on disk is downloaded first; every save goes back
+to where it came from, and when the file changed there meanwhile you are asked.
+.DESCRIPTION
+The editor is the one of the app's settings; -Editor names another ({path} is the file). -Wait: the editor's command
+returns when editing ends (vim, code --wait), so the local copy is removed then. Without it the copy is watched until
+this terminal tab closes.
+.EXAMPLE
+Edit-PcItem SFTP:\web01\etc\hosts
+.EXAMPLE
+Edit-PcItem SFTP:\web01\etc\hosts -Editor 'code --wait {path}' -Wait
+#>
+function global:Edit-PcItem {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position = 0)][Alias('PSPath')][string]$LiteralPath,
+        [string]$Editor,
+        [switch]$Wait
+    )
+    $edit = $null
+    # A task's result; Start-Sleep, unlike a blocking call, lets Ctrl+C through.
+    $send = {
+        $task = $edit.Send()
+        while (-not $task.IsCompleted) { Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds 50 }
+        $task.GetAwaiter().GetResult()
+    }
+    try {
+        $provider = $null; $drive = $null
+        $path = $PSCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LiteralPath, [ref]$provider, [ref]$drive)
+        if (-not $Editor) {
+            $set = [PwshCommander.Bridge.RemoteEdit]::Editor($__pcKeysPath)
+            $Editor = $set.Item1
+            if (-not $PSBoundParameters.ContainsKey('Wait')) { $Wait = $set.Item2 }
+        }
+        if ($provider.Name -ne 'FileSystem') {
+            $inside = $path.Replace('/', '\').Trim('\')
+            $root = if ($drive) { "$($drive.Root)".Replace('/', '\').Trim('\') } else { '' }
+            if ($root -and $inside.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase)) { $inside = $inside.Substring($root.Length + 1) }
+            $shown = if ($drive) { "$($drive.Name):\$inside" } else { "$($provider.Name)::$path" }
+            $edit = [PwshCommander.Bridge.RemoteEdit]::Open($provider.Name, $path, $shown)
+            if ($edit.Outdated()) {
+                $done = $false
+                try {
+                    $edit.Fetching()
+                    Copy-PcItem -LiteralPath $LiteralPath -Destination $edit.Local -Force -ErrorAction Stop
+                    $edit.Fetched()
+                    $done = $true
+                }
+                finally { if (-not $done) { $edit.Close() } }
+            }
+            else {
+                # Changes that could not be sent before.
+                $failed = & $send
+                if ($failed) { Write-Warning "$shown was not saved: $failed" }
+            }
+            $path = $edit.Local
+        }
+        # Not in a pipeline: an editor in the terminal needs the terminal itself.
+        & ([scriptblock]::Create([PwshCommander.Bridge.RemoteEdit]::Command($Editor, $path)))
+        if ($edit -and $Wait) {
+            $failed = & $send
+            if ($failed) { throw [IO.IOException]::new("$shown was not saved: $failed") }
+            $edit.Close()
+        }
+    }
+    catch { $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new($_.Exception.GetBaseException(), 'PcEditItem', 'WriteError', $LiteralPath)) }
+}
+
 # ---------------------------------------------------------------- key mappings, context menu and plugins
 # The DSL keys.ps1 and plugins call (Set-PcKey, Add-PcCommand…) and the statement-by-statement loader.
 . (Join-Path $PSScriptRoot 'dsl.ps1')

@@ -224,7 +224,8 @@ export function createActions(s: Store): Record<string, () => void> {
       const c = s.state.config
       const path = joinPath(s.panel().path, e.n)
       if (s.panel().provider === 'FileSystem' && !s.panel().content) s.noteOpened(path)
-      s.run(ps.editCmd(c.editor, path), { terminal: c.editorInTerminal })
+      const remote = s.panel().provider !== 'FileSystem' && s.panel().content
+      s.run(remote ? ps.editRemoteCmd(path) : ps.editCmd(c.editor, path), { terminal: c.editorInTerminal })
     },
 
     copy: () => s.transfer('copy'),
