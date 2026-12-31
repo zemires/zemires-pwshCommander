@@ -140,6 +140,7 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       void this.reload('right')
       if (this.gotoEchoes > 0) this.gotoEchoes--
       else this.gotoStale = true
+      this.runNext(id)
       if (!isActive) break
       this.flushIndexEcho()
       this.cmdDirty = false
@@ -152,6 +153,13 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       this.startIntro()
       break
     case 'busy':
+      if (this.focusOnBusy === id) {
+        this.focusOnBusy = 0
+        if (isActive) {
+          this.returnFocusOnPrompt = true
+          this.setFocus('terminal')
+        }
+      }
       if (isActive) this.cmdDirty = false
       this.updateSession(id, { busy: true, command: e.command ?? '', busySince: Date.now() })
       break
@@ -168,7 +176,10 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       // A session we closed ourselves is already gone: its exit is no news.
       if (!this.session(id)) break
       if (this.state.sessions.length > 1) this.removeSession(id)
-      else this.set({ ready: false, message: `pwsh exited (code ${e.code}). Close the window or restart the app.` })
+      else {
+        this.dropBusyAsks(id)
+        this.set({ ready: false, message: `pwsh exited (code ${e.code}). Close the window or restart the app.` })
+      }
       break
     case 'log':
       console.warn('[bridge]', e.message)
@@ -313,7 +324,7 @@ export function onKeys(this: Store, def: PcKeysDef): void {
     this.flash(problemsFlash(errors))
     // The terminal shows pwsh's own errors already; list ours there too.
     const lines = errors.map((x) => `  ${x}`).join('\n')
-    void this.run(`Write-Warning ${ps.q(`keys.ps1 and plugin problems:\n${lines}`)}`, { kind: 'silent' })
+    void this.run(`Write-Warning ${ps.q(`keys.ps1 and plugin problems:\n${lines}`)}`, { kind: 'silent', queue: true })
   }
 }
 
@@ -349,7 +360,7 @@ export function stopJob(this: Store, id: number): void {
 }
 
 export function clearJobs(this: Store): void {
-  void this.run(ps.CLEAR_JOBS, { kind: 'silent' })
+  void this.run(ps.CLEAR_JOBS, { kind: 'silent', queue: true })
 }
 
 /**
@@ -443,24 +454,27 @@ export function installUpdate(this: Store): void {
 /** A new pwsh session in the active panel's folder; it becomes the active one. */
 /**
  * A new terminal tab (Ctrl+N): in the active panel's folder when it is on disk. New-PcSession passes its folder,
- * a command the session types once it is ready, and a title for the tab.
+ * a command the session types once it is ready, and a title for the tab. focus: false leaves the keyboard where it
+ * is. Resolves with its id, null when it could not start.
  */
-export async function newSession(this: Store, opts: { cwd?: string; command?: string; title?: string } = {}): Promise<void> {
-  if (!this.started) return
+export async function newSession(this: Store, opts: { cwd?: string; command?: string; title?: string; focus?: boolean } = {}): Promise<number | null> {
+  if (!this.started) return null
   const p = this.panel()
   const cwd = opts.cwd ?? (p.provider === 'FileSystem' ? p.path : p.archive ? p.archive.replace(/[\\/][^\\/]*$/, '') : '')
   try {
     const id = await window.pc.newSession(this.termSize.cols, this.termSize.rows, cwd, opts.command)
     this.shells.set(id, '')
     this.set({ sessions: [...this.state.sessions, newSessionInfo(++this.sessionKey, id, opts.cwd || p.path, opts.title ?? '')] })
-    this.switchSession(id)
+    this.switchSession(id, opts.focus !== false, { keepPanel: opts.focus === false })
+    return id
   } catch (e) {
     this.flash((e as Error).message)
+    return null
   }
 }
 
-/** Shows session id in the terminal; the active panel goes to its location, the other stays. */
-export function switchSession(this: Store, id: number, focusTerminal = true): void {
+/** Shows session id in the terminal; the active panel goes to its location (unless keepPanel), the other stays. */
+export function switchSession(this: Store, id: number, focusTerminal = true, opts: { keepPanel?: boolean } = {}): void {
   const s = this.session(id)
   if (!s) return
   if (id !== this.state.activeSession) {
@@ -471,7 +485,7 @@ export function switchSession(this: Store, id: number, focusTerminal = true): vo
     // keys.ps1 or the plugins were reloaded (or plugins enabled, disabled) while this session was in the background.
     if (s.keysStale) this.reloadKeys()
     const loc = this.shells.get(id) || s.location
-    if (loc && !samePath(this.panel().path, loc)) void this.load(this.state.active, loc, { cd: false })
+    if (loc && !opts.keepPanel && !samePath(this.panel().path, loc)) void this.load(this.state.active, loc, { cd: false })
     // $sel, $cur… live in each session: the new one gets the current selection.
     this.scheduleSelection()
   }
@@ -484,7 +498,7 @@ export function switchSession(this: Store, id: number, focusTerminal = true): vo
  */
 export function reloadKeys(this: Store): void {
   this.set({ sessions: keysReloaded(this.state.sessions, this.state.activeSession) })
-  void this.run(ps.loadKeysCmd(this.state.config.disabledPlugins), { kind: 'silent' })
+  void this.run(ps.loadKeysCmd(this.state.config.disabledPlugins), { kind: 'silent', queue: true })
 }
 
 /** The next (1) or previous (-1) session, wrapping around. */
@@ -521,6 +535,7 @@ export function removeSession(this: Store, id: number): void {
   const list = this.state.sessions
   const i = list.findIndex((s) => s.id === id)
   if (i < 0) return
+  this.dropBusyAsks(id)
   if (id === this.state.activeSession && list.length > 1) this.switchSession(list[i + 1 < list.length ? i + 1 : i - 1].id, false)
   this.set({ sessions: this.state.sessions.filter((s) => s.id !== id) })
   this.shells.delete(id)

@@ -37,11 +37,12 @@ export function formPreview(this: Store, a: FormAsk, values: PcDialogValues): Pr
  */
 export function formOk(this: Store, a: FormAsk, values: PcDialogValues, asJob: boolean): void {
   done(this, a)
+  const start = this.startNow()
   window.pc
     .dialogRequest(a.session, 'dialogOk', { dialog: a.e.id, values, asJob })
     .then((r) => {
       // Like any typed command: "access denied" offers to run it again as administrator (in the active session).
-      if (r?.denied && r.command && a.session === this.state.activeSession && !ps.isAdminCmd(r.command)) void this.offerAdmin(r.command)
+      if (r?.denied && r.command && a.session === this.state.activeSession && !ps.isAdminCmd(r.command)) void this.offerAdmin(r.command, start)
     })
     .catch((e: Error) => {
       this.flash(e.message)

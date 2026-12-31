@@ -13,7 +13,7 @@ import type { FolderItem } from '../lib/folderItem'
 import type { FindOptions } from '../lib/ps'
 import * as ps from '../lib/ps'
 import type { ExplainRunState } from './explain'
-import { type ColumnPlace, type Dialog, emptyPanel, newSessionInfo, other, type FormAsk, type OverwriteAsk, type Panel, type Side, type State } from './types'
+import { type BusyAsk, type ColumnPlace, type Dialog, emptyPanel, newSessionInfo, other, type FormAsk, type OverwriteAsk, type Panel, type RunStart, type RunTarget, type Side, type State } from './types'
 
 /**
  * The core every store module shares: the state and its listeners, set/setPanel, run, flash, dialogs,
@@ -307,6 +307,10 @@ export class StoreCore {
    * first one shows as soon as no other dialog is open.
    */
   overwriteAsks: OverwriteAsk[] = []
+  /** Actions held back by a running command (store/busy.ts), in the order they were started. */
+  busyAsks: BusyAsk[] = []
+  /** Another tab got a command that needs the keyboard: the terminal takes it once that command runs. */
+  focusOnBusy = 0
   formQueue: FormAsk[] = []
   /** The update question waits until other dialogs close (store.askUpdate). */
   updateAsk = false
@@ -330,6 +334,9 @@ export class StoreCore {
     // A closed dialog makes room for the next overwrite question: an operation is waiting for it.
     const next = this.overwriteAsks[0]
     if (dialog === null && next) dialog = { kind: 'overwrite', title: 'File exists', ask: next }
+    // Then an action that found the terminal busy: the user is waiting for it.
+    const held = this.busyAsks.find((a) => a.stage === 'ask')
+    if (dialog === null && held) dialog = { kind: 'busy', title: 'Terminal busy', ask: held }
     // Then the next plugin form (Show-PcDialog returned at once; its dialog waits for its turn).
     const form = this.formQueue[0]
     if (dialog === null && form) dialog = { kind: 'form', title: form.e.title, form }
@@ -356,24 +363,53 @@ export class StoreCore {
   /** No dialog is open any more; the Store shows the introduction if it is due (startIntro). */
   protected onDialogClosed(): void {}
 
-  /** Run in the user's session as a typed command (echoed, in history). */
-  run(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent' } = {}): Promise<boolean> {
+  /** Resolves with where an action runs once the terminal is free or the user decided; null when they cancelled (store/busy.ts). */
+  protected untilFree(_script: string): Promise<RunTarget | null> {
+    return Promise.resolve(null)
+  }
+
+  /** A command that ran late was answered; without a prompt to follow, the next waiting one gets its turn (store/busy.ts). */
+  protected lateRunEnded(_session: number): void {}
+
+  /** What an action started now works on. */
+  startNow(): RunStart {
+    return { sel: this.selectionNow(), dir: this.shellLocation }
+  }
+
+  /**
+   * Run in the user's session as a typed command (echoed, in history), with the selection of this moment. While a
+   * command runs there, the user is asked what to do (store/busy.ts); resolves false when they cancel. queue: the
+   * app's own housekeeping, which just waits its turn. start: what the action was started with, when that is not now.
+   */
+  run(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent'; queue?: boolean; start?: RunStart } = {}): Promise<boolean> {
     if (!this.state.ready) return Promise.resolve(false)
-    if (opts.terminal) {
-      this.returnFocusOnPrompt = true
-      this.setFocus('terminal')
+    const start = opts.start ?? this.startNow()
+    if (opts.queue || !this.state.busy) return this.sendRun(script, opts, start, { session: this.state.activeSession, late: !!opts.start, focus: true })
+    return this.untilFree(script).then((target) => (target ? this.sendRun(script, opts, start, target) : false))
+  }
+
+  private sendRun(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent' }, start: RunStart, target: RunTarget): Promise<boolean> {
+    if (opts.terminal && target.focus) {
+      const s = this.state.sessions.find((x) => x.id === target.session)
+      if (s?.ready) {
+        this.returnFocusOnPrompt = true
+        this.setFocus('terminal')
+      } else this.focusOnBusy = target.session // a new tab: its first prompt comes before the command
     }
-    return window.pc
-      .request('run', { script, kind: opts.kind ?? 'typed', sel: this.selectionNow() })
-      .then((r) => (r?.denied && !ps.isAdminCmd(script) ? this.offerAdmin(script) : r?.success !== false))
+    const args = { script, kind: opts.kind ?? 'typed', sel: start.sel }
+    const sent = target.late
+      ? window.pc.request('run', { ...args, dir: start.dir }, target.session).finally(() => this.lateRunEnded(target.session))
+      : window.pc.request('run', args)
+    return sent
+      .then((r) => (r?.denied && !ps.isAdminCmd(script) ? this.offerAdmin(script, start) : r?.success !== false))
       .catch((e: Error) => {
         this.flash(e.message)
         return false
       })
   }
 
-  /** The command failed with "access denied": offer to run it again in the elevated helper (like TC). */
-  offerAdmin(script: string): Promise<boolean> {
+  /** The command failed with "access denied": offer to run it again in the elevated helper (like TC), on the same items. */
+  offerAdmin(script: string, start: RunStart): Promise<boolean> {
     return new Promise((resolve) => {
       this.openDialog({
         kind: 'confirm',
@@ -383,7 +419,7 @@ export class StoreCore {
           : 'This needs administrator rights. Run it again as administrator? Windows asks once (UAC); the helper then stays for this session.',
         detail: script,
         confirmLabel: 'Retry as administrator',
-        onConfirm: () => resolve(this.run(ps.adminCmd(script))),
+        onConfirm: () => resolve(this.run(ps.adminCmd(script), { start })),
         onCancel: () => resolve(false),
       })
     })

@@ -1591,7 +1591,8 @@ select.input[multiple] { appearance: auto; }
 .accel { text-decoration: underline; text-underline-offset: 2px; }
 .dialog-hint { margin: 0 0 var(--sp-2); font-size: var(--fs-caption); color: var(--text-muted); }
 
-.dialog-overwrite { width: min(640px, 94vw); }
+.dialog-overwrite,
+.dialog-busy { width: min(640px, 94vw); }
 .overwrite-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--sp-3); margin: 0 0 var(--sp-2); font-size: var(--fs-small); }
 .overwrite-facts dt { color: var(--text-muted); }
 .overwrite-facts dd { margin: 0; color: var(--text-body); display: flex; gap: var(--sp-3); }

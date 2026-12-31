@@ -95,7 +95,7 @@ export function echoIndex(this: Store, script: string): Promise<boolean> {
     return Promise.resolve(false)
   }
   this.gotoEchoes++
-  return this.run(script)
+  return this.run(script, { queue: true })
 }
 
 /** The prompt of the active session is back. */
