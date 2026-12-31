@@ -62,7 +62,9 @@ internal sealed record StorePath(IPcContentStore Store, string Provider, string 
 /// Copy-PcItem/Move-PcItem when a path is in a registered content store: the same tree walk, merging, overwrite
 /// questions, byte progress and stop handling as between folders on disk, over <see cref="IPcContentStore"/> on
 /// both sides (<see cref="FileSystemStore"/> for disk). Within one store each file is first offered to
-/// <see cref="IPcContentStore.TryCopyWithin"/>. A move copies, then deletes from the source what was copied.
+/// <see cref="IPcContentStore.TryCopyWithin"/>. A move within one store is first offered to
+/// <see cref="IPcContentStore.TryMoveWithin"/>, whole and then file by file; else it copies, then deletes from the source
+/// what was copied.
 /// </summary>
 internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
 {
@@ -77,6 +79,8 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
         public bool Link { get; } = link;
         /// <summary>Copied (a file) or created (a folder).</summary>
         public bool Done { get; set; }
+        /// <summary>A file the store moved itself: gone from the source already.</summary>
+        public bool Moved { get; set; }
         /// <summary>A folder this transfer created with <see cref="IPcContentStore.CreateFolder"/>.</summary>
         public bool Created { get; set; }
     }
@@ -102,7 +106,8 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
     }
 
     /// <summary>
-    /// Moves: copies, then deletes what was copied. A folder on disk copied completely goes as a whole; any other
+    /// Moves: what the store can move itself goes in one step; the rest is copied, then deleted. A folder on disk copied
+    /// completely goes as a whole; any other
     /// source (a store's, or a folder on disk copied in part) loses exactly the files copied, then the folders left
     /// empty, bottom-up. A store's recursive delete would also remove what its walk could not see (names it cannot
     /// address) or what arrived during the copy. Skipped and failed files stay in the source, as do the folders
@@ -113,7 +118,7 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
         _move = true;
         HashSet<string> complete;
         OverwriteCancelledException? cancelled = null;
-        try { complete = Copy(pairs); }
+        try { complete = Copy(pairs.FindAll(p => !MovedWhole(p.src, p.dst))); }
         catch (OverwriteCancelledException ex)
         {
             cancelled = ex;
@@ -133,6 +138,27 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
         if (cancelled is not null) throw cancelled;
     }
 
+    /// <summary>
+    /// A file or folder whose destination is free, moved by its store in one step. False: copy it, which also reports
+    /// what is wrong with the paths.
+    /// </summary>
+    private bool MovedWhole(StorePath src, StorePath dst)
+    {
+        if (Stopping || src.IsFileSystem || !src.SameStore(dst) || src.SameAs(dst) || dst.Inside(src)) return false;
+        try
+        {
+            if (src.Store.Stat(src.Path, Ct) is null || dst.Store.Stat(dst.Path, Ct) is not null) return false;
+            cmdlet.Report("Moving", src.Name, 0);
+            return src.Store.TryMoveWithin(src.Path, dst.Path, Ct);
+        }
+        catch (OperationCanceledException) when (Stopping) { return true; }
+        catch (Exception ex) when (ex is not PipelineStoppedException)
+        {
+            cmdlet.Fail(src.Display, ex);
+            return true;
+        }
+    }
+
     private void RemoveCopied(int first, int count)
     {
         var kept = new List<StorePath>();
@@ -140,6 +166,7 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
         {
             if (Stopping) return;
             var w = _work[i];
+            if (w.Moved) continue;
             if (!w.Done || (w.IsDir && kept.Any(k => k.Inside(w.Src))))
             {
                 kept.Add(w.Src);
@@ -313,6 +340,12 @@ internal sealed class StoreTransfer(PcTransferCmdlet cmdlet)
     private void CopyFile(Work w, bool existed)
     {
         var start = _done;
+        if (_move && !w.Src.IsFileSystem && w.Src.SameStore(w.Dst) && w.Src.Store.TryMoveWithin(w.Src.Path, w.Dst.Path, Ct))
+        {
+            w.Moved = true;
+            _done = start + w.Size;
+            return;
+        }
         if (w.Src.SameStore(w.Dst) && w.Src.Store.TryCopyWithin(w.Src.Path, w.Dst.Path, Ct))
         {
             _done = start + w.Size;

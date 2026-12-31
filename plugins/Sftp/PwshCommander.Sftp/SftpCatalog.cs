@@ -42,6 +42,24 @@ public sealed class SftpCatalog
 
     static string Key(SftpHost host, string remote) => host.Key + "|" + remote;
 
+    // ---- for changes (SftpStore)
+
+    internal T Use<T>(SftpPath p, Func<ISftpLink, T> call, CancellationToken ct) => connections.Use(Host(p), call, ct);
+
+    internal bool SameHost(SftpPath a, SftpPath b) => Host(a).Key == Host(b).Key;
+
+    /// <summary>Drops the listings that a change at a path made wrong: of its folder, and of what is below it.</summary>
+    internal void Forget(SftpPath p)
+    {
+        if (hosts.Find(p.Host) is not { } host) return;
+        var self = Key(host, p.Remote);
+        lock (gate)
+        {
+            listings.Remove(Key(host, p.Parent.Remote));
+            foreach (var k in listings.Keys.Where(k => k == self || k.StartsWith(self + "/", StringComparison.Ordinal)).ToList()) listings.Remove(k);
+        }
+    }
+
     // ---- listings
 
     /// <summary>The children of a folder. Those whose names no path can address are left out: <paramref name="skipped"/>

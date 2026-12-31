@@ -1,7 +1,7 @@
 # SFTP plugin: design
 
-Epic #39. This spec covers phase 1 (#245: the plugin, connections, sign-in, host keys and a read-only `SFTP:` drive) and
-names what the later phases build on (#246 files, #247 terminal and edit, #248 permissions).
+Epic #39. This spec covers phase 1 (#245: the plugin, connections, sign-in, host keys and a read-only `SFTP:` drive)
+and phase 2 (#246: changing files), and names what the later phases build on (#247 terminal and edit, #248 permissions).
 
 ## Decisions
 
@@ -79,9 +79,26 @@ are not requested.
   opens as one. A dangling link shows as a file.
 - `Find` answers from the parent's listing when that is under 5 s old.
 - The store is registered for the viewer (ranged reads, hex view, media) and for copies **to** disk. Writing, deleting and
-  creating fail with "read-only for now" until #246.
+  creating came with phase 2.
 - `FolderSize` counts without following links. `Children` throws at a link to a folder: following it could loop.
 - Only regular files open for reading: a FIFO or device would block.
+
+## Changing files (phase 2)
+
+- **Writing** goes to `<name>.pcpart-<8 hex>` next to the target, then a rename: `posix-rename@openssh.com` where offered,
+  else the old file steps aside (`.pcold-…`) and comes back when the rename fails. The part is removed on failure and on
+  Ctrl+C, on a new connection when the old one dropped. A write whose source was read from is not retried.
+- **Permissions and time:** a replaced file's permissions are set on the empty part before the content, so private content
+  is never readable meanwhile. Set-id and sticky bits are not carried over. A server that refuses attributes still gets the
+  file.
+- **Links:** deleting, renaming and moving act on the link itself. SSH.NET's public methods resolve links first, so
+  `RawSftp` binds to its internal session by reflection; the version is pinned and a unit test checks the binding.
+  Writing to a link replaces its target. A recursive delete never enters a link.
+- **Within a host:** a move is a rename (`IPcContentStore.TryMoveWithin`, plugin API 1.22). A refused one, as between two
+  file systems, becomes a copy and a delete. Copies use `copy-data` in blocks of 32 MiB, so that Ctrl+C works between them,
+  else they stream.
+- **Between hosts:** streamed through this PC.
+- **Throughput:** uploads and downloads pipeline their requests.
 
 ## Tests
 
@@ -94,6 +111,7 @@ on loopback, with a fake agent on a named pipe. Test variables: `PWSHCMD_SSH_DIR
 
 - SSH.NET and BouncyCastle load into pwsh's default context. A module that loaded an older BouncyCastle first makes the
   plugin's connections fail with that error.
-- SSH.NET resolves a path before it asks for its attributes, so a dangling link shows in a listing, but `Get-Item` on it
-  may say that it does not exist. #246 needs the link itself to delete or rename it.
+- A folder that holds a link to a folder cannot be copied; within a host it can be moved.
+- A replaced file belongs to the user who wrote it, since it is a new file. Hard links to the old one keep the old content.
+- A part stays behind when the connection drops and cannot be opened again.
 - FIDO (`sk-`) keys work only through the agent. Certificates work only through the agent. GSSAPI is not supported.

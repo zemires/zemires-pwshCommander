@@ -12,8 +12,7 @@ namespace PwshCommander.Sftp;
 /// <summary>
 /// The SFTP: drive: <c>SFTP:\&lt;host&gt;\&lt;absolute remote path&gt;</c> (root <c>''</c>). Everything it shows comes from
 /// <see cref="SftpCatalog.Shared"/>. Every call can be stopped (Ctrl+C), and nothing here asks the user: a missing
-/// sign-in is an AuthenticationError that names Connect-SftpHost. Read-only, but for New-Item at the root, which
-/// remembers a host.
+/// sign-in is an AuthenticationError that names Connect-SftpHost. New-Item at the root remembers a host.
 /// </summary>
 [CmdletProvider(ProviderName, ProviderCapabilities.ShouldProcess)]
 public sealed class SftpProvider : NavigationCmdletProvider, IContentCmdletProvider
@@ -25,6 +24,8 @@ public sealed class SftpProvider : NavigationCmdletProvider, IContentCmdletProvi
     CancellationToken Ct => stop.Token;
 
     static SftpCatalog Catalog => SftpCatalog.Shared;
+
+    static SftpStore Store => SftpStore.Shared;
 
     protected override void StopProcessing() => stop.Cancel();
 
@@ -82,7 +83,12 @@ public sealed class SftpProvider : NavigationCmdletProvider, IContentCmdletProvi
         return p.IsRoot || Guarded(path, () => Catalog.Find(p, Ct)?.PSIsContainer == true, false);
     }
 
-    protected override bool HasChildItems(string path) => IsItemContainer(path);
+    /// <summary>Remove-Item asks before it removes what has children; a link to a folder goes alone.</summary>
+    protected override bool HasChildItems(string path)
+    {
+        var p = SftpPath.Parse(path);
+        return p.IsRoot || p.IsHost || Guarded(path, () => Catalog.Find(p, Ct) is { PSIsContainer: true, IsLink: not true } && Catalog.List(p, Ct).Count > 0, false);
+    }
 
     protected override void GetItem(string path)
     {
@@ -123,36 +129,107 @@ public sealed class SftpProvider : NavigationCmdletProvider, IContentCmdletProvi
 
     // ---- changes
 
-    /// <summary>At the root, remembers a host (F7); elsewhere nothing can be made yet.</summary>
+    /// <summary>A folder, a file (with -Value as its text), or at the root a host to remember (F7).</summary>
     protected override void NewItem(string path, string itemTypeName, object newItemValue)
     {
         var p = SftpPath.Parse(path);
-        if (!p.IsHost) ReadOnly(path);
-        else if (ShouldProcess(p.Display, "Remember the host"))
-            Guarded(path, () =>
+        if (p.IsHost)
+        {
+            if (!ShouldProcess(p.Display, "Remember the host")) return;
+            Do(path, () =>
             {
                 var made = SftpPath.Parse(SftpCatalog.AddHost(p.Host));
                 WriteItemObject(Wrap(Catalog.Find(made, Ct)!), made.ToProviderPath(), true);
-                return true;
-            }, false);
+            });
+            return;
+        }
+        var folder = string.IsNullOrEmpty(itemTypeName) ? newItemValue == null : itemTypeName.Equals("Directory", StringComparison.OrdinalIgnoreCase);
+        if (!folder && !string.IsNullOrEmpty(itemTypeName) && !itemTypeName.Equals("File", StringComparison.OrdinalIgnoreCase))
+        {
+            Error(path, "SftpNewItemType", ErrorCategory.InvalidArgument, new PSNotSupportedException("New-Item on the SFTP: drive makes folders (-ItemType Directory) and files (-ItemType File)."));
+            return;
+        }
+        if (!ShouldProcess(p.Display, folder ? "Create folder" : "Create file")) return;
+        Do(path, () =>
+        {
+            if (!Force.IsPresent && Catalog.Find(p, Ct) != null) throw new IOException($"An item already exists at {p.Display}.");
+            if (folder) Store.CreateFolder(p.ToProviderPath(), Ct);
+            else
+            {
+                var text = System.Text.Encoding.UTF8.GetBytes(newItemValue?.ToString() ?? "");
+                Store.Write(p.ToProviderPath(), new MemoryStream(text), text.Length, null, _ => { }, Ct);
+            }
+            WriteFound(p);
+        });
     }
 
     protected override void RemoveItem(string path, bool recurse)
     {
-        if (!SftpPath.Parse(path).IsHost) ReadOnly(path);
-        else
-            WriteError(new ErrorRecord(new PSNotSupportedException("Remove-Item does not remove hosts: Remove-SftpHost forgets a remembered one; the others are in ~/.ssh/config."),
-                "SftpRemoveHost", ErrorCategory.InvalidOperation, path));
+        var p = SftpPath.Parse(path);
+        if (p.IsRoot || p.IsHost)
+            Error(path, "SftpRemoveHost", ErrorCategory.InvalidOperation,
+                new PSNotSupportedException("Remove-Item does not remove hosts: Remove-SftpHost forgets a remembered one; the others are in ~/.ssh/config."));
+        else if (ShouldProcess(p.Display, "Remove")) Do(path, () => Store.Delete(p.ToProviderPath(), recurse, Ct));
     }
 
-    protected override void RenameItem(string path, string newName) => ReadOnly(path);
+    protected override void RenameItem(string path, string newName)
+    {
+        var p = SftpPath.Parse(path);
+        if (!InHost(path, p)) return;
+        if (!SftpPath.Addressable(newName ?? ""))
+        {
+            Error(path, "SftpRenameName", ErrorCategory.InvalidArgument, new ArgumentException($"Not a name: '{newName}'."));
+            return;
+        }
+        if (newName == p.Name || !ShouldProcess(p.Display, $"Rename to {newName}")) return;
+        Do(path, () =>
+        {
+            Store.Rename(p, newName!, Ct);
+            WriteFound(p.Parent.Child(newName!));
+        });
+    }
 
-    protected override void CopyItem(string path, string copyPath, bool recurse) => ReadOnly(path);
+    protected override void CopyItem(string path, string copyPath, bool recurse) => Transfer(path, copyPath, "Copy", (s, d) => Store.Copy(s, d, recurse, Ct));
 
-    protected override void MoveItem(string path, string destination) => ReadOnly(path);
+    protected override void MoveItem(string path, string destination) => Transfer(path, destination, "Move", (s, d) => Store.Move(s, d, Ct));
 
-    void ReadOnly(string path) =>
-        WriteError(new ErrorRecord(new PSNotSupportedException(SftpStore.ReadOnlyMessage), "SftpReadOnly", ErrorCategory.NotImplemented, path));
+    /// <summary>Copy-Item and Move-Item within the drive: into a folder that is there, else to that path.</summary>
+    void Transfer(string path, string destination, string verb, Action<SftpPath, SftpPath> transfer)
+    {
+        var s = SftpPath.Parse(path);
+        if (!InHost(path, s)) return;
+        Do(path, () =>
+        {
+            var d = SftpPath.Parse(destination);
+            if (d.IsRoot || Catalog.Find(d, Ct)?.PSIsContainer == true) d = d.Child(s.Name);
+            if (!InHost(destination, d) || !ShouldProcess(s.Display, $"{verb} to {d.Display}")) return;
+            if (Catalog.SameHost(s, d) && (d.Remote + "/").StartsWith(s.Remote + "/", StringComparison.Ordinal))
+                throw new IOException($"Cannot {verb.ToLowerInvariant()} {s.Display} onto itself or into itself.");
+            if (!Force.IsPresent && Catalog.Find(d, Ct) != null) throw new IOException($"An item already exists at {d.Display} (use -Force to replace a file).");
+            transfer(s, d);
+            WriteFound(d);
+        });
+    }
+
+    bool InHost(string path, SftpPath p)
+    {
+        if (!p.IsRoot && !p.IsHost) return true;
+        Error(path, "SftpHostLevel", ErrorCategory.InvalidOperation, new PSNotSupportedException("Only files and folders on a host can be copied, moved and renamed, and only to a host."));
+        return false;
+    }
+
+    void WriteFound(SftpPath p)
+    {
+        if (Catalog.Find(p, Ct) is { } item) WriteItemObject(Wrap(item), p.ToProviderPath(), item.PSIsContainer);
+    }
+
+    void Error(string path, string id, ErrorCategory category, Exception e) => WriteError(new ErrorRecord(e, id, category, path));
+
+    void Do(string path, Action call) => Guarded(path, () =>
+    {
+        call();
+        return true;
+    }, false);
 
     // ---- errors
 
@@ -211,11 +288,13 @@ public sealed class SftpProvider : NavigationCmdletProvider, IContentCmdletProvi
 
     public object? GetContentReaderDynamicParameters(string path) => null;
 
-    public IContentWriter GetContentWriter(string path) => throw new PSNotSupportedException(SftpStore.ReadOnlyMessage);
+    const string NoContentWriting = "Set-Content, Add-Content and Clear-Content are not supported on the SFTP: drive: copy files there with Copy-PcItem, or make one with New-Item -Value.";
+
+    public IContentWriter GetContentWriter(string path) => throw new PSNotSupportedException(NoContentWriting);
 
     public object? GetContentWriterDynamicParameters(string path) => null;
 
-    public void ClearContent(string path) => throw new PSNotSupportedException(SftpStore.ReadOnlyMessage);
+    public void ClearContent(string path) => throw new PSNotSupportedException(NoContentWriting);
 
     public object? ClearContentDynamicParameters(string path) => null;
 }
