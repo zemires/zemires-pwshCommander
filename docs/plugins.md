@@ -321,6 +321,10 @@ Bindings and commands run in the main session and see what the panels show:
 
 While a list popup (`Show-PcList`) is open, `$sel` and `$selPaths` are its items.
 
+A command started from the app keeps the values of the moment it was started, until it ends: selecting other items
+meanwhile does not change them. When the terminal is busy, the user is asked where or when the command runs; it then
+starts in the folder it was meant for, also in another tab. A command typed in the terminal sees the current selection.
+
 ### Cmdlets
 
 pwshCommander's bridge module and init script provide these in the main session. A plugin's commands can use

@@ -49,7 +49,7 @@ There are two processes (the app and its WebView2), plus the pwsh children:
 2. **Page** (`src/renderer`, in WebView2; `window.pc` from `platform/tauri.ts`):
    - `store/` holds all state and every action (TC keymap → action id → PowerShell from `lib/ps.ts`). Components import `store` and the types from `./store` (`store/index.ts`), which puts the modules' functions on the store's prototype as its methods (`Store` is `StoreCore` plus the modules' types):
      - `core.ts` (`StoreCore`): the state, `set`/`setPanel`, `run`, `flash`, dialogs, focus, `syncShell`, `scheduleSelection` and the internal fields.
-     - `sessions.ts` (startup, bridge events, session tabs, jobs, updates), `panels.ts` (load/reload, cursor and selection, quick filter/search, sort, rename, item menus), `listPopup.ts`, `goto.ts` (Go to file), `operations.ts` (copy/move, delete, pack/unpack, find, drives and their dialogs), `viewer.ts`, `actions.ts` (`ACTION_TITLES`, the action table, `dispatch`), `types.ts`.
+     - `sessions.ts` (startup, bridge events, session tabs, jobs, updates), `panels.ts` (load/reload, cursor and selection, quick filter/search, sort, rename, item menus), `listPopup.ts`, `goto.ts` (Go to file), `operations.ts` (copy/move, delete, pack/unpack, find, drives and their dialogs), `viewer.ts`, `busy.ts` (actions while a command runs in the terminal), `actions.ts` (`ACTION_TITLES`, the action table, `dispatch`), `types.ts`.
      - Module functions are `export function name(this: Store, …)`, so their bodies read like methods; a new one only needs adding to its module (a new module is added to `MODULES` and the `Store` type in `index.ts`). An export that is not a method (a constant, a function taking the store as an argument) is listed in `NOT_METHODS`; `store/store.test.ts` checks both against the sources.
      - Panels and the list popup share `lib/cursor.ts`, a pure cursor and selection model (moves, toggle, ranges, select to, all, invert; `..` is not selectable).
    - `Panel.tsx` is a hand-rolled virtualized list (fixed-height rows, derived from the list font size).
@@ -67,10 +67,10 @@ Threading rule (the earlier prototype at `D:\lolochristen\pwshTerminal` failed o
   - `typed` requests run with `RevertLine` / `Insert` / `AcceptLine`, exactly as if the user typed them. The user's partial input is saved and restored afterwards.
   - The reply is sent when the next prompt arrives, with `success = $?`.
   - `silent` requests (`cd` from panel navigation, coalesced) are dot-sourced into `__PwshCmd_OnWake`'s scope and followed by `InvokePrompt()`. That function's own variables are `$__PwshCmd_…`-prefixed (not `$__pc…`, which a keys reload removes from that scope), and it replies with the id it read before running the script, so a script that sets `$r` or `$line` cannot misroute the reply.
-  - If a user command is running, requests wait for the next prompt.
+  - If a user command is running, requests wait for the next prompt. The page does not let actions get there: it asks the user first (`store/busy.ts`; `run`'s `queue: true` skips that, for the app's own commands).
 - **Background lane** (`Lister.cs`): a `RunspacePool` in the same process handles `list`, `drives` and `read`. It never blocks the prompt.
   - It does **not** see PSDrives the user defines in the main session.
-- **Selection:** the app pushes `sel` snapshots and the bridge exposes them as `LazyVariable`s (`PSVariable` subclasses computed on read).
+- **Selection:** the app pushes `sel` snapshots and the bridge exposes them as `LazyVariable`s (`PSVariable` subclasses computed on read). A `run` carries its own snapshot, pinned until the command ends, so a command that waited never acts on other files.
 - **Events back to the app:**
   - `hello`
   - `prompt` (the panels reload, keeping cursor and selection by name)
