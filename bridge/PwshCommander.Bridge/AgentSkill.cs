@@ -39,7 +39,8 @@ internal static class AgentSkill
     // Fixed names, since the mutex is held: what an interrupted install left is found again.
     private const string NewName = "." + FolderName + ".new";
     private const string OldName = "." + FolderName + ".old";
-    private const string PartName = "." + FolderName + ".json";
+    // In a folder of ours that is being written or deleted. Without it, only a complete unedited copy counts as ours.
+    private const string MarkerName = ".incomplete";
 
     /// <summary>A skills folder and the agents that read it; the skill is SkillsFolder\pwshcommander-plugins.</summary>
     internal sealed record Target(string[] Agents, string SkillsFolder)
@@ -89,7 +90,8 @@ internal static class AgentSkill
         if ((attributes & FileAttributes.Directory) == 0 || CloudFiles.IsLink(dir)) return (SkillState.Foreign, null);
         if (ReadManifest(dir.FullName) is not { } m) return (SkillState.Foreign, null);
         if (!Unedited(dir, m)) return (SkillState.Edited, m.AppVersion);
-        return (m.Digest == Shipped().Digest ? SkillState.Current : SkillState.Outdated, m.AppVersion);
+        // Without the app's own files (a damaged installation) the copy can still be listed and removed.
+        return (m.Digest == ReadManifest(Source)?.Digest ? SkillState.Current : SkillState.Outdated, m.AppVersion);
     }
 
     private static Manifest Shipped() =>
@@ -159,23 +161,32 @@ internal static class AgentSkill
     /// </summary>
     internal static PcSkillInfo Install(Target t, bool force) => Locked(t, () =>
     {
-        Recover(t);
+        PutBack(t);
         var (state, version) = Inspect(t);
-        switch (state)
+        if (state == SkillState.Foreign || (state == SkillState.Edited && !force)) return Refused(t, state, version);
+        var fresh = Path.Combine(t.SkillsFolder, NewName);
+        if (state == SkillState.Current && ReadManifest(t.Copy) is { } m && m.AppVersion == AppVersion && m.Bridge == BridgeFolder)
         {
-            case SkillState.Foreign:
-            case SkillState.Edited when !force:
-                return new(t.Agents, t.Copy, state.ToString(), version, "Refused");
-            case SkillState.Current:
-                var m = ReadManifest(t.Copy)!;
-                if (m.AppVersion != AppVersion || m.Bridge != BridgeFolder) WriteManifest(Path.Combine(t.Copy, ManifestName), Path.Combine(t.Copy, ManifestName));
-                return new(t.Agents, t.Copy, nameof(SkillState.Current), AppVersion, "None");
+            Tidy(t);
+            return new(t.Agents, t.Copy, nameof(SkillState.Current), AppVersion, "None");
         }
 
-        var fresh = Path.Combine(t.SkillsFolder, NewName);
+        MakeRoom(t);
         try
         {
+            Directory.CreateDirectory(fresh);
+            File.WriteAllText(Path.Combine(fresh, MarkerName), "");
+            if (state == SkillState.Current)
+            {
+                // Only the app's version or folder changed.
+                WriteManifest(t.Copy, fresh);
+                var manifest = Path.Combine(t.Copy, ManifestName);
+                File.SetAttributes(manifest, FileAttributes.Normal);
+                File.Move(Path.Combine(fresh, ManifestName), manifest, overwrite: true);
+                return new(t.Agents, t.Copy, nameof(SkillState.Current), AppVersion, "None");
+            }
             CopyShipped(fresh);
+            File.Delete(Path.Combine(fresh, MarkerName));
             if (state == SkillState.Edited)
             {
                 Recycle(t.Copy);
@@ -185,20 +196,19 @@ internal static class AgentSkill
                     throw new IOException($"The edited copy is in the Recycle Bin, but the new one could not be put in its place: {ex.Message}", ex);
                 }
             }
-            else
+            else if (state == SkillState.Outdated)
             {
-                var old = Path.Combine(t.SkillsFolder, OldName);
-                if (state == SkillState.Outdated) Rename(t.Copy, old);
+                if (SetAside(t) is not { } old) return Refused(t, SkillState.Edited, version);
                 try { Rename(fresh, t.Copy); }
-                catch when (state == SkillState.Outdated)
+                catch
                 {
                     Rename(old, t.Copy);
                     throw;
                 }
-                TryDelete(old);
             }
+            else Rename(fresh, t.Copy);
         }
-        finally { TryDelete(fresh); }
+        finally { Tidy(t); }
         return new(t.Agents, t.Copy, nameof(SkillState.Current), AppVersion, state switch
         {
             SkillState.NotInstalled => "Installed",
@@ -210,35 +220,108 @@ internal static class AgentSkill
     /// <summary>Removes a target's copy; an edited one only with <paramref name="force"/>, to the Recycle Bin. The skills folder stays.</summary>
     internal static PcSkillInfo Uninstall(Target t, bool force) => Locked(t, () =>
     {
-        Recover(t);
+        PutBack(t);
         var (state, version) = Inspect(t);
-        if (state == SkillState.NotInstalled) return new(t.Agents, t.Copy, state.ToString(), null, "None");
-        if (state == SkillState.Foreign || (state == SkillState.Edited && !force)) return new(t.Agents, t.Copy, state.ToString(), version, "Refused");
+        if (state == SkillState.Foreign || (state == SkillState.Edited && !force)) return Refused(t, state, version);
         if (state == SkillState.Edited) Recycle(t.Copy);
-        else
+        else if (state != SkillState.NotInstalled)
         {
+            MakeRoom(t);
             // Renamed first: a file in use stops it before anything is gone.
-            var old = Path.Combine(t.SkillsFolder, OldName);
-            Rename(t.Copy, old);
-            // Marks it as deleted: Recover puts back only a complete copy.
-            File.Delete(Path.Combine(old, ManifestName));
-            TryDelete(old);
+            if (SetAside(t) is not { } old) return Refused(t, SkillState.Edited, version);
+            // Marked, so that the next run finishes the job instead of putting it back.
+            try { File.WriteAllText(Path.Combine(old, MarkerName), ""); }
+            catch
+            {
+                Rename(old, t.Copy);
+                throw;
+            }
         }
-        return new(t.Agents, t.Copy, nameof(SkillState.NotInstalled), null, "Removed");
+        Tidy(t);
+        return new(t.Agents, t.Copy, nameof(SkillState.NotInstalled), null, state == SkillState.NotInstalled ? "None" : "Removed");
     });
 
+    private static PcSkillInfo Refused(Target t, SkillState state, string? version) => new(t.Agents, t.Copy, state.ToString(), version, "Refused");
+
     /// <summary>
-    /// Cleans up after a run that was killed: an old copy whose replacement never came is put back, anything else of
-    /// ours that was left over is deleted.
+    /// Renames the copy to the .old name and checks it again there, where nobody looks for it: null, with the copy back
+    /// in its place, when it was edited since the first check.
     /// </summary>
-    private static void Recover(Target t)
+    private static string? SetAside(Target t)
     {
         var old = Path.Combine(t.SkillsFolder, OldName);
-        if (File.Exists(Path.Combine(old, ManifestName)) && Inspect(t).State == SkillState.NotInstalled) Rename(old, t.Copy);
-        TryDelete(old);
-        TryDelete(Path.Combine(t.SkillsFolder, NewName));
-        try { File.Delete(Path.Combine(t.SkillsFolder, PartName)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        Rename(t.Copy, old);
+        var unedited = false;
+        try { unedited = IsUnedited(old); }
+        finally { if (!unedited) Rename(old, t.Copy); }
+        return unedited ? old : null;
+    }
+
+    private static bool IsUnedited(string dir) => ReadManifest(dir) is { } m && Unedited(new DirectoryInfo(dir), m);
+
+    // ---------------------------------------------------------------- leftovers
+
+    /// <summary>After a run that was killed: puts back the old copy when its replacement never came.</summary>
+    private static void PutBack(Target t)
+    {
+        var old = Path.Combine(t.SkillsFolder, OldName);
+        if (!Exists(t.Copy) && IsOurs(old) && !File.Exists(Path.Combine(old, MarkerName)) && IsUnedited(old)) Rename(old, t.Copy);
+    }
+
+    /// <summary>Deletes our leftovers. What cannot be deleted now is deleted by the next run.</summary>
+    private static void Tidy(Target t)
+    {
+        foreach (var name in (string[])[OldName, NewName])
+        {
+            var dir = Path.Combine(t.SkillsFolder, name);
+            try { if (IsOurs(dir)) Delete(dir); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Tidies, and throws when something is still at a temporary name: it is not ours, or in use.</summary>
+    private static void MakeRoom(Target t)
+    {
+        Tidy(t);
+        foreach (var name in (string[])[OldName, NewName])
+        {
+            var dir = Path.Combine(t.SkillsFolder, name);
+            if (Exists(dir)) throw new IOException($"{dir} is in the way: move or delete it, and try again.");
+        }
+    }
+
+    /// <summary>
+    /// Whether a folder at a temporary name was left by us: it is marked, empty, or an unedited copy. Anything else
+    /// (a copy the user put aside, a link) may be somebody's work.
+    /// </summary>
+    private static bool IsOurs(string dir)
+    {
+        var info = new DirectoryInfo(dir);
+        return info.Exists && !CloudFiles.IsLink(info) &&
+            (File.Exists(Path.Combine(dir, MarkerName)) || !info.EnumerateFileSystemInfos().Any() || IsUnedited(dir));
+    }
+
+    /// <summary>Whether anything has this name, also a link whose target is gone.</summary>
+    private static bool Exists(string path)
+    {
+        try { File.GetAttributes(path); return true; }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return false; }
+    }
+
+    /// <summary>Deletes a folder of ours, read-only files too. The marker goes last, so an interrupted run is recognized.</summary>
+    private static void Delete(string dir)
+    {
+        var marker = Path.Combine(dir, MarkerName);
+        File.WriteAllText(marker, "");
+        foreach (var f in Walk(new DirectoryInfo(dir)))
+        {
+            if (f is null || f.FullName == marker) continue;
+            f.Attributes = FileAttributes.Normal;
+            f.Delete();
+        }
+        foreach (var d in Directory.GetDirectories(dir)) Directory.Delete(d, recursive: true);
+        File.Delete(marker);
+        Directory.Delete(dir);
     }
 
     private static void CopyShipped(string to)
@@ -251,21 +334,17 @@ internal static class AgentSkill
             // An installed app's files may be read-only.
             File.SetAttributes(file, FileAttributes.Normal);
         }
-        WriteManifest(Path.Combine(Source, ManifestName), Path.Combine(to, ManifestName));
+        WriteManifest(Source, to);
     }
 
-    /// <summary>Writes a manifest with this app's version and bridge folder, which Test-Plugin.ps1 reads.</summary>
+    /// <summary>Writes a folder's manifest to another, with this app's version and bridge folder, which Test-Plugin.ps1 reads.</summary>
     private static void WriteManifest(string from, string to)
     {
-        var json = JsonNode.Parse(File.ReadAllBytes(from))!.AsObject();
+        var json = JsonNode.Parse(File.ReadAllBytes(Path.Combine(from, ManifestName)))!.AsObject();
         json["appVersion"] = AppVersion;
         json["bridge"] = BridgeFolder;
         var text = json.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        // Beside the copy, not in it: a leftover inside would count as an edit.
-        var part = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(to))!, PartName);
-        File.WriteAllText(part, text + "\n");
-        try { File.Move(part, to, overwrite: true); }
-        finally { File.Delete(part); }
+        File.WriteAllText(Path.Combine(to, ManifestName), text + "\n");
     }
 
     /// <summary>Renames a folder. A virus scanner may hold files that were just written for a moment, so a refusal is tried again.</summary>
@@ -287,23 +366,20 @@ internal static class AgentSkill
         if (Directory.Exists(dir)) throw new IOException("It is still there after moving it to the Recycle Bin.");
     }
 
-    /// <summary>Deletes a leftover; what cannot be deleted now is deleted by the next run. A link is removed, not followed.</summary>
-    private static void TryDelete(string dir)
-    {
-        try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-    }
-
     /// <summary>Runs <paramref name="work"/> while no other terminal or app works on the same copy; its file errors name the copy.</summary>
     private static PcSkillInfo Locked(Target t, Func<PcSkillInfo> work)
     {
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(t.Copy.ToLowerInvariant())))[..16];
-        using var mutex = new Mutex(false, @"Local\pwshCommander-skill-" + id);
+        Mutex created;
+        // Made by an elevated app, it may be closed to this one.
+        try { created = new Mutex(false, @"Local\pwshCommander-skill-" + id); }
+        catch (UnauthorizedAccessException ex) { throw new IOException($"{t.Copy}: another terminal is working on it. Try again.", ex); }
+        using var mutex = created;
         try
         {
             if (!mutex.WaitOne(TimeSpan.FromSeconds(10))) throw new IOException($"{t.Copy}: another terminal is working on it. Try again.");
         }
-        // Its owner was killed: ours now, and Recover cleans up.
+        // Its owner was killed: ours now, and PutBack and Tidy clean up.
         catch (AbandonedMutexException) { }
         try { return work(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new IOException($"{t.Copy}: {ex.Message}", ex); }

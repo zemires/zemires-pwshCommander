@@ -1951,7 +1951,7 @@ rights (see [Security](#security)).
   it. The skill is the folder `pwshcommander-plugins` in there.
 - **After an app update**, run the command again: the skill describes the app version it came with.
 - **States** (`Get-PcSkill`): `NotInstalled`; `Current`, the same as the app's; `Outdated`, from another app version, which
-  installing replaces; `Edited`, changed by you, which only `-Force` replaces, with your copy going to the Recycle Bin;
+  installing replaces; `Edited`, changed by you, which only `-Force` replaces, with your copy going to the Recycle Bin (refused on drives without one: network, removable);
   `Foreign`, a link or a folder pwshCommander did not install, which it never touches.
 - **Removing:** `Uninstall-PcSkill`. Uninstalling pwshCommander leaves the skill where it is, so remove it first.
 

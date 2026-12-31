@@ -4,7 +4,7 @@
 // Integration test (pnpm test:int): the agent skill for writing plugins (skills/pwshcommander-plugins).
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -137,6 +137,13 @@ describe('Install-PcSkill, Uninstall-PcSkill, Get-PcSkill', () => {
     writeFileSync(join(copy(), 'skill.json'), JSON.stringify(m))
   }
 
+  /** How many copies from this test's home are in the Recycle Bin. */
+  const recycled = (): Promise<string> =>
+    evaluate(
+      `@((New-Object -ComObject Shell.Application).Namespace(10).Items() | Where-Object { $_.ExtendedProperty('System.Recycle.DeletedFrom') -eq ${q(claude())} }).Count`,
+    )
+  const beside = (name: string): string => join(claude(), `.${NAME}.${name}`)
+
   beforeAll(async () => {
     await evaluate('$env:PATH = "$env:SystemRoot\\System32"')
   })
@@ -229,6 +236,7 @@ describe('Install-PcSkill, Uninstall-PcSkill, Get-PcSkill', () => {
     expect(r.errors[0]).toContain('-Force')
     expect(tree(copy())).toEqual(before)
     expect((await install('-Agent Claude -Force')).rows).toMatchObject([{ State: 'Current', Action: 'Replaced' }])
+    expect(await recycled()).toBe('1')
     expect(await state()).toBe('Current')
     expect(only(claude())).toEqual([NAME])
   }, 60000)
@@ -258,6 +266,14 @@ describe('Install-PcSkill, Uninstall-PcSkill, Get-PcSkill', () => {
     symlinkSync(real, copy(), 'junction')
     await refused()
     expect(tree(real)).toEqual(before)
+
+    // A link whose target is gone, and a link in our copy.
+    rmSync(real, { recursive: true })
+    await refused()
+    rmSync(copy())
+    await install()
+    symlinkSync(home, join(copy(), 'link'), 'junction')
+    expect(await state()).toBe('Edited')
   }, 60000)
 
   it('installs into -Path', async () => {
@@ -290,13 +306,101 @@ describe('Install-PcSkill, Uninstall-PcSkill, Get-PcSkill', () => {
 
   it('recovers from an interrupted install', async () => {
     await install()
-    renameSync(copy(), join(claude(), `.${NAME}.old`))
-    mkdirSync(join(claude(), `.${NAME}.new`))
-    writeFileSync(join(claude(), `.${NAME}.new`, 'SKILL.md'), 'half')
-    writeFileSync(join(claude(), `.${NAME}.json`), '{')
-    expect((await install()).errors).toEqual([])
-    expect(await state()).toBe('Current')
+    age()
+    renameSync(copy(), beside('old'))
+    mkdirSync(beside('new'))
+    writeFileSync(join(beside('new'), '.incomplete'), '')
+    writeFileSync(join(beside('new'), 'SKILL.md'), 'half')
+    // Updated, not Installed: the old copy was put back first.
+    expect(await install()).toMatchObject({ errors: [], rows: [{ State: 'Current', Action: 'Updated' }] })
     expect(only(claude())).toEqual([NAME])
+
+    // Killed while the old copy was being deleted.
+    mkdirSync(beside('old'))
+    writeFileSync(join(beside('old'), '.incomplete'), '')
+    writeFileSync(join(beside('old'), 'skill.json'), readFileSync(join(copy(), 'skill.json')))
+    expect(await install()).toMatchObject({ errors: [], rows: [{ State: 'Current', Action: 'None' }] })
+    expect(only(claude())).toEqual([NAME])
+  }, 60000)
+
+  it.each(['old', 'new'])('leaves what is not its own at its temporary name .%s', async (name) => {
+    mkdirSync(beside(name), { recursive: true })
+    writeFileSync(join(beside(name), 'notes.txt'), 'mine')
+    const kept = (): void => expect(tree(beside(name))).toEqual({ 'notes.txt': 'mine' })
+    expect((await run('Uninstall-PcSkill -Agent Claude')).rows).toMatchObject([{ State: 'NotInstalled', Action: 'None' }])
+    kept()
+    const r = await install()
+    expect(r.rows).toEqual([])
+    expect(r.errors[0]).toContain(beside(name))
+    kept()
+    expect(existsSync(copy())).toBe(false)
+
+    // An edited copy the user put aside, beside a current one.
+    rmSync(beside(name), { recursive: true })
+    await install()
+    cpSync(copy(), beside(name), { recursive: true })
+    writeFileSync(join(beside(name), 'SKILL.md'), 'mine')
+    expect((await install()).rows).toMatchObject([{ State: 'Current', Action: 'None' }])
+    expect(readFileSync(join(beside(name), 'SKILL.md'), 'utf8')).toBe('mine')
+
+    // A link.
+    rmSync(beside(name), { recursive: true })
+    symlinkSync(home, beside(name), 'junction')
+    await install()
+    expect(only(claude())).toContain(`.${NAME}.${name}`)
+  }, 60000)
+
+  it('keeps an edit made while it updates', async () => {
+    await install()
+    age()
+    const done = install()
+    // The new copy is being written: save an edit in the old one.
+    while (!existsSync(join(beside('new'), 'SKILL.md'))) await new Promise((r) => setImmediate(r))
+    for (let i = 0; i < 1000; i++) {
+      try {
+        writeFileSync(join(copy(), 'SKILL.md'), 'edited meanwhile')
+        break
+      } catch {
+        await new Promise((r) => setTimeout(r, 1))
+      }
+    }
+    await done
+    expect(readFileSync(join(copy(), 'SKILL.md'), 'utf8')).toBe('edited meanwhile')
+    expect(await state()).toBe('Edited')
+    expect(only(claude())).toEqual([NAME])
+  }, 60000)
+
+  it('updates and removes a read-only copy', async () => {
+    const readOnly = (): void => Object.keys(tree(copy())).forEach((f) => chmodSync(join(copy(), f), 0o444))
+    await install()
+    age()
+    readOnly()
+    expect(await install()).toMatchObject({ errors: [], rows: [{ Action: 'Updated' }] })
+    expect(only(claude())).toEqual([NAME])
+    readOnly()
+    await evaluate("$env:PWSHCMD_VERSION = '9.9.9'")
+    try {
+      expect(await install()).toMatchObject({ errors: [], rows: [{ Action: 'None' }] })
+    } finally {
+      await evaluate('$env:PWSHCMD_VERSION = $null')
+    }
+    expect(manifest(copy()).appVersion).toBe('9.9.9')
+    readOnly()
+    expect(await run('Uninstall-PcSkill -Agent Claude')).toMatchObject({ errors: [], rows: [{ Action: 'Removed' }] })
+    expect(only(claude())).toEqual([])
+  }, 60000)
+
+  it('waits for another terminal', async () => {
+    const id = createHash('sha256').update(copy().toLowerCase()).digest('hex').slice(0, 16).toUpperCase()
+    await evaluate(
+      '$global:holder = [powershell]::Create().AddScript({ param($n) $m = [Threading.Mutex]::new($true, $n); Start-Sleep 13; $m.ReleaseMutex() })' +
+        `.AddArgument(${q(`Local\\pwshCommander-skill-${id}`)}); $global:held = $global:holder.BeginInvoke(); Start-Sleep -Milliseconds 500`,
+    )
+    const r = await install()
+    expect(r.rows).toEqual([])
+    expect(r.errors[0]).toContain('another terminal')
+    await evaluate('$null = $global:holder.EndInvoke($global:held); $global:holder.Dispose()')
+    expect((await install()).rows).toMatchObject([{ Action: 'Installed' }])
   }, 60000)
 
   it('uninstalls', async () => {
@@ -312,12 +416,20 @@ describe('Install-PcSkill, Uninstall-PcSkill, Get-PcSkill', () => {
     expect((await run('Uninstall-PcSkill -Agent Claude')).rows).toMatchObject([{ Action: 'Removed' }])
 
     await install()
+    const before = tree(copy())
+    await evaluate(`$global:held = [IO.File]::Open(${q(join(copy(), 'SKILL.md'))}, 'Open', 'Read', 'Read')`)
+    const busy = await run('Uninstall-PcSkill -Agent Claude')
+    await evaluate('$global:held.Dispose()')
+    expect(busy.rows).toEqual([])
+    expect(busy.errors[0]).toContain(copy())
+    expect(tree(copy())).toEqual(before)
     writeFileSync(join(copy(), 'SKILL.md'), 'mine')
     const kept = await run('Uninstall-PcSkill -Agent Claude')
     expect(kept.rows).toMatchObject([{ State: 'Edited', Action: 'Refused' }])
     expect(kept.errors[0]).toContain('-Force')
     expect(readFileSync(join(copy(), 'SKILL.md'), 'utf8')).toBe('mine')
     expect((await run('Uninstall-PcSkill -Agent Claude -Force')).rows).toMatchObject([{ Action: 'Removed' }])
+    expect(await recycled()).toBe('1')
 
     await install('-Agent Claude, Codex')
     expect((await run('Uninstall-PcSkill')).rows.map((r) => r.Action)).toEqual(['Removed', 'Removed'])
