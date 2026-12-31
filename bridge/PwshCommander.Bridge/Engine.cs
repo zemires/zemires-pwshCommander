@@ -15,6 +15,10 @@ public sealed class MainRequest
     public required string Kind { get; init; }
     public required string Script { get; init; }
     public bool IsCd { get; init; }
+    /// <summary>The folder to run in; "" stays where the session is.</summary>
+    public string Dir { get; init; } = "";
+    /// <summary>The selection the action was started with; null: the live one.</summary>
+    internal Selection.Pair? Sel { get; init; }
 }
 
 /// <summary>
@@ -352,9 +356,14 @@ public static class Engine
     /// <summary>Requests for the main runspace: queued for the pipeline thread, which replies (init.ps1, EnterReadLine).</summary>
     private static readonly Dictionary<string, Func<string, JsonElement, MainRequest>> MainLane = new()
     {
-        ["run"] = (id, m) => new MainRequest { Id = id, Kind = Str(m, "kind") == "silent" ? "silent" : "typed", Script = Str(m, "script") },
+        ["run"] = (id, m) => new MainRequest { Id = id, Kind = Str(m, "kind") == "silent" ? "silent" : "typed", Script = Str(m, "script"), Dir = Dir(m), Sel = Sel(m) },
         ["cd"] = (id, m) => new MainRequest { Id = id, Kind = "silent", Script = "Set-Location -LiteralPath " + Quote(Paths.ForCd(Str(m, "path"))), IsCd = true },
     };
+
+    private static string Dir(JsonElement m) => Str(m, "dir") is { Length: > 0 } dir ? Paths.ForCd(dir) : "";
+
+    private static Selection.Pair? Sel(JsonElement m) =>
+        m.TryGetProperty("sel", out var sel) && sel.ValueKind == JsonValueKind.Object ? Selection.Pair.From(sel) : null;
 
     private static void HandleRequest(JsonElement m)
     {
@@ -375,6 +384,14 @@ public static class Engine
         if (op == "dialogOk")
         {
             var args = m.Clone();
+            string dir;
+            Selection.Pair? sel;
+            try { (dir, sel) = (Dir(m), Sel(m)); }
+            catch (Exception ex)
+            {
+                Reply(id, ex);
+                return;
+            }
             Task.Run(() =>
             {
                 string text;
@@ -384,7 +401,7 @@ public static class Engine
                     Reply(id, ex.InnerException ?? ex);
                     return;
                 }
-                Enqueue(new MainRequest { Id = id, Kind = "typed", Script = text });
+                Enqueue(new MainRequest { Id = id, Kind = "typed", Script = text, Dir = dir, Sel = sel });
             });
             return;
         }
@@ -466,11 +483,13 @@ public static class Engine
         {
             if (r.IsCd)
             {
-                // Only the latest navigation matters: drop queued cd requests.
-                var keep = Queue.Where(q => !q.IsCd).ToList();
-                foreach (var q in Queue.Where(q => q.IsCd)) Reply(q.Id, true, new { superseded = true }, null);
+                // Only the latest navigation matters: drop the cd requests at the end of the queue. One with a command
+                // behind it stays: that command runs in its folder.
+                var all = Queue.ToList();
+                var keep = all.FindLastIndex(q => !q.IsCd) + 1;
+                foreach (var q in all.Skip(keep)) Reply(q.Id, true, new { superseded = true }, null);
                 Queue.Clear();
-                foreach (var q in keep) Queue.Enqueue(q);
+                foreach (var q in all.Take(keep)) Queue.Enqueue(q);
             }
             Queue.Enqueue(r);
         }
@@ -502,6 +521,7 @@ public static class Engine
         var exitCode = LanguagePrimitives.TryConvertTo<int>(lastExitCode is PSObject ep ? ep.BaseObject : lastExitCode, out var code) ? code : 0;
         var lastError = AgentOps.LastError(lastRunStatus, ran, errors, _runMarker, h?.CommandLine, exitCode);
         _runMarker = null;
+        Selection.Unpin();
         if (_pendingTypedId is { } id)
         {
             _pendingTypedId = null;
@@ -522,15 +542,30 @@ public static class Engine
     }
 
     /// <param name="newestError">$global:Error[0] as the accepted line starts (errors after it are its own).</param>
-    public static void ExitReadLine(object? newestError = null)
+    /// <param name="line">The accepted line: the app names the running command by it.</param>
+    public static void ExitReadLine(object? newestError = null, string? line = null)
     {
         _inReadLine = false;
         _runMarker = newestError is PSObject p ? p.BaseObject : newestError;
-        _pipe?.TrySend(new { t = "busy" });
+        var command = (line ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+        _pipe?.TrySend(new { t = "busy", command = command.Length > 200 ? command[..200] : command });
     }
 
     /// <summary>Called at the start of the wake key handler.</summary>
     public static void BeginWake() => _wakePending = false;
+
+    /// <summary>The selection variables read the request's selection from now on, until the next prompt or EndSelection.</summary>
+    public static void BeginSelection(MainRequest r) => Selection.Pin(r.Sel);
+
+    public static void EndSelection() => Selection.Unpin();
+
+    /// <summary>
+    /// Around the Set-Location to a request's folder: it is no navigation, so the app gets no 'loc' for it (its panel
+    /// would go there).
+    /// </summary>
+    public static void Entering(bool on) => _entering = on;
+
+    private static bool _entering;
 
     public static MainRequest? Dequeue() => Queue.TryDequeue(out var r) ? r : null;
 
@@ -611,6 +646,7 @@ public static class Engine
         path = Paths.Plain(path);
         if (string.Equals(path, _lastLocation, StringComparison.OrdinalIgnoreCase)) return;
         _lastLocation = path;
+        if (_entering) return;
         _pipe?.TrySend(new { t = "loc", path, provider });
     }
 

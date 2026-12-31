@@ -867,8 +867,8 @@ mod tests {
         let log = json!({ "t": "log", "level": "warn", "message": SECRETS[0], "area": "skill", "errorType": "UnauthorizedAccessException" });
         assert_eq!(bridge_records(1, &log, &shipped)[0].fields[1..], [("area", "skill".into()), ("error", "UnauthorizedAccessException".into())]);
         // What says nothing about errors is not logged at all.
-        for t in ["loc", "prompt", "jobs", "progress", "select", "view", "list", "overwrite", "skill"] {
-            assert!(bridge_records(1, &json!({ "t": t, "path": SECRETS[0] }), &shipped).is_empty(), "{t}");
+        for t in ["loc", "prompt", "busy", "jobs", "progress", "select", "view", "list", "overwrite", "skill"] {
+            assert!(bridge_records(1, &json!({ "t": t, "path": SECRETS[0], "command": SECRETS[0] }), &shipped).is_empty(), "{t}");
         }
     }
 

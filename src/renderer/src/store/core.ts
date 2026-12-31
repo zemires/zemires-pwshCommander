@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-import type { HotlistFolder, PanelSnapshot, PcBinding } from '@shared/protocol'
+import type { HotlistFolder, PanelSnapshot, PcBinding, SelectionPair } from '@shared/protocol'
 import { DEFAULT_CONFIG, LIMITS } from '@shared/config'
 import { type LastPaths, THUMB_DEFAULT } from '@shared/ipc'
 import { joinPath, samePath, selectedInOrder, UP } from '../lib/entries'
@@ -13,7 +13,7 @@ import type { FolderItem } from '../lib/folderItem'
 import type { FindOptions } from '../lib/ps'
 import * as ps from '../lib/ps'
 import type { ExplainRunState } from './explain'
-import { type ColumnPlace, type Dialog, emptyPanel, newSessionInfo, other, type FormAsk, type OverwriteAsk, type Panel, type Side, type State } from './types'
+import { type BusyAsk, type ColumnPlace, type Dialog, emptyPanel, newSessionInfo, other, type FormAsk, type OverwriteAsk, type Panel, type RunStart, type RunTarget, type Side, type State } from './types'
 
 /**
  * The core every store module shares: the state and its listeners, set/setPanel, run, flash, dialogs,
@@ -249,28 +249,34 @@ export class StoreCore {
     this.selectionScheduled = true
     requestAnimationFrame(() => {
       this.selectionScheduled = false
-      const snap = (s: Side): PanelSnapshot => {
-        const p = this.state[s]
-        const f = this.folderTarget
-        if (f?.side === s) return { dir: p.path, provider: f.panel.provider, selected: [], cursor: f.path }
-        const cur = p.entries[p.cursor]
-        return {
-          dir: p.path,
-          provider: p.provider,
-          selected: selectedInOrder(p.entries, p.selected).map((n) => joinPath(p.path, n)),
-          cursor: cur && cur !== UP ? joinPath(p.path, cur.n) : null,
-        }
-      }
-      // While the list popup is open, $sel/$selPaths/$cur are its items (its commands use $selPaths too).
-      const l = this.state.list
-      const active = snap(this.state.active)
-      if (l) {
-        const c = l.items[l.cursor]
-        active.selected = [...l.selected].sort((a, b) => a - b).map((i) => l.items[i]?.p).filter((p): p is string => !!p)
-        active.cursor = c?.p || null
-      }
-      window.pc.setSelection(active, snap(other(this.state.active)))
+      const sel = this.selectionNow()
+      window.pc.setSelection(sel.active, sel.other)
     })
+  }
+
+  /** What the selection variables ($sel, $selPaths, $cur, $other, $target…) stand for now. */
+  selectionNow(): SelectionPair {
+    const snap = (s: Side): PanelSnapshot => {
+      const p = this.state[s]
+      const f = this.folderTarget
+      if (f?.side === s) return { dir: p.path, provider: f.panel.provider, selected: [], cursor: f.path }
+      const cur = p.entries[p.cursor]
+      return {
+        dir: p.path,
+        provider: p.provider,
+        selected: selectedInOrder(p.entries, p.selected).map((n) => joinPath(p.path, n)),
+        cursor: cur && cur !== UP ? joinPath(p.path, cur.n) : null,
+      }
+    }
+    // While the list popup is open, $sel/$selPaths/$cur are its items (its commands use $selPaths too).
+    const l = this.state.list
+    const active = snap(this.state.active)
+    if (l) {
+      const c = l.items[l.cursor]
+      active.selected = [...l.selected].sort((a, b) => a - b).map((i) => l.items[i]?.p).filter((p): p is string => !!p)
+      active.cursor = c?.p || null
+    }
+    return { active, other: snap(other(this.state.active)) }
   }
 
   flash(message: string): void {
@@ -303,6 +309,14 @@ export class StoreCore {
    * first one shows as soon as no other dialog is open.
    */
   overwriteAsks: OverwriteAsk[] = []
+  /** Actions held back by a running command (store/busy.ts), in the order they were started. */
+  busyAsks: BusyAsk[] = []
+  /** Another tab got a command that needs the keyboard: the terminal takes it once that command runs. */
+  focusOnBusy = 0
+  /** Sessions with a late action on its way or running: its folder, where the session was before, and whether it was answered. */
+  lateDirs = new Map<number, { dir: string; back: string; done: boolean; left: boolean }>()
+  /** Set while releaseIndex starts an action: a command that goes in front of the action's own. */
+  runFirst = ''
   formQueue: FormAsk[] = []
   /** The update question waits until other dialogs close (store.askUpdate). */
   updateAsk = false
@@ -328,6 +342,9 @@ export class StoreCore {
     // A closed dialog makes room for the next overwrite question: an operation is waiting for it.
     const next = this.overwriteAsks[0]
     if (dialog === null && next) dialog = { kind: 'overwrite', title: 'File exists', ask: next }
+    // Then an action that found the terminal busy: the user is waiting for it.
+    const held = this.busyAsks.find((a) => a.stage === 'ask')
+    if (dialog === null && held) dialog = { kind: 'busy', title: 'Terminal busy', ask: held }
     // Then the next plugin form (Show-PcDialog returned at once; its dialog waits for its turn).
     const form = this.formQueue[0]
     if (dialog === null && form) dialog = { kind: 'form', title: form.e.title, form }
@@ -357,24 +374,99 @@ export class StoreCore {
   /** No dialog is open any more; the Store shows the introduction (startIntro) and the message that waited (tellSkill). */
   protected onDialogClosed(): void {}
 
-  /** Run in the user's session as a typed command (echoed, in history). */
-  run(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent' } = {}): Promise<boolean> {
+  /** Resolves with where an action runs once the terminal is free or the user decided; null when they cancelled (store/busy.ts). */
+  protected untilFree(_script: string): Promise<RunTarget | null> {
+    return Promise.resolve(null)
+  }
+
+  /** A late command was answered and no prompt follows: the next waiting one gets its turn (store/busy.ts). */
+  protected lateRunEnded(_session: number): void {}
+
+  /** What an action started now works on. */
+  startNow(): RunStart {
+    return { sel: this.selectionNow(), dir: this.shellLocation }
+  }
+
+  /**
+   * Run in the user's session as a typed command (echoed, in history), with the selection of this moment. While a
+   * command runs there, the user is asked what to do (store/busy.ts); resolves false when they cancel. queue: the
+   * app's own housekeeping, which just waits its turn. start: what the action was started with, when that is not now.
+   */
+  run(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent'; queue?: boolean; start?: RunStart } = {}): Promise<boolean> {
     if (!this.state.ready) return Promise.resolve(false)
-    if (opts.terminal) {
-      this.returnFocusOnPrompt = true
-      this.setFocus('terminal')
+    const start = opts.start ?? this.startNow()
+    const first = this.runFirst
+    if (opts.queue || !this.state.busy) return this.sendRun(script, opts, start, { session: this.state.activeSession, late: !!opts.start, focus: true }, first)
+    return this.untilFree(script).then((target) => (target ? this.sendRun(script, opts, start, target, first) : false))
+  }
+
+  /**
+   * Sends an action to the session it runs in, with what it was started with. A late one goes to its own folder, which
+   * is no place for the session to stay: it goes back at the prompt (shellBack), or at once when no prompt follows.
+   * Until it is back, any other action takes its folder along too (a silent one runs without a busy event).
+   */
+  async begin<T>(target: RunTarget, start: RunStart, send: (args: { sel: SelectionPair; dir?: string }) => Promise<T>, silent = false): Promise<T> {
+    const id = target.session
+    if (!target.late && !this.lateDirs.has(id)) return send({ sel: start.sel })
+    const late = { dir: start.dir, back: this.shells.get(id) ?? '', done: false, left: false }
+    this.lateDirs.set(id, late)
+    try {
+      const r = await send({ sel: start.sel, dir: start.dir })
+      late.done = true
+      // Its prompt came first, in a folder it went to itself: the session stays there.
+      if (late.left && this.lateDirs.get(id) === late) this.lateDirs.delete(id)
+      if (silent) {
+        this.shells.set(id, start.dir)
+        this.shellBack(id, start.dir)
+        this.lateRunEnded(id)
+      }
+      return r
+    } catch (e) {
+      // It never got there.
+      if (this.lateDirs.get(id) === late) this.lateDirs.delete(id)
+      this.lateRunEnded(id)
+      throw e
     }
-    return window.pc
-      .request('run', { script, kind: opts.kind ?? 'typed' })
-      .then((r) => (r?.denied && !ps.isAdminCmd(script) ? this.offerAdmin(script) : r?.success !== false))
+  }
+
+  /** Session `id` is at its prompt in `location`: after a late action it leaves that action's folder, unless the action went elsewhere itself. */
+  shellBack(id: number, location: string): void {
+    const late = this.lateDirs.get(id)
+    if (!late) return
+    if (!samePath(location, late.dir)) {
+      if (late.done) this.lateDirs.delete(id)
+      else late.left = true // the reply may still be on its way (begin)
+      return
+    }
+    this.lateDirs.delete(id)
+    if (id === this.state.activeSession) return this.syncShell()
+    if (!late.back || samePath(late.back, location)) return
+    this.shells.set(id, late.back)
+    window.pc.request('cd', { path: late.back }, id).catch((e: Error) => this.flash(e.message))
+  }
+
+  private sendRun(script: string, opts: { terminal?: boolean; kind?: 'typed' | 'silent' }, start: RunStart, target: RunTarget, first: string): Promise<boolean> {
+    if (opts.terminal && target.focus) {
+      const s = this.state.sessions.find((x) => x.id === target.session)
+      if (s?.ready) {
+        this.returnFocusOnPrompt = true
+        this.setFocus('terminal')
+      } else this.focusOnBusy = target.session // a new tab: its first prompt comes before the command
+    }
+    const kind = opts.kind ?? 'typed'
+    // The index lets go of the folder in the same line; until now it was still open (releaseIndex).
+    if (first) this.gotoRoot = ''
+    const line = first ? `${first}; ${script}` : script
+    return this.begin(target, start, (args) => window.pc.request('run', { script: line, kind, ...args }, target.late ? target.session : undefined), kind === 'silent')
+      .then((r) => (r?.denied && !ps.isAdminCmd(script) ? this.offerAdmin(script, start) : r?.success !== false))
       .catch((e: Error) => {
         this.flash(e.message)
         return false
       })
   }
 
-  /** The command failed with "access denied": offer to run it again in the elevated helper (like TC). */
-  offerAdmin(script: string): Promise<boolean> {
+  /** The command failed with "access denied": offer to run it again in the elevated helper (like TC), on the same items. */
+  offerAdmin(script: string, start: RunStart): Promise<boolean> {
     return new Promise((resolve) => {
       this.openDialog({
         kind: 'confirm',
@@ -384,7 +476,7 @@ export class StoreCore {
           : 'This needs administrator rights. Run it again as administrator? Windows asks once (UAC); the helper then stays for this session.',
         detail: script,
         confirmLabel: 'Retry as administrator',
-        onConfirm: () => resolve(this.run(ps.adminCmd(script))),
+        onConfirm: () => resolve(this.run(ps.adminCmd(script), { start })),
         onCancel: () => resolve(false),
       })
     })

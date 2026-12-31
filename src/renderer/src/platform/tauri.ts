@@ -184,7 +184,7 @@ export function createTauriApi(
       eventListeners.add(cb)
       return () => eventListeners.delete(cb)
     },
-    request: (op, args) => t.invoke('bridge_request', { op, args }),
+    request: (op, args, session) => t.invoke('bridge_request', session === undefined ? { op, args } : { op, args, session }),
     setSelection: (active, other) => sendSelection({ active, other }),
     // Go to file (src-tauri/src/search): the index is in a helper process.
     searchPlace: (path) => t.invoke('search_place', { path }),

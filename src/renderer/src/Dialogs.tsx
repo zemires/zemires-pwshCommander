@@ -18,6 +18,7 @@ import { About } from './About'
 import { ColumnsDialog } from './ColumnsDialog'
 import { FindDialog } from './FindDialog'
 import { FormDialog } from './FormDialog'
+import { BusyDialog } from './BusyDialog'
 import { Mn, handleAccel } from './Accel'
 import { updateText } from '@shared/update'
 import { EVALUATION_DAYS, joinText, LICENSING_URL, type DeviceJoin } from '@shared/licence'
@@ -45,10 +46,10 @@ export function DialogHost(): React.JSX.Element | null {
   // The explain dialog stops its running explanation on the way out.
   const close = (): void => (d.kind === 'explain' ? store.explainClose() : store.openDialog(null))
   // Settings preview live; clicking outside must revert them like Cancel does, so only its own buttons close it.
-  // An overwrite question must be answered: an operation waits for it. A plugin's form closes with its own Cancel
+  // An overwrite question must be answered: an operation waits for it. So does the busy terminal's. A plugin's form closes with its own Cancel
   // (the bridge forgets it then), and a stray click must not lose what was typed.
   return (
-    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' || d.kind === 'form' || d.kind === 'update' || d.kind === 'usage' || d.kind === 'companyDevice' ? undefined : close}>
+    <div className="overlay" onMouseDown={d.kind === 'settings' || d.kind === 'overwrite' || d.kind === 'busy' || d.kind === 'form' || d.kind === 'update' || d.kind === 'usage' || d.kind === 'companyDevice' ? undefined : close}>
       <div
         className={`dialog dialog-${d.kind}`}
         role="dialog"
@@ -108,6 +109,7 @@ export function DialogHost(): React.JSX.Element | null {
         {d.kind === 'columns' && <ColumnsDialog d={d} close={close} />}
         {d.kind === 'find' && <FindDialog d={d} close={close} />}
         {d.kind === 'overwrite' && <Overwrite d={d} />}
+        {d.kind === 'busy' && <BusyDialog ask={d.ask} />}
         {d.kind === 'form' && <FormDialog key={`${d.form.session}:${d.form.e.id}`} d={d} />}
         {d.kind === 'update' && <UpdatePrompt />}
         {d.kind === 'usage' && <UsagePrompt join={d.join ?? null} />}

@@ -3,7 +3,7 @@
 
 import type { ColumnTarget } from '../lib/columnModel'
 import type { ColumnLayout } from '@shared/columns'
-import type { DateFormat, DialogEvent, DiskSpace, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors } from '@shared/protocol'
+import type { DateFormat, DialogEvent, DiskSpace, Entry, FileHead, JobInfo, LastError, ListAction, ListFormat, ListItem, OverwriteEvent, PcDialogValues, PcDriveInfo, PcKeysDef, PluginColumn, PluginInfo, ProgressBar, PsColors, SelectionPair } from '@shared/protocol'
 import type { Config } from '@shared/config'
 import type { MediaKind } from '@shared/media'
 import type { ViewMode } from '@shared/viewer'
@@ -133,6 +133,8 @@ export type Dialog =
     }
   /** An operation waits: overwrite this existing item? (Overwrite / Skip / Overwrite all / Skip all / Cancel) */
   | { kind: 'overwrite'; title: string; ask: OverwriteAsk }
+  /** An action was started while a command runs in the terminal (store/busy.ts). */
+  | { kind: 'busy'; title: string; ask: BusyAsk }
   /** A plugin's form (Show-PcDialog). */
   | { kind: 'form'; title: string; form: FormAsk }
   | { kind: 'menu'; title: string; items: MenuItem[]; filter: boolean }
@@ -262,6 +264,43 @@ export interface State {
   activeSession: number
 }
 
+/** What an action was started with: the selection variables, and the folder its relative names refer to. */
+export interface RunStart {
+  sel: SelectionPair
+  dir: string
+}
+
+/** Where an action runs (store/busy.ts). */
+export interface RunTarget {
+  session: number
+  /** It waited, or changed tab: it takes its folder along. */
+  late: boolean
+  /** The user is still with it, so a command that needs the terminal may take the keyboard. */
+  focus: boolean
+}
+
+export type BusyAnswer = 'tab' | 'later' | 'stop' | 'cancel'
+/** grace: nothing asked yet; opening: its new tab starts; waiting: until the running command ends. */
+export type BusyStage = 'grace' | 'ask' | 'stopping' | 'opening' | 'waiting' | 'done'
+
+/** An action held back by a running command. */
+export interface BusyAsk {
+  session: number
+  /** The action's command, shown in the question. */
+  script: string
+  /** false: it belongs to its session, so no other tab is offered. */
+  tabs: boolean
+  /** The agent's command: given up when the agent is stopped. */
+  agent: boolean
+  stage: BusyStage
+  /** Ctrl+C did not end the command. */
+  stopFailed: boolean
+  /** The viewer the question covers; it comes back afterwards. */
+  under: Dialog | null
+  timer: ReturnType<typeof setTimeout> | null
+  settle: (t: RunTarget | null) => void
+}
+
 /** One pwsh session (a terminal tab). */
 export interface SessionInfo {
   /** Stable React key: the first session's terminal exists before main has given it an id. */
@@ -272,6 +311,14 @@ export interface SessionInfo {
   location: string
   ready: boolean
   busy: boolean
+  /** The running command's first line ('' when idle or unknown). */
+  command: string
+  /** When the running command started (Date.now()); 0 when idle. */
+  busySince: number
+  /** Actions that wait for the running command to end (store/busy.ts). */
+  waiting: number
+  /** A full-screen program (vim, less) has the terminal: xterm shows the alternate buffer. */
+  fullScreen: boolean
   psVersion: string
   admin: boolean
   jobs: JobInfo[]
@@ -314,6 +361,10 @@ export const newSessionInfo = (key: number, id: number, location = '', title = '
   location,
   ready: false,
   busy: false,
+  command: '',
+  busySince: 0,
+  waiting: 0,
+  fullScreen: false,
   psVersion: '',
   admin: false,
   jobs: [],

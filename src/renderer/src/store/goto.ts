@@ -95,7 +95,7 @@ export function echoIndex(this: Store, script: string): Promise<boolean> {
     return Promise.resolve(false)
   }
   this.gotoEchoes++
-  return this.run(script)
+  return this.run(script, { queue: true })
 }
 
 /** The prompt of the active session is back. */
@@ -240,10 +240,20 @@ export function gotoAction(this: Store, action: 'open' | 'view' | 'viewWindow' |
 
 /**
  * Runs `then` once no index keeps `paths` from being renamed, moved or deleted: Windows refuses that for a watched
- * folder and those above it. At once when the index has nothing to do with them.
+ * folder and those above it. At once when the index has nothing to do with them. `then` starts the command right away
+ * (not after an await): while the terminal is busy, the index closes in the same line, so the user is asked once, and
+ * it stays open when they cancel.
  */
 export function releaseIndex(this: Store, paths: readonly string[], then: () => void): void {
   if (!this.gotoRoot || !paths.some((p) => isWithin(this.gotoRoot, p))) return then()
+  if (this.state.busy) {
+    this.runFirst = ps.STOP_INDEX
+    try {
+      return then()
+    } finally {
+      this.runFirst = ''
+    }
+  }
   this.gotoRoot = ''
   // Failing to close it is no reason not to try the command, which then says what is wrong.
   void this.run(ps.STOP_INDEX).then(then)

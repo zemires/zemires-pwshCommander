@@ -244,6 +244,14 @@ export async function runChange(this: Store, call: ToolCall): Promise<void> {
   }
   const asJob = d.job && change.job !== null
   const edited = d.script !== change.script
+  const start = this.startNow()
+  // A command runs in the terminal: the user says when this one may (before anything is saved).
+  const target = await this.whenFree(asJob ? (change.job as string) : (change.runLine ?? d.script), { agent: true, ask: change.runs })
+  if (gen !== this.agentGen) return
+  if (!target) {
+    settle.call(this, call.id, { status: 'declined', note: 'the terminal was busy' })
+    return reply('The user declined this change: another command is running in the terminal. Ask what they want before you try it again.', 'declined')
+  }
   let saved = ''
   if (change.save) {
     try {
@@ -261,10 +269,10 @@ export async function runChange(this: Store, call: ToolCall): Promise<void> {
   }
   const script = asJob ? (change.job as string) : (change.runLine ?? d.script)
   this.set({ agent: { ...settleCard(this.state.agent, call.id, { status: 'running', script: asJob ? change.script : d.script, errors: [] }), state: 'tool', detail: call.name } })
-  const read = this.terminalReaders.get(this.state.activeSession)?.mark()
+  const read = this.terminalReaders.get(target.session)?.mark()
   let r: { success?: boolean; denied?: boolean } | null
   try {
-    r = await window.pc.request('run', { script, kind: 'typed' })
+    r = await this.begin(target, start, (args) => window.pc.request('run', { script, kind: 'typed', ...args }, target.late ? target.session : undefined))
   } catch (e) {
     settle.call(this, call.id, { status: 'failed', note: (e as Error).message })
     return reply(`Error: ${(e as Error).message}`, 'failed')
@@ -342,6 +350,7 @@ export function setAgentAllowChanges(this: Store, on: boolean): void {
 function cancelPendingCards(this: Store): void {
   for (const w of this.cardWaiters.values()) w({ kind: 'cancel' })
   this.cardWaiters.clear()
+  this.dropAgentAsks()
   this.set({ agent: cancelCards(this.state.agent) })
 }
 

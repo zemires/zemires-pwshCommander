@@ -3,6 +3,7 @@
 
 import { StoreCore } from './core'
 import * as actions from './actions'
+import * as busy from './busy'
 import * as drops from './drops'
 import * as explain from './explain'
 import * as agent from './agent'
@@ -16,6 +17,7 @@ import * as panels from './panels'
 import * as sessions from './sessions'
 import * as usage from './usage'
 import * as viewer from './viewer'
+import type { RunTarget } from './types'
 
 export type {
   ContextMenuItem,
@@ -34,7 +36,7 @@ export { other } from './types'
 export { ACTION_TITLES } from './actions'
 
 /** The modules whose `export function name(this: Store, …)` become Store's methods. */
-const MODULES = { sessions, licence, panels, usage, hotlist, listPopup, goto, operations, drops, forms, viewer, explain, agent, actions }
+const MODULES = { sessions, busy, licence, panels, usage, hotlist, listPopup, goto, operations, drops, forms, viewer, explain, agent, actions }
 
 /**
  * The modules' exports that are not methods (no `this: Store`): constants, and functions that take the store
@@ -57,6 +59,7 @@ type Methods<K extends keyof Modules> = K extends keyof typeof NOT_METHODS ? Omi
  */
 export type Store = StoreBase &
   Methods<'sessions'> &
+  Methods<'busy'> &
   Methods<'licence'> &
   Methods<'panels'> &
   Methods<'usage'> &
@@ -91,6 +94,14 @@ class StoreBase extends StoreCore {
 
   protected override onMessageGone(): void {
     this.self.tellSkill()
+  }
+
+  protected override untilFree(script: string): Promise<RunTarget | null> {
+    return this.self.whenFree(script)
+  }
+
+  protected override lateRunEnded(session: number): void {
+    this.self.runNext(session)
   }
 }
 

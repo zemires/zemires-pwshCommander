@@ -322,15 +322,20 @@ pub async fn pty_resize(state: State<'_, Sessions>, id: u32, cols: u16, rows: u1
     Ok(())
 }
 
+/// To the active session, or to the one named (an action that waited for its own terminal tab).
 #[tauri::command]
-pub async fn bridge_request(state: State<'_, Sessions>, op: String, args: Value) -> Result<Value, String> {
+pub async fn bridge_request(state: State<'_, Sessions>, op: String, args: Value, session: Option<u32>) -> Result<Value, String> {
     if !RENDERER_OPS.contains(&op.as_str()) {
         return checked("bridge_request", Err(format!("Bridge op not allowed: {op}")));
     }
     if !args.is_object() {
         return checked("bridge_request", Err("arguments must be an object".into()));
     }
-    let s = state.active().ok_or("No session")?;
+    let args = if op == "run" { checked("bridge_request", guard::run_args(&args))? } else { args };
+    let s = match session {
+        Some(id) => state.get(id).ok_or("That terminal tab was closed")?,
+        None => state.active().ok_or("No session")?,
+    };
     s.request(&op, args).await
 }
 
@@ -362,6 +367,7 @@ pub async fn dialog_request(state: State<'_, Sessions>, id: u32, op: String, arg
     match op.as_str() {
         "dialogClose" => s.request("dialogClose", json!({ "dialog": args["dialog"] })).await,
         "dialogPreview" => s.request("dialogPreview", json!({ "dialog": args["dialog"], "values": args["values"] })).await,
+        // With the selection and the folder it was answered in, when the page sent them.
         _ => s.request("dialogOk", args).await,
     }
 }

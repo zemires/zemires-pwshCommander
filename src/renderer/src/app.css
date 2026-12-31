@@ -819,6 +819,41 @@ html, body, #root {
 .term-new.term-agent { color: var(--ai); }
 .term-new.term-agent:hover { background: var(--ai-soft); color: var(--ai); }
 .term-error-chip:hover { background: var(--status-crit); color: var(--surface-page); }
+/* The running command (BusyStrip.tsx), in the same place: the error chip shows only at the prompt. */
+.term-busy-strip {
+  position: absolute;
+  top: 4px;
+  right: 16px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 100px);
+  height: 22px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 11px;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.term-busy-strip.beside-new { right: 44px; }
+.term-busy-strip.beside-agent { right: 70px; }
+.term-busy-strip code { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-body); }
+.term-busy-strip button {
+  flex: none;
+  height: 16px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-body);
+  font: inherit;
+  line-height: 16px;
+  cursor: pointer;
+}
+.term-busy-strip button:hover { background: var(--border-hairline); color: var(--text-strong); }
 
 .term-tabs {
   display: flex;
@@ -1591,7 +1626,8 @@ select.input[multiple] { appearance: auto; }
 .accel { text-decoration: underline; text-underline-offset: 2px; }
 .dialog-hint { margin: 0 0 var(--sp-2); font-size: var(--fs-caption); color: var(--text-muted); }
 
-.dialog-overwrite { width: min(640px, 94vw); }
+.dialog-overwrite,
+.dialog-busy { width: min(640px, 94vw); }
 .overwrite-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--sp-3); margin: 0 0 var(--sp-2); font-size: var(--fs-small); }
 .overwrite-facts dt { color: var(--text-muted); }
 .overwrite-facts dd { margin: 0; color: var(--text-body); display: flex; gap: var(--sp-3); }
