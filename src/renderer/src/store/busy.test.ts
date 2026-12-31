@@ -384,7 +384,7 @@ describe('closing the file index before a move', () => {
   it('asks once, about the move, and closes it with the move', async () => {
     store.gotoRoot = DIR
     busy()
-    store.releaseIndex(['D:\\w\\a'], () => void store.run('Move-Item a b'))
+    store.releaseIndex([DIR],() => void store.run('Move-Item a b'))
     await settle(1000)
     expect(ask().script).toBe('Move-Item a b')
     expect(store.gotoRoot).toBe(DIR)
@@ -398,7 +398,7 @@ describe('closing the file index before a move', () => {
   it('keeps it when the move is cancelled', async () => {
     store.gotoRoot = DIR
     busy()
-    store.releaseIndex(['D:\\w\\a'], () => void store.run('Move-Item a b'))
+    store.releaseIndex([DIR],() => void store.run('Move-Item a b'))
     await settle(1000)
     store.answerBusy(ask(), 'cancel')
     await settle()
