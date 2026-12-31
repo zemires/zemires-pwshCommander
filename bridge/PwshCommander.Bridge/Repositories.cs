@@ -64,6 +64,14 @@ public static partial class Repositories
         return sb.ToString();
     }
 
+    /// <summary>Whether a program is on PATH; a name without extension: as .exe, .cmd, .bat or .ps1.</summary>
+    internal static bool OnPath(string name)
+    {
+        string[] files = Path.HasExtension(name) ? [name] : [name + ".exe", name + ".cmd", name + ".bat", name + ".ps1"];
+        return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(d => d.Trim('"'))
+            .Any(d => Path.IsPathFullyQualified(d) && files.Any(f => File.Exists(Path.Combine(d, f))));
+    }
+
     /// <summary>
     /// Reads one repository. The tools' methods work on the current place (<c>_here</c>): the repository's folder, then
     /// the folders below that hold a project of a tool no folder above them has (a repository with web\ and api\).
@@ -318,14 +326,6 @@ public static partial class Repositories
                 .Select(d => (Dir: d, Version: Path.GetFileName(d) switch { "2022" => 17, "2019" => 16, "2017" => 15, var n => int.TryParse(n, out var v) && v < 100 ? v : 0 }))
                 .Where(x => x.Version > 0).OrderByDescending(x => x.Version)
                 .SelectMany(x => Find(x.Dir, "*\\" + program));
-
-        /// <summary>Whether a program is on PATH; a name without extension: as .exe, .cmd, .bat or .ps1.</summary>
-        private static bool OnPath(string name)
-        {
-            string[] files = Path.HasExtension(name) ? [name] : [name + ".exe", name + ".cmd", name + ".bat", name + ".ps1"];
-            return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(d => d.Trim('"'))
-                .Any(d => Path.IsPathFullyQualified(d) && files.Any(f => File.Exists(Path.Combine(d, f))));
-        }
 
         // ---------------------------------------------------------------- script files
 

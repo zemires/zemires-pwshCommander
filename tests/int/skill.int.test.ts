@@ -3,12 +3,14 @@
 
 // Integration test (pnpm test:int): the agent skill for writing plugins (skills/pwshcommander-plugins).
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { q } from '../../src/renderer/src/lib/ps'
 import { bridgeDir, testsDir } from './helpers'
-import { makePlugin } from './pluginSession'
+import { evaluate, makePlugin, root as sessionRoot, usePluginSession } from './pluginSession'
 
 describe('Test-Plugin.ps1: Test-PcPlugin outside the app', () => {
   const script = resolve(testsDir, '../skills/pwshcommander-plugins/scripts/Test-Plugin.ps1')
@@ -84,5 +86,258 @@ describe('Test-Plugin.ps1: Test-PcPlugin outside the app', () => {
     expect(r.status).toBe(2)
     expect(r.stderr).toContain('plugin.psd1')
     expect(r.stdout).toBe('')
+  }, 60000)
+})
+
+describe('Install-PcSkill, Uninstall-PcSkill, Get-PcSkill', () => {
+  usePluginSession()
+
+  const NAME = 'pwshcommander-plugins'
+  const source = resolve(testsDir, '../resources/skills', NAME)
+  type Row = { Agents: string[]; Path: string; State: string; AppVersion: string | null; Action: string }
+  type Manifest = { digest: string; files: Record<string, string>; appVersion?: string; bridge?: string }
+  let home = ''
+  let count = 0
+  const claude = (): string => join(home, '.claude', 'skills')
+  const agents = (): string => join(home, '.agents', 'skills')
+  const copy = (): string => join(claude(), NAME)
+
+  /** Every file below <dir>, with its content. */
+  const tree = (dir: string): Record<string, string> =>
+    Object.fromEntries(
+      readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => join(e.parentPath, e.name))
+        .sort()
+        .map((f) => [f.slice(dir.length + 1), readFileSync(f, 'latin1')]),
+    )
+  /** What is in a skills folder: our copy and nothing left over. */
+  const only = (dir: string): string[] => readdirSync(dir)
+  const manifest = (dir: string): Manifest => JSON.parse(readFileSync(join(dir, 'skill.json'), 'utf8')) as Manifest
+
+  /** Runs a command; its rows and errors. */
+  async function run(command: string): Promise<{ rows: Row[]; errors: string[] }> {
+    const script =
+      '& { $e = $null; $rows = @(); $thrown = @(); ' +
+      `try { $rows = @(${command} -ErrorAction SilentlyContinue -ErrorVariable e 6>$null) } catch { $thrown = @("$_") }; ` +
+      'ConvertTo-Json -Depth 5 -Compress @{ rows = $rows; errors = @(@($e | ForEach-Object { "$_" }) + $thrown | Select-Object -Unique) } }'
+    return JSON.parse(await evaluate(script)) as { rows: Row[]; errors: string[] }
+  }
+  const install = (args = '-Agent Claude'): ReturnType<typeof run> => run(`Install-PcSkill ${args}`)
+  const state = async (): Promise<string> => (await run('Get-PcSkill')).rows[0].State
+
+  /** Makes the installed copy one of an older app: another SKILL.md, with the hash and the digest to match. */
+  function age(): void {
+    const text = 'old instructions\n'
+    writeFileSync(join(copy(), 'SKILL.md'), text)
+    const m = manifest(copy())
+    m.files['SKILL.md'] = createHash('sha256').update(text).digest('hex')
+    m.digest = 'old'
+    writeFileSync(join(copy(), 'skill.json'), JSON.stringify(m))
+  }
+
+  beforeAll(async () => {
+    await evaluate('$env:PATH = "$env:SystemRoot\\System32"')
+  })
+  beforeEach(async () => {
+    home = join(sessionRoot, `home-${++count}`)
+    mkdirSync(home)
+    await evaluate(`$env:PWSHCMD_TEST_HOME = ${q(home)}`)
+  })
+
+  it('finds the agents', async () => {
+    const got = await run('Get-PcSkill')
+    expect(got.errors).toEqual([])
+    expect(got.rows).toMatchObject([
+      { Agents: ['Claude'], Path: join(claude(), NAME), State: 'NotInstalled' },
+      { Agents: ['Codex', 'Copilot', 'Gemini'], Path: join(agents(), NAME), State: 'NotInstalled' },
+    ])
+    const none = await run('Install-PcSkill')
+    expect(none.rows).toEqual([])
+    expect(none.errors[0]).toContain('-Agent')
+    expect(none.errors[0]).toContain('-Path')
+    expect(readdirSync(home)).toEqual([])
+
+    mkdirSync(join(home, '.codex'))
+    expect((await run('Install-PcSkill')).rows.map((r) => r.Path)).toEqual([join(agents(), NAME)])
+    expect(existsSync(claude())).toBe(false)
+
+    const bin = join(home, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'claude.cmd'), '')
+    await evaluate(`$env:PATH += ${q(';' + bin)}`)
+    try {
+      expect((await run('Install-PcSkill')).rows).toMatchObject([{ Path: copy(), Action: 'Installed' }, { Action: 'None' }])
+    } finally {
+      await evaluate('$env:PATH = "$env:SystemRoot\\System32"')
+    }
+  }, 60000)
+
+  it('installs every file', async () => {
+    const r = await install()
+    expect(r).toMatchObject({ errors: [], rows: [{ Agents: ['Claude'], Path: copy(), State: 'Current', Action: 'Installed' }] })
+    const { 'skill.json': shipped, ...want } = tree(source)
+    const { 'skill.json': own, ...got } = tree(copy())
+    expect(got).toEqual(want)
+    expect(JSON.parse(own)).toMatchObject({ ...(JSON.parse(shipped) as Manifest), bridge: bridgeDir })
+    expect(only(claude())).toEqual([NAME])
+    expect(await state()).toBe('Current')
+  }, 60000)
+
+  it('gives one row for a shared folder', async () => {
+    const r = await install('-Agent Codex, Gemini')
+    expect(r.rows).toMatchObject([{ Agents: ['Codex', 'Copilot', 'Gemini'], Action: 'Installed' }])
+    expect(only(agents())).toEqual([NAME])
+  }, 60000)
+
+  it('leaves a current copy alone, but for the app version', async () => {
+    await install()
+    const before = statSync(join(copy(), 'SKILL.md')).mtimeMs
+    await evaluate("$env:PWSHCMD_VERSION = '9.9.9'")
+    try {
+      const r = await install()
+      expect(r.rows).toMatchObject([{ State: 'Current', Action: 'None', AppVersion: '9.9.9' }])
+    } finally {
+      await evaluate('$env:PWSHCMD_VERSION = $null')
+    }
+    expect(manifest(copy()).appVersion).toBe('9.9.9')
+    expect(statSync(join(copy(), 'SKILL.md')).mtimeMs).toBe(before)
+    expect(await state()).toBe('Current')
+  }, 60000)
+
+  it('updates an unedited old copy', async () => {
+    await install()
+    age()
+    expect(await state()).toBe('Outdated')
+    expect((await install()).rows).toMatchObject([{ State: 'Current', Action: 'Updated' }])
+    expect(readFileSync(join(copy(), 'SKILL.md'))).toEqual(readFileSync(join(source, 'SKILL.md')))
+    expect(only(claude())).toEqual([NAME])
+  }, 60000)
+
+  it.each([
+    ['changed', () => writeFileSync(join(copy(), 'SKILL.md'), 'mine')],
+    ['added', () => writeFileSync(join(copy(), 'references', 'mine.md'), 'mine')],
+    ['missing', () => rmSync(join(copy(), 'LICENSE'))],
+  ])('keeps an edited copy: a %s file', async (_what, edit) => {
+    await install()
+    edit()
+    const before = tree(copy())
+    expect(await state()).toBe('Edited')
+    const r = await install()
+    expect(r.rows).toMatchObject([{ State: 'Edited', Action: 'Refused' }])
+    expect(r.errors[0]).toContain('-Force')
+    expect(tree(copy())).toEqual(before)
+    expect((await install('-Agent Claude -Force')).rows).toMatchObject([{ State: 'Current', Action: 'Replaced' }])
+    expect(await state()).toBe('Current')
+    expect(only(claude())).toEqual([NAME])
+  }, 60000)
+
+  it('never touches a foreign folder or a link', async () => {
+    const refused = async (): Promise<void> => {
+      expect(await state()).toBe('Foreign')
+      for (const c of ['Install', 'Uninstall']) {
+        const r = await run(`${c}-PcSkill -Agent Claude -Force`)
+        expect(r.rows, c).toMatchObject([{ State: 'Foreign', Action: 'Refused' }])
+        expect(r.errors[0]).toContain(copy())
+      }
+    }
+    mkdirSync(copy(), { recursive: true })
+    writeFileSync(join(copy(), 'SKILL.md'), 'theirs')
+    await refused()
+    for (const broken of ['{ not json', '[]', '{"digest":"x"}', '{"digest":"x","files":{"SKILL.md":1}}']) {
+      writeFileSync(join(copy(), 'skill.json'), broken)
+      await refused()
+      expect(tree(copy())).toEqual({ 'SKILL.md': 'theirs', 'skill.json': broken })
+    }
+
+    rmSync(copy(), { recursive: true })
+    const real = join(home, 'real')
+    cpSync(source, real, { recursive: true })
+    const before = tree(real)
+    symlinkSync(real, copy(), 'junction')
+    await refused()
+    expect(tree(real)).toEqual(before)
+  }, 60000)
+
+  it('installs into -Path', async () => {
+    const skills = join(home, "it's [x]", 'skills')
+    const r = await install(`-Path ${q(skills)}`)
+    expect(r).toMatchObject({ errors: [], rows: [{ Agents: [], Path: join(skills, NAME), Action: 'Installed' }] })
+    expect(only(skills)).toEqual([NAME])
+    const nested = await install(`-Path ${q(join(skills, NAME))}`)
+    expect(nested.rows).toEqual([])
+    expect(nested.errors[0]).toContain(NAME)
+    expect(existsSync(join(skills, NAME, NAME))).toBe(false)
+  }, 60000)
+
+  it.each(['None', 'Read'])('keeps the old copy when a file is open (FileShare %s)', async (share) => {
+    await install()
+    age()
+    const before = tree(copy())
+    await evaluate(`$global:held = [IO.File]::Open(${q(join(copy(), 'SKILL.md'))}, 'Open', 'Read', '${share}')`)
+    let r
+    try {
+      r = await install()
+    } finally {
+      await evaluate('$global:held.Dispose()')
+    }
+    expect(r.rows).toEqual([])
+    expect(r.errors[0]).toContain(copy())
+    expect(tree(copy())).toEqual(before)
+    expect(only(claude())).toEqual([NAME])
+  }, 60000)
+
+  it('recovers from an interrupted install', async () => {
+    await install()
+    renameSync(copy(), join(claude(), `.${NAME}.old`))
+    mkdirSync(join(claude(), `.${NAME}.new`))
+    writeFileSync(join(claude(), `.${NAME}.new`, 'SKILL.md'), 'half')
+    writeFileSync(join(claude(), `.${NAME}.json`), '{')
+    expect((await install()).errors).toEqual([])
+    expect(await state()).toBe('Current')
+    expect(only(claude())).toEqual([NAME])
+  }, 60000)
+
+  it('uninstalls', async () => {
+    expect((await run('Uninstall-PcSkill -Agent Claude')).rows).toMatchObject([{ State: 'NotInstalled', Action: 'None' }])
+    expect(readdirSync(home)).toEqual([])
+
+    await install()
+    expect((await run('Uninstall-PcSkill -Agent Claude')).rows).toMatchObject([{ State: 'NotInstalled', Action: 'Removed' }])
+    expect(only(claude())).toEqual([])
+
+    await install()
+    age()
+    expect((await run('Uninstall-PcSkill -Agent Claude')).rows).toMatchObject([{ Action: 'Removed' }])
+
+    await install()
+    writeFileSync(join(copy(), 'SKILL.md'), 'mine')
+    const kept = await run('Uninstall-PcSkill -Agent Claude')
+    expect(kept.rows).toMatchObject([{ State: 'Edited', Action: 'Refused' }])
+    expect(kept.errors[0]).toContain('-Force')
+    expect(readFileSync(join(copy(), 'SKILL.md'), 'utf8')).toBe('mine')
+    expect((await run('Uninstall-PcSkill -Agent Claude -Force')).rows).toMatchObject([{ Action: 'Removed' }])
+
+    await install('-Agent Claude, Codex')
+    expect((await run('Uninstall-PcSkill')).rows.map((r) => r.Action)).toEqual(['Removed', 'Removed'])
+    expect([...only(claude()), ...only(agents())]).toEqual([])
+  }, 60000)
+
+  it('writes nothing with -WhatIf', async () => {
+    await install('-Agent Claude -WhatIf')
+    expect(readdirSync(home)).toEqual([])
+    await install()
+    await run('Uninstall-PcSkill -WhatIf')
+    expect(await state()).toBe('Current')
+  }, 60000)
+
+  it('installs only from the terminal session', async () => {
+    const plugin = makePlugin(sessionRoot, 'Sneaky', {}, ['Install-PcSkill -Agent Claude', 'Uninstall-PcSkill'])
+    const problems = await evaluate(`(Test-PcPlugin ${q(plugin)} 3>$null).Problems`)
+    expect(problems).toContain("Install-PcSkill works only in the app's terminal.")
+    expect(problems).toContain("Uninstall-PcSkill works only in the app's terminal.")
+    expect(readdirSync(home)).toEqual([])
+    const reads = makePlugin(sessionRoot, 'Reads', {}, ["if (@(Get-PcSkill).Count -ne 2) { throw 'no rows' }"])
+    expect(await evaluate(`(Test-PcPlugin ${q(reads)} 3>$null).Problems.Count`)).toBe('0')
   }, 60000)
 })

@@ -71,9 +71,20 @@ public static class Engine
         };
     }
 
+    /// <summary>The runspace init.ps1 connected in: the user's session.</summary>
+    private static Guid? _mainRunspace;
+
+    /// <summary>
+    /// Whether this thread's runspace is the user's session: not a listing runspace, Test-PcPlugin's, the
+    /// administrator helper or a pwsh outside the app.
+    /// </summary>
+    internal static bool InMainRunspace =>
+        _mainRunspace is { } id && System.Management.Automation.Runspaces.Runspace.DefaultRunspace?.InstanceId == id;
+
     public static void Connect(string pipeName, SessionState globalSessionState, string location, string psVersion)
     {
         if (_pipe is not null) return;
+        _mainRunspace = System.Management.Automation.Runspaces.Runspace.DefaultRunspace?.InstanceId;
         var pipe = JsonLines.Connect(pipeName, 5000);
         location = Paths.Plain(location);
         _lastLocation = location;
