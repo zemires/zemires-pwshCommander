@@ -22,7 +22,10 @@ export function initLicence(this: Store): void {
     const config = this.state.config
     if (!licence && config.usage === '') this.askLicence({ kind: 'usage', title: 'Welcome to pwshCommander', join })
     else if (!licence && asksCompanyDevice(config, licence, join)) this.askLicence({ kind: 'companyDevice', title: 'Company device', join })
-    else this.startIntro()
+    else {
+      this.startIntro()
+      this.tellSkill()
+    }
   })
 }
 

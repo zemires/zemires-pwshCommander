@@ -20,8 +20,9 @@ export function PluginSettings(props: {
   disabled: string[]
   onChange: (disabled: string[]) => void
   onOpenFolder: () => void
+  onInstallSkill: () => void
 }): React.JSX.Element {
-  const { plugins, disabled, onChange, onOpenFolder } = props
+  const { plugins, disabled, onChange, onOpenFolder, onInstallSkill } = props
   const off = new Set(disabled.map((n) => n.toLowerCase()))
   const toggle = (name: string, on: boolean): void =>
     onChange(on ? disabled.filter((n) => n.toLowerCase() !== name.toLowerCase()) : [...disabled, name])
@@ -56,6 +57,12 @@ export function PluginSettings(props: {
           <Mn>&Open plugins folder</Mn>
         </button>
         <span className="settings-hint">Changes apply when you save (the plugins reload).</span>
+      </div>
+      <div className="agent-test">
+        <button type="button" className="btn" data-accel="i" onClick={onInstallSkill}>
+          <Mn>&Install skill for AI agents…</Mn>
+        </button>
+        <span className="settings-hint">Teaches your coding agent (Claude Code, Codex, Copilot, Gemini CLI) to write plugins.</span>
       </div>
     </fieldset>
   )

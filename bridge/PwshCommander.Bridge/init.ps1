@@ -302,6 +302,75 @@ function global:Start-PcJob {
     }
 }
 
+<#
+.SYNOPSIS
+Opens a file in the editor (F4 on drives like SFTP:). A file that is not on disk is downloaded first; every save goes back
+to where it came from, and when the file changed there meanwhile you are asked.
+.DESCRIPTION
+The editor is the one of the app's settings; -Editor names another ({path} is the file). -Wait: the editor's command
+returns when editing ends (vim, code --wait), so the local copy is removed then. Without it the copy is watched until
+this terminal tab closes.
+.EXAMPLE
+Edit-PcItem SFTP:\web01\etc\hosts
+.EXAMPLE
+Edit-PcItem SFTP:\web01\etc\hosts -Editor 'code --wait {path}' -Wait
+#>
+function global:Edit-PcItem {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position = 0)][Alias('PSPath')][string]$LiteralPath,
+        [string]$Editor,
+        [switch]$Wait
+    )
+    $edit = $null
+    # A task's result; Start-Sleep, unlike a blocking call, lets Ctrl+C through.
+    $send = {
+        $task = $edit.Send()
+        while (-not $task.IsCompleted) { Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds 50 }
+        $task.GetAwaiter().GetResult()
+    }
+    try {
+        $provider = $null; $drive = $null
+        $path = $PSCmdlet.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LiteralPath, [ref]$provider, [ref]$drive)
+        if (-not $Editor) {
+            $set = [PwshCommander.Bridge.RemoteEdit]::Editor($__pcKeysPath)
+            $Editor = $set.Item1
+            if (-not $PSBoundParameters.ContainsKey('Wait')) { $Wait = $set.Item2 }
+        }
+        if ($provider.Name -ne 'FileSystem') {
+            $inside = $path.Replace('/', '\').Trim('\')
+            $root = if ($drive) { "$($drive.Root)".Replace('/', '\').Trim('\') } else { '' }
+            if ($root -and $inside.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase)) { $inside = $inside.Substring($root.Length + 1) }
+            $shown = if ($drive) { "$($drive.Name):\$inside" } else { "$($provider.Name)::$path" }
+            $edit = [PwshCommander.Bridge.RemoteEdit]::Open($provider.Name, $path, $shown)
+            if ($edit.Outdated()) {
+                $done = $false
+                try {
+                    $edit.Fetching()
+                    Copy-PcItem -LiteralPath $LiteralPath -Destination $edit.Local -Force -ErrorAction Stop
+                    $edit.Fetched()
+                    $done = $true
+                }
+                finally { if (-not $done) { $edit.Close() } }
+            }
+            else {
+                # Changes that could not be sent before.
+                $failed = & $send
+                if ($failed) { Write-Warning "$shown was not saved: $failed" }
+            }
+            $path = $edit.Local
+        }
+        # Not in a pipeline: an editor in the terminal needs the terminal itself.
+        & ([scriptblock]::Create([PwshCommander.Bridge.RemoteEdit]::Command($Editor, $path)))
+        if ($edit -and $Wait) {
+            $failed = & $send
+            if ($failed) { throw [IO.IOException]::new("$shown was not saved: $failed") }
+            $edit.Close()
+        }
+    }
+    catch { $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new($_.Exception.GetBaseException(), 'PcEditItem', 'WriteError', $LiteralPath)) }
+}
+
 # ---------------------------------------------------------------- key mappings, context menu and plugins
 # The DSL keys.ps1 and plugins call (Set-PcKey, Add-PcCommand…) and the statement-by-statement loader.
 . (Join-Path $PSScriptRoot 'dsl.ps1')
@@ -405,6 +474,38 @@ function global:Show-PcColorDialog {
         $r = __pcColorRuleFromValues $Values
         if ($r.Errors.Count) { throw ($r.Errors -join ' ') }
         $r.Command
+    }
+}
+
+<#
+.SYNOPSIS
+Opens the dialog that installs the agent skill for writing plugins (Install-PcSkill): the folders of the known agents
+with their state, those of the agents found ticked. In the palette and in Settings → Plugins.
+#>
+function global:Show-PcSkillDialog {
+    $found = [PwshCommander.Bridge.GetSkillCmdlet]::FoundAgents()
+    Show-PcDialog -Title 'Install plugin skill for AI agents' -OkLabel 'Install' -Fields @(
+        @{ Name = 'Claude'; Label = '&Claude Code'; Type = 'Bool'; Default = $found -contains 'Claude' }
+        @{ Name = 'Agents'; Label = 'Code&x, Copilot, Gemini CLI'; Type = 'Bool'; Default = $found -contains 'Codex' }
+        @{ Name = 'Force'; Label = '&Replace edited copies (the old one goes to the Recycle Bin)'; Type = 'Bool'; Default = $false }
+    ) -Preview {
+        param($Values)
+        $states = @{ NotInstalled = 'not installed'; Current = 'up to date'; Outdated = 'outdated'; Edited = 'edited'; Foreign = 'not ours' }
+        foreach ($s in Get-PcSkill) {
+            $row = [ordered]@{
+                Agents = if ($s.Agents -contains 'Claude') { 'Claude Code' } else { 'Codex, Copilot, Gemini CLI' }
+                # Both are <home>\.<agent>\skills.
+                Folder = '~\' + ((Split-Path -Parent $s.Path) -split '\\' | Select-Object -Last 2 | Join-String -Separator '\')
+                State  = $states[$s.State]
+            }
+            if ($s.State -in 'Edited', 'Foreign') { $row.PcState = 'warning' }
+            [pscustomobject]$row
+        }
+    } -Command {
+        param($Values)
+        $agents = @(if ($Values.Claude) { 'Claude' }; if ($Values.Agents) { 'Codex' })
+        if (-not $agents) { throw 'Tick at least one.' }
+        "Install-PcSkill -Agent $($agents -join ', ')$(if ($Values.Force) { ' -Force' })"
     }
 }
 

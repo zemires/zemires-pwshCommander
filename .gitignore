@@ -30,3 +30,6 @@ resources/plugins/S3/
 resources/plugins/Sftp/
 plugins/**/bin/
 plugins/**/obj/
+
+# Built by pnpm skill (scripts/skill.ts)
+resources/skills/

@@ -63,6 +63,31 @@ function Get-SftpHome {
     catch { $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new($_.Exception.GetBaseException(), 'SftpHome', 'ConnectionError', $Name)) }
 }
 
+<#
+.SYNOPSIS
+Opens a terminal tab with Windows' own ssh on the host of a path of the SFTP: drive, in that folder.
+.DESCRIPTION
+Without -Path: the current folder. On the host itself (SFTP:\web01) the shell starts where the server puts you. ssh reads
+the same ~/.ssh/config, agent and known_hosts as the drive, and asks for a password itself.
+.EXAMPLE
+Open-SftpShell SFTP:\web01\var\log
+#>
+function Open-SftpShell {
+    [CmdletBinding()]
+    param([Parameter(Position = 0)] [Alias('LiteralPath', 'PSPath')] [string] $Path)
+    if (-not $Path) { $Path = (Get-Location).Path }
+    $folder = Get-SftpHostFolder $Path
+    if (-not $folder) { Write-Error "Not a host or folder of the SFTP: drive: $Path" -Category InvalidArgument -TargetObject $Path; return }
+    if (-not (Get-Command ssh -CommandType Application -ErrorAction Ignore)) {
+        Write-Error -Category NotInstalled -TargetObject $Path -Message ('ssh.exe, the OpenSSH client of Windows, was not found. Install it from an administrator terminal, then open a new tab: ' +
+            'Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0')
+        return
+    }
+    try { $command = [PwshCommander.Sftp.SftpCatalog]::ShellCommand($Path) }
+    catch { Write-Error -Message $_.Exception.GetBaseException().Message -Category InvalidArgument -TargetObject $Path; return }
+    New-PcSession -Command $command -Title "ssh $folder"
+}
+
 function Show-SftpAddHost {
     Show-PcDialog -Title 'Add SFTP host' -OkLabel 'Add' -Fields @(
         @{ Name = 'Computer'; Label = '&Host' }
@@ -86,12 +111,17 @@ Add-PcCommand sftp-home -Title 'Go to the remote home folder' -Provider SFTP {
     $p = @("$source", "$cur") | Where-Object { Get-SftpHostFolder $_ } | Select-Object -First 1
     if ($p) { Set-Location -LiteralPath (Get-SftpHome $p) }
 }
+Add-PcCommand sftp-shell -Title 'Open SSH terminal in this folder' -Provider SFTP {
+    $p = @("$source", "$cur") | Where-Object { Get-SftpHostFolder $_ } | Select-Object -First 1
+    if ($p) { Open-SftpShell $p } else { Write-Warning 'Put the cursor on a host first.' }
+}
 Add-PcCommand sftp-add-host -Title 'Add SFTP host…' { Show-SftpAddHost }
 Add-PcCommand sftp-remove-host -Title 'Forget SFTP host' -Provider SFTP { Remove-SftpHost -LiteralPath $selPaths }
 
 Set-PcKey Alt+Home sftp-home -Provider SFTP
 
 Add-PcMenuItem 'Connect…' sftp-connect -Provider SFTP -Terminal
+Add-PcMenuItem 'Open SSH terminal' { Open-SftpShell $selPaths[0] } -Provider SFTP -Directory
 Add-PcMenuItem 'Go to the remote home folder' sftp-home -Provider SFTP
 Add-PcMenuItem 'Copy SFTP URL' { Set-Clipboard (@(Get-Item -LiteralPath $selPaths | ForEach-Object Url) -join "`r`n") } -Provider SFTP
 Add-PcMenuItem 'Add SFTP host…' sftp-add-host -Provider SFTP

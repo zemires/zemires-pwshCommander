@@ -89,6 +89,11 @@ class StoreBase extends StoreCore {
 
   protected override onDialogClosed(): void {
     this.self.startIntro()
+    this.self.tellSkill()
+  }
+
+  protected override onMessageGone(): void {
+    this.self.tellSkill()
   }
 
   protected override untilFree(script: string): Promise<RunTarget | null> {

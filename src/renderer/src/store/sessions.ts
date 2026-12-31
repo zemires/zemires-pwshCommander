@@ -6,7 +6,7 @@ import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
 import { isFirstStart } from '@shared/ipc'
 import { shouldAskUpdate, updateText, type UpdateState } from '@shared/update'
 import { startDock } from '../lib/agent'
-import { samePath, setDateFormat } from '../lib/entries'
+import { samePath, setDateFormat, splitPath } from '../lib/entries'
 import { compileColors, FileStyler } from '../lib/fileColors'
 import { isJobActive } from '../lib/jobs'
 import { defaultBaseKeymap, keymapFromDef, problemsFlash } from '../lib/keys'
@@ -152,6 +152,7 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       }
       this.prompted = true
       this.startIntro()
+      this.tellSkill()
       break
     case 'busy':
       if (this.focusOnBusy === id) {
@@ -254,6 +255,15 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
     case 'overwriteDone':
       this.dropOverwriteAsks((a) => a.session === id && a.e.ask === e.ask)
       break
+    case 'saved':
+      this.flash(e.error ? `${e.path} was not saved: ${e.error}` : `Saved ${e.path}`)
+      // No prompt follows a save in an editor's window, so the panels showing the file reload here.
+      if (!e.error) for (const side of ['left', 'right'] as const) if (samePath(this.state[side].path, splitPath(e.path)[0])) void this.reload(side)
+      break
+    case 'skill':
+      if (e.outdated.length) this.skillDue = true
+      this.tellSkill()
+      break
     case 'dialog':
       this.showForm({ session: id, e })
       break
@@ -281,6 +291,20 @@ export function startIntro(this: Store): void {
     if (!this.introDue || !this.prompted || !this.licenceDecided || this.lastPaths || this.state.dialog || this.licenceAsk) return
     this.introDue = false
     this.showIntro()
+  }, 0)
+}
+
+/**
+ * Tells about an edited, outdated copy of the plugin skill (event `skill`, once per app version). It arrives while the
+ * app starts, so it waits for pwsh's prompt, for dialogs and for another message, which would hide or replace it.
+ * Called whenever one of these changes.
+ */
+export function tellSkill(this: Store): void {
+  if (!this.skillDue) return
+  setTimeout(() => {
+    if (!this.skillDue || !this.prompted || !this.licenceDecided || this.state.dialog || this.licenceAsk || this.state.message) return
+    this.skillDue = false
+    this.flash('Your edited plugin skill for AI agents is outdated. Command palette: Install plugin skill for AI agents…')
   }, 0)
 }
 

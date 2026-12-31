@@ -220,6 +220,28 @@ namespace PcMemTest
             return true;
         }
 
+        /// <summary>Calls of TryMoveWithin that moved; it moves nothing while MovesWithin is negative.</summary>
+        public static int MovesWithin = -1;
+
+        public bool TryMoveWithin(string source, string destination, CancellationToken ct)
+        {
+            var s = Norm(source);
+            var d = Norm(destination);
+            lock (Gate)
+            {
+                if (MovesWithin < 0) return false;
+                EnsureParents(d);
+                foreach (var k in Tree.Keys.Where(k => k.Equals(s, StringComparison.OrdinalIgnoreCase) || k.StartsWith(s + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
+                {
+                    var n = Tree[k];
+                    Tree.Remove(k);
+                    Tree[d + k.Substring(s.Length)] = n;
+                }
+                MovesWithin++;
+            }
+            return true;
+        }
+
         public long? FolderSize(string path, CancellationToken ct)
         {
             var p = Norm(path);

@@ -69,7 +69,7 @@ takes PowerShell.
 | Folder | What it holds |
 | --- | --- |
 | `%APPDATA%\pwshCommander\plugins\` | Your plugins. |
-| `plugins\` next to the app's `resources` | Plugins shipped with the app. Every update replaces them. |
+| `plugins\` in the app's folder | Plugins shipped with the app. Every update replaces them. |
 
 A plugin of yours with the same `Name` as a shipped one replaces it. The shipped one stays off even while your
 copy is disabled or broken, so you can always tell which one runs. Settings → Plugins shows both rows.
@@ -357,6 +357,7 @@ them:
 | `Clear-PcFileHistory` | Forgets which files were opened, which Go to file shows first (API 1.19). |
 | `Set-PcClipboard [-LiteralPath] <string[]> [-Cut]` | Puts files on the clipboard as Explorer does. |
 | `Start-PcJob Copy\|Move\|Recycle\|Delete\|Pack\|Unpack\|Extract <paths> [destination] [-Force]` (Unpack: also `[-Subfolder]`), `Start-PcJob Sync -InputObject <items> [-Delete] [-Force]` | Runs an operation as a background job in the jobs dropdown. `Sync` (API 1.5) runs `Sync-PcFolder` on `Compare-PcFolder`'s items. |
+| `Edit-PcItem [-LiteralPath] <file> [-Editor <command>] [-Wait]` | Opens a file in the editor (API 1.23; F4 on content-store drives). One that is not on disk is downloaded, and every save goes back to its store: see Content stores below. `-Editor`: another command than the settings' (`{path}` is the file). `-Wait`: editing ends when that command returns, so the last save is sent and the copy removed then. |
 | `Get-PcFileHash [-Path] <wildcards> \| -LiteralPath <string[]> [[-Algorithm] SHA256\|SHA1\|SHA384\|SHA512\|MD5]` | The hash of files on disk, streamed and stoppable, shaped like `Get-FileHash` (API 1.5). |
 | `Compare-PcFolder [-Left] <folder> [-Right] <folder> [-Name <masks>] [-Exclude <masks>] [-Depth <int>] [-Content] [-Tolerance <seconds>] [-IgnoreHourShift] [-Mode TwoWay\|ToRight\|ToLeft] [-Mirror] [-IncludeEqual]` | Compares two folders; an item per difference with the action a sync would take (API 1.5): see Folders below. |
 | `Sync-PcFolder [-InputObject] <items> [-Delete] [-Force]` | Carries out `Compare-PcFolder`'s items: copies, and with `-Delete` deletions to the Recycle Bin (API 1.5). |
@@ -376,6 +377,10 @@ them:
 | `Get-PcGitRoot [[-LiteralPath] <folder>]` | The Git work tree a folder (or a file's folder) is in, without starting git: `Root`, `GitDir`, `StatusOff`; nothing outside one or inside `.git` (API 1.7): see Git below. |
 | `Get-PcGitStatus [[-LiteralPath] <folder>] [-MaxAge <ms>] [-Refresh] [-NoIgnored]` | `git status` of that work tree, parsed and cached for the process (API 1.7): see Git below. |
 | `Get-PcRepositoryCommand [[-LiteralPath] <folder>] [-AsFacts]` | The commands to open, set up, build, run and test the code repository or project in a folder, read from its files; nothing is run: `Group`, `Title`, `Command`, `Folder` (where to run it). `-AsFacts` returns what a describer's `-Facts` does, with the commands as `run` fences (API 1.20): see [Repository](#shipped-repository). |
+| `Install-PcSkill [[-Agent] Claude\|Codex\|Copilot\|Gemini] [-Path <folder>] [-Force] [-WhatIf]` | Installs or updates the agent skill for writing plugins, by default for the agents found; `-Path` is the skills folder of another agent or of a project. `-Force` replaces an edited copy, which goes to the Recycle Bin. Only in the app's terminal, not while a plugin loads in the background (API 1.24). |
+| `Show-PcSkillDialog` | The dialog that installs that skill (the palette's "Install plugin skill for AI agents…"; Settings → Plugins): the agents' folders with their state (API 1.24): see [Writing plugins with an AI agent](#writing-plugins-with-an-ai-agent). |
+| `Uninstall-PcSkill` (the same parameters) | Removes the skill again, by default from both folders `Get-PcSkill` lists (API 1.24). |
+| `Get-PcSkill` | The skill in the folders of the known agents: `Agents`, `Path`, `State` (`NotInstalled`, `Current`, `Outdated`, `Edited`, `Foreign`), `AppVersion` (API 1.24). |
 | `Get-PcCloudRoot [-Refresh]` | The cloud folders of the user: OneDrive, Dropbox, Google Drive for desktop and other Cloud Files providers (API 1.6): see Cloud files below. |
 | `Get-PcCloudState [-LiteralPath] <string[]>`, `Get-PcCloudState -InputObject <FileSystemInfo[]>` | Whether files of a cloud folder are online only, on the device or always kept there (API 1.6). |
 | `Set-PcCloudState [-LiteralPath] <string[]> [-State] AlwaysKeep\|OnlineOnly\|Available [-WhatIf]` | "Always keep on this device", "Free up space", or neither, for files and folders with everything in them (API 1.6). |
@@ -1167,6 +1172,7 @@ public interface IPcContentStore                                                
     void CreateFolder(string path, CancellationToken ct);
     void Delete(string path, bool recurse, CancellationToken ct);
     bool TryCopyWithin(string source, string destination, CancellationToken ct);
+    bool TryMoveWithin(string source, string destination, CancellationToken ct) => false;   // API 1.22, optional
     long? FolderSize(string path, CancellationToken ct);           // null: cannot tell cheaply
 }
 
@@ -1204,6 +1210,13 @@ public class MyStoreProvider : NavigationCmdletProvider
   source folder in place.
 - `TryCopyWithin` copies one file inside the store without the bytes passing through pwsh (a server-side copy);
   return false to have the app stream it instead.
+- F4 (`Edit-PcItem`, API 1.23) works in every store: it downloads the file with `OpenRead`, watches the copy and calls
+  `Write` for each save. `Stat` decides whether the file changed meanwhile (then the user is asked), so it must give the
+  current size and time, not cached ones.
+- `TryMoveWithin` (API 1.22, optional) moves a file or a whole folder inside the store in one step, as a rename does.
+  `Move-PcItem` offers it each source whose destination is free, then, where folders merge, file by file; a file at the
+  destination is there only when the user chose to overwrite it. Return false, with nothing changed, to have the app copy
+  and delete instead; throw to report an error. A store without it is copied from, as before.
 - The methods run on the calling thread (a pipeline thread or a listing request thread), for any runspace of the
   process (the terminal, the listing runspaces, thread jobs); they must never touch a runspace. Keep the store's
   state thread-safe.
@@ -1278,8 +1291,36 @@ remembered-buckets file.
 `resources/plugins/Sftp` (source in `plugins/Sftp`, built by `pnpm bridge`; design
 `docs/design/specs/2026-12-21-sftp-plugin-design.md`) is the same kind of plugin for SSH servers: the `SFTP:` drive,
 `SFTP:\<host>\<absolute remote path>`. It connects with [SSH.NET](https://github.com/sshnet/SSH.NET), shipped next to
-its dll. For now nothing on a host is changed: list, view (F3) and copy to disk work; copying to a host, renaming,
-deleting and making folders fail with "read-only for now".
+its dll.
+
+**Files.** Listing, viewing (F3), copying and moving (F5, F6, also as jobs), new folders (F7), deleting (F8) and renaming
+(Shift+F6) work as on disk, and as commands: `Copy-PcItem`, `Move-PcItem`, `Copy-Item`, `Move-Item`, `Remove-Item`,
+`Rename-Item` and `New-Item` on `SFTP:` paths. `Set-Content`, `Add-Content` and `Clear-Content` are not supported.
+
+- A copy to a host goes to `<name>.pcpart-…` next to its place and is renamed once it is complete. When it fails or is
+  stopped, that file is removed and an existing file stays as it was. Only when the connection cannot be opened again
+  does the part stay behind.
+- The modification time is kept both ways. A replaced file keeps its permissions (not its owner, when that is somebody
+  else); a new one gets the server's default.
+- Within a host a move is a rename, and a file is copied by the server when it offers `copy-data` (OpenSSH 9.0 and
+  later). Everything else, and copies between two hosts, stream through this PC.
+- A link is deleted, renamed and moved itself, never its target. Copying onto a link to a file replaces the target.
+- Hosts themselves are not copied onto, renamed or deleted.
+
+**Editing.** F4 types `Edit-PcItem SFTP:\web01\etc\hosts`: the file is downloaded to
+`%TEMP%\pwshCommander\edit` and opened in the editor of the settings. Each save goes back to the server while the
+terminal tab is open; the status line says so, or why it failed.
+
+- When the file changed on the server since it was opened, you are asked before it is replaced.
+- A save that was refused or failed stays in the copy, whose path the message names. Save again or press F4 on the file
+  again to send it.
+- An editor that runs in the terminal (vim, nano) ends the editing when it closes. For other editors the copy is watched
+  until the tab closes, and is removed when the next session starts. Copies with unsent changes are kept for 30 days.
+
+**Terminal.** "Open SSH terminal" in a folder's or host's menu, "Open SSH terminal in this folder" in the palette
+(`sftp-shell`) and `Open-SftpShell [[-Path] <SFTP: path>]` open a tab that runs Windows' `ssh` in that folder. On the host
+itself, and on a server with Windows, the shell starts where the server puts you. ssh signs in on its own, with the same
+config, agent and `known_hosts`, so it may ask for a password again. Without `ssh.exe` the command says how to install it.
 
 **Hosts.** `SFTP:\` lists, without connecting:
 
@@ -1307,7 +1348,7 @@ when the change is expected. `StrictHostKeyChecking no` has no effect here.
 
 One connection per host is shared by the terminal and the panels, reopened when it drops and closed after 5 minutes
 without use. The entry script adds `sftp-connect`, `sftp-home` ("Go to the remote home folder", Alt+Home),
-`sftp-add-host`, `sftp-remove-host`, the menu entry "Copy SFTP URL" and the hotlist entry `SFTP`. Links show their target's
+`sftp-shell`, `sftp-add-host`, `sftp-remove-host`, the menu entries "Open SSH terminal" and "Copy SFTP URL" and the hotlist entry `SFTP`. Links show their target's
 type and size; a folder holding a link to a folder cannot be copied yet, and names with `\` are left out with a warning.
 SSH.NET needs its version of BouncyCastle: when a module of yours loaded an older one first, connecting fails.
 For tests, `PWSHCMD_SSH_DIR` replaces `~/.ssh` and `PWSHCMD_SFTP_HOSTS_FILE` the hosts file.
@@ -1800,7 +1841,7 @@ Colors       : {}
 ```
 
 - It checks the folder as the app would load it, from anywhere: in the app's terminal or in a pwsh outside it that
-  imported the bridge (`Import-Module <app>\resources\bridge\PwshCommander.Bridge.dll`). Install nothing first.
+  imported the bridge (`Import-Module <app>\bridge\PwshCommander.Bridge.dll`). Install nothing first.
 - First the manifest checks of loading (see [Problems and troubleshooting](#problems-and-troubleshooting)): a plugin
   the app would skip gets `Status` `skipped` and the reason as its one problem. Disabled plugins are not checked
   for, since the folder is not in a plugins folder.
@@ -1913,6 +1954,31 @@ seconds in the plugin's `$script:` state, so a listing never runs git per item. 
 stay empty. It is a simple per-item column (`-Value`, the listing waits for it): the shipped Git plugin does this
 properly, without holding up the listing.
 
+## Writing plugins with an AI agent
+
+pwshCommander brings an [Agent Skill](https://agentskills.io): instructions, this reference and the samples, for the
+coding agent you already use. Install it with **Install plugin skill for AI agents…** in the command palette or in
+Settings → Plugins, or in the terminal:
+
+```powershell
+Install-PcSkill                                    # for the agents found on this computer
+Install-PcSkill -Agent Claude, Codex               # for these
+Install-PcSkill -Path C:\work\repo\.agents\skills   # in the skills folder of a project or of another agent
+```
+
+Then ask your agent, for example: "Write me a pwshCommander plugin that copies the selected files' MD5 hashes as a
+Markdown table." It should check the plugin and ask you before it installs it. Read what it wrote: a plugin runs with your
+rights (see [Security](#security)).
+
+- **Folders:** `~\.claude\skills` for Claude Code, `~\.agents\skills` for Codex, GitHub Copilot and Gemini CLI, which share
+  it. The skill is the folder `pwshcommander-plugins` in there.
+- **After an app update** the app refreshes unedited copies in these two folders at its next start. For a copy you edited it
+  only says that it is outdated. Copies installed with `-Path` are yours to update: run the command again.
+- **States** (`Get-PcSkill`): `NotInstalled`; `Current`, the same as the app's; `Outdated`, from another app version, which
+  installing replaces; `Edited`, changed by you, which only `-Force` replaces, with your copy going to the Recycle Bin (refused on drives without one: network, removable);
+  `Foreign`, a link or a folder pwshCommander did not install, which it never touches.
+- **Removing:** `Uninstall-PcSkill`. Uninstalling pwshCommander leaves the skill where it is, so remove it first.
+
 ## Problems and troubleshooting
 
 **Settings → Plugins** shows every plugin found, with its status:
@@ -1966,6 +2032,9 @@ keys.ps1).
 5. To replace a shipped plugin, give yours the same `Name`: it loads instead, and Settings → Plugins shows the
    shipped one as replaced.
 
+Your plugin is yours, also when it starts from one of the samples: they are under the MIT-0 licence, so you may use, share
+and sell what you make from them, without a notice.
+
 ## ApiVersion 1
 
 Everything in the [API reference](#api-reference-apiversion-1) is ApiVersion 1 and frozen: the functions and cmdlets
@@ -1975,7 +2044,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`; 1.18 `Show-PcIntro` and the action id `intro`; 1.19 `Get-PcFileIndex`, `Start-PcFileIndex`, `Update-PcFileIndex`, `Stop-PcFileIndex`, `Clear-PcFileHistory`; 1.20 `Register-PcDescriber -Contains`, `run` fences in a describer's `Markdown`, `Get-PcRepositoryCommand`; 1.21 `Get-PcPort`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`; 1.18 `Show-PcIntro` and the action id `intro`; 1.19 `Get-PcFileIndex`, `Start-PcFileIndex`, `Update-PcFileIndex`, `Stop-PcFileIndex`, `Clear-PcFileHistory`; 1.20 `Register-PcDescriber -Contains`, `run` fences in a describer's `Markdown`, `Get-PcRepositoryCommand`; 1.21 `Get-PcPort`; 1.22 `IPcContentStore.TryMoveWithin`; 1.23 `Edit-PcItem`; 1.24 `Install-PcSkill`, `Uninstall-PcSkill`, `Get-PcSkill`, `Show-PcSkillDialog`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

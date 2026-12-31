@@ -48,6 +48,13 @@ public interface IPcContentStore
     /// </summary>
     bool TryCopyWithin(string source, string destination, CancellationToken ct);
 
+    /// <summary>
+    /// Moves a file or a whole folder inside the store in one step (a rename); false if it cannot, with nothing changed
+    /// (the caller then copies and deletes). A folder's destination does not exist; a file's may (the user chose to
+    /// overwrite it). Plugin API 1.22; a store without it is copied from.
+    /// </summary>
+    bool TryMoveWithin(string source, string destination, CancellationToken ct) => false;
+
     /// <summary>Total bytes below a folder, or null when the store cannot tell cheaply.</summary>
     long? FolderSize(string path, CancellationToken ct);
 }

@@ -98,7 +98,7 @@ pub fn known(s: &str, list: &[&'static str]) -> Val {
 }
 
 /// Where the bridge's own errors come from (Engine.SendLog).
-const AREAS: [&str; 6] = ["message", "listing-pool", "decorations", "disk-usage", "admin-start", "admin-ended"];
+const AREAS: [&str; 7] = ["message", "listing-pool", "decorations", "disk-usage", "skill", "admin-start", "admin-ended"];
 /// What a script may throw that is no Error (typeof).
 const THROWN: [&str; 4] = ["string", "object", "undefined", "number"];
 
@@ -864,8 +864,10 @@ mod tests {
         let r = bridge_records(1, &log, &shipped);
         assert_clean(&r[0].line(0));
         assert_eq!(r[0].fields[1..], [("area", "listing-pool".into()), ("error", "IOException".into()), ("code", "0x80070020".into())]);
+        let log = json!({ "t": "log", "level": "warn", "message": SECRETS[0], "area": "skill", "errorType": "UnauthorizedAccessException" });
+        assert_eq!(bridge_records(1, &log, &shipped)[0].fields[1..], [("area", "skill".into()), ("error", "UnauthorizedAccessException".into())]);
         // What says nothing about errors is not logged at all.
-        for t in ["loc", "prompt", "busy", "jobs", "progress", "select", "view", "list", "overwrite"] {
+        for t in ["loc", "prompt", "busy", "jobs", "progress", "select", "view", "list", "overwrite", "skill"] {
             assert!(bridge_records(1, &json!({ "t": t, "path": SECRETS[0], "command": SECRETS[0] }), &shipped).is_empty(), "{t}");
         }
     }

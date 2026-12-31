@@ -1,7 +1,7 @@
 # SFTP plugin: design
 
-Epic #39. This spec covers phase 1 (#245: the plugin, connections, sign-in, host keys and a read-only `SFTP:` drive) and
-names what the later phases build on (#246 files, #247 terminal and edit, #248 permissions).
+Epic #39. This spec covers phase 1 (#245: the plugin, connections, sign-in, host keys and a read-only `SFTP:` drive),
+phase 2 (#246: changing files) and phase 3 (#247: SSH terminal and edit), and names what #248 (permissions) builds on.
 
 ## Decisions
 
@@ -77,11 +77,42 @@ are not requested.
 
 - Listing with the attributes of `READDIR`. Links are looked up in parallel (at most 32 at once), so a link to a folder
   opens as one. A dangling link shows as a file.
-- `Find` answers from the parent's listing when that is under 5 s old.
+- `Find` takes an item from the parent's listing when that is under 5 s old. Before it says that there is none it asks the
+  server: a copy would overwrite a file that somebody else just made without a question.
 - The store is registered for the viewer (ranged reads, hex view, media) and for copies **to** disk. Writing, deleting and
-  creating fail with "read-only for now" until #246.
+  creating came with phase 2.
 - `FolderSize` counts without following links. `Children` throws at a link to a folder: following it could loop.
 - Only regular files open for reading: a FIFO or device would block.
+
+## Changing files (phase 2)
+
+- **Writing** goes to `<name>.pcpart-<8 hex>` next to the target, then a rename: `posix-rename@openssh.com` where offered,
+  else the old file steps aside (`.pcold-…`) and comes back when the rename fails. The part is removed on failure and on
+  Ctrl+C, on a new connection when the old one dropped. A write whose source was read from is not retried.
+- **Permissions and time:** a replaced file's permissions are set on the empty part before the content, so private content
+  is never readable meanwhile. Set-id and sticky bits are not carried over. A server that refuses attributes still gets the
+  file.
+- **Links:** deleting, renaming and moving act on the link itself. SSH.NET's public methods resolve links first, so
+  `RawSftp` binds to its internal session by reflection; the version is pinned and a unit test checks the binding.
+  Writing to a link replaces its target. A recursive delete never enters a link.
+- **Within a host:** a move is a rename (`IPcContentStore.TryMoveWithin`, plugin API 1.22). A refused one, as between two
+  file systems, becomes a copy and a delete. Copies use `copy-data` in blocks of 32 MiB, so that Ctrl+C works between them,
+  else they stream.
+- **Between hosts:** streamed through this PC.
+- **Throughput:** uploads and downloads pipeline their requests.
+
+## Terminal and edit (phase 3)
+
+- **Terminal:** Windows' own `ssh.exe` in a new tab, not a shell over SSH.NET: it is a full terminal client and reads the
+  same files. It makes its own connection, so it may ask again. The command is typed, so it is visible and in the history.
+- **Quoting:** the folder is quoted for a POSIX shell, then the whole for PowerShell. `$SHELL` reaches the server as it is.
+- **Edit** belongs to the bridge, not to this plugin, so it works for every content store (`Az:`, `S3:`). It is a command,
+  `Edit-PcItem`, since every action is one.
+- **Watching** compares size and time twice a second. A FileSystemWatcher would need the same comparison: editors write,
+  rename and touch in many orders.
+- **Conflicts:** the server's size and time at the download are compared before each write. SFTP times have whole seconds, so
+  a change of the same size within the same second goes unnoticed.
+- **Nothing is lost:** a version that could not be sent stays on disk, also after the session ended.
 
 ## Tests
 
@@ -94,6 +125,7 @@ on loopback, with a fake agent on a named pipe. Test variables: `PWSHCMD_SSH_DIR
 
 - SSH.NET and BouncyCastle load into pwsh's default context. A module that loaded an older BouncyCastle first makes the
   plugin's connections fail with that error.
-- SSH.NET resolves a path before it asks for its attributes, so a dangling link shows in a listing, but `Get-Item` on it
-  may say that it does not exist. #246 needs the link itself to delete or rename it.
+- A folder that holds a link to a folder cannot be copied; within a host it can be moved.
+- A replaced file belongs to the user who wrote it, since it is a new file. Hard links to the old one keep the old content.
+- A part stays behind when the connection drops and cannot be opened again.
 - FIDO (`sk-`) keys work only through the agent. Certificates work only through the agent. GSSAPI is not supported.

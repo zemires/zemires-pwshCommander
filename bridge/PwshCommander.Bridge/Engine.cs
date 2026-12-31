@@ -75,9 +75,20 @@ public static class Engine
         };
     }
 
+    /// <summary>The runspace init.ps1 connected in: the user's session.</summary>
+    private static Guid? _mainRunspace;
+
+    /// <summary>
+    /// Whether this thread's runspace is the user's session: not a listing runspace, Test-PcPlugin's, the
+    /// administrator helper or a pwsh outside the app.
+    /// </summary>
+    internal static bool InMainRunspace =>
+        _mainRunspace is { } id && System.Management.Automation.Runspaces.Runspace.DefaultRunspace?.InstanceId == id;
+
     public static void Connect(string pipeName, SessionState globalSessionState, string location, string psVersion)
     {
         if (_pipe is not null) return;
+        _mainRunspace = System.Management.Automation.Runspaces.Runspace.DefaultRunspace?.InstanceId;
         var pipe = JsonLines.Connect(pipeName, 5000);
         location = Paths.Plain(location);
         _lastLocation = location;
@@ -86,6 +97,8 @@ public static class Engine
         pipe.TrySend(new { t = "hello", pid = Environment.ProcessId, psVersion, location, dateFormat = DateFormat() });
         _pipe = pipe;
         _lister = new Lister();
+        // Copies that Edit-PcItem of ended sessions left.
+        ThreadPool.QueueUserWorkItem(_ => RemoteEdit.Sweep());
         _icons = new Icons();
         Jobs.Init(o => _pipe?.TrySend(o));
         Progress.Init(o => _pipe?.TrySend(o));
@@ -98,6 +111,18 @@ public static class Engine
                 FileIndex.CancelAll();
             });
         ThreadPool.QueueUserWorkItem(_ => _lister.WarmUp());
+        // After an app update: files only, no runspace. Whatever fails is tried again at the next start.
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            // An exception that got out of a pool thread would end the user's shell.
+            try
+            {
+                AgentSkill.Refresh(
+                    ex => SendLog("skill", "refreshing the agent skill: ", ex, "warn"),
+                    folder => _pipe?.TrySend(new { t = "skill", outdated = new[] { folder } }) == true);
+            }
+            catch (Exception) { }
+        });
     }
 
     /// <summary>Closes the pipe to the app; pwsh goes on without it (the app's pending requests fail). For tests.</summary>
