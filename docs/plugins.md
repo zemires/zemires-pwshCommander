@@ -1163,6 +1163,7 @@ public interface IPcContentStore                                                
     void CreateFolder(string path, CancellationToken ct);
     void Delete(string path, bool recurse, CancellationToken ct);
     bool TryCopyWithin(string source, string destination, CancellationToken ct);
+    bool TryMoveWithin(string source, string destination, CancellationToken ct) => false;   // API 1.22, optional
     long? FolderSize(string path, CancellationToken ct);           // null: cannot tell cheaply
 }
 
@@ -1200,6 +1201,10 @@ public class MyStoreProvider : NavigationCmdletProvider
   source folder in place.
 - `TryCopyWithin` copies one file inside the store without the bytes passing through pwsh (a server-side copy);
   return false to have the app stream it instead.
+- `TryMoveWithin` (API 1.22, optional) moves a file or a whole folder inside the store in one step, as a rename does.
+  `Move-PcItem` offers it each source whose destination is free, then, where folders merge, file by file; a file at the
+  destination is there only when the user chose to overwrite it. Return false, with nothing changed, to have the app copy
+  and delete instead; throw to report an error. A store without it is copied from, as before.
 - The methods run on the calling thread (a pipeline thread or a listing request thread), for any runspace of the
   process (the terminal, the listing runspaces, thread jobs); they must never touch a runspace. Keep the store's
   state thread-safe.
@@ -1274,8 +1279,21 @@ remembered-buckets file.
 `resources/plugins/Sftp` (source in `plugins/Sftp`, built by `pnpm bridge`; design
 `docs/design/specs/2026-12-21-sftp-plugin-design.md`) is the same kind of plugin for SSH servers: the `SFTP:` drive,
 `SFTP:\<host>\<absolute remote path>`. It connects with [SSH.NET](https://github.com/sshnet/SSH.NET), shipped next to
-its dll. For now nothing on a host is changed: list, view (F3) and copy to disk work; copying to a host, renaming,
-deleting and making folders fail with "read-only for now".
+its dll.
+
+**Files.** Listing, viewing (F3), copying and moving (F5, F6, also as jobs), new folders (F7), deleting (F8) and renaming
+(Shift+F6) work as on disk, and as commands: `Copy-PcItem`, `Move-PcItem`, `Copy-Item`, `Move-Item`, `Remove-Item`,
+`Rename-Item` and `New-Item` on `SFTP:` paths. `Set-Content`, `Add-Content` and `Clear-Content` are not supported.
+
+- A copy to a host goes to `<name>.pcpart-…` next to its place and is renamed once it is complete. When it fails or is
+  stopped, that file is removed and an existing file stays as it was. Only when the connection cannot be opened again
+  does the part stay behind.
+- The modification time is kept both ways. A replaced file keeps its permissions (not its owner, when that is somebody
+  else); a new one gets the server's default.
+- Within a host a move is a rename, and a file is copied by the server when it offers `copy-data` (OpenSSH 9.0 and
+  later). Everything else, and copies between two hosts, stream through this PC.
+- A link is deleted, renamed and moved itself, never its target. Copying onto a link to a file replaces the target.
+- Hosts themselves are not copied onto, renamed or deleted.
 
 **Hosts.** `SFTP:\` lists, without connecting:
 
@@ -1971,7 +1989,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`; 1.18 `Show-PcIntro` and the action id `intro`; 1.19 `Get-PcFileIndex`, `Start-PcFileIndex`, `Update-PcFileIndex`, `Stop-PcFileIndex`, `Clear-PcFileHistory`; 1.20 `Register-PcDescriber -Contains`, `run` fences in a describer's `Markdown`, `Get-PcRepositoryCommand`; 1.21 `Get-PcPort`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`; 1.18 `Show-PcIntro` and the action id `intro`; 1.19 `Get-PcFileIndex`, `Start-PcFileIndex`, `Update-PcFileIndex`, `Stop-PcFileIndex`, `Clear-PcFileHistory`; 1.20 `Register-PcDescriber -Contains`, `run` fences in a describer's `Markdown`, `Get-PcRepositoryCommand`; 1.21 `Get-PcPort`; 1.22 `IPcContentStore.TryMoveWithin`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.

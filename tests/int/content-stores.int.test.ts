@@ -177,6 +177,31 @@ describe('content stores', () => {
     expect(await evaluate(`${mem}::Exists('copy\\a.txt')`)).toBe('True')
   }, 20000)
 
+  it('moves within one store with TryMoveWithin: whole when the target is free, else file by file', async () => {
+    const copies = await evaluate(`${mem}::CopiesWithin`)
+    await evaluate(`${mem}::Put('w1\\f\\a.txt', 'a'); ${mem}::Put('w1\\f\\sub\\b.txt', 'b'); ${mem}::Folder('w2'); ${mem}::MovesWithin = 0`)
+    try {
+      expect((await typed('Move-PcItem -LiteralPath Mem:\\w1\\f -Destination Mem:\\w2'))?.success).toBe(true)
+      expect(await evaluate(`${mem}::MovesWithin`)).toBe('1')
+      expect(await memText('w2\\f\\sub\\b.txt')).toBe('b')
+      expect(await evaluate(`${mem}::Exists('w1\\f')`)).toBe('False')
+      // Merged into the folder that is there: a skipped file stays behind, with its folder.
+      await evaluate(`${mem}::Put('w1\\f\\a.txt', 'new'); ${mem}::Put('w1\\f\\c.txt', 'c'); ${mem}::Put('w1\\f\\sub\\d.txt', 'd')`)
+      const { result, asked } = await answering('skip', () => typed('Move-PcItem -LiteralPath Mem:\\w1\\f -Destination Mem:\\w2'))
+      expect(result?.success).toBe(true)
+      expect(asked.map((e) => e.target)).toEqual(['Mem:\\w2\\f\\a.txt'])
+      expect(await evaluate(`${mem}::MovesWithin`)).toBe('3')
+      expect(await memText('w2\\f\\a.txt')).toBe('a')
+      expect(await memText('w2\\f\\c.txt')).toBe('c')
+      expect(await memText('w2\\f\\sub\\d.txt')).toBe('d')
+      expect(await memText('w1\\f\\a.txt')).toBe('new')
+      expect(await evaluate(`${mem}::Exists('w1\\f\\c.txt'), ${mem}::Exists('w1\\f\\sub') -join ','`)).toBe('False,False')
+      expect(await evaluate(`${mem}::CopiesWithin`)).toBe(copies)
+    } finally {
+      await evaluate(`${mem}::MovesWithin = -1`)
+    }
+  }, 30000)
+
   it('refuses a store folder into itself', async () => {
     const msg = await evaluate("Copy-PcItem -LiteralPath Mem:\\docs -Destination Mem:\\docs\\inner -ErrorAction SilentlyContinue -ErrorVariable e; $e[0].Exception.Message")
     expect(msg).toContain('Cannot copy a folder into itself')

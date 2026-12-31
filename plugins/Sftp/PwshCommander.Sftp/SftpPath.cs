@@ -51,6 +51,17 @@ public sealed record SftpPath(string Host, string Remote)
 
     public string Display => "SFTP:\\" + ToProviderPath();
 
+    /// <summary>A path next to a remote one that nothing uses yet: <c>name.what-1a2b3c4d</c>, with the name cut where the
+    /// whole would be longer than the 255 bytes file systems allow.</summary>
+    internal static string Beside(string remote, string what)
+    {
+        var i = remote.LastIndexOf('/') + 1;
+        var end = $".{what}-{Guid.NewGuid().ToString("N")[..8]}";
+        var name = remote[i..];
+        while (System.Text.Encoding.UTF8.GetByteCount(name) + end.Length > 255) name = name[..^(name.Length > 1 && char.IsLowSurrogate(name[^1]) ? 2 : 1)];
+        return remote[..i] + name + end;
+    }
+
     /// <summary>Whether a remote name can be one path segment.</summary>
     public static bool Addressable(string name) => name.Length > 0 && name is not "." and not ".." && name.IndexOfAny(['\\', '/']) < 0;
 }

@@ -4,9 +4,9 @@
 @{
     Name          = 'Sftp'
     Version       = '1.0.0'
-    Description   = 'Remote folders over SSH as the SFTP: drive (hosts from ~/.ssh/config and your own), signed in with your SSH agent, keys or a password. Read-only for now.'
+    Description   = 'Remote folders over SSH as the SFTP: drive (hosts from ~/.ssh/config and your own), signed in with your SSH agent, keys or a password.'
     Author        = 'zemires'
-    ApiVersion    = '1.2'
+    ApiVersion    = '1.22'
     EntryScript   = 'Sftp.ps1'
     Modules       = @('PwshCommander.Sftp.dll')
 }

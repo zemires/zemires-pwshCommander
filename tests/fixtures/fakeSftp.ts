@@ -41,6 +41,16 @@ interface Node {
   kind: 'dir' | 'file' | 'link' | 'fifo'
   data: Buffer
   mode: number
+  mtime?: number
+  /** Where `data` grows. */
+  room?: Buffer
+}
+
+interface Handle {
+  path: string
+  entries?: string[]
+  /** An open file stays the same one when its name goes. */
+  node?: Node
 }
 
 const TYPE_BITS = { dir: 0o040000, file: 0o100000, link: 0o120000, fifo: 0o010000 }
@@ -56,6 +66,14 @@ export class FakeSftp {
   /** Offsets of the reads, with their file. */
   readonly reads: { path: string; offset: number }[] = []
   readonly denied = new Set<string>()
+  /** What the server says it can do beyond SFTP 3: `posix-rename@openssh.com` and `copy-data` work. */
+  readonly extensions = new Set<string>()
+  /** Requests that changed something: `RENAME /a /b`. */
+  readonly changes: string[] = []
+  /** Waits this long before each write is answered. */
+  writeDelay = 0
+  /** Files open now. */
+  openFiles = 0
   connections = 0
   port = 0
   private readonly open = new Set<Connection>()
@@ -170,19 +188,54 @@ export class FakeSftp {
   }
 
   private attrs(n: Node): { mode: number; uid: number; gid: number; size: number; atime: number; mtime: number } {
-    return { mode: TYPE_BITS[n.kind] | n.mode, uid: 1000, gid: 1001, size: n.data.length, atime: MTIME, mtime: MTIME }
+    return { mode: TYPE_BITS[n.kind] | n.mode, uid: 1000, gid: 1001, size: n.data.length, atime: MTIME, mtime: n.mtime ?? MTIME }
   }
 
   private sftp(s: SFTPWrapper): void {
-    const handles = new Map<number, { path: string; entries?: string[] }>()
+    if (this.extensions.size) this.announce(s)
+    const handles = new Map<number, Handle>()
     let next = 0
-    const handle = (h: { path: string; entries?: string[] }): Buffer => {
+    const handle = (h: Handle): Buffer => {
+      if (h.node) this.openFiles++
       const b = Buffer.alloc(4)
       b.writeUInt32BE(++next)
       handles.set(next, h)
       return b
     }
-    const of = (b: Buffer): { path: string; entries?: string[] } => handles.get(b.readUInt32BE())!
+    const of = (b: Buffer): Handle => handles.get(b.readUInt32BE())!
+    /** The path of an item itself: only the links on the way to it are followed. */
+    const own = (path: string): string | null => {
+      const i = path.lastIndexOf('/')
+      const parent = this.real(path.slice(0, i) || '/')
+      return parent === null || path === '/' ? parent : `${parent === '/' ? '' : parent}/${path.slice(i + 1)}`
+    }
+    const parentOf = (path: string): string => path.slice(0, path.lastIndexOf('/')) || '/'
+    const below = (path: string): string[] => [...this.nodes.keys()].filter((p) => p.startsWith(`${path}/`))
+    const setAttrs = (n: Node | undefined, a: { mode?: number; mtime?: number }): number => {
+      if (!n) return STATUS_CODE.NO_SUCH_FILE
+      if (a.mode !== undefined) n.mode = a.mode & 0o7777
+      if (a.mtime !== undefined) n.mtime = a.mtime
+      return STATUS_CODE.OK
+    }
+    /** Runs a change; nothing below a denied folder changes. */
+    const change = (id: number, what: string, paths: string[], call: (...at: string[]) => number): void => {
+      const at = paths.map(own)
+      if (at.some((p) => p === null)) return void s.status(id, STATUS_CODE.NO_SUCH_FILE)
+      if (at.some((p) => this.denied.has(parentOf(p!)))) return void s.status(id, STATUS_CODE.PERMISSION_DENIED)
+      const code = call(...(at as string[]))
+      if (code === STATUS_CODE.OK) this.changes.push([what, ...at].join(' '))
+      s.status(id, code)
+    }
+    const rename = (from: string, to: string, replace: boolean): number => {
+      const n = this.nodes.get(from)
+      if (!n) return STATUS_CODE.NO_SUCH_FILE
+      if (this.nodes.has(to) && (!replace || this.nodes.get(to)!.kind === 'dir')) return STATUS_CODE.FAILURE
+      for (const p of [from, ...below(from)]) {
+        this.nodes.set(to + p.slice(from.length), this.nodes.get(p)!)
+        this.nodes.delete(p)
+      }
+      return STATUS_CODE.OK
+    }
     const stat = (id: number, path: string | null): void => {
       const n = path === null ? undefined : this.nodes.get(path)
       if (n) s.attrs(id, this.attrs(n))
@@ -198,12 +251,8 @@ export class FakeSftp {
       else s.name(id, [{ filename: real, longname: real, attrs: {} as never }])
     })
     s.on('STAT', (id, path) => stat(id, this.real(path)))
-    s.on('LSTAT', (id, path) => {
-      const i = path.lastIndexOf('/')
-      const parent = this.real(path.slice(0, i) || '/')
-      stat(id, parent === null || path === '/' ? parent : `${parent === '/' ? '' : parent}/${path.slice(i + 1)}`)
-    })
-    s.on('FSTAT', (id, h) => stat(id, of(h).path))
+    s.on('LSTAT', (id, path) => stat(id, own(path)))
+    s.on('FSTAT', (id, h) => s.attrs(id, this.attrs(of(h).node!)))
     s.on('READLINK', (id, path) => {
       const n = this.nodes.get(path)
       if (n?.kind !== 'link') return void s.status(id, STATUS_CODE.FAILURE)
@@ -227,25 +276,122 @@ export class FakeSftp {
       }))
     })
     s.on('OPEN', (id, path, flags) => {
+      const { READ, CREAT, EXCL, TRUNC } = utils.sftp.OPEN_MODE
+      if (flags !== READ) {
+        const at = this.real(path) ?? own(path)
+        if (at === null) return void s.status(id, STATUS_CODE.NO_SUCH_FILE)
+        if (this.denied.has(parentOf(at))) return void s.status(id, STATUS_CODE.PERMISSION_DENIED)
+        const there = this.nodes.get(at)
+        if (there ? there.kind !== 'file' || flags & EXCL : !(flags & CREAT)) return void s.status(id, STATUS_CODE.FAILURE)
+        if (there && !(there.mode & 0o200)) return void s.status(id, STATUS_CODE.PERMISSION_DENIED)
+        if (!there) this.file(at, '')
+        else if (flags & TRUNC) there.data = Buffer.alloc(0)
+        const node = this.nodes.get(at)!
+        node.mtime = Math.floor(Date.now() / 1000)
+        this.changes.push(`OPEN ${at}`)
+        return void s.handle(id, handle({ path: at, node }))
+      }
       const real = this.real(path)
-      if (flags !== utils.sftp.OPEN_MODE.READ) return void s.status(id, STATUS_CODE.PERMISSION_DENIED)
       if (real === null || this.nodes.get(real)?.kind !== 'file') return void s.status(id, STATUS_CODE.NO_SUCH_FILE)
       if (this.denied.has(real)) return void s.status(id, STATUS_CODE.PERMISSION_DENIED)
-      s.handle(id, handle({ path: real }))
+      s.handle(id, handle({ path: real, node: this.nodes.get(real) }))
     })
     s.on('READ', (id, h, offset, length) => {
-      const { path } = of(h)
+      const { path, node } = of(h)
       this.reads.push({ path, offset })
-      const data = this.nodes.get(path)!.data.subarray(offset, offset + length)
+      const data = node!.data.subarray(offset, offset + length)
       if (data.length) s.data(id, data)
       else s.status(id, STATUS_CODE.EOF)
     })
     s.on('CLOSE', (id, h) => {
+      if (of(h)?.node) this.openFiles--
       handles.delete(h.readUInt32BE())
       s.status(id, STATUS_CODE.OK)
     })
-    for (const op of ['WRITE', 'REMOVE', 'RMDIR', 'MKDIR', 'RENAME', 'SETSTAT', 'FSETSTAT', 'SYMLINK'] as const)
-      s.on(op as 'REMOVE', (id: number) => s.status(id, STATUS_CODE.PERMISSION_DENIED))
+    s.on('WRITE', (id, h, offset, data) => {
+      const n = of(h).node!
+      const end = offset + data.length
+      if (!n.room || n.room.length < end || n.data.buffer !== n.room.buffer) {
+        n.room = Buffer.alloc(Math.max(end, 65536, 2 * n.data.length))
+        n.data.copy(n.room)
+      }
+      data.copy(n.room, offset)
+      n.data = n.room.subarray(0, Math.max(end, n.data.length))
+      if (!this.writeDelay) return void s.status(id, STATUS_CODE.OK)
+      setTimeout(() => {
+        try {
+          s.status(id, STATUS_CODE.OK)
+        } catch {
+          // The connection is gone.
+        }
+      }, this.writeDelay)
+    })
+    s.on('REMOVE', (id, path) =>
+      change(id, 'REMOVE', [path], (at) => {
+        const n = this.nodes.get(at)
+        if (!n) return STATUS_CODE.NO_SUCH_FILE
+        if (n.kind === 'dir') return STATUS_CODE.FAILURE
+        this.nodes.delete(at)
+        return STATUS_CODE.OK
+      }))
+    s.on('RMDIR', (id, path) =>
+      change(id, 'RMDIR', [path], (at) => {
+        if (this.nodes.get(at)?.kind !== 'dir') return STATUS_CODE.NO_SUCH_FILE
+        if (below(at).length) return STATUS_CODE.FAILURE
+        this.nodes.delete(at)
+        return STATUS_CODE.OK
+      }))
+    s.on('MKDIR', (id, path) =>
+      change(id, 'MKDIR', [path], (at) => {
+        if (this.nodes.has(at)) return STATUS_CODE.FAILURE
+        this.dir(at)
+        return STATUS_CODE.OK
+      }))
+    s.on('RENAME', (id, from, to) => change(id, 'RENAME', [from, to], (a, b) => rename(a, b, false)))
+    s.on('SETSTAT', (id, path, attrs) => {
+      const real = this.real(path)
+      s.status(id, setAttrs(real === null ? undefined : this.nodes.get(real), attrs as { mode?: number; mtime?: number }))
+    })
+    s.on('FSETSTAT', (id, h, attrs) => s.status(id, setAttrs(of(h).node, attrs as { mode?: number; mtime?: number })))
+    s.on('SYMLINK', (id) => s.status(id, STATUS_CODE.PERMISSION_DENIED))
+    ;(s as unknown as { on: (e: 'EXTENDED', f: (id: number, name: string, data: Buffer) => void) => void }).on('EXTENDED', (id, name, data) => {
+      if (!this.extensions.has(name)) return void s.status(id, STATUS_CODE.OP_UNSUPPORTED)
+      let at = 0
+      const text = (): Buffer => {
+        const length = data.readUInt32BE(at)
+        at += 4 + length
+        return data.subarray(at - length, at)
+      }
+      const number = (): number => Number(data.readBigUInt64BE((at += 8) - 8))
+      if (name !== 'copy-data') return change(id, 'REPLACE', [text().toString(), text().toString()], (a, b) => rename(a, b, true))
+      const from = of(text())
+      const [offset, length] = [number(), number()]
+      const to = of(text())
+      const start = number()
+      to.node!.data = Buffer.concat([to.node!.data.subarray(0, start), from.node!.data.subarray(offset, offset + length)])
+      this.changes.push(`COPY ${from.path} ${to.path}`)
+      s.status(id, STATUS_CODE.OK)
+    })
+  }
+
+  /** ssh2's server names no extensions: they go into its first message, the version. */
+  private announce(s: SFTPWrapper): void {
+    const wrapper = s as unknown as { _protocol: { channelData: (id: number, data: Buffer) => unknown } }
+    const protocol = wrapper._protocol
+    const part = (t: string): Buffer => Buffer.concat([Buffer.from([0, 0, 0, t.length]), Buffer.from(t)])
+    const body = Buffer.concat([Buffer.from([2, 0, 0, 0, 3]), ...[...this.extensions].flatMap((e) => [part(e), part('1')])])
+    wrapper._protocol = new Proxy(protocol, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown
+        if (key !== 'channelData') return typeof value === 'function' ? (value.bind(target) as unknown) : value
+        return (id: number) => {
+          wrapper._protocol = protocol
+          const head = Buffer.alloc(4)
+          head.writeUInt32BE(body.length)
+          return target.channelData(id, Buffer.concat([head, body]))
+        }
+      },
+    })
   }
 }
 

@@ -12,6 +12,11 @@ namespace PwshCommander.Sftp.Ssh;
 internal sealed class SshNetLink(SftpClient client, string host, IReadOnlyList<IDisposable> below) : ISftpLink
 {
     const int ParallelLookups = 32;
+    /// <summary>Copied by the server at a time: OpenSSH answers nothing else on the connection meanwhile.</summary>
+    const long CopyBlock = 32L << 20;
+    static readonly TimeSpan CopyLimit = TimeSpan.FromMinutes(5);
+
+    readonly RawSftp raw = new(client);
 
     public bool IsConnected
     {
@@ -39,43 +44,128 @@ internal sealed class SshNetLink(SftpClient client, string host, IReadOnlyList<I
                 return;
             }
             await slots.WaitAsync(ct).ConfigureAwait(false);
-            try { entries[i] = await Follow(f, ct).ConfigureAwait(false); }
+            try { entries[i] = await Follow(f.Name, f.FullName, f.Attributes, ct).ConfigureAwait(false); }
             finally { slots.Release(); }
         })).ConfigureAwait(false);
         return (IReadOnlyList<RemoteEntry>)entries;
     }, ct);
 
-    /// <summary>A link in a listing as its target. SSH.NET resolves a path (SSH_FXP_REALPATH, which follows links) before
-    /// it asks for attributes, so asking for the link gives the target.</summary>
-    async Task<RemoteEntry> Follow(ISftpFile link, CancellationToken ct)
+    /// <summary>A link as its target. SSH.NET resolves a path (SSH_FXP_REALPATH, which follows links) before it asks for
+    /// attributes, so asking it for the link gives the target.</summary>
+    async Task<RemoteEntry> Follow(string name, string path, SftpFileAttributes own, CancellationToken ct)
     {
         try
         {
-            var target = await client.GetAsync(link.FullName, ct).ConfigureAwait(false);
-            if (!target.Attributes.IsSymbolicLink) return Entry(link.Name, target.Attributes) with { IsLink = true, Target = target.FullName };
+            var target = await client.GetAsync(path, ct).ConfigureAwait(false);
+            if (!target.Attributes.IsSymbolicLink) return Entry(name, target.Attributes) with { IsLink = true, Target = target.FullName };
         }
         catch (SftpException) { /* dangling, a loop, or not ours to see */ }
-        return Entry(link.Name, link.Attributes) with { IsLink = true };
+        return Entry(name, own) with { IsLink = true };
     }
 
     public RemoteEntry? Stat(string path, CancellationToken ct) => Run(path, async () =>
     {
         try
         {
-            var f = await client.GetAsync(path, ct).ConfigureAwait(false);
-            var i = path.LastIndexOf('/');
-            var entry = Entry(path[(i + 1)..], f.Attributes);
-            if (f.Attributes.IsSymbolicLink) return entry with { IsLink = true };
-            if (f.FullName == path) return entry;
-            // A link is on the way: the item itself, unless its folder resolved leads to the same place.
-            var folder = i <= 0 ? "/" : (await client.GetAsync(path[..i], ct).ConfigureAwait(false)).FullName;
-            return f.FullName == folder.TrimEnd('/') + "/" + entry.Name ? entry : entry with { IsLink = true, Target = f.FullName };
+            var own = await raw.LStat(path, ct).ConfigureAwait(false);
+            var name = path[(path.LastIndexOf('/') + 1)..];
+            return own.IsSymbolicLink ? await Follow(name, path, own, ct).ConfigureAwait(false) : Entry(name, own);
         }
         catch (SftpPathNotFoundException) { return null; }
     }, ct);
 
     public Stream OpenRead(string path, CancellationToken ct) =>
         Run(path, async () => (Stream)await client.OpenAsync(path, FileMode.Open, FileAccess.Read, ct).ConfigureAwait(false), ct);
+
+    // ---- changes
+
+    static string Folder(string path) => path.LastIndexOf('/') is var i and > 0 ? path[..i] : "/";
+
+    // The new file's own name says nothing to the user: errors name its folder.
+    public void CreateFile(string path, CancellationToken ct) => Run(Folder(path), async () =>
+    {
+        await (await client.OpenAsync(path, FileMode.CreateNew, FileAccess.Write, ct).ConfigureAwait(false)).DisposeAsync().ConfigureAwait(false);
+        return true;
+    }, ct);
+
+    public void Write(string path, bool create, Stream source, long length, Action<long> progress, CancellationToken ct)
+    {
+        var input = new UploadSource(source, length, progress, ct);
+        // Sends block after block without waiting for each answer. Synchronous, so that the source is read on this thread.
+        Run(Folder(path), () =>
+        {
+            client.UploadFile(input, path, canOverride: !create, n => input.Confirm((long)n));
+            return Task.FromResult(true);
+        }, ct);
+        input.Check();
+    }
+
+    public bool CanCopyData => raw.CanCopyData;
+
+    public void CopyData(string from, string to, long length, CancellationToken ct) => Run(from, async () =>
+    {
+        await using var source = await client.OpenAsync(from, FileMode.Open, FileAccess.Read, ct).ConfigureAwait(false);
+        await using var target = await client.OpenAsync(to, FileMode.Open, FileAccess.Write, ct).ConfigureAwait(false);
+        for (long done = 0; done < length; done += CopyBlock)
+        {
+            // A length of 0 would mean "to the end".
+            var status = await raw.CopyData(source.Handle, target.Handle, (ulong)done, (ulong)Math.Min(CopyBlock, length - done), CopyLimit, ct).ConfigureAwait(false);
+            if (status != StatusCode.Ok) throw new SftpException(status, status == StatusCode.Eof ? "The file got shorter while it was copied." : null);
+        }
+        return true;
+    }, ct);
+
+    public void SetAttributes(string path, string? mode, DateTime? lastWriteUtc, CancellationToken ct) => Run(path, async () =>
+    {
+        // Starts from the present ones: a time is sent together with the time of the last access.
+        var a = await raw.LStat(path, ct).ConfigureAwait(false);
+        if (mode != null) a.SetPermissions(Digits(mode));
+        // What SFTP's 32 bits can hold.
+        if (lastWriteUtc is { } t && t >= DateTime.UnixEpoch && t < DateTime.UnixEpoch.AddSeconds(uint.MaxValue)) a.LastWriteTimeUtc = t;
+        raw.SetAttributes(path, a);
+        return true;
+    }, ct);
+
+    /// <summary><c>rwxr-x---</c> as the number 750, as SSH.NET wants it; without the set-id and sticky bits.</summary>
+    internal static short Digits(string mode)
+    {
+        int Digit(int i) => (mode[i] == 'r' ? 4 : 0) + (mode[i + 1] == 'w' ? 2 : 0) + (mode[i + 2] is 'x' or 's' or 't' ? 1 : 0);
+        return (short)(Digit(0) * 100 + Digit(3) * 10 + Digit(6));
+    }
+
+    public void Rename(string from, string to, bool replace, CancellationToken ct) => Run(from, async () =>
+    {
+        if (!replace) await raw.Rename(from, to, ct).ConfigureAwait(false);
+        else if (raw.CanReplace) raw.Replace(from, to);
+        else
+        {
+            // A plain rename replaces nothing: the old file steps aside, and comes back when that was for nothing.
+            var aside = SftpPath.Beside(to, "pcold");
+            await raw.Rename(to, aside, ct).ConfigureAwait(false);
+            try { await raw.Rename(from, to, CancellationToken.None).ConfigureAwait(false); }
+            catch (SftpException)
+            {
+                await raw.Rename(aside, to, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+            await raw.Remove(aside, CancellationToken.None).ConfigureAwait(false);
+        }
+        return true;
+    }, ct);
+
+    public void CreateFolder(string path, CancellationToken ct) => Run(path, () => raw.MakeFolder(path, ct), ct);
+
+    public void DeleteFile(string path, CancellationToken ct) => Run(path, () => raw.Remove(path, ct), ct);
+
+    public void DeleteFolder(string path, CancellationToken ct) => Run(path, () => raw.RemoveFolder(path, ct), ct);
+
+    void Run(string path, Func<Task> call, CancellationToken ct) => Run(path, async () =>
+    {
+        await call().ConfigureAwait(false);
+        return true;
+    }, ct);
+
+    // ----
 
     static RemoteEntry Entry(string name, SftpFileAttributes a)
     {
@@ -119,6 +209,7 @@ internal sealed class SshNetLink(SftpClient client, string host, IReadOnlyList<I
             SshConnectionException or SocketException or ObjectDisposedException => new SftpDroppedException($"The connection to {host} was closed: {e.Message}", e),
             SshOperationTimeoutException when !IsConnected => new SftpDroppedException($"The connection to {host} was closed: {e.Message}", e),
             SshOperationTimeoutException => new SftpConnectException($"{host} did not answer in time.", e),
+            SftpException => new SftpRefusedException($"{host} refused {path}: {e.Message}", e),
             SshException => new IOException($"{host}: {path}: {e.Message}", e),
             _ => null,
         };

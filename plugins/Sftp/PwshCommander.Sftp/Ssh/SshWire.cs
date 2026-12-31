@@ -47,6 +47,8 @@ internal sealed class WireWriter
         return this;
     }
 
+    public WireWriter UInt64(ulong n) => UInt32((uint)(n >> 32)).UInt32((uint)n);
+
     public WireWriter Bytes(ReadOnlySpan<byte> b)
     {
         UInt32((uint)b.Length);
