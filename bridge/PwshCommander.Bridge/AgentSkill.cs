@@ -48,8 +48,9 @@ internal static class AgentSkill
         internal string Copy => Path.Combine(SkillsFolder, FolderName);
     }
 
-    /// <summary>skill.json: the build's digest and file hashes; in an installed copy also the app's version and bridge folder.</summary>
-    private sealed record Manifest(string Digest, Dictionary<string, string> Files, string? AppVersion, string? Bridge);
+    /// <summary>skill.json: the build's digest and file hashes; in an installed copy also the app's version and bridge
+    /// folder, and the app version for which the user was told that the edited copy is outdated.</summary>
+    private sealed record Manifest(string Digest, Dictionary<string, string> Files, string? AppVersion, string? Bridge, string? ToldFor);
 
     private static string BridgeFolder => Path.GetDirectoryName(typeof(AgentSkill).Assembly.Location)!;
 
@@ -112,7 +113,7 @@ internal static class AgentSkill
                 if (f.Value.ValueKind != JsonValueKind.String) return null;
                 hashes[f.Name] = f.Value.GetString()!;
             }
-            return hashes.Count == 0 ? null : new Manifest(digest, hashes, Text(r, "appVersion"), Text(r, "bridge"));
+            return hashes.Count == 0 ? null : new Manifest(digest, hashes, Text(r, "appVersion"), Text(r, "bridge"), Text(r, "toldFor"));
         }
         catch (Exception ex) when (ex is JsonException or FileNotFoundException or DirectoryNotFoundException) { return null; }
     }
@@ -164,27 +165,27 @@ internal static class AgentSkill
         PutBack(t);
         var (state, version) = Inspect(t);
         if (state == SkillState.Foreign || (state == SkillState.Edited && !force)) return Refused(t, state, version);
-        var fresh = Path.Combine(t.SkillsFolder, NewName);
         if (state == SkillState.Current && ReadManifest(t.Copy) is { } m && m.AppVersion == AppVersion && m.Bridge == BridgeFolder)
         {
             Tidy(t);
             return new(t.Agents, t.Copy, nameof(SkillState.Current), AppVersion, "None");
         }
 
-        MakeRoom(t);
+        if (state == SkillState.Current)
+        {
+            // Only the app's version or folder changed.
+            Stamp(t, Belongs);
+            return new(t.Agents, t.Copy, nameof(SkillState.Current), AppVersion, "None");
+        }
+        return Write(t, state, version);
+    });
+
+    /// <summary>Writes the app's copy in place of what is there (<paramref name="state"/>): nothing, an unedited or an edited copy.</summary>
+    private static PcSkillInfo Write(Target t, SkillState state, string? version)
+    {
+        var fresh = MakeFresh(t);
         try
         {
-            Directory.CreateDirectory(fresh);
-            File.WriteAllText(Path.Combine(fresh, MarkerName), "");
-            if (state == SkillState.Current)
-            {
-                // Only the app's version or folder changed.
-                WriteManifest(t.Copy, fresh);
-                var manifest = Path.Combine(t.Copy, ManifestName);
-                File.SetAttributes(manifest, FileAttributes.Normal);
-                File.Move(Path.Combine(fresh, ManifestName), manifest, overwrite: true);
-                return new(t.Agents, t.Copy, nameof(SkillState.Current), AppVersion, "None");
-            }
             CopyShipped(fresh);
             File.Delete(Path.Combine(fresh, MarkerName));
             if (state == SkillState.Edited)
@@ -215,7 +216,31 @@ internal static class AgentSkill
             SkillState.Outdated => "Updated",
             _ => "Replaced",
         });
-    });
+    }
+
+    /// <summary>The folder for a new copy, marked as incomplete.</summary>
+    private static string MakeFresh(Target t)
+    {
+        MakeRoom(t);
+        var fresh = Path.Combine(t.SkillsFolder, NewName);
+        Directory.CreateDirectory(fresh);
+        File.WriteAllText(Path.Combine(fresh, MarkerName), "");
+        return fresh;
+    }
+
+    /// <summary>Changes a copy's skill.json, which does not count as an edit, and nothing else.</summary>
+    private static void Stamp(Target t, Action<JsonObject> change)
+    {
+        var fresh = MakeFresh(t);
+        try
+        {
+            WriteManifest(t.Copy, fresh, change);
+            var manifest = Path.Combine(t.Copy, ManifestName);
+            File.SetAttributes(manifest, FileAttributes.Normal);
+            File.Move(Path.Combine(fresh, ManifestName), manifest, overwrite: true);
+        }
+        finally { Tidy(t); }
+    }
 
     /// <summary>Removes a target's copy; an edited one only with <paramref name="force"/>, to the Recycle Bin. The skills folder stays.</summary>
     internal static PcSkillInfo Uninstall(Target t, bool force) => Locked(t, () =>
@@ -258,6 +283,66 @@ internal static class AgentSkill
     }
 
     private static bool IsUnedited(string dir) => ReadManifest(dir) is { } m && Unedited(new DirectoryInfo(dir), m);
+
+    // ---------------------------------------------------------------- refresh
+
+    /// <summary>
+    /// After an app update: brings the copies in the known folders up to date, on a background thread when a session
+    /// has connected. Replaces unedited copies, leaves edited ones, and never creates one. Returns the skills folders
+    /// of edited, outdated copies the user was not told about for this app version yet. One folder's failure goes to
+    /// <paramref name="failed"/> and does not keep the other from being refreshed; the next start tries again.
+    /// </summary>
+    internal static string[] Refresh(Action<Exception> failed)
+    {
+        // Development builds share the user's folders with the installed app, and have no version to compare.
+        if (AppVersion is not { } app || app.StartsWith("0.0.0-", StringComparison.Ordinal)) return [];
+        var tell = new List<string>();
+        foreach (var t in KnownTargets())
+        {
+            try
+            {
+                if (!NeedsRefresh(t)) continue;
+                if (Locked(t, () => RefreshCopy(t, app))) tell.Add(t.SkillsFolder);
+            }
+            catch (Exception ex) { failed(ex.InnerException ?? ex); }
+        }
+        return [.. tell];
+    }
+
+    /// <summary>A quick look without the lock and without hashing: most starts end here.</summary>
+    private static bool NeedsRefresh(Target t)
+    {
+        if (Exists(Path.Combine(t.SkillsFolder, OldName))) return true;
+        return OwnManifest(t) is { } m && !(m.Digest == Shipped().Digest && m.AppVersion == AppVersion && m.Bridge == BridgeFolder);
+    }
+
+    /// <summary>The manifest of a target's copy; null when there is none, or it is not ours.</summary>
+    private static Manifest? OwnManifest(Target t)
+    {
+        var dir = new DirectoryInfo(t.Copy);
+        return dir.Exists && !CloudFiles.IsLink(dir) ? ReadManifest(t.Copy) : null;
+    }
+
+    /// <summary>Refreshes one copy; true when the user is to be told that it is outdated.</summary>
+    private static bool RefreshCopy(Target t, string app)
+    {
+        PutBack(t);
+        // Looked at again: another session may have refreshed it meanwhile.
+        if (OwnManifest(t) is not { } m) return false;
+        if (m.Digest == Shipped().Digest)
+        {
+            // The same skill (most app updates), edited or not.
+            if (m.AppVersion != app || m.Bridge != BridgeFolder) Stamp(t, Belongs);
+            else Tidy(t);
+            return false;
+        }
+        var (state, version) = Inspect(t);
+        if (state == SkillState.Outdated) Write(t, state, version);
+        if (state != SkillState.Edited || m.ToldFor == app) return false;
+        // Its appVersion stays: the copy is still that version's.
+        Stamp(t, json => json["toldFor"] = app);
+        return true;
+    }
 
     // ---------------------------------------------------------------- leftovers
 
@@ -334,15 +419,21 @@ internal static class AgentSkill
             // An installed app's files may be read-only.
             File.SetAttributes(file, FileAttributes.Normal);
         }
-        WriteManifest(Source, to);
+        WriteManifest(Source, to, Belongs);
     }
 
-    /// <summary>Writes a folder's manifest to another, with this app's version and bridge folder, which Test-Plugin.ps1 reads.</summary>
-    private static void WriteManifest(string from, string to)
+    /// <summary>Puts this app's version and bridge folder in a manifest: Test-Plugin.ps1 reads them.</summary>
+    private static void Belongs(JsonObject manifest)
+    {
+        manifest["appVersion"] = AppVersion;
+        manifest["bridge"] = BridgeFolder;
+    }
+
+    /// <summary>Writes a folder's manifest to another, changed.</summary>
+    private static void WriteManifest(string from, string to, Action<JsonObject> change)
     {
         var json = JsonNode.Parse(File.ReadAllBytes(Path.Combine(from, ManifestName)))!.AsObject();
-        json["appVersion"] = AppVersion;
-        json["bridge"] = BridgeFolder;
+        change(json);
         var text = json.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         File.WriteAllText(Path.Combine(to, ManifestName), text + "\n");
     }
@@ -367,7 +458,7 @@ internal static class AgentSkill
     }
 
     /// <summary>Runs <paramref name="work"/> while no other terminal or app works on the same copy; its file errors name the copy.</summary>
-    private static PcSkillInfo Locked(Target t, Func<PcSkillInfo> work)
+    private static T Locked<T>(Target t, Func<T> work)
     {
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(t.Copy.ToLowerInvariant())))[..16];
         Mutex created;

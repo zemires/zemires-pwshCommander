@@ -247,6 +247,9 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       // No prompt follows a save in an editor's window, so the panels showing the file reload here.
       if (!e.error) for (const side of ['left', 'right'] as const) if (samePath(this.state[side].path, splitPath(e.path)[0])) void this.reload(side)
       break
+    case 'skill':
+      if (e.outdated.length) this.flash('Your edited plugin skill for AI agents is outdated. Command palette: Install plugin skill for AI agents…')
+      break
     case 'dialog':
       this.showForm({ session: id, e })
       break

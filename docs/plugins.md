@@ -1968,7 +1968,8 @@ rights (see [Security](#security)).
 
 - **Folders:** `~\.claude\skills` for Claude Code, `~\.agents\skills` for Codex, GitHub Copilot and Gemini CLI, which share
   it. The skill is the folder `pwshcommander-plugins` in there.
-- **After an app update**, run the command again: the skill describes the app version it came with.
+- **After an app update** the app refreshes unedited copies in these two folders at its next start. For a copy you edited it
+  only says that it is outdated. Copies installed with `-Path` are yours to update: run the command again.
 - **States** (`Get-PcSkill`): `NotInstalled`; `Current`, the same as the app's; `Outdated`, from another app version, which
   installing replaces; `Edited`, changed by you, which only `-Force` replaces, with your copy going to the Recycle Bin (refused on drives without one: network, removable);
   `Foreign`, a link or a folder pwshCommander did not install, which it never touches.

@@ -31,7 +31,7 @@ The code enforces it, not care at each call:
 | error | `page_error` | `window`, `kind`, `error`, `frames` | An uncaught error or rejection in the page (at most 50 per page) |
 | error | `session_start_failed` | `session`, `stage` (`pipe`, `conpty`, `pwsh`), `code` | A session did not start |
 | error, info | `pwsh_exit` | `session`, `code`, `ready` | pwsh ended by itself; info when it was ready and gave code 0 (`exit` at the prompt) |
-| error, warn | `bridge_error` | `session`, `area`, `error`, `code` | An error of the bridge outside a request, the administrator helper's start and end included |
+| error, warn | `bridge_error` | `session`, `area`, `error`, `code` | An error of the bridge outside a request, the administrator helper's start and end and the refresh of the agent skill (area `skill`) included |
 | error | `file_unreadable` | `file`, `error`, `code` or `line`, `column` | config.json or session.json, once until it can be read again |
 | error | `file_not_saved` | `file`, `error`, `code` | config.json, session.json or keys.ps1 |
 | error, warn | `update_failed` | `step` (`check`, `download`, `install`), `error` | A failed check is a warning (offline); the signature is checked in `download` |
