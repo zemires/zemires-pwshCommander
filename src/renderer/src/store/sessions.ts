@@ -6,7 +6,7 @@ import type { BridgeEvent, JobInfo, PcKeysDef } from '@shared/protocol'
 import { isFirstStart } from '@shared/ipc'
 import { shouldAskUpdate, updateText, type UpdateState } from '@shared/update'
 import { startDock } from '../lib/agent'
-import { samePath, setDateFormat } from '../lib/entries'
+import { samePath, setDateFormat, splitPath } from '../lib/entries'
 import { compileColors, FileStyler } from '../lib/fileColors'
 import { isJobActive } from '../lib/jobs'
 import { defaultBaseKeymap, keymapFromDef, problemsFlash } from '../lib/keys'
@@ -241,6 +241,11 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       break
     case 'overwriteDone':
       this.dropOverwriteAsks((a) => a.session === id && a.e.ask === e.ask)
+      break
+    case 'saved':
+      this.flash(e.error ? `${e.path} was not saved: ${e.error}` : `Saved ${e.path}`)
+      // No prompt follows a save in an editor's window, so the panels showing the file reload here.
+      if (!e.error) for (const side of ['left', 'right'] as const) if (samePath(this.state[side].path, splitPath(e.path)[0])) void this.reload(side)
       break
     case 'dialog':
       this.showForm({ session: id, e })

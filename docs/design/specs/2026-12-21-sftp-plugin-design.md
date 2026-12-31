@@ -1,7 +1,7 @@
 # SFTP plugin: design
 
-Epic #39. This spec covers phase 1 (#245: the plugin, connections, sign-in, host keys and a read-only `SFTP:` drive)
-and phase 2 (#246: changing files), and names what the later phases build on (#247 terminal and edit, #248 permissions).
+Epic #39. This spec covers phase 1 (#245: the plugin, connections, sign-in, host keys and a read-only `SFTP:` drive),
+phase 2 (#246: changing files) and phase 3 (#247: SSH terminal and edit), and names what #248 (permissions) builds on.
 
 ## Decisions
 
@@ -100,6 +100,19 @@ are not requested.
   else they stream.
 - **Between hosts:** streamed through this PC.
 - **Throughput:** uploads and downloads pipeline their requests.
+
+## Terminal and edit (phase 3)
+
+- **Terminal:** Windows' own `ssh.exe` in a new tab, not a shell over SSH.NET: it is a full terminal client and reads the
+  same files. It makes its own connection, so it may ask again. The command is typed, so it is visible and in the history.
+- **Quoting:** the folder is quoted for a POSIX shell, then the whole for PowerShell. `$SHELL` reaches the server as it is.
+- **Edit** belongs to the bridge, not to this plugin, so it works for every content store (`Az:`, `S3:`). It is a command,
+  `Edit-PcItem`, since every action is one.
+- **Watching** compares size and time twice a second. A FileSystemWatcher would need the same comparison: editors write,
+  rename and touch in many orders.
+- **Conflicts:** the server's size and time at the download are compared before each write. SFTP times have whole seconds, so
+  a change of the same size within the same second goes unnoticed.
+- **Nothing is lost:** a version that could not be sent stays on disk, also after the session ended.
 
 ## Tests
 

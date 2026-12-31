@@ -181,6 +181,11 @@ export function editCmd(template: string, path: string, line?: number): string {
   return template.includes('{path}') ? cmd : `${cmd} ${q(path)}`
 }
 
+/** F4 on a drive whose files are not on disk (SFTP:, S3:…): the bridge downloads the file and sends each save back. */
+export function editRemoteCmd(path: string): string {
+  return `Edit-PcItem ${q(path)}`
+}
+
 /** The Find Files dialog (Alt+F7), like Total Commander's General tab. */
 export interface FindOptions {
   /** Name masks separated by ';'; masks after '|' exclude ("*.log | old*"). Empty = everything. */
