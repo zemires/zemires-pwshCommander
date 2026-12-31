@@ -47,7 +47,7 @@ windows = { version = "=0.62.2", features = [
 ] }
 # windows' own version: `#[implement]` (the drop target, drop_target.rs) names the crate.
 windows-core = "=0.62.2"
-tokio = { version = "=1.54.2", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+tokio = { version = "=1.55.1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
 tauri-plugin-dialog = "=2.9.0"
 tauri-plugin-opener = "=2.7.3"
 tauri-plugin-clipboard-manager = "=2.5.0"
@@ -67,7 +67,7 @@ copilot-sdk = { version = "=2.0.16", default-features = false, features = ["loca
 sha2 = "=0.11.3"
 hex = "=0.4.3"
 tar = { version = "=0.4.47", default-features = false }
-flate2 = "=1.1.11"
+flate2 = "=1.2.0"
 # Licence keys (licence.rs): ECDSA P-256 signatures from Azure Key Vault (ES256), checked offline.
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "std"] }
 # Go to file (src/search): the index of a folder tree and its fuzzy search. libgit2: without it every folder counts as one

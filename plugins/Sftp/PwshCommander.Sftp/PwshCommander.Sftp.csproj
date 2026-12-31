@@ -1,0 +1,54 @@
+<!--
+  SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+  Copyright (c) zemires GmbH, CH-Baden
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The SFTP plugin's binary module (SFTP: drive). net8.0-windows because the bridge it references targets it. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <RootNamespace>PwshCommander.Sftp</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PwshCommander.Sftp.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Provided by the hosting pwsh at runtime, as for the bridge. -->
+    <PackageReference Include="System.Management.Automation" Version="7.4.22">
+      <PrivateAssets>all</PrivateAssets>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+    <!-- Loaded by pwsh already (init.ps1): compile against it, never copy it. `-o` (the plugin's output folder) would otherwise
+         apply to the bridge build too, and put its files there. -->
+    <ProjectReference Include="..\..\..\bridge\PwshCommander.Bridge\PwshCommander.Bridge.csproj" Private="false"
+                      GlobalPropertiesToRemove="OutputPath;OutDir;_CommandLineDefinedOutputPath" />
+  </ItemGroup>
+
+  <!-- Shipped next to the plugin's dll. SSH.NET's own dependencies are named too, so that their versions are pinned and
+       scripts/notices.ts finds them; raise them together with SSH.NET. -->
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="2026.0.1" GeneratePathProperty="true" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.3" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.2" GeneratePathProperty="true" />
+    <None Include="$(PkgSSH_NET)/lib/net8.0/Renci.SshNet.dll;$(PkgBouncyCastle_Cryptography)/lib/net6.0/BouncyCastle.Cryptography.dll;$(PkgMicrosoft_Extensions_Logging_Abstractions)/lib/net8.0/Microsoft.Extensions.Logging.Abstractions.dll;$(PkgMicrosoft_Extensions_DependencyInjection_Abstractions)/lib/net8.0/Microsoft.Extensions.DependencyInjection.Abstractions.dll"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Knows nothing of Azure: the same client of Windows Credential Manager. -->
+    <Compile Include="..\..\Azure\PwshCommander.Azure\Auth\CredentialVault.cs" Link="Ssh\CredentialVault.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="plugin.psd1;Sftp.ps1;Sftp.format.ps1xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

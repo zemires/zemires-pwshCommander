@@ -49,6 +49,7 @@ export const SECTIONS: Record<string, string | null> = {
   'Disk usage: `Get-PcFolderUsage` (API 1.6)': 'files-and-system.md',
   'Processes: `Get-PcProcess` (API 1.3)': 'files-and-system.md',
   'Services: `Get-PcService` (API 1.8)': 'files-and-system.md',
+  'Network ports: `Get-PcPort` (API 1.21)': 'files-and-system.md',
   'Multi-rename: `Rename-PcItems` (API 1.5)': 'files-and-system.md',
   'Folders: `Compare-PcFolder`, `Sync-PcFolder`, `Get-PcFileHash` (API 1.5)': 'files-and-system.md',
   'Git: `Get-PcGitRoot`, `Get-PcGitStatus` (API 1.7)': 'files-and-system.md',
@@ -75,6 +76,8 @@ export const SECTIONS: Record<string, string | null> = {
   // Finished plugins, not the API.
   'Shipped: Azure': null,
   'Shipped: S3': null,
+  'Shipped: SFTP': null,
+  'Shipped: Ports': null,
   'Shipped: ShellExtensions': null,
   'Shipped: Containers': null,
   'Shipped: Processes': null,
