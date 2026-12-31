@@ -77,7 +77,8 @@ are not requested.
 
 - Listing with the attributes of `READDIR`. Links are looked up in parallel (at most 32 at once), so a link to a folder
   opens as one. A dangling link shows as a file.
-- `Find` answers from the parent's listing when that is under 5 s old.
+- `Find` takes an item from the parent's listing when that is under 5 s old. Before it says that there is none it asks the
+  server: a copy would overwrite a file that somebody else just made without a question.
 - The store is registered for the viewer (ranged reads, hex view, media) and for copies **to** disk. Writing, deleting and
   creating came with phase 2.
 - `FolderSize` counts without following links. `Children` throws at a link to a folder: following it could loop.

@@ -8,8 +8,9 @@ namespace PwshCommander.Sftp;
 
 /// <summary>
 /// What the SFTP: drive shows, one catalog per process (<see cref="Shared"/>; thread-safe, no lock held during a request).
-/// The root and the hosts need no network. <see cref="List"/> always asks the server; <see cref="Find"/> answers from the
-/// parent's listing when it is at most <see cref="Fresh"/> old.
+/// The root and the hosts need no network. <see cref="List"/> always asks the server; <see cref="Find"/> takes an item
+/// from the parent's listing when that is at most <see cref="Fresh"/> old. That something is <b>not</b> there only the server
+/// says: a copy replaces what it was told does not exist.
 /// </summary>
 public sealed class SftpCatalog
 {
@@ -113,8 +114,9 @@ public sealed class SftpCatalog
         if (host == null) return null;
         if (p.IsHost) return HostItem(host);
         lock (gate)
-            if (listings.TryGetValue(Key(host, p.Parent.Remote), out var l) && clock.GetUtcNow() - l.At <= Fresh)
-                return l.Items.FirstOrDefault(i => i.Name == p.Name);
+            if (listings.TryGetValue(Key(host, p.Parent.Remote), out var l) && clock.GetUtcNow() - l.At <= Fresh
+                && l.Items.FirstOrDefault(i => i.Name == p.Name) is { } listed)
+                return listed;
         return connections.Use(host, link => link.Stat(p.Remote, ct), ct) is { } e ? Item(host, p, e) : null;
     }
 

@@ -220,6 +220,8 @@ describe('sftp', () => {
     }
 
     beforeAll(async () => {
+      // A listing from just before does not hide what somebody else makes on the server.
+      await list(`SFTP:\\${name}`)
       get().dir('/w')
       mkdirSync(disk('up', 'sub'), { recursive: true })
       writeFileSync(disk('up', 'a.txt'), 'alpha')

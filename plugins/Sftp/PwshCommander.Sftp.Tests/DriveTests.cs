@@ -179,11 +179,13 @@ public sealed class CatalogTests : IDisposable
     {
         catalog.List(P("web01"), default);
         Assert.NotNull(catalog.Find(P(@"web01\var"), default));
-        Assert.Null(catalog.Find(P(@"web01\VAR"), default));
         Assert.Equal(0, link.Stats);
+        // What the listing does not have, only the server can deny.
+        Assert.Null(catalog.Find(P(@"web01\VAR"), default));
+        Assert.Equal(1, link.Stats);
         clock.Advance(SftpCatalog.Fresh + TimeSpan.FromSeconds(1));
         Assert.NotNull(catalog.Find(P(@"web01\var"), default));
-        Assert.Equal(1, link.Stats);
+        Assert.Equal(2, link.Stats);
     }
 
     [Fact]

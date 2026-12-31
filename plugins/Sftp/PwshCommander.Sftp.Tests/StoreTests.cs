@@ -207,6 +207,14 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void What_somebody_else_just_made_is_found_despite_a_fresh_listing()
+    {
+        catalog.List(SftpPath.Parse("web01"), default);
+        link.Folders["/"].Add(FakeLink.File("new", 5));
+        Assert.Equal(5, store.Stat(@"web01\new", default)?.Length);
+    }
+
+    [Fact]
     public void A_change_is_seen_at_once()
     {
         catalog.List(SftpPath.Parse("web01"), default);
