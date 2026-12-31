@@ -27,3 +27,6 @@ resources/plugins/Azure/
 resources/plugins/S3/
 plugins/**/bin/
 plugins/**/obj/
+
+# Built by pnpm skill (scripts/skill.ts)
+resources/skills/

@@ -11,7 +11,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "bridge": "dotnet build bridge/PwshCommander.Bridge/PwshCommander.Bridge.csproj -c Release -o resources/bridge --nologo -v q && dotnet build plugins/Azure/PwshCommander.Azure/PwshCommander.Azure.csproj -c Release -o resources/plugins/Azure --nologo -v q && dotnet build plugins/S3/PwshCommander.S3/PwshCommander.S3.csproj -c Release -o resources/plugins/S3 --nologo -v q",
+    "bridge": "dotnet build bridge/PwshCommander.Bridge/PwshCommander.Bridge.csproj -c Release -o resources/bridge --nologo -v q && dotnet build plugins/Azure/PwshCommander.Azure/PwshCommander.Azure.csproj -c Release -o resources/plugins/Azure --nologo -v q && dotnet build plugins/S3/PwshCommander.S3/PwshCommander.S3.csproj -c Release -o resources/plugins/S3 --nologo -v q && pnpm skill",
     "dev": "pnpm bridge && tauri dev",
     "build": "pnpm bridge && tauri build",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
@@ -20,7 +20,8 @@
     "lint": "oxlint",
     "lint:ps": "pwsh -NoProfile -File scripts/lint-ps.ps1",
     "headers": "node scripts/headers.ts",
-    "notices": "node scripts/notices.ts"
+    "notices": "node scripts/notices.ts",
+    "skill": "node scripts/skill.ts"
   },
   "devDependencies": {
     "@tauri-apps/api": "2.13.0",
