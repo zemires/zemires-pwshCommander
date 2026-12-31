@@ -8,6 +8,7 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { store } from './store'
 import { useStore } from './useStore'
+import { BusyStrip } from './BusyStrip'
 import { popupOpen } from './lib/focusTrap'
 import { chord, keyHints, terminalKeyAction } from './lib/keys'
 import { fontStack } from './lib/layout'
@@ -178,6 +179,7 @@ export function Terminal(): React.JSX.Element {
             <span aria-hidden="true">✗</span> Ask agent
           </button>
         )}
+        {failed && <BusyStrip key={failed.key} s={failed} place={tabs ? '' : agentClosed ? ' beside-agent' : ' beside-new'} />}
         {sessions.map((s) => (
           <SessionTerminal key={s.key} id={s.id} active={s.id === activeSession} />
         ))}
@@ -340,6 +342,9 @@ function SessionTerminal({ id, active }: { id: number; active: boolean }): React
         return true
       })
 
+      term.buffer.onBufferChange((b) => {
+        if (idRef.current) store.updateSession(idRef.current, { fullScreen: b.type === 'alternate' })
+      })
       term.onData((d) => {
         if (idRef.current) window.pc.ptyWrite(idRef.current, d)
       })

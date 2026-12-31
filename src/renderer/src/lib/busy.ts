@@ -19,6 +19,18 @@ export function elapsed(ms: number): string {
   return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`
 }
 
+/** A command shorter than this shows no strip. */
+export const STRIP_AFTER_MS = 5000
+
+/**
+ * Whether the terminal names its running command. Not over a full-screen program (vim), nor where progress bars
+ * already show; always while an action waits, so the user sees why it has not run.
+ */
+export function stripShown(s: SessionInfo, now: number): boolean {
+  if (s.waiting > 0) return true
+  return s.busy && !s.fullScreen && s.progress.length === 0 && now - s.busySince >= STRIP_AFTER_MS
+}
+
 /** Another terminal tab at its prompt that no action waits for; null when there is none. */
 export function idleTab(sessions: readonly SessionInfo[], notId: number): SessionInfo | null {
   return sessions.find((s) => s.id !== notId && s.ready && !s.busy && s.waiting === 0) ?? null

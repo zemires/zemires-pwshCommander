@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { describe, expect, it } from 'vitest'
-import { commandLabel, elapsed, idleTab } from './busy'
+import { commandLabel, elapsed, idleTab, stripShown } from './busy'
 import { newSessionInfo } from '../store/types'
 
 describe('the running command', () => {
@@ -18,6 +18,25 @@ describe('the running command', () => {
     expect(elapsed(240_000)).toBe('4 min')
     expect(elapsed(3_900_000)).toBe('1 h 5 min')
     expect(elapsed(7_200_000)).toBe('2 h')
+  })
+})
+
+describe('the running strip', () => {
+  const running = (p = {}) => ({ ...newSessionInfo(1, 1), ready: true, busy: true, busySince: 1000, ...p })
+  it('shows once a command has been running for five seconds', () => {
+    expect(stripShown(running(), 5999)).toBe(false)
+    expect(stripShown(running(), 6000)).toBe(true)
+    expect(stripShown(running({ busy: false }), 60_000)).toBe(false)
+  })
+
+  it('stays away where something else shows the progress, and from full-screen programs', () => {
+    expect(stripShown(running({ progress: [{}] }), 60_000)).toBe(false)
+    expect(stripShown(running({ fullScreen: true }), 60_000)).toBe(false)
+  })
+
+  it('shows at once while an action waits', () => {
+    expect(stripShown(running({ waiting: 1 }), 1000)).toBe(true)
+    expect(stripShown(running({ waiting: 1, fullScreen: true, progress: [{}] }), 1000)).toBe(true)
   })
 })
 

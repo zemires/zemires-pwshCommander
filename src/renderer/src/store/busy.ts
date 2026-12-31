@@ -41,7 +41,7 @@ export function answerBusy(this: Store, a: BusyAsk, answer: BusyAnswer): void {
         a.stopFailed = true
         show(this, a)
       }, STOP_MS)
-      return window.pc.ptyWrite(a.session, '\x03')
+      return this.stopCommand(a.session)
     case 'tab':
       leave(this, a, 'opening')
       void otherTab(this).then((session) => {
@@ -70,6 +70,11 @@ export function runNext(this: Store, id: number): void {
   const mine = this.busyAsks.filter((a) => a.session === id && a.stage !== 'opening')
   const a = mine.find((x) => x.stage !== 'waiting') ?? mine[0]
   if (a) finish(this, a, { session: id, late: true, focus: a.stage !== 'waiting' })
+}
+
+/** Ctrl+C to the session's running command. */
+export function stopCommand(this: Store, session: number): void {
+  if (this.session(session)?.busy) window.pc.ptyWrite(session, '\x03')
 }
 
 /** The actions waiting in a session are given up. */

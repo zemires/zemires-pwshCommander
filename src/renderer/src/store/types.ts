@@ -317,6 +317,8 @@ export interface SessionInfo {
   busySince: number
   /** Actions that wait for the running command to end (store/busy.ts). */
   waiting: number
+  /** A full-screen program (vim, less) has the terminal: xterm shows the alternate buffer. */
+  fullScreen: boolean
   psVersion: string
   admin: boolean
   jobs: JobInfo[]
@@ -362,6 +364,7 @@ export const newSessionInfo = (key: number, id: number, location = '', title = '
   command: '',
   busySince: 0,
   waiting: 0,
+  fullScreen: false,
   psVersion: '',
   admin: false,
   jobs: [],

@@ -468,6 +468,16 @@ describe('what belongs to its session', () => {
   })
 })
 
+describe('Stop on the strip', () => {
+  it('sends Ctrl+C to that session, only while a command runs there', () => {
+    store.stopCommand(1)
+    expect(ptyWrite).not.toHaveBeenCalled()
+    busy()
+    store.stopCommand(1)
+    expect(ptyWrite.mock.calls).toEqual([[1, '\x03']])
+  })
+})
+
 describe('the retry as administrator', () => {
   it('keeps the selection of the action', async () => {
     select('a')
