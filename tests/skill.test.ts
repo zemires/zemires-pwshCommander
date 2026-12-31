@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { buildSkill, manifestOf, SKILL_NAME, splitReference, type SkillManifest } from '../scripts/skill'
+import { buildSkill, manifestOf, SECTIONS, SKILL_NAME, splitReference, type SkillManifest } from '../scripts/skill'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -89,7 +89,18 @@ describe('the built skill', () => {
     const text = references.map(([, d]) => d.toString()).join('\n')
     const names = [...skill().matchAll(/\b[A-Z][a-z]+-Pc[A-Za-z]+\b/g)].map((m) => m[0])
     expect(names).toContain('Register-PcDrive')
-    for (const n of names) expect(text, n).toContain(n)
+    for (const n of names) expect(text, n).toMatch(new RegExp(`\\b${n}\\b`))
+  })
+
+  it('names every shipped plugin in SKILL.md', () => {
+    const part = /## Already in the app\n([\s\S]*?)\n## /.exec(skill())![1]
+    const shipped = Object.keys(SECTIONS).filter((t) => t.startsWith('Shipped: ')).map((t) => t.slice(9))
+    expect(shipped).toContain('Media')
+    for (const n of shipped) expect(part, n).toMatch(new RegExp(`\\b${n}\\b`))
+  })
+
+  it('quotes the paths of the check command: profiles and folders have spaces', () => {
+    expect(skill()).toMatch(/pwsh -NoProfile -File "[^"\n]+\/scripts\/Test-Plugin\.ps1" "[^"\n]+"/)
   })
 
   it('is MIT-0, as are the sample plugins', () => {
