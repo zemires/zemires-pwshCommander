@@ -280,7 +280,35 @@ pub fn dialog_args(v: &Value) -> Result<Value, String> {
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err("Expected a boolean".into()),
     };
-    Ok(json!({ "dialog": dialog, "values": values, "asJob": as_job }))
+    let mut args = Map::new();
+    args.insert("dialog".into(), dialog.into());
+    args.insert("values".into(), values.into());
+    args.insert("asJob".into(), as_job.into());
+    start_state(o, &mut args)?;
+    Ok(Value::Object(args))
+}
+
+/// What an action was started with, when it has them: both panels' snapshots (`sel`) and its folder (`dir`).
+fn start_state(o: &Map<String, Value>, to: &mut Map<String, Value>) -> Result<(), String> {
+    if let Some(sel) = o.get("sel") {
+        let half = |k: &str| panel_snapshot(sel.get(k).unwrap_or(&Value::Null)).map_err(|e| format!("sel.{k}: {e}"));
+        to.insert("sel".into(), json!({ "active": half("active")?, "other": half("other")? }));
+    }
+    if o.contains_key("dir") {
+        to.insert("dir".into(), string(o, "dir")?);
+    }
+    Ok(())
+}
+
+/// A `run` request: the script, its kind, and what the action was started with.
+pub fn run_args(v: &Value) -> Result<Value, String> {
+    let o = v.as_object().ok_or("Expected an object")?;
+    let kind = o.get("kind").and_then(Value::as_str).filter(|k| ["typed", "silent"].contains(k)).ok_or("Unknown run kind")?;
+    let mut args = Map::new();
+    args.insert("script".into(), string(o, "script")?);
+    args.insert("kind".into(), kind.into());
+    start_state(o, &mut args)?;
+    Ok(Value::Object(args))
 }
 
 fn string(o: &Map<String, Value>, k: &str) -> Result<Value, String> {
@@ -506,6 +534,38 @@ mod tests {
         ] {
             assert!(dialog_args(&bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn run_args_keep_known_fields() {
+        let p = |dir: &str| json!({ "dir": dir, "provider": "FileSystem", "selected": ["a"], "cursor": null });
+        let pair = json!({ "active": p("C:\\"), "other": p("D:\\") });
+        assert_eq!(
+            run_args(&json!({ "script": "ls", "kind": "typed", "sel": pair, "dir": "C:\\x", "more": 1 })).unwrap(),
+            json!({ "script": "ls", "kind": "typed", "sel": pair, "dir": "C:\\x" })
+        );
+        assert_eq!(run_args(&json!({ "script": "ls", "kind": "silent" })).unwrap(), json!({ "script": "ls", "kind": "silent" }));
+        for bad in [
+            json!({ "script": "ls", "kind": "x" }),
+            json!({ "script": "ls" }),
+            json!({ "script": 1, "kind": "typed" }),
+            json!({ "script": "ls", "kind": "typed", "dir": 1 }),
+            json!({ "script": "ls", "kind": "typed", "sel": { "active": p("C:\\") } }),
+            json!({ "script": "ls", "kind": "typed", "sel": "x" }),
+        ] {
+            assert!(run_args(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn dialog_args_take_a_selection_and_a_folder() {
+        let p = json!({ "dir": "C:\\", "provider": "FileSystem", "selected": [], "cursor": "C:\\a" });
+        let pair = json!({ "active": p, "other": p });
+        assert_eq!(
+            dialog_args(&json!({ "dialog": "1f", "sel": pair, "dir": "C:\\" })).unwrap(),
+            json!({ "dialog": "1f", "values": {}, "asJob": false, "sel": pair, "dir": "C:\\" })
+        );
+        assert!(dialog_args(&json!({ "dialog": "1f", "dir": 1 })).is_err());
     }
 
     #[test]

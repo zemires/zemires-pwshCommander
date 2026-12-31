@@ -234,8 +234,8 @@ export interface PcApi {
   ptyWrite(id: number, data: string): void
   ptyResize(id: number, cols: number, rows: number): void
   onPtyData(cb: (id: number, data: string) => void): () => void
-  /** Sent to the active session. */
-  request<K extends BridgeOp>(op: K, args: BridgeOps[K]['args']): Promise<BridgeOps[K]['reply']>
+  /** Sent to the active session, or to the one named. */
+  request<K extends BridgeOp>(op: K, args: BridgeOps[K]['args'], session?: number): Promise<BridgeOps[K]['reply']>
   /** Sent to the active session. */
   setSelection(active: PanelSnapshot, other: PanelSnapshot): void
   onEvent(cb: (id: number, e: BridgeEvent) => void): () => void

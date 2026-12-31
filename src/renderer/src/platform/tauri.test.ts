@@ -170,6 +170,12 @@ describe('tauri window.pc', () => {
     expect(events).toEqual([[2, { t: 'busy' }]])
   })
 
+  it('sends a request to a named session', async () => {
+    const f = fakeTransport(() => null)
+    await createTauriApi(f.t).request('run', { script: 'ls', kind: 'typed' }, 3)
+    expect(f.calls.at(-1)).toMatchObject({ cmd: 'bridge_request', args: { op: 'run', args: { script: 'ls', kind: 'typed' }, session: 3 } })
+  })
+
   it('maps requests and session calls to commands', async () => {
     const f = fakeTransport((cmd) => (cmd === 'bridge_request' ? { items: [] } : cmd === 'session_new' ? 3 : undefined))
     const pc = createTauriApi(f.t)
