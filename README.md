@@ -171,6 +171,7 @@ pwshCommander ships with these plugins, all on by default (Settings → Plugins 
 | **Containers** | Docker or Podman as the `Container:` drive: containers, images, volumes and networks; logs, a shell, pull and prune. |
 | **Processes** | Running processes as a tree, the `Proc:` drive, refreshed live with CPU %, user and path; F8 ends a process or its tree. |
 | **Services** | Windows services as the `Svc:` drive: start, stop, restart (with dependents) and the startup type, as administrator when needed. |
+| **Ports** | Network ports as the `Ports:` drive: which process listens on a port, its connections and UDP sockets, refreshed live; F8 kills the process, Alt+Enter goes to it in `Proc:`. |
 | **Cloud drives** | OneDrive, Dropbox, Google Drive and other sync folders as drives, with a column for online-only files and "Always keep on this device" / "Free up space". |
 | **Checksums** | Create and verify `.sha256`/`.md5`/… files, and compare two files by checksum. |
 | **Repository** | Explain (Ctrl+Shift+F3) on a code repository lists its commands to open, set up, build, run and test it, each started in the terminal after you confirm. |

@@ -360,6 +360,7 @@ them:
 | `Invoke-PcAdmin { … }`, `Stop-PcAdmin` | Runs a script block in the elevated helper (one UAC prompt per session), and ends it. |
 | `Get-PcProcess [[-Id] <int[]>] [-Name <wildcard[]>] [-ChildOf <int>] [-Detail]` | The processes as a tree by parent, from one fast native snapshot (API 1.3): see Processes below. |
 | `Get-PcService [[-Name] <wildcard[]>] [-DisplayName <wildcard[]>] [-Detail]` | The Windows services with state, startup type, account, process and dependencies, from one fast native snapshot (API 1.8): see Services below. |
+| `Get-PcPort [[-Port] <int[]>] [-Protocol Tcp\|Udp] [-State <state[]>] [-ProcessId <int[]>]` | The TCP listeners and connections and the UDP sockets with their owning process and its services (API 1.21): see Network ports below. |
 | `Convert-PcImage [-LiteralPath] <string[]> [-Format] Jpeg\|Png\|Tiff\|Bmp\|Gif\|Heic\|Webp\|Avif [-Destination] [-NamePattern] [-Quality] [-Scale\|-MaxSide\|-Width -Height] [-Fit] [-Upscale] [-Background] [-StripMetadata] [-TargetSize] [-SkipLarger] [-Optimize] [-Palette] [-ReplaceOriginal] [-AllowLarger] [-Rotate 90\|180\|270] [-Flip Horizontal\|Vertical] [-FfmpegPath] [-Force] [-WhatIf]` | Converts and resizes images with Windows (WIC), upright, metadata kept where the format holds it; WebP and AVIF through ffmpeg (API 1.9); a target size, lossless PNG, palettes and not writing what is not smaller (API 1.11); replacing the originals, which go to the Recycle Bin (API 1.12); turning, mirroring and replacing whatever the size (API 1.16): see Images below. |
 | `Invoke-PcFfmpeg [-LiteralPath] <string> [-Destination] <string> [-Arguments <string[]>] [-InputArguments <string[]>] [-Duration] [-Note] [-FirstPass <string[]>] -FfmpegPath <string> [-Activity] [-ReplaceOriginal] [-SkipLarger] [-AllowLarger] [-Force] [-WhatIf]` | Runs ffmpeg per file, one after another, into a temporary file moved over the target, with the app's overwrite questions, progress (percent, speed, time left) and Ctrl+C (API 1.10); `-ReplaceOriginal` (API 1.12), `-AllowLarger` (API 1.16): see Video and audio below. |
 | `Edit-PcImageMetadata [-LiteralPath] <string[]> [-Strip] [-Rotate 90\|180\|270] [-Flip Horizontal\|Vertical] [-Destination] [-NamePattern] [-ReplaceOriginal] [-Force] [-WhatIf]` | Removes metadata from JPEG, PNG and WebP and turns JPEGs by their EXIF orientation flag, without decoding the picture (API 1.16): see Image metadata below. |
@@ -430,6 +431,21 @@ account), `ProcessId` (0 when not running), `ServiceType`, `CanStop`, `CanPauseA
   (`NoServiceFoundForGivenName`), as with `Get-Service`. `Get-PcService … | Stop-Service` works.
 - `DependentServices` are the services among these that name it in their `RequiredServices` (drivers and load
   order groups are left out).
+
+#### Network ports: `Get-PcPort` (API 1.21)
+
+`Get-PcPort` writes a `PwshCommander.Bridge.PcPort` per socket, sorted by local port: `Protocol` (`Tcp`, `Udp`),
+`AddressFamily`, `LocalAddress`, `LocalPort`, `RemoteAddress` and `RemotePort` (empty and 0 for listeners and UDP),
+`State` (`Listen`, `Established`, `TimeWait`…, as .NET's `TcpState` names them; `$null` for UDP), `ProcessId`,
+`ProcessName`, `Path`, `User` and `Services` (the names of the running services the process hosts).
+
+- `-Port` is the local port. A port nobody uses gives nothing and is no error:
+  `if (-not (Get-PcPort 3000 -State Listen)) { npm start }`.
+- It reads Windows' own tables, without administrator rights: a few milliseconds, where `Get-NetTCPConnection` takes
+  about a second. Services are read again when a new process owns a socket, or after 30 s.
+- `ProcessId` is 0 for closed connections Windows still remembers (`TimeWait`). `ProcessName` is empty when the
+  process has exited but one it started still holds the socket. `Path` and `User` stay empty where Windows refuses to
+  tell.
 
 #### Multi-rename: `Rename-PcItems` (API 1.5)
 
@@ -1330,6 +1346,27 @@ lists the Windows services, one item per service named by its service name (`Svc
 - Its functions work in the terminal: `Get-ServiceName`, `Show-ServiceStopDialog [-Restart]`,
   `Show-ServiceStartupDialog`. A hotlist entry `Services` opens the drive.
 
+#### Shipped: Ports
+
+`resources/plugins/Ports` is a script-only plugin (ApiVersion 1.21) built on `Get-PcPort`: the drive `Ports:` lists
+the TCP listeners, one item per port and process named `<port> <process> (<id>)` (`Ports:\3000 node (5150)`), IPv4,
+IPv6 and several addresses in one. The folder `Connections` has the TCP connections, named
+`<local port>-<remote port> <process> (<id>)`, without the closed ones Windows still remembers (`TimeWait`), and
+`UDP` the UDP sockets. It re-lists every 2 s.
+
+- **Columns:** Address (where it listens: `all`, `localhost` or the addresses; for a connection, the other end), State
+  and Service (what is behind a `svchost`). The format view has the addresses with their ports, the user and the path;
+  F3 adds the command line. Names sort by port.
+- **Colours** (`Register-PcColor -Item`): orange is open to more than this computer. That is what the socket is bound
+  to: the firewall may still let nobody in. Other users' processes are dim.
+- **Keys and menu** (in `Ports:` only): F8/Del "Kill process…" opens a dialog with the process and every port it loses
+  (it types `Stop-Process -Id … -Force`), with a warning when it hosts a service; `System` (4) cannot be killed.
+  Alt+Enter "Go to process" shows it in `Proc:\All` in the other panel (needs the plugin Processes).
+  `Remove-Item Ports:\…` is an error: it would read as closing the port, but can only end the process.
+- **Elevation:** when Windows denies a kill, the app offers "Retry as administrator".
+- Its functions work in the terminal: `Show-PortKillDialog`, `Show-PortProcess`. A hotlist entry `Network ports` opens
+  the drive.
+
 #### Shipped: CloudDrives
 
 `resources/plugins/CloudDrives` is a script-only plugin (ApiVersion 1.6) on `Get-PcCloudRoot`, `Get-PcCloudState` and
@@ -1895,7 +1932,7 @@ rules. Names starting with `__pc` are not part of it.
 - Versions 1.x of the API only add: new cmdlets, new parameters, new action ids. A plugin written for 1.0 keeps
   working; one that uses something added later sets `ApiVersion` to that 1.x (for example `'1.1'`) and
   `MinAppVersion` to the app that brought it.
-- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`; 1.18 `Show-PcIntro` and the action id `intro`; 1.19 `Get-PcFileIndex`, `Start-PcFileIndex`, `Update-PcFileIndex`, `Stop-PcFileIndex`, `Clear-PcFileHistory`; 1.20 `Register-PcDescriber -Contains`, `run` fences in a describer's `Markdown`, `Get-PcRepositoryCommand`.
+- Added so far: 1.1 `Add-PcHotlistItem`; 1.2 `Modules` and content stores; 1.3 `Register-PcDrive -Read`, `Get-PcProcess`, `Show-PcProperties`; 1.4 describers; 1.5 `Rename-PcItems`, `Get-PcRenamePlan`, `Undo-PcRename`, `Show-PcDialog` fields' `Inline` and `Insert` and preview rows' `PcState`, `Get-PcFileHash`, `Compare-PcFolder`, `Sync-PcFolder`, `Start-PcJob Sync`, `Show-PcList -Id`; 1.6 `Get-PcCloudRoot`, `Get-PcCloudState`, `Set-PcCloudState`, `Get-PcFolderUsage` and the action id `usageView`; 1.7 `Register-PcFolderInfo`, `Register-PcColor`, `Set-PcColor`, `Remove-PcColor`, `Clear-PcKeys -Colors`, `Add-PcColorRule`, `Show-PcColorDialog`, `Register-PcColumn -Folder`, `-Tag` scopes, `Get-PcGitRoot`, `Get-PcGitStatus` and `Show-PcViewer`; 1.8 `Get-PcService`; 1.9 `Convert-PcImage`; 1.10 `Invoke-PcFfmpeg`; 1.11 `Add-PcMenuItem -Menu` (submenus), `Convert-PcImage -TargetSize -SkipLarger -Optimize -Palette`; 1.12 `Convert-PcImage -ReplaceOriginal`, `Invoke-PcFfmpeg -ReplaceOriginal`, `MediaReplace`; 1.13 `Invoke-PcFfmpeg -SkipLarger -FirstPass`; 1.14 up to 6 `Register-PcColumn -Folder` columns per folder; 1.15 `agent.md`, the agent's instructions; 1.16 `Edit-PcImageMetadata`, `Convert-PcImage -Rotate -Flip -AllowLarger`, `Invoke-PcFfmpeg -AllowLarger`, `ImageOrientation`; 1.17 `Select-PcItem -Cursor`; 1.18 `Show-PcIntro` and the action id `intro`; 1.19 `Get-PcFileIndex`, `Start-PcFileIndex`, `Update-PcFileIndex`, `Stop-PcFileIndex`, `Clear-PcFileHistory`; 1.20 `Register-PcDescriber -Contains`, `run` fences in a describer's `Markdown`, `Get-PcRepositoryCommand`; 1.21 `Get-PcPort`.
 - A change that would break plugins makes the API 2. An app with API 2 skips a plugin whose `ApiVersion` is 1.x
   with the message `needs plugin API 1; this app has 2.`, and the other way round, so an old plugin never loads
   half-working.
