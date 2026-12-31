@@ -276,7 +276,9 @@ export class StoreCore {
   flash(message: string): void {
     this.set({ message })
     window.setTimeout(() => {
-      if (this.state.message === message) this.set({ message: null })
+      if (this.state.message !== message) return
+      this.set({ message: null })
+      this.onMessageGone()
     }, 5000)
   }
 
@@ -308,6 +310,8 @@ export class StoreCore {
   licenceAsk: Dialog | null = null
   /** The first start: the introduction is still to be shown (store.startIntro). */
   introDue = false
+  /** An edited, outdated copy of the plugin skill is still to be told about (store.tellSkill). */
+  skillDue = false
   /** pwsh showed its first prompt; the licence question is decided (open, waiting or not needed): the introduction waits for both. */
   prompted = false
   licenceDecided = false
@@ -347,7 +351,10 @@ export class StoreCore {
   /** The F3 viewer dialog of a file on disk closed (`path`); the Store re-lists its folder (refreshViewedFolder). */
   protected onViewerClosed(_path: string): void {}
 
-  /** No dialog is open any more; the Store shows the introduction if it is due (startIntro). */
+  /** The status message went away; the Store shows one that waited (tellSkill). */
+  protected onMessageGone(): void {}
+
+  /** No dialog is open any more; the Store shows the introduction (startIntro) and the message that waited (tellSkill). */
   protected onDialogClosed(): void {}
 
   /** Run in the user's session as a typed command (echoed, in history). */

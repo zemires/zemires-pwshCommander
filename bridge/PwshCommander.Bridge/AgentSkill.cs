@@ -223,8 +223,16 @@ internal static class AgentSkill
     {
         MakeRoom(t);
         var fresh = Path.Combine(t.SkillsFolder, NewName);
-        Directory.CreateDirectory(fresh);
-        File.WriteAllText(Path.Combine(fresh, MarkerName), "");
+        try
+        {
+            Directory.CreateDirectory(fresh);
+            File.WriteAllText(Path.Combine(fresh, MarkerName), "");
+        }
+        catch
+        {
+            Tidy(t);
+            throw;
+        }
         return fresh;
     }
 
@@ -288,31 +296,31 @@ internal static class AgentSkill
 
     /// <summary>
     /// After an app update: brings the copies in the known folders up to date, on a background thread when a session
-    /// has connected. Replaces unedited copies, leaves edited ones, and never creates one. Returns the skills folders
-    /// of edited, outdated copies the user was not told about for this app version yet. One folder's failure goes to
+    /// has connected. Replaces unedited copies, leaves edited ones, and never creates one. <paramref name="tell"/> gets
+    /// the skills folder of an edited, outdated copy once per app version; it returns false when the message did not
+    /// reach the app, and is then called again at the next start. One folder's failure goes to
     /// <paramref name="failed"/> and does not keep the other from being refreshed; the next start tries again.
     /// </summary>
-    internal static string[] Refresh(Action<Exception> failed)
+    internal static void Refresh(Action<Exception> failed, Func<string, bool> tell)
     {
         // Development builds share the user's folders with the installed app, and have no version to compare.
-        if (AppVersion is not { } app || app.StartsWith("0.0.0-", StringComparison.Ordinal)) return [];
-        var tell = new List<string>();
+        if (AppVersion is not { } app || app.StartsWith("0.0.0-", StringComparison.Ordinal)) return;
         foreach (var t in KnownTargets())
         {
             try
             {
-                if (!NeedsRefresh(t)) continue;
-                if (Locked(t, () => RefreshCopy(t, app))) tell.Add(t.SkillsFolder);
+                if (NeedsRefresh(t)) Locked(t, () => RefreshCopy(t, app, tell));
             }
+            // Another session is at it.
+            catch (BusyException) { }
             catch (Exception ex) { failed(ex.InnerException ?? ex); }
         }
-        return [.. tell];
     }
 
     /// <summary>A quick look without the lock and without hashing: most starts end here.</summary>
     private static bool NeedsRefresh(Target t)
     {
-        if (Exists(Path.Combine(t.SkillsFolder, OldName))) return true;
+        if (Exists(Path.Combine(t.SkillsFolder, OldName)) || Exists(Path.Combine(t.SkillsFolder, NewName))) return true;
         return OwnManifest(t) is { } m && !(m.Digest == Shipped().Digest && m.AppVersion == AppVersion && m.Bridge == BridgeFolder);
     }
 
@@ -323,12 +331,16 @@ internal static class AgentSkill
         return dir.Exists && !CloudFiles.IsLink(dir) ? ReadManifest(t.Copy) : null;
     }
 
-    /// <summary>Refreshes one copy; true when the user is to be told that it is outdated.</summary>
-    private static bool RefreshCopy(Target t, string app)
+    /// <summary>Refreshes one copy; true when the user was told that it is outdated.</summary>
+    private static bool RefreshCopy(Target t, string app, Func<string, bool> tell)
     {
         PutBack(t);
         // Looked at again: another session may have refreshed it meanwhile.
-        if (OwnManifest(t) is not { } m) return false;
+        if (OwnManifest(t) is not { } m)
+        {
+            if (!Exists(t.Copy)) Tidy(t);
+            return false;
+        }
         if (m.Digest == Shipped().Digest)
         {
             // The same skill (most app updates), edited or not.
@@ -338,7 +350,7 @@ internal static class AgentSkill
         }
         var (state, version) = Inspect(t);
         if (state == SkillState.Outdated) Write(t, state, version);
-        if (state != SkillState.Edited || m.ToldFor == app) return false;
+        if (state != SkillState.Edited || m.ToldFor == app || !tell(t.SkillsFolder)) return false;
         // Its appVersion stays: the copy is still that version's.
         Stamp(t, json => json["toldFor"] = app);
         return true;
@@ -346,11 +358,15 @@ internal static class AgentSkill
 
     // ---------------------------------------------------------------- leftovers
 
-    /// <summary>After a run that was killed: puts back the old copy when its replacement never came.</summary>
+    /// <summary>
+    /// After a run that was killed: puts back the old copy when its replacement never came, also one that was edited
+    /// just before it was renamed (SetAside).
+    /// </summary>
     private static void PutBack(Target t)
     {
         var old = Path.Combine(t.SkillsFolder, OldName);
-        if (!Exists(t.Copy) && IsOurs(old) && !File.Exists(Path.Combine(old, MarkerName)) && IsUnedited(old)) Rename(old, t.Copy);
+        var dir = new DirectoryInfo(old);
+        if (!Exists(t.Copy) && dir.Exists && !CloudFiles.IsLink(dir) && !File.Exists(Path.Combine(old, MarkerName)) && ReadManifest(old) is not null) Rename(old, t.Copy);
     }
 
     /// <summary>Deletes our leftovers. What cannot be deleted now is deleted by the next run.</summary>
@@ -457,6 +473,9 @@ internal static class AgentSkill
         if (Directory.Exists(dir)) throw new IOException("It is still there after moving it to the Recycle Bin.");
     }
 
+    /// <summary>Another terminal or app holds the lock on a copy.</summary>
+    private sealed class BusyException(string message, Exception? inner = null) : IOException(message, inner);
+
     /// <summary>Runs <paramref name="work"/> while no other terminal or app works on the same copy; its file errors name the copy.</summary>
     private static T Locked<T>(Target t, Func<T> work)
     {
@@ -464,11 +483,11 @@ internal static class AgentSkill
         Mutex created;
         // Made by an elevated app, it may be closed to this one.
         try { created = new Mutex(false, @"Local\pwshCommander-skill-" + id); }
-        catch (UnauthorizedAccessException ex) { throw new IOException($"{t.Copy}: another terminal is working on it. Try again.", ex); }
+        catch (UnauthorizedAccessException ex) { throw new BusyException($"{t.Copy}: another terminal is working on it. Try again.", ex); }
         using var mutex = created;
         try
         {
-            if (!mutex.WaitOne(TimeSpan.FromSeconds(10))) throw new IOException($"{t.Copy}: another terminal is working on it. Try again.");
+            if (!mutex.WaitOne(TimeSpan.FromSeconds(10))) throw new BusyException($"{t.Copy}: another terminal is working on it. Try again.");
         }
         // Its owner was killed: ours now, and PutBack and Tidy clean up.
         catch (AbandonedMutexException) { }

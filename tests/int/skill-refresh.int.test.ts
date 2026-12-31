@@ -3,8 +3,9 @@
 
 // The refresh of installed skill copies after an app update (AgentSkill.Refresh): runs in the background when a
 // session connects, so each test prepares a home folder and starts a session of its own.
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -61,19 +62,21 @@ describe('refreshing the skill after an app update', () => {
     throw new Error(`timeout waiting for ${what}`)
   }
 
-  /** Starts a session of app <appVersion>; the skill events it sends. */
-  async function start(appVersion?: string): Promise<{ s: PwshSession; told: string[][] }> {
+  /** Starts a session of app <appVersion>; the skill and log events it sends. */
+  async function start(appVersion?: string): Promise<{ s: PwshSession; told: string[][]; logs: Extract<BridgeEvent, { t: 'log' }>[] }> {
     process.env.PWSHCMD_TEST_HOME = home
     const s = new PwshSession({ bridgeDir, cwd: root, cols: 120, rows: 30, shippedPluginsPath: join(root, 'no-shipped-plugins'), appVersion })
     sessions.push(s)
     const told: string[][] = []
+    const logs: Extract<BridgeEvent, { t: 'log' }>[] = []
     s.on('event', (e: BridgeEvent) => {
       if (e.t === 'skill') told.push(e.outdated)
+      if (e.t === 'log') logs.push(e)
     })
     const hello = waitFor(s, 'hello', 30000)
     await s.start()
     await hello
-    return { s, told }
+    return { s, told, logs }
   }
 
   /**
@@ -162,15 +165,71 @@ describe('refreshing the skill after an app update', () => {
     expect(readdirSync(claude())).toEqual([NAME])
   }, 60000)
 
+  it('puts an interrupted copy back that was edited meanwhile, and tells about it', async () => {
+    place(claude(), '1.1.0', true)
+    writeFileSync(join(copy(), 'SKILL.md'), 'mine')
+    renameSync(copy(), join(claude(), `.${NAME}.old`))
+    expect(await refreshed('1.2.0')).toEqual([[claude()]])
+    expect(skillMd()).toBe('mine')
+    expect(readdirSync(claude())).toEqual([NAME])
+  }, 60000)
+
+  it('clears what an interrupted refresh left next to a copy that is up to date', async () => {
+    place(claude(), '1.2.0', false)
+    mkdirSync(join(claude(), `.${NAME}.new`))
+    writeFileSync(join(claude(), `.${NAME}.new`, '.incomplete'), '')
+    await refreshed('1.2.0')
+    expect(readdirSync(claude())).toEqual([NAME])
+  }, 60000)
+
+  it('does not follow a link', async () => {
+    const elsewhere = join(home, 'elsewhere')
+    place(elsewhere, '1.1.0', true)
+    const before = tree(elsewhere)
+    mkdirSync(claude(), { recursive: true })
+    symlinkSync(copy(elsewhere), copy(), 'junction')
+    expect(await refreshed('1.2.0')).toEqual([])
+    expect(tree(elsewhere)).toEqual(before)
+    expect(readdirSync(claude())).toEqual([NAME])
+  }, 60000)
+
+  it('tells once when two sessions start together', async () => {
+    place(claude(), '1.1.0', true)
+    writeFileSync(join(copy(), 'SKILL.md'), 'mine')
+    place(agents(), '1.1.0', true)
+    const both = await Promise.all([start('1.2.0'), start('1.2.0')])
+    await until('both folders', () => manifest().toldFor === '1.2.0' && manifest(agents()).appVersion === '1.2.0')
+    await new Promise((r) => setTimeout(r, 1000))
+    expect(both.flatMap((b) => b.told)).toEqual([[claude()]])
+    expect(both.flatMap((b) => b.logs)).toEqual([])
+    expect(skillMd()).toBe('mine')
+    expect([readdirSync(claude()), readdirSync(agents())]).toEqual([[NAME], [NAME]])
+  }, 60000)
+
+  it('tells again at the next start when the app did not get the message', () => {
+    place(claude(), '1.1.0', true)
+    writeFileSync(join(copy(), 'SKILL.md'), 'mine')
+    const script = [
+      "$ErrorActionPreference = 'Stop'",
+      'Add-Type -LiteralPath (Join-Path $env:PC_BRIDGE PwshCommander.Bridge.dll)',
+      "$refresh = [PwshCommander.Bridge.Engine].Assembly.GetType('PwshCommander.Bridge.AgentSkill').GetMethod('Refresh', [Reflection.BindingFlags]'NonPublic, Static')",
+      '[void]$refresh.Invoke($null, @([Action[Exception]]{ param($e) throw $e }, [Func[string, bool]]{ param($folder) [Console]::Out.Write($folder); $false }))',
+    ].join('\n')
+    const env = { ...process.env, PWSHCMD_TEST_HOME: home, PWSHCMD_VERSION: '1.2.0', PC_BRIDGE: bridgeDir }
+    const out = execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], { env, encoding: 'utf8' })
+    expect(out).toBe(claude())
+    expect(manifest().toldFor).toBeUndefined()
+  }, 60000)
+
   it('goes on with the other folder when one fails, and says so in the log', async () => {
     place(claude(), '1.1.0', true)
     // Something of the user's is where the new copy would be prepared.
     mkdirSync(join(claude(), `.${NAME}.new`))
     writeFileSync(join(claude(), `.${NAME}.new`, 'notes.txt'), 'mine')
     place(agents(), '1.1.0', true)
-    const { s, told } = await start('1.2.0')
-    const log = await waitFor(s, 'log', 30000)
-    expect(log).toMatchObject({ area: 'skill', level: 'warn', errorType: 'IOException' })
+    const { told, logs } = await start('1.2.0')
+    await until('the log', () => logs.length > 0)
+    expect(logs[0]).toMatchObject({ area: 'skill', level: 'warn', errorType: 'IOException' })
     await until('the other folder', () => manifest(agents()).appVersion === '1.2.0')
     expect(manifest().digest).toBe('old')
     expect(readFileSync(join(claude(), `.${NAME}.new`, 'notes.txt'), 'utf8')).toBe('mine')

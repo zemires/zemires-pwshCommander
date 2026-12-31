@@ -110,8 +110,14 @@ public static class Engine
         // After an app update: files only, no runspace. Whatever fails is tried again at the next start.
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            var outdated = AgentSkill.Refresh(ex => SendLog("skill", "refreshing the agent skill: ", ex, "warn"));
-            if (outdated.Length > 0) Send(new { t = "skill", outdated });
+            // An exception that got out of a pool thread would end the user's shell.
+            try
+            {
+                AgentSkill.Refresh(
+                    ex => SendLog("skill", "refreshing the agent skill: ", ex, "warn"),
+                    folder => _pipe?.TrySend(new { t = "skill", outdated = new[] { folder } }) == true);
+            }
+            catch (Exception) { }
         });
     }
 
