@@ -1886,6 +1886,9 @@ keys.ps1).
 5. To replace a shipped plugin, give yours the same `Name`: it loads instead, and Settings → Plugins shows the
    shipped one as replaced.
 
+Your plugin is yours, also when it starts from one of the samples: they are under the MIT-0 licence, so you may use, share
+and sell what you make from them, without a notice.
+
 ## ApiVersion 1
 
 Everything in the [API reference](#api-reference-apiversion-1) is ApiVersion 1 and frozen: the functions and cmdlets

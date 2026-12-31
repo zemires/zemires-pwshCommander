@@ -3,7 +3,7 @@
 
 // Integration test (pnpm test:int): the agent skill for writing plugins (skills/pwshcommander-plugins).
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -31,6 +31,18 @@ describe('Test-Plugin.ps1: Test-PcPlugin outside the app', () => {
     expect(r.stderr).toBe('')
     expect(r.status).toBe(0)
     expect(parse(r.stdout)).toMatchObject({ Name: 'Hashes', Status: 'ok', Problems: [], Commands: ['hashes-show', 'hashes-copy', 'hashes-verify'] })
+  }, 60000)
+
+  it('accepts the smallest plugin SKILL.md shows', () => {
+    const md = readFileSync(resolve(script, '../../SKILL.md'), 'utf8').replaceAll('\r\n', '\n')
+    const [psd1, ps1] = [...md.slice(md.indexOf('## Smallest plugin')).matchAll(/```powershell\n([\s\S]*?)```/g)].map((m) => m[1])
+    const dir = join(root, 'MyPlugin')
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'plugin.psd1'), psd1)
+    writeFileSync(join(dir, 'MyPlugin.ps1'), ps1)
+    const r = run(script, dir, '-Bridge', bridgeDir)
+    expect(r.status, r.stdout + r.stderr).toBe(0)
+    expect(parse(r.stdout)).toMatchObject({ Name: 'MyPlugin', Commands: ['myplugin-copy-names'], MenuItems: ['Copy names'] })
   }, 60000)
 
   it('reports a broken plugin', () => {

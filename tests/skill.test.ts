@@ -3,9 +3,10 @@
 
 // The agent skill for writing plugins (skills/pwshcommander-plugins, scripts/skill.ts): how docs/plugins.md is split
 // into its references, and what the built skill holds.
-import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { buildSkill, manifestOf, splitReference, type SkillManifest } from '../scripts/skill'
+import { buildSkill, manifestOf, SKILL_NAME, splitReference, type SkillManifest } from '../scripts/skill'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -57,5 +58,42 @@ describe('the built skill', () => {
     for (const [name, data] of files) expect(/^#+ Shipped:/m.test(data.toString()), name).toBe(false)
     const m = JSON.parse(files.get('skill.json')!.toString()) as SkillManifest
     expect(Object.keys(m.files).sort()).toEqual([...files.keys()].filter((f) => f !== 'skill.json').sort())
+  })
+
+  const references = [...files].filter(([f]) => f.startsWith('references/'))
+  const skill = (): string => files.get('SKILL.md')!.toString()
+
+  it('has frontmatter every agent accepts (agentskills.io/specification)', () => {
+    const [, fm] = /^---\n([\s\S]*?)\n---\n/.exec(skill())!
+    const f = Object.fromEntries(fm.split('\n').map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()]))
+    expect(Object.keys(f).sort()).toEqual(['compatibility', 'description', 'license', 'name'])
+    expect(f.name).toBe(SKILL_NAME)
+    expect(f.license).toBe('MIT-0')
+    expect(f.description.length).toBeLessThanOrEqual(1024)
+    expect(f.compatibility.length).toBeLessThanOrEqual(500)
+    // Plain YAML scalars: ": " or " #" in one would end it or change its meaning.
+    for (const v of Object.values(f)) expect(v).not.toMatch(/: | #|^["'[{>|*&!%@`]/)
+  })
+
+  it('has short instructions', () => {
+    expect(skill().split('\n').length).toBeLessThan(500)
+  })
+
+  it('links from SKILL.md to every reference, and only to files it has', () => {
+    const links = [...skill().matchAll(/\]\(([^)#]+)[^)]*\)/g)].map((m) => m[1]).filter((l) => !l.startsWith('http'))
+    for (const l of links) expect([...files.keys()].some((f) => f === l || f.startsWith(`${l.replace(/\/$/, '')}/`)), l).toBe(true)
+    for (const [f] of references) expect(links, f).toContain(f)
+  })
+
+  it('names in SKILL.md only commands the references document', () => {
+    const text = references.map(([, d]) => d.toString()).join('\n')
+    const names = [...skill().matchAll(/\b[A-Z][a-z]+-Pc[A-Za-z]+\b/g)].map((m) => m[0])
+    expect(names).toContain('Register-PcDrive')
+    for (const n of names) expect(text, n).toContain(n)
+  })
+
+  it('is MIT-0, as are the sample plugins', () => {
+    for (const f of ['skills/pwshcommander-plugins/LICENSE', 'docs/plugin-sample/LICENSE'])
+      expect(readFileSync(join(root, f), 'utf8'), f).toMatch(/^MIT No Attribution\s+Copyright 2026 zemires GmbH/)
   })
 })

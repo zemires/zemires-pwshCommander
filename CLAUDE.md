@@ -14,7 +14,7 @@ pwshCommander: a Windows two-panel file manager (Total Commander style) whose en
 ## Commands
 
 - Toolchain: Node 26+, pnpm, Rust (stable, MSVC) and the .NET 8 SDK.
-- `pnpm bridge`: build the C# bridge into `resources/bridge`, the Azure plugin (`plugins/Azure`) into `resources/plugins/Azure` and the S3 plugin (`plugins/S3`) into `resources/plugins/S3`. `dev`, `build` and `test:int` run it for you.
+- `pnpm bridge`: build the C# bridge into `resources/bridge`, the Azure plugin (`plugins/Azure`) into `resources/plugins/Azure` and the S3 plugin (`plugins/S3`) into `resources/plugins/S3`. It also runs `pnpm skill`, which builds the agent skill for writing plugins (`skills/`, `docs/plugins.md`, `docs/plugin-sample`) into `resources/skills`. `dev`, `build` and `test:int` run it for you.
 - `dotnet test plugins/Azure/PwshCommander.Azure.Tests`: the Azure plugin's unit tests (xunit, fake HTTP handler; no network). `dotnet test plugins/S3/PwshCommander.S3.Tests`: the S3 plugin's (an in-memory S3 that checks every signature, `FakeS3.cs`).
 - `pnpm dev`: `tauri dev`, the app with HMR (Vite on port 5174, `vite.tauri.config.ts`).
 - `pnpm build`: `tauri build` → `src-tauri/target/release/pwshCommander.exe` and the installer in `src-tauri/target/release/bundle/nsis/`. Release: push a tag `v<semver>` on a commit of `main`. Packaging, installer hooks, the release workflow, signing, the update feed, automatic updates and `pnpm notices`/SBOM: [docs/architecture/build-and-release.md](docs/architecture/build-and-release.md).
@@ -115,6 +115,7 @@ Several things are declared in more than one place; tests catch most mismatches,
 - A config value: `DEFAULT_CONFIG` in `src/shared/config.ts` and `src-tauri/config-defaults.json` (`platform/tauri.test.ts`).
 - A default key: the shipped `resources/keys.ps1` and `DEFAULT_KEYS` (and `DEFAULT_IN_TERMINAL`); an integration test compares them.
 - A public `*-Pc*` command or UI action id: its line in `docs/plugins.md` (integration tests); plugin API changes also update `docs/plugin-sample` and their tests.
+- A new or renamed `##` or `Shipped: …` heading in `docs/plugins.md`: `SECTIONS` in `scripts/skill.ts` (unit test), which decides the agent skill's reference file it goes to.
 - A store module export that is not a method: `NOT_METHODS` in `store/index.ts` (unit test).
 - A toolbar icon name: `TOOLBAR_ICONS` and the default keys.ps1 header (unit test).
 - An archive extension: `ArchiveFormats.cs`, `src/shared/archives.ts` (`ARCHIVE_EXTENSIONS`, and `PACK_FORMATS` for the ones that can be created; an integration test) and the `-Extension` lists in `resources/keys.ps1`.
@@ -144,7 +145,7 @@ Use the zemires tokens in `src/renderer/src/design-system/tokens.css`. They are 
 ## Conventions
 
 - Licensing: source-available under PolyForm Noncommercial 1.0.0 (`LICENSE`, with the `Required Notice` line) plus a commercial licence (`COMMERCIAL.md`: prices, who needs one). Keep README's License section, `COMMERCIAL.md`, the About dialog's copyright line and `package.json` `license` in step; the installer's licence page is generated from COMMERCIAL.md and LICENSE. External contributions need the CLA (`CONTRIBUTING.md`).
-- Every source file starts with the licence and copyright header (SPDX line, then zemires GmbH): run `pnpm headers` after adding a file (`scripts/headers.ts`; `tests/headers.test.ts` checks it). Not in `docs/` (sample plugins), generated files, or the user's keys.ps1 template.
+- Every source file starts with the licence and copyright header (SPDX line, then zemires GmbH): run `pnpm headers` after adding a file (`scripts/headers.ts`; `tests/headers.test.ts` checks it). Not in `docs/` (sample plugins) and `skills/`, which are MIT-0, generated files, or the user's keys.ps1 template.
 - Design specs go in `docs/design/specs/` and implementation plans in `docs/design/plans/` (`YYYY-MM-DD-<topic>.md`), never `docs/superpowers/`; this overrides the default locations of the brainstorming and writing-plans skills.
 - Pin exact dependency versions (no `^` / `~`).
 - `node-pty` (integration tests, and its bundled ConPTY files) ships N-API prebuilds, so no compiler is needed.

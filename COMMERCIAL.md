@@ -4,6 +4,7 @@ pwshCommander is **source-available**: the code is public, but it is not open so
 
 - **Personal use is free.** The [PolyForm Noncommercial License 1.0.0](LICENSE) covers private use, hobby projects, personal study, education and non-profit organisations.
 - **Use at work needs a business licence.** This applies when pwshCommander is used for a company, a public authority or any other commercial purpose, including freelancers and consultants who use it for paid work.
+- **Plugins you write are yours.** The sample plugins and the agent skill for writing plugins are under MIT-0: use them in your own plugins, at work too, without a notice.
 
 > This page is a summary. The [LICENSE](LICENSE) and the commercial licence agreement are the binding terms.
 > <!-- TODO: link the commercial licence agreement once it has been reviewed (see the licensing issues). -->
