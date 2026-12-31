@@ -25,6 +25,10 @@ status, startup type and account, and start, stop (F8), restart (Shift+F8) and s
 inside `Invoke-PcAdmin` when the session is not elevated. Its data comes from the bridge's `Get-PcService` (plugin
 API 1.8).
 
+`Ports` is script only and lives here as source: the `Ports:` drive, the TCP listeners by port with their process
+and its services, and the folders `Connections` and `UDP`; kill the process (F8) or go to it in `Proc:` (Alt+Enter).
+Its data comes from the bridge's `Get-PcPort` (plugin API 1.21).
+
 `MultiRename` is script only and lives here as source: Total Commander's multi-rename tool (Ctrl+M) as a
 `Show-PcDialog` form with a live preview, built on the bridge's `Rename-PcItems`, `Get-PcRenamePlan` and
 `Undo-PcRename` (plugin API 1.5).

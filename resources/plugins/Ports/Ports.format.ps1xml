@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+  Copyright (c) zemires GmbH, CH-Baden
+-->
+<!-- The Ports: drive's items (Ports.Item): the panel's format view (table) and F3 / Format-List (list). -->
+<Configuration>
+  <ViewDefinitions>
+    <View>
+      <Name>Ports.Item</Name>
+      <ViewSelectedBy><TypeName>Ports.Item</TypeName></ViewSelectedBy>
+      <TableControl>
+        <TableHeaders>
+          <TableColumnHeader><Label>Name</Label><Width>30</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Protocol</Label><Width>8</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Local</Label><Width>28</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Remote</Label><Width>28</Width></TableColumnHeader>
+          <TableColumnHeader><Label>State</Label><Width>12</Width></TableColumnHeader>
+          <TableColumnHeader><Label>PID</Label><Width>7</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Service</Label><Width>20</Width></TableColumnHeader>
+          <TableColumnHeader><Label>User</Label><Width>28</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Path</Label></TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem><PropertyName>Name</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Protocol</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>$_.Local -join ', '</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>$_.Remote -join ', '</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>State</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>ProcessId</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>$_.Services -join ', '</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>User</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Path</PropertyName></TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
+    </View>
+    <View>
+      <Name>Ports.Item</Name>
+      <ViewSelectedBy><TypeName>Ports.Item</TypeName></ViewSelectedBy>
+      <ListControl>
+        <ListEntries>
+          <ListEntry>
+            <ListItems>
+              <ListItem><Label>Name</Label><PropertyName>Name</PropertyName></ListItem>
+              <ListItem><Label>Protocol</Label><PropertyName>Protocol</PropertyName></ListItem>
+              <ListItem><Label>Local</Label><ScriptBlock>$_.Local -join ', '</ScriptBlock></ListItem>
+              <ListItem><Label>Remote</Label><ScriptBlock>$_.Remote -join ', '</ScriptBlock></ListItem>
+              <ListItem><Label>State</Label><PropertyName>State</PropertyName></ListItem>
+              <ListItem><Label>Process</Label><PropertyName>ProcessName</PropertyName></ListItem>
+              <ListItem><Label>Process id</Label><PropertyName>ProcessId</PropertyName></ListItem>
+              <ListItem><Label>Services</Label><ScriptBlock>$_.Services -join ', '</ScriptBlock></ListItem>
+              <ListItem><Label>User</Label><PropertyName>User</PropertyName></ListItem>
+              <ListItem><Label>Path</Label><PropertyName>Path</PropertyName></ListItem>
+              <ListItem><Label>Command line</Label><PropertyName>CommandLine</PropertyName></ListItem>
+            </ListItems>
+          </ListEntry>
+        </ListEntries>
+      </ListControl>
+    </View>
+  </ViewDefinitions>
+</Configuration>

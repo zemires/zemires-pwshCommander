@@ -109,7 +109,7 @@ function global:Show-PcIntro {
     & $head 3 'Plugins'
     $loaded = @([PwshCommander.Bridge.Plugins]::Current | Where-Object Status -eq 'ok' | ForEach-Object Name)
     $known = [ordered]@{
-        Drives   = [ordered]@{ Azure = 'Azure Blob Storage (Az:)'; S3 = 'Amazon S3 (S3:)'; Containers = 'Docker and Podman (Container:)'; Processes = 'processes (Proc:)'; Services = 'services (Svc:)'; CloudDrives = 'OneDrive, Dropbox, Google Drive' }
+        Drives   = [ordered]@{ Azure = 'Azure Blob Storage (Az:)'; S3 = 'Amazon S3 (S3:)'; Containers = 'Docker and Podman (Container:)'; Processes = 'processes (Proc:)'; Services = 'services (Svc:)'; Ports = 'network ports (Ports:)'; CloudDrives = 'OneDrive, Dropbox, Google Drive' }
         Files    = [ordered]@{ Git = 'Git status, diff and commit'; Media = 'convert images and video'; MultiRename = 'multi-rename'; DirSync = 'compare and sync folders'; DiskUsage = 'disk usage'; Checksums = 'checksums' }
         Terminal = [ordered]@{ OhMyPosh = 'Oh My Posh prompt'; ShellExtensions = 'open in Explorer, Windows Terminal, VS Code' }
     }

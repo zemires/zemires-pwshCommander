@@ -51,7 +51,7 @@ The question it answers first is "which process has port 3000, and can I stop it
 - `-Port` matches the local port. A port nobody uses gives nothing and is no error: `if (-not (Get-PcPort 3000)) { … }`.
 - Process name, path and user come from `ProcessSnapshot` (#24). A process that ended between the two reads has an empty name.
 - `Services` are the running services with that process id, from `ServiceSnapshot` (#25). That snapshot costs about 50 ms, so the map is kept, and read again only when a process not seen before owns a socket, or after 30 s.
-- One snapshot for all runspaces, reused for 500 ms, like `Get-PcProcess`. The buffer grows and the read is repeated when a table outgrew it in between.
+- The tables are read on every call: 2 ms needs no cache, and a listing right after a kill is true. The buffer grows and the read is repeated when a table outgrew it in between.
 - No elevation needed. `Path` and `User` stay empty where Windows refuses to tell.
 - It is a plugin API addition: 1.21, or the next free number when it lands.
 
@@ -92,13 +92,13 @@ Ports:\Connections\
 | F8, Del | Kill process… | The kill dialog |
 | Alt+Enter | Go to process | `Select-PcItem -Other 'Proc:\All\node (5150)'` |
 
-- **Kill dialog** (`Show-PcDialog`): the preview lists each chosen process once, then every port it holds, not only the selected ones. OK types `Stop-Process -Id 5150 -Force`.
+- **Kill dialog** (`Show-PcDialog`): the preview lists each chosen process once, then every port it holds, not only the selected ones. The checkbox "Show connections too" (on) leaves out its connections when there are many. OK types `Stop-Process -Id 5150 -Force`.
   - A process that hosts services gets a warning row naming them; stopping them in `Svc:` is the cleaner way.
   - `System` (id 4, which holds the ports of http.sys and SMB) cannot be killed: the command says so instead of opening the dialog. With other processes selected too, it is left out, with a warning row.
   - When Windows denies the kill, the app's "Retry as administrator" applies, as in `Proc:`.
 - **Go to process** takes the first selected item. Without the drive `Proc:` (plugin Processes disabled), it is an error that says so.
 - The plugin does not depend on the Processes or Services plugins otherwise: it uses the bridge's cmdlets, not their functions.
-- A hotlist entry `Network ports` opens the drive.
+- A hotlist entry `Network ports` opens the drive (icon `globe`).
 
 ## Left out
 
@@ -119,5 +119,4 @@ Ports:\Connections\
 
 ## Left to the builder
 
-- The drive's icon: one of `TOOLBAR_ICONS` or a new one (a new one also goes into the default keys.ps1 header).
 - Column widths, dialog wording, and the names of the plugin's own functions.
