@@ -71,6 +71,12 @@ updates:
       # 11.x has no net8.0 target.
       - dependency-name: Microsoft.Extensions.TimeProvider.Testing
         update-types: [version-update:semver-major]
+      # SSH.NET's dependencies, shipped with the SFTP plugin from lib/net8.0 (11.x has none): stay on the .NET 8 line,
+      # raise them with SSH.NET.
+      - dependency-name: Microsoft.Extensions.Logging.Abstractions
+        update-types: [version-update:semver-major]
+      - dependency-name: Microsoft.Extensions.DependencyInjection.Abstractions
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions # actions are pinned to commit SHAs
     directory: /
