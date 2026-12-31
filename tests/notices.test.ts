@@ -38,8 +38,23 @@ describe('third-party notices', () => {
     expect(text).toContain(`SharpCompress ${version}`)
     expect(text).toContain('Copyright (c) 2014  Adam Hathcock')
     expect(text).toContain('re-create RAR compression algorithm, which is proprietary')
-    expect(nugetComponents(root)).toEqual([
+    expect(nugetComponents(root)).toContainEqual(
       expect.objectContaining({ name: 'SharpCompress', version, license: 'MIT', purl: `pkg:nuget/SharpCompress@${version}` }),
-    ])
+    )
+  })
+
+  it('carry SSH.NET and what it needs, in the versions the SFTP plugin ships', () => {
+    const csproj = readFileSync(join(root, 'plugins/Sftp/PwshCommander.Sftp/PwshCommander.Sftp.csproj'), 'utf8')
+    // The packages copied next to the plugin's dll are the ones with a generated path.
+    const shipped = [...csproj.matchAll(/Include="([^"]+)" Version="([^"]+)" GeneratePathProperty/g)].map((m) => `${m[1]} ${m[2]}`)
+    expect(shipped).toHaveLength(4)
+    const text = readFileSync(join(root, NOTICES_FILE), 'utf8')
+    for (const p of shipped) expect(text).toContain(p)
+    expect(text).toContain('Copyright (c) Renci, Oleg Kapeljushnik, Gert Driesen and contributors')
+    expect(text).toContain('The Legion of the Bouncy Castle Inc.')
+    const components = nugetComponents(root)
+    expect(components.map((c) => `${c.name} ${c.version}`)).toEqual(expect.arrayContaining(shipped))
+    const refs = new Set(components.map((c) => c.ref))
+    expect(components.flatMap((c) => c.deps).filter((d) => !refs.has(d))).toEqual([])
   })
 })

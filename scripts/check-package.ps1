@@ -11,7 +11,9 @@ $root = Split-Path $PSScriptRoot
 $source = Join-Path $root 'resources/plugins'
 $packed = Join-Path (Resolve-Path (Join-Path $root $App)) $Plugins
 # Shipped and on by default: a package without them is broken.
-$required = 'ShellExtensions/plugin.psd1', 'ShellExtensions/ShellExtensions.ps1', 'Azure/plugin.psd1', 'Azure/PwshCommander.Azure.dll', 'S3/plugin.psd1', 'S3/PwshCommander.S3.dll'
+$required = 'ShellExtensions/plugin.psd1', 'ShellExtensions/ShellExtensions.ps1', 'Azure/plugin.psd1', 'Azure/PwshCommander.Azure.dll', 'S3/plugin.psd1', 'S3/PwshCommander.S3.dll',
+    'Sftp/plugin.psd1', 'Sftp/PwshCommander.Sftp.dll', 'Sftp/Renci.SshNet.dll', 'Sftp/BouncyCastle.Cryptography.dll',
+    'Sftp/Microsoft.Extensions.Logging.Abstractions.dll', 'Sftp/Microsoft.Extensions.DependencyInjection.Abstractions.dll'
 
 $sourceFiles = Get-ChildItem -LiteralPath $source -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($source, $_.FullName) }
 $missing = @(@($sourceFiles) + $required | ForEach-Object { $_ -replace '/', '\' } | Sort-Object -Unique |
