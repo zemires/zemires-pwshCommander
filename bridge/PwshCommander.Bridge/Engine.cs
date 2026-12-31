@@ -82,6 +82,8 @@ public static class Engine
         pipe.TrySend(new { t = "hello", pid = Environment.ProcessId, psVersion, location, dateFormat = DateFormat() });
         _pipe = pipe;
         _lister = new Lister();
+        // Copies that Edit-PcItem of ended sessions left.
+        ThreadPool.QueueUserWorkItem(_ => RemoteEdit.Sweep());
         _icons = new Icons();
         Jobs.Init(o => _pipe?.TrySend(o));
         Progress.Init(o => _pipe?.TrySend(o));

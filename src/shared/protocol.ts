@@ -903,6 +903,8 @@ export type BridgeEvent =
   | ViewEvent
   /** An operation waits for "overwrite this existing item?". */
   | OverwriteEvent
+  /** Edit-PcItem sent a save of a file to its drive (`SFTP:\web01\etc\hosts`), or could not (error). */
+  | { t: 'saved'; path: string; error: string | null }
   /** The question was withdrawn (the command was stopped): close its dialog. */
   | { t: 'overwriteDone'; ask: string }
   /** An index cmdlet (Start-PcFileIndex…) asks the app, which answers with the `index` op; the page never sees it. */

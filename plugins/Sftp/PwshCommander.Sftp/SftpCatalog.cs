@@ -107,13 +107,16 @@ public sealed class SftpCatalog
     // ---- one item
 
     /// <summary>The item at a path, or null when there is none.</summary>
-    public SftpItem? Find(SftpPath p, CancellationToken ct)
+    public SftpItem? Find(SftpPath p, CancellationToken ct) => Find(p, ct, now: false);
+
+    /// <param name="now">Ask the server also when a fresh listing has the item: its size and time may have changed.</param>
+    internal SftpItem? Find(SftpPath p, CancellationToken ct, bool now)
     {
         if (p.IsRoot) return new SftpItem { Name = SftpProvider.ProviderName, PSIsContainer = true, Kind = "Root" };
         var host = hosts.Find(p.Host);
         if (host == null) return null;
         if (p.IsHost) return HostItem(host);
-        lock (gate)
+        if (!now) lock (gate)
             if (listings.TryGetValue(Key(host, p.Parent.Remote), out var l) && clock.GetUtcNow() - l.At <= Fresh
                 && l.Items.FirstOrDefault(i => i.Name == p.Name) is { } listed)
                 return listed;
@@ -162,6 +165,21 @@ public sealed class SftpCatalog
         var p = HostOf(path);
         var home = SftpConnections.Shared.Use(Shared.Host(p), link => link.Home, CancellationToken.None);
         return SftpPath.Parse(p.Host + "/" + home).Display;
+    }
+
+    /// <summary>The ssh command (PowerShell text) for a terminal in a folder, or in a file's folder; for the host itself,
+    /// where the server puts the user. Asks nothing of a host that is not connected: ssh signs in itself.</summary>
+    public static string ShellCommand(string path) => Shared.Shell(HostOf(path));
+
+    internal string Shell(SftpPath p)
+    {
+        var host = Host(p);
+        if (!p.IsHost && connections.IsConnected(host))
+        {
+            try { if (Find(p, CancellationToken.None) is { PSIsContainer: false }) p = p.Parent; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* ssh says what is wrong */ }
+        }
+        return SshCommand.For(host, p.IsHost ? null : p.Remote);
     }
 
     /// <summary>Remembers a host; returns its drive path.</summary>
