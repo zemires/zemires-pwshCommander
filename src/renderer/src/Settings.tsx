@@ -372,6 +372,10 @@ export function Settings({ close }: { close: () => void }): React.JSX.Element {
             disabled={draft.disabledPlugins}
             onChange={(disabled) => update('disabledPlugins', disabled)}
             onOpenFolder={() => store.dispatch('openPlugins')}
+            onInstallSkill={() => {
+              cancel()
+              store.dispatch('install-skill')
+            }}
           />
         )}
         {tab === 'agent' && (

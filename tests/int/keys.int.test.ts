@@ -34,7 +34,7 @@ describe('PwshSession + bridge', () => {
       expect(Object.fromEntries(km.map)).toEqual(Object.fromEntries(defaultKeymap()))
       expect([...km.inTerminal].sort()).toEqual([...DEFAULT_IN_TERMINAL].sort())
       // The folder commands (Ctrl+T, Ctrl+E) come from the shipped ShellExtensions plugin, not the default keys.
-      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'color-items'])
+      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'color-items', 'install-skill'])
       expect(def.menu.map((m) => m.title)).not.toContain('Open in new terminal')
       const extract = def.menu.find((m) => m.title === 'Extract here')
       expect(extract).toMatchObject({ target: 'file', ext: ARCHIVE_EXTENSIONS.filter((e) => e.lastIndexOf('.') === 0).map((e) => e.slice(1)).sort() })
@@ -293,7 +293,7 @@ describe('PwshSession + bridge', () => {
       const copyAt = titles.indexOf('Copy')
       expect(def.menu[copyAt]).toMatchObject({ title: 'copy', script: "'mine'" })
       expect(def.menu.map((m) => m.title)).not.toContain('Delete')
-      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'color-items', 'extra'])
+      expect(def.commands.map((c) => c.name)).toEqual(['zip', 'color-items', 'install-skill', 'extra'])
       expect(def.commands[0].title).toBe('Mine')
 
       const placed = join(dir, 'keys-placed.ps1')
@@ -349,7 +349,7 @@ describe('PwshSession + bridge', () => {
       const c = await loadKeys(cleared)
       expect(c.keys.map((k) => k.chord)).toEqual(['F5'])
       expect(c.menu).toEqual([])
-      expect(c.commands.map((x) => x.name)).toEqual(['zip', 'color-items'])
+      expect(c.commands.map((x) => x.name)).toEqual(['zip', 'color-items', 'install-skill'])
       await loadKeys('')
     }, 20000)
 

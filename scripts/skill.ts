@@ -40,6 +40,7 @@ export const SECTIONS: Record<string, string | null> = {
   'Sample: the Hashes plugin': 'getting-started.md',
   'Problems and troubleshooting': 'getting-started.md',
   Security: 'getting-started.md',
+  'Writing plugins with an AI agent': 'getting-started.md',
   'Sharing a plugin': 'getting-started.md',
   'ApiVersion 1': 'getting-started.md',
   'Keys, commands, menu and toolbar': 'keys-and-commands.md',

@@ -3,7 +3,7 @@
 
 # Checks that the built app (src-tauri/target/release, which the installer packs) carries the shipped plugins in
 # plugins/ next to the exe: every file under resources/plugins, and the plugins that must ship whatever that folder
-# holds. Run after `pnpm build` (CI and the release workflow do).
+# holds; and the agent skill for writing plugins in skills/. Run after `pnpm build` (CI and the release workflow do).
 param([string]$App = 'src-tauri/target/release', [string]$Plugins = 'plugins')
 
 $ErrorActionPreference = 'Stop'
@@ -23,3 +23,13 @@ if ($missing) {
     exit 1
 }
 Get-ChildItem -LiteralPath $packed -Directory | ForEach-Object { "plugin packaged: $($_.Name)" }
+
+$skill = Join-Path (Split-Path $packed) 'skills\pwshcommander-plugins'
+$manifest = Join-Path $skill 'skill.json'
+$listed = if (Test-Path -LiteralPath $manifest) { (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable).files.Keys }
+$missing = @(@($listed) + 'SKILL.md', 'skill.json' | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $skill $_) -PathType Leaf) } | Sort-Object -Unique)
+if ($missing) {
+    Write-Error "The package lacks files of the agent skill (in $skill):`n  $($missing -join "`n  ")"
+    exit 1
+}
+"skill packaged: $(@($listed).Count + 1) files"

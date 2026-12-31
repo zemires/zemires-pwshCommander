@@ -172,6 +172,8 @@ Add-PcCommand zip -Title 'Compress selection to archive.zip' {
 }
 # File colours: a dialog that adds a Set-PcColor rule to your keys.ps1 (the default file defines none).
 Add-PcCommand color-items -Title 'Colour files and folders…' -Silent { Show-PcColorDialog $selPaths }
+# The agent skill for writing plugins: Claude Code, Codex, Copilot and Gemini CLI learn pwshCommander's plugin API.
+Add-PcCommand install-skill -Title 'Install plugin skill for AI agents…' -Silent { Show-PcSkillDialog }
 # "Open in new terminal" (Ctrl+T), "Open in Windows Explorer" (Ctrl+E) and "Open in VS Code" come from the shipped
 # ShellExtensions plugin (Settings → Plugins).
 
