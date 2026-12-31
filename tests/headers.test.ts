@@ -12,8 +12,8 @@ describe('licence headers', () => {
     expect(missingHeaders()).toEqual([])
   })
 
-  it('leave the sample plugins alone: authors copy them', () => {
-    expect(sourceFiles().filter((f) => f.startsWith('docs/'))).toEqual([])
+  it('leave the sample plugins and the agent skill alone: authors copy them (MIT-0)', () => {
+    expect(sourceFiles().filter((f) => /^(docs|skills)\//.test(f))).toEqual([])
   })
 
   it('keep the line ends and a BOM, and are added once', () => {

@@ -229,6 +229,8 @@ pwshCommander is **source-available**, not open source.
 - **Free for personal use** under the [PolyForm Noncommercial License 1.0.0](LICENSE): at home, for hobby projects, study, education and non-profits.
 - **Use at work needs a business licence**: CHF 49 per user, one-time, or a site licence. Companies may evaluate it for 30 days. See [COMMERCIAL.md](COMMERCIAL.md).
 
+The sample plugins ([docs/plugin-sample](docs/plugin-sample)) and the agent skill for writing plugins ([skills](skills)) are the exception: they are under [MIT-0](docs/plugin-sample/LICENSE), so you can build your own plugins from them and share or sell those.
+
 Contributions are welcome under a CLA, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 pwshCommander ships third-party open-source software under its own licenses: see [THIRD_PARTY_NOTICES.txt](resources/THIRD_PARTY_NOTICES.txt), which the About dialog opens.

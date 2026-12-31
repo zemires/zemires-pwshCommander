@@ -69,7 +69,7 @@ takes PowerShell.
 | Folder | What it holds |
 | --- | --- |
 | `%APPDATA%\pwshCommander\plugins\` | Your plugins. |
-| `plugins\` next to the app's `resources` | Plugins shipped with the app. Every update replaces them. |
+| `plugins\` in the app's folder | Plugins shipped with the app. Every update replaces them. |
 
 A plugin of yours with the same `Name` as a shipped one replaces it. The shipped one stays off even while your
 copy is disabled or broken, so you can always tell which one runs. Settings → Plugins shows both rows.
@@ -1814,7 +1814,7 @@ Colors       : {}
 ```
 
 - It checks the folder as the app would load it, from anywhere: in the app's terminal or in a pwsh outside it that
-  imported the bridge (`Import-Module <app>\resources\bridge\PwshCommander.Bridge.dll`). Install nothing first.
+  imported the bridge (`Import-Module <app>\bridge\PwshCommander.Bridge.dll`). Install nothing first.
 - First the manifest checks of loading (see [Problems and troubleshooting](#problems-and-troubleshooting)): a plugin
   the app would skip gets `Status` `skipped` and the reason as its one problem. Disabled plugins are not checked
   for, since the folder is not in a plugins folder.
@@ -1979,6 +1979,9 @@ keys.ps1).
    Then **Reload plugins**.
 5. To replace a shipped plugin, give yours the same `Name`: it loads instead, and Settings → Plugins shows the
    shipped one as replaced.
+
+Your plugin is yours, also when it starts from one of the samples: they are under the MIT-0 licence, so you may use, share
+and sell what you make from them, without a notice.
 
 ## ApiVersion 1
 
