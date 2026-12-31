@@ -4,7 +4,7 @@
 // Third-party notices: `node scripts/notices.ts` writes resources/THIRD_PARTY_NOTICES.txt (bundled next to the
 // exe, opened from the About dialog): the license files of the npm packages bundled into the page, of the Rust
 // crates the app is built from (cargo metadata, so it needs cargo), and of the parts that are neither (font,
-// ConPTY, SharpCompress), plus a WebView2 note. `--check` only compares; ci.yml and release.yml run it.
+// ConPTY, SharpCompress, the SFTP plugin's SSH.NET), plus a WebView2 note. `--check` only compares; ci.yml and release.yml run it.
 // `--sbom <dir> [--version <v>]` writes the same parts as an SBOM instead (#146, scripts/sbom.ts):
 // pwshCommander-<v>.spdx.json and pwshCommander-<v>.cdx.json; release.yml attaches them to the release.
 // tests/notices.test.ts makes every new devDependency say whether it is bundled into the app.
@@ -36,10 +36,13 @@ export const BUILD_ONLY = [
   '@types/node',
   '@types/react',
   '@types/react-dom',
+  // The SFTP integration tests' server (tests/fixtures/fakeSftp.ts).
+  '@types/ssh2',
   '@vitejs/plugin-react',
   // The integration tests' pwsh sessions; the app bundles only its ConPTY files (tauri.conf.json resources).
   'node-pty',
   'oxlint',
+  'ssh2',
   'typescript',
   'vite',
   'vitest',
@@ -310,29 +313,143 @@ Roshal, whose terms are:
    words, is included in license, or in documentation if license
    is not available, and in source code comments of resulting package.`
 
-/** The version of a NuGet package the bridge is built with and ships. */
+// SSH.NET ships in the SFTP plugin's folder with what it needs. Its package holds no license file: this is LICENSE of
+// its repository; the others are the packages' own.
+const SSHNET_LICENSE = `MIT License
+
+Copyright (c) Renci, Oleg Kapeljushnik, Gert Driesen and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`
+const BOUNCYCASTLE_LICENSE = `MIT License (https://opensource.org/licenses/MIT)
+
+Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sub license, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions: The above copyright notice and this
+permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`
+const DOTNET_LICENSE = `MIT License
+
+Copyright (c) .NET Foundation and Contributors
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`
+
+const BRIDGE_PROJECT = 'bridge/PwshCommander.Bridge/PwshCommander.Bridge.csproj'
+const SFTP_PROJECT = 'plugins/Sftp/PwshCommander.Sftp/PwshCommander.Sftp.csproj'
+
+/** The NuGet packages whose assemblies ship, each with the project that references it. */
+const NUGET: { name: string; project: string; what: string; license: string; text: string; repository: string; deps: string[] }[] = [
+  {
+    name: 'SharpCompress',
+    project: BRIDGE_PROJECT,
+    what: 'SharpCompress.dll: 7z, RAR, bzip2, xz and zstd archives',
+    license: 'MIT',
+    text: SHARPCOMPRESS_LICENSE,
+    repository: 'https://github.com/adamhathcock/sharpcompress',
+    deps: [],
+  },
+  {
+    name: 'SSH.NET',
+    project: SFTP_PROJECT,
+    what: 'Renci.SshNet.dll: the SFTP: drive',
+    license: 'MIT',
+    text: SSHNET_LICENSE,
+    repository: 'https://github.com/sshnet/SSH.NET',
+    deps: ['BouncyCastle.Cryptography', 'Microsoft.Extensions.Logging.Abstractions'],
+  },
+  {
+    name: 'BouncyCastle.Cryptography',
+    project: SFTP_PROJECT,
+    what: 'used by SSH.NET',
+    license: 'MIT',
+    text: BOUNCYCASTLE_LICENSE,
+    repository: 'https://github.com/bcgit/bc-csharp',
+    deps: [],
+  },
+  {
+    name: 'Microsoft.Extensions.Logging.Abstractions',
+    project: SFTP_PROJECT,
+    what: 'used by SSH.NET',
+    license: 'MIT',
+    text: DOTNET_LICENSE,
+    repository: 'https://github.com/dotnet/runtime',
+    deps: ['Microsoft.Extensions.DependencyInjection.Abstractions'],
+  },
+  {
+    name: 'Microsoft.Extensions.DependencyInjection.Abstractions',
+    project: SFTP_PROJECT,
+    what: 'used by SSH.NET',
+    license: 'MIT',
+    text: DOTNET_LICENSE,
+    repository: 'https://github.com/dotnet/runtime',
+    deps: [],
+  },
+]
+
+/** The version of a NuGet package that ships, from the project that references it. */
 function nugetVersion(root: string, name: string): string {
-  const csproj = readFileSync(join(root, 'bridge', 'PwshCommander.Bridge', 'PwshCommander.Bridge.csproj'), 'utf8')
-  const m = new RegExp(`Include="${name}" Version="([^"]+)"`).exec(csproj)
-  if (!m) throw new Error(`notices: no ${name} in PwshCommander.Bridge.csproj`)
+  const { project } = NUGET.find((p) => p.name === name)!
+  const m = new RegExp(`Include="${name.replaceAll('.', '\\.')}" Version="([^"]+)"`).exec(readFileSync(join(root, project), 'utf8'))
+  if (!m) throw new Error(`notices: no ${name} in ${project}`)
   return m[1]
 }
 
-/** The NuGet packages whose assemblies ship with the bridge, for the SBOM. */
+/** The NuGet packages whose assemblies ship with the bridge and the plugins, for the SBOM. */
 export function nugetComponents(root: string): SbomComponent[] {
-  const version = nugetVersion(root, 'SharpCompress')
-  return [
-    {
-      ref: `nuget:SharpCompress@${version}`,
-      name: 'SharpCompress',
+  return NUGET.map((p) => {
+    const version = nugetVersion(root, p.name)
+    return {
+      ref: `nuget:${p.name}@${version}`,
+      name: p.name,
       version,
-      license: 'MIT',
-      purl: `pkg:nuget/SharpCompress@${version}`,
-      repository: 'https://github.com/adamhathcock/sharpcompress',
+      license: p.license,
+      purl: `pkg:nuget/${p.name}@${version}`,
+      repository: p.repository,
       type: 'library',
-      deps: [],
-    },
-  ]
+      deps: p.deps.map((d) => `nuget:${d}@${nugetVersion(root, d)}`),
+    }
+  })
 }
 
 /** The notices text (LF line ends). Crates sharing a license text get it once. */
@@ -355,7 +472,7 @@ export function buildNotices(root: string): string {
   const font = clean(readFileSync(join(root, 'src/renderer/src/design-system/fonts/StackSansText-OFL.txt'), 'utf8'))
   parts.push(section('Stack Sans Text (font)', 'OFL-1.1', font))
   parts.push(section("ConPTY (conpty.dll, OpenConsole.exe, from Microsoft's Windows Terminal, shipped with node-pty)", 'MIT', CONPTY_LICENSE))
-  parts.push(section(`SharpCompress ${nugetVersion(root, 'SharpCompress')} (SharpCompress.dll: 7z, RAR, bzip2, xz and zstd archives)`, 'MIT', SHARPCOMPRESS_LICENSE))
+  for (const p of NUGET) parts.push(section(`${p.name} ${nugetVersion(root, p.name)} (${p.what})`, p.license, p.text))
   parts.push(section(`Lobe Icons ${LOBE_ICONS_VERSION} (OpenAI and Azure AI Foundry marks in the agent pane)`, 'MIT', LOBE_ICONS_LICENSE))
   parts.push(section(`Simple Icons ${SIMPLE_ICONS_VERSION} (Claude and Ollama marks in the agent pane)`, 'CC0-1.0', SIMPLE_ICONS_NOTE))
 

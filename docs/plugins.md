@@ -997,7 +997,7 @@ name: invoice                         # default: the file's name
 extension: [pdf, xml]                 # without the dot
 path: ['*\Invoices\*']              # wildcards against the full path
 # contains: [invoice.json, '*.inv']   # only a folder on disk that directly holds one of these (wildcards; API 1.20)
-provider: [FileSystem]                # FileSystem, Archive (archive entries), Azure, S3, PcScript, Registry…
+provider: [FileSystem]                # FileSystem, Archive (archive entries), Azure, S3, SFTP, PcScript, Registry…
 kind: File                            # File, Folder or Item
 priority: 10                          # -1000…1000, default 0
 maxBytes: 32768                       # the most of the file's text the model gets (1024…1048576)
@@ -1268,6 +1268,45 @@ multipart (aborted when they fail or are stopped); copies within a profile are d
 `Amazon S3`. For tests: `PWSHCMD_AWS_TEST_URL`, honoured only on loopback, replaces AWS (S3 in path style at its
 root, STS under `/__sts/`, the SSO portal under `/__sso/`), and `PWSHCMD_S3_BUCKETS_FILE` names another
 remembered-buckets file.
+
+#### Shipped: SFTP
+
+`resources/plugins/Sftp` (source in `plugins/Sftp`, built by `pnpm bridge`; design
+`docs/design/specs/2026-12-21-sftp-plugin-design.md`) is the same kind of plugin for SSH servers: the `SFTP:` drive,
+`SFTP:\<host>\<absolute remote path>`. It connects with [SSH.NET](https://github.com/sshnet/SSH.NET), shipped next to
+its dll. For now nothing on a host is changed: list, view (F3) and copy to disk work; copying to a host, renaming,
+deleting and making folders fail with "read-only for now".
+
+**Hosts.** `SFTP:\` lists, without connecting:
+
+- the `Host` entries of `~/.ssh/config` that are no patterns. The file is read only. Used are `Include`, `Match` (`all`,
+  `host`, `originalhost`, `user`, `localuser`), `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly`,
+  `IdentityAgent`, `ProxyJump` (one jump host), `ServerAliveInterval`, `UserKnownHostsFile`, `HostKeyAlias` and
+  `HashKnownHosts`. `ProxyCommand` is not supported.
+- the hosts you added, kept in `%LOCALAPPDATA%\pwshCommander\sftp-hosts.json` (names only): "Add SFTP host…",
+  `Add-SftpHost me@web01:2222` or F7 at `SFTP:\`. `cd SFTP:\me@web01` works for any host, which is remembered once it
+  connected. `Remove-SftpHost` ("Forget SFTP host") forgets one.
+
+A port is written with `#` in a path, since PowerShell takes `a:b` for a drive: `SFTP:\me@web01#2222`. An IPv6 address
+needs a `Host` entry.
+
+**Sign-in**, in this order: the OpenSSH agent (or the one `SSH_AUTH_SOCK` or `IdentityAgent` names, when it is a named
+pipe), key files, a password, the server's own questions (keyboard-interactive). Listings never ask: one that needs a
+passphrase, a password or a decision fails with the command to run, `Connect-SftpHost web01` ("Connect to SFTP host…"),
+then Ctrl+R. That command asks in the terminal. Passphrases and passwords stay in the session's memory; a password that
+worked is saved in Windows Credential Manager (`pwshCommander:sftp:<user>@<host>:<port>`) only when you answer yes, and
+`Remove-SftpCredential web01` removes it. A password the server refused is not sent again until you connect anew.
+
+**Host keys** are checked against OpenSSH's `known_hosts`. For an unknown host `Connect-SftpHost` shows the key's SHA-256
+fingerprint and asks; yes adds it. A changed or revoked key is always refused, with the `ssh-keygen -R` command to run
+when the change is expected. `StrictHostKeyChecking no` has no effect here.
+
+One connection per host is shared by the terminal and the panels, reopened when it drops and closed after 5 minutes
+without use. The entry script adds `sftp-connect`, `sftp-home` ("Go to the remote home folder", Alt+Home),
+`sftp-add-host`, `sftp-remove-host`, the menu entry "Copy SFTP URL" and the hotlist entry `SFTP`. Links show their target's
+type and size; a folder holding a link to a folder cannot be copied yet, and names with `\` are left out with a warning.
+SSH.NET needs its version of BouncyCastle: when a module of yours loaded an older one first, connecting fails.
+For tests, `PWSHCMD_SSH_DIR` replaces `~/.ssh` and `PWSHCMD_SFTP_HOSTS_FILE` the hosts file.
 
 #### Shipped: ShellExtensions
 

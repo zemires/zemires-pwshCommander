@@ -9,3 +9,6 @@ minimumReleaseAgeExclude:
 allowBuilds:
   # The integration tests' pwsh sessions (tests/session.ts); N-API prebuilds, no compiler.
   node-pty: true
+  # The SFTP tests' server (tests/fixtures/fakeSftp.ts): plain JavaScript does, no native build.
+  ssh2: false
+  cpu-features: false

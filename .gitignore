@@ -25,5 +25,8 @@ src-tauri/target/
 resources/plugins/Azure/
 # S3 plugin build output
 resources/plugins/S3/
+
+# SFTP plugin build output
+resources/plugins/Sftp/
 plugins/**/bin/
 plugins/**/obj/

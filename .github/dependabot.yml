@@ -48,6 +48,8 @@ updates:
       - /plugins/Azure/PwshCommander.Azure.Tests
       - /plugins/S3/PwshCommander.S3
       - /plugins/S3/PwshCommander.S3.Tests
+      - /plugins/Sftp/PwshCommander.Sftp
+      - /plugins/Sftp/PwshCommander.Sftp.Tests
       - /tests/fixtures/PcMem
     schedule:
       interval: weekly

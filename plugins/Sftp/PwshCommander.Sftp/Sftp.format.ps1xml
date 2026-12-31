@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
+  Copyright (c) zemires GmbH, CH-Baden
+-->
+<!-- The table view of SFTP: items (PwshCommander.Sftp.Item): Get-ChildItem in the terminal and the panel's format view.
+     One view for every level; a column a kind does not have stays empty. -->
+<Configuration>
+  <ViewDefinitions>
+    <View>
+      <Name>PwshCommander.Sftp.Item</Name>
+      <ViewSelectedBy>
+        <TypeName>PwshCommander.Sftp.Item</TypeName>
+      </ViewSelectedBy>
+      <TableControl>
+        <TableHeaders>
+          <TableColumnHeader><Label>Mode</Label><Width>9</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>LastWriteTime</Label><Width>16</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Length</Label><Width>12</Width><Alignment>Right</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Kind</Label><Width>6</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Name</Label><Width>32</Width><Alignment>Left</Alignment></TableColumnHeader>
+          <TableColumnHeader><Label>Details</Label><Alignment>Left</Alignment></TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem><PropertyName>Mode</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.LastWriteTime) { $_.LastWriteTime.ToString('g') }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Length</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Kind</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Name</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.Kind -eq 'Host') { "$($_.User)@$($_.HostName):$($_.Port), $($_.Source)$(if ($_.Connected) { ', connected' })" } elseif ($_.IsLink) { "-> $($_.Target ?? '(gone)')" }</ScriptBlock></TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
+    </View>
+  </ViewDefinitions>
+</Configuration>
