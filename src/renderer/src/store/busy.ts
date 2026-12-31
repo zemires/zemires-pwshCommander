@@ -62,14 +62,16 @@ async function otherTab(s: Store): Promise<number | null> {
 }
 
 /**
- * Session `id` is at its prompt: the next action runs. First the one the user is looking at (its question closes) or
- * stopped the command for, then those that wait, in their order.
+ * Session `id` is at its prompt: the next action runs. First the one the user stopped the command for, else the one
+ * started first. The others wait for that one: what they were asked about has ended.
  */
 export function runNext(this: Store, id: number): void {
   if (this.session(id)?.busy) return
   const mine = this.busyAsks.filter((a) => a.session === id && a.stage !== 'opening')
-  const a = mine.find((x) => x.stage !== 'waiting') ?? mine[0]
-  if (a) finish(this, a, { session: id, late: true, focus: a.stage !== 'waiting' })
+  const next = mine.find((a) => a.stage === 'stopping') ?? mine[0]
+  if (!next) return
+  for (const a of mine) if (a !== next && a.stage !== 'waiting') leave(this, a, 'waiting')
+  finish(this, next, { session: id, late: true, focus: next.stage !== 'waiting' })
 }
 
 /** Ctrl+C to the session's running command. */
@@ -89,9 +91,9 @@ export function dropAgentAsks(this: Store): void {
 
 /** A session is gone, and with it every action meant for it. */
 export function dropBusyAsks(this: Store, session: number): void {
-  const waiting = this.busyAsks.filter((a) => a.session === session && a.stage === 'waiting').length
-  for (const a of this.busyAsks.filter((x) => x.session === session)) finish(this, a, null)
-  if (waiting > 0) this.flash(`${waiting} waiting action${waiting > 1 ? 's were' : ' was'} dropped: its terminal tab was closed`)
+  const mine = this.busyAsks.filter((a) => a.session === session)
+  for (const a of mine) finish(this, a, null)
+  if (mine.length > 0) this.flash(`${mine.length} waiting action${mine.length > 1 ? 's were' : ' was'} dropped: its terminal tab was closed`)
 }
 
 /** Puts the question to the user: now, over a viewer the action came from, or once the open dialog closes. */

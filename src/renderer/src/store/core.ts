@@ -312,7 +312,7 @@ export class StoreCore {
   /** Another tab got a command that needs the keyboard: the terminal takes it once that command runs. */
   focusOnBusy = 0
   /** Sessions with a late action on its way or running: its folder, where the session was before, and whether it was answered. */
-  lateDirs = new Map<number, { dir: string; back: string; done: boolean }>()
+  lateDirs = new Map<number, { dir: string; back: string; done: boolean; left: boolean }>()
   /** Set while releaseIndex starts an action: a command that goes in front of the action's own. */
   runFirst = ''
   formQueue: FormAsk[] = []
@@ -372,7 +372,7 @@ export class StoreCore {
     return Promise.resolve(null)
   }
 
-  /** A command that ran late was answered; without a prompt to follow, the next waiting one gets its turn (store/busy.ts). */
+  /** A late command was answered and no prompt follows: the next waiting one gets its turn (store/busy.ts). */
   protected lateRunEnded(_session: number): void {}
 
   /** What an action started now works on. */
@@ -396,26 +396,29 @@ export class StoreCore {
   /**
    * Sends an action to the session it runs in, with what it was started with. A late one goes to its own folder, which
    * is no place for the session to stay: it goes back at the prompt (shellBack), or at once when no prompt follows.
+   * Until it is back, any other action takes its folder along too (a silent one runs without a busy event).
    */
   async begin<T>(target: RunTarget, start: RunStart, send: (args: { sel: SelectionPair; dir?: string }) => Promise<T>, silent = false): Promise<T> {
-    if (!target.late) return send({ sel: start.sel })
     const id = target.session
-    const late = { dir: start.dir, back: this.shells.get(id) ?? '', done: false }
+    if (!target.late && !this.lateDirs.has(id)) return send({ sel: start.sel })
+    const late = { dir: start.dir, back: this.shells.get(id) ?? '', done: false, left: false }
     this.lateDirs.set(id, late)
     try {
       const r = await send({ sel: start.sel, dir: start.dir })
       late.done = true
+      // Its prompt came first, in a folder it went to itself: the session stays there.
+      if (late.left && this.lateDirs.get(id) === late) this.lateDirs.delete(id)
       if (silent) {
         this.shells.set(id, start.dir)
         this.shellBack(id, start.dir)
+        this.lateRunEnded(id)
       }
       return r
     } catch (e) {
       // It never got there.
       if (this.lateDirs.get(id) === late) this.lateDirs.delete(id)
-      throw e
-    } finally {
       this.lateRunEnded(id)
+      throw e
     }
   }
 
@@ -425,6 +428,7 @@ export class StoreCore {
     if (!late) return
     if (!samePath(location, late.dir)) {
       if (late.done) this.lateDirs.delete(id)
+      else late.left = true // the reply may still be on its way (begin)
       return
     }
     this.lateDirs.delete(id)

@@ -10,7 +10,7 @@ import type { CursorModel, CursorMove } from '../lib/cursor'
 import * as cursorModel from '../lib/cursor'
 import * as ps from '../lib/ps'
 import { isShortcut } from '../lib/shortcut'
-import type { ContextMenuItem, ListPopup } from './types'
+import type { ContextMenuItem, ListPopup, RunStart } from './types'
 import type { Store } from './index'
 
 /** The Show-PcList popup (Find Files results): its cursor, selection and commands. */
@@ -106,9 +106,9 @@ export function listGoTo(this: Store): void {
   void this.load(this.state.active, dir, { focusName: leaf })
 }
 
-/** Runs a command on list items; a successful move or delete takes them out of the list. */
-export function listRun(this: Store, script: string, items: ListItem[], drop: boolean): void {
-  void this.run(script).then((ok) => {
+/** Runs a command on list items; a successful move or delete takes them out of the list. start: see runOnSelection. */
+export function listRun(this: Store, script: string, items: ListItem[], drop: boolean, start: RunStart): void {
+  void this.run(script, { start }).then((ok) => {
     const l = this.state.list
     if (!ok || !l) return
     if (!drop) return this.setList({ selected: new Set() })
@@ -196,8 +196,9 @@ export function listAction(this: Store, action: string): boolean {
       const names = items.map((it) => splitPath(it.p)[1])
       const paths = items.map((it) => it.p)
       const dest = this.panel()
+      const start = this.startNow()
       this.transferDialog(action, names, ps.pathsArg(names, paths, false), { provider: this.listProvider(items) }, dest.path, dest, (script) =>
-        this.releaseIndex(action === 'move' ? paths : [], () => this.listRun(script, items, action === 'move')),
+        this.releaseIndex(action === 'move' ? paths : [], () => this.listRun(script, items, action === 'move', start)),
       )
       return true
     }
@@ -206,8 +207,9 @@ export function listAction(this: Store, action: string): boolean {
       const items = this.listPathTargets()
       if (items.length === 0) return true
       const names = items.map((it) => splitPath(it.p)[1])
+      const start = this.startNow()
       this.removeDialog(this.permanentDelete(action === 'deletePermanent'), names, ps.pathsArg(names, items.map((it) => it.p), false), this.listProvider(items), (script) =>
-        this.releaseIndex(items.map((it) => it.p), () => this.listRun(script, items, true)),
+        this.releaseIndex(items.map((it) => it.p), () => this.listRun(script, items, true, start)),
       )
       return true
     }
@@ -242,7 +244,7 @@ export function listAction(this: Store, action: string): boolean {
  * the list when it succeeds); an action id works on the list where it can, else as anywhere.
  */
 export function listRunAction(this: Store, a: ListAction): void {
-  if (a.script !== undefined) return this.listRun(a.script, this.listTargets(), a.drop)
+  if (a.script !== undefined) return this.listRun(a.script, this.listTargets(), a.drop, this.startNow())
   if (a.action && !this.listAction(a.action)) this.dispatch(a.action)
 }
 

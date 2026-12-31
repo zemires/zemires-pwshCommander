@@ -239,6 +239,13 @@ describe('an action while a command runs', () => {
     expect(store.state.ready).toBe(true)
   })
 
+  it('says so too when the action was still asked about', async () => {
+    store.set({ sessions: [...store.state.sessions, { ...newSessionInfo(2, 2), ready: true }] })
+    await asked('x')
+    store.removeSession(1)
+    expect(flash).toHaveBeenCalledWith('1 waiting action was dropped: its terminal tab was closed')
+  })
+
   it('drops what waits on request', async () => {
     const { done } = await asked('x')
     store.answerBusy(ask(), 'later')
@@ -300,6 +307,120 @@ describe('an action sent to another tab', () => {
   })
 })
 
+describe('an action whose dialog was open when a script changed the panel', () => {
+  // The script went to another folder: the panel follows, the selection is gone.
+  const moved = (): void => {
+    store.set({ left: { ...store.state.left, path: 'D:\\other', entries: ['x', 'y'].map(entry), selected: new Set() } })
+    store.shellLocation = 'D:\\other'
+  }
+  const names = ['a', 'b', 'c', 'd']
+  const four = names.map((n) => `D:\\w\\${n}`)
+  beforeEach(() => {
+    store.set({ left: { ...store.state.left, entries: names.map(entry), selected: new Set(names) } })
+  })
+  const sentWith = async (confirm: () => void): Promise<void> => {
+    moved()
+    confirm()
+    await settle()
+    expect(runs()[0].args.dir).toBe(DIR)
+    expect(runs()[0].args.sel?.active.selected).toEqual(four)
+  }
+  const submit = (): void => {
+    const d = store.state.dialog
+    if (d?.kind !== 'input') throw new Error('no input dialog')
+    d.onSubmit('D:\\t', false, false)
+  }
+
+  it('deletes what the question named', async () => {
+    store.remove(true)
+    await sentWith(() => {
+      const d = store.state.dialog
+      if (d?.kind !== 'confirm') throw new Error('no question')
+      d.onConfirm()
+    })
+    expect(scripts()[0]).toContain('$selPaths')
+  })
+  it('copies them', async () => {
+    store.transfer('copy')
+    await sentWith(submit)
+  })
+  it('copies them within their folder', async () => {
+    store.copyHere()
+    await sentWith(submit)
+  })
+  it('packs them', async () => {
+    store.pack()
+    await sentWith(submit)
+  })
+  it('unpacks them', async () => {
+    const zips = names.map((n) => `${n}.zip`)
+    store.set({ left: { ...store.state.left, entries: zips.map(entry), selected: new Set(zips) } })
+    store.unpack()
+    moved()
+    submit()
+    await settle()
+    expect(runs()[0].args.dir).toBe(DIR)
+    expect(runs()[0].args.sel?.active.selected).toEqual(zips.map((n) => `D:\\w\\${n}`))
+  })
+  it.each(['copy', 'delete'])('%s in the list popup: its items, not another list’s', async (action) => {
+    const list = (paths: string[]): never =>
+      ({ title: 'Found', provider: 'FileSystem', items: paths.map((p) => ({ n: p, p, d: false })), format: null, cursor: 0, selected: new Set(paths.keys()), actions: new Map() }) as never
+    store.set({ list: list(four) })
+    store.listAction(action)
+    store.set({ list: list(['D:\\other\\x']) })
+    await sentWith(() => {
+      const d = store.state.dialog
+      if (d?.kind === 'confirm') d.onConfirm()
+      else submit()
+    })
+  })
+  it('searches them', async () => {
+    store.find()
+    await sentWith(() => {
+      const d = store.state.dialog
+      if (d?.kind !== 'find') throw new Error('no find dialog')
+      d.onSubmit(d.options, true)
+    })
+  })
+})
+
+describe('the order of what waits', () => {
+  const later = async (script: string): Promise<void> => {
+    await asked(script)
+    store.answerBusy(ask(), 'later')
+  }
+
+  it('is the order they were started in, also for one that is still asked about', async () => {
+    busy()
+    await later('one')
+    await asked('two')
+    prompt()
+    await settle()
+    expect(scripts()).toEqual(['one'])
+    expect(store.state.dialog).toBeNull()
+    expect(store.session(1)?.waiting).toBe(1)
+    busy(1, 'one')
+    prompt()
+    await settle()
+    expect(scripts()).toEqual(['one', 'two'])
+  })
+
+  it('lets one go per prompt when the reply comes after it', async () => {
+    busy()
+    await later('one')
+    await later('two')
+    await later('three')
+    prompt()
+    await settle()
+    busy(1, 'one')
+    prompt()
+    runs()[0].reply({ success: true })
+    await settle()
+    expect(scripts()).toEqual(['one', 'two'])
+    expect(store.session(1)?.waiting).toBe(1)
+  })
+})
+
 describe('the shell’s folder after a late action', () => {
   const cds = (): Sent[] => sent.filter((s) => s.op === 'cd')
   /** The action waits; the user browses to D:\b before it runs. */
@@ -352,6 +473,25 @@ describe('the shell’s folder after a late action', () => {
     prompt(1, 'D:\\new')
     await settle()
     expect(cds()).toEqual([])
+  })
+
+  it('stays there also when the reply comes after the prompt', async () => {
+    await late()
+    busy(1, 'x')
+    store.onEvent(1, { t: 'loc', path: 'D:\\new', provider: 'FileSystem' })
+    prompt(1, 'D:\\new')
+    runs()[0].reply({ success: true })
+    await settle()
+    // Later the user goes to the action's folder themself: that is no reason to leave it.
+    prompt(1, DIR)
+    expect(cds()).toEqual([])
+  })
+
+  it('does not become the folder of an action started meanwhile', async () => {
+    await late('silent')
+    // No busy event for a silent one: the terminal looks idle, but the shell is in D:\w.
+    void store.run('Remove-Item a')
+    expect(runs()[1].args).toMatchObject({ script: 'Remove-Item a', dir: 'D:\\b' })
   })
 
   it('comes back after a silent action, which gives no prompt', async () => {
@@ -424,6 +564,20 @@ describe('what belongs to its session', () => {
     prompt()
     await settle()
     expect(dialogRequest).toHaveBeenCalledWith(1, 'dialogOk', expect.objectContaining({ dialog: '1f', values: { n: 1 }, dir: DIR, sel: expect.objectContaining({ active: expect.objectContaining({ selected: ['D:\\w\\a'] }) }) }))
+  })
+
+  it('OK in another tab’s dialog runs in that tab’s folder', async () => {
+    const dialogRequest = vi.fn().mockResolvedValue({ success: true })
+    window.pc.dialogRequest = dialogRequest
+    store.set({ sessions: [...store.state.sessions, { ...newSessionInfo(2, 2), ready: true }] })
+    prompt(2, 'D:\\two')
+    busy(2)
+    store.formOk({ session: 2, e: { id: '1f', title: 'Rename files' } } as never, {}, false)
+    await settle(1000)
+    store.answerBusy(ask(), 'later')
+    prompt(2, 'D:\\two')
+    await settle()
+    expect(dialogRequest).toHaveBeenCalledWith(2, 'dialogOk', expect.objectContaining({ dir: 'D:\\two' }))
   })
 
   it('a cancelled OK forgets the dialog', async () => {

@@ -129,6 +129,8 @@ function global:__PwshCmd_OnWake {
 # folder is the caller's, so it is kept out of $Error.
 function global:__PwshCmd_Enter([string]$Dir) {
     $before = $ExecutionContext.SessionState.Path.CurrentLocation.Path
+    # Already there: Set-Location would still add to the history of cd -.
+    if ($before -eq $Dir) { return $false }
     [PwshCommander.Bridge.Engine]::Entering($true)
     try {
         Microsoft.PowerShell.Management\Set-Location -LiteralPath $Dir -ErrorAction Stop

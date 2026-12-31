@@ -31,6 +31,11 @@ export function stripShown(s: SessionInfo, now: number): boolean {
   return s.busy && !s.fullScreen && s.progress.length === 0 && now - s.busySince >= STRIP_AFTER_MS
 }
 
+/** How long the strip's command has been running; null at the prompt, between two actions that wait. */
+export function stripText(s: SessionInfo, now: number): string | null {
+  return s.busy ? elapsed(now - s.busySince) : null
+}
+
 /** Another terminal tab at its prompt that no action waits for; null when there is none. */
 export function idleTab(sessions: readonly SessionInfo[], notId: number): SessionInfo | null {
   return sessions.find((s) => s.id !== notId && s.ready && !s.busy && s.waiting === 0) ?? null

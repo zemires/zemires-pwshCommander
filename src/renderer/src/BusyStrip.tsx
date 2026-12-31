@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { useEffect, useState } from 'react'
-import { commandLabel, elapsed, STRIP_AFTER_MS, stripShown } from './lib/busy'
+import { commandLabel, STRIP_AFTER_MS, stripShown, stripText } from './lib/busy'
 import { store } from './store'
 import type { SessionInfo } from './store/types'
 
@@ -22,6 +22,7 @@ export function BusyStrip({ s, place }: { s: SessionInfo; place: string }): Reac
     return () => clearInterval(t)
   }, [s.busy, s.busySince, shown])
   if (!shown) return null
+  const since = stripText(s, now)
   return (
     <div
       className={`term-busy-strip${place}`}
@@ -31,14 +32,18 @@ export function BusyStrip({ s, place }: { s: SessionInfo; place: string }): Reac
         e.stopPropagation()
       }}
     >
-      <code title={s.command}>{commandLabel(s.command)}</code>
-      <span>· {elapsed(now - s.busySince)}</span>
-      <button tabIndex={-1} title="New PowerShell session" onClick={() => void store.newSession()}>
-        New tab
-      </button>
-      <button tabIndex={-1} title="Stop the command (Ctrl+C)" onClick={() => store.stopCommand(s.id)}>
-        Stop
-      </button>
+      {since !== null && (
+        <>
+          <code title={s.command}>{commandLabel(s.command)}</code>
+          <span>· {since}</span>
+          <button tabIndex={-1} title="New PowerShell session" onClick={() => void store.newSession()}>
+            New tab
+          </button>
+          <button tabIndex={-1} title="Stop the command (Ctrl+C)" onClick={() => store.stopCommand(s.id)}>
+            Stop
+          </button>
+        </>
+      )}
       {s.waiting > 0 && (
         <>
           <span>{s.waiting} waiting</span>

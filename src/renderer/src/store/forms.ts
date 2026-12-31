@@ -38,7 +38,8 @@ export function formPreview(this: Store, a: FormAsk, values: PcDialogValues): Pr
  */
 export function formOk(this: Store, a: FormAsk, values: PcDialogValues, asJob: boolean): void {
   done(this, a)
-  const start = this.startNow()
+  // The folder of the dialog's own session, which may not be the active one.
+  const start = { ...this.startNow(), dir: this.shells.get(a.session) ?? '' }
   this.whenFree(a.e.title, { session: a.session, tabs: false })
     .then((target) => {
       if (target) return this.begin(target, start, (args) => window.pc.dialogRequest(a.session, 'dialogOk', { dialog: a.e.id, values, asJob, ...args }))

@@ -2,7 +2,7 @@
 // Copyright (c) zemires GmbH, CH-Baden
 
 import { describe, expect, it } from 'vitest'
-import { commandLabel, elapsed, idleTab, stripShown } from './busy'
+import { commandLabel, elapsed, idleTab, stripShown, stripText } from './busy'
 import { newSessionInfo } from '../store/types'
 
 describe('the running command', () => {
@@ -32,6 +32,11 @@ describe('the running strip', () => {
   it('stays away where something else shows the progress, and from full-screen programs', () => {
     expect(stripShown(running({ progress: [{}] }), 60_000)).toBe(false)
     expect(stripShown(running({ fullScreen: true }), 60_000)).toBe(false)
+  })
+
+  it('names no command between two that wait', () => {
+    expect(stripText(running({ waiting: 1 }), 5000)).toBe('4 s')
+    expect(stripText(running({ busy: false, busySince: 0, waiting: 1 }), 5000)).toBeNull()
   })
 
   it('shows at once while an action waits', () => {

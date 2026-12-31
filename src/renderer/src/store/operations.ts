@@ -12,14 +12,17 @@ import type { VirtualDrop } from '@shared/drop'
 import { driveCandidates } from '../lib/drives'
 import { jumpKeys, jumpTarget } from '../lib/driveJump'
 import { driveIcon, driveMenuHint, driveMenuLabel, driveMenuOrder, driveOpBlocked } from '../lib/scriptDrive'
-import { type MenuItem, other, type OverwriteAsk, type Side } from './types'
+import { type MenuItem, other, type OverwriteAsk, type RunStart, type Side } from './types'
 import type { Store } from './index'
 
 /** File operations and their dialogs: copy/move, delete, pack/unpack, mask selection, find, drives. */
 
-/** Run a file operation on the selection; like TC, clear the selection when it succeeds. */
-export function runOnSelection(this: Store, side: Side, script: string): void {
-  void this.run(script).then((ok) => {
+/**
+ * Run a file operation on the selection; like TC, clear the selection when it succeeds. start: taken when the
+ * script's paths were, before the dialog: a running script may change the panel's folder or selection under it.
+ */
+export function runOnSelection(this: Store, side: Side, script: string, start: RunStart): void {
+  void this.run(script, { start }).then((ok) => {
     if (ok && this.state[side].selected.size > 0) this.setPanel(side, { selected: new Set() })
   })
 }
@@ -65,6 +68,7 @@ export function transfer(this: Store, kind: 'copy' | 'move'): void {
     const blocked = driveOpBlocked(src.pcDrive, 'copy')
     if (blocked) return this.flash(blocked)
     const arg = this.pathsArg(names)
+    const start = this.startNow()
     const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
     return this.openDialog({
       kind: 'input',
@@ -73,7 +77,7 @@ export function transfer(this: Store, kind: 'copy' | 'move'): void {
       value: destPanel.path,
       onSubmit: (to) => {
         to = to.trim()
-        if (to) this.runOnSelection(side, ps.driveCopyCmd(arg, to))
+        if (to) this.runOnSelection(side, ps.driveCopyCmd(arg, to), start)
       },
     })
   }
@@ -83,8 +87,9 @@ export function transfer(this: Store, kind: 'copy' | 'move'): void {
   const into = this.archiveReadOnly(other(side))
   if (into) return this.flash(into)
   const moved = kind === 'move' ? names.map((n) => joinPath(src.path, n)) : []
+  const start = this.startNow()
   this.transferDialog(kind, names, this.pathsArg(names), src, destPanel.path, destPanel, (script) =>
-    this.releaseIndex(moved, () => this.runOnSelection(side, script)),
+    this.releaseIndex(moved, () => this.runOnSelection(side, script, start)),
   )
 }
 /**
@@ -102,6 +107,7 @@ export function copyHere(this: Store): void {
   const what = one ? `"${names[0]}"` : `${names.length} items`
   const fs = src.provider === 'FileSystem' || storeOps(src, src) === 'store'
   const arg = this.pathsArg(names)
+  const start = this.startNow()
   const dot = names[0].lastIndexOf('.')
   // A name, or a path below this folder; a rooted path (C:\…, \\server\…, Drive:\…) is taken as it is.
   const dest = (to: string): string => (/^(\\\\|[^\\/]+:)/.test(to) ? to : joinPath(src.path, to))
@@ -114,12 +120,12 @@ export function copyHere(this: Store): void {
     option: { label: ps.OVERWRITE_OPTION, checked: false },
     onSubmit: (to, force) => {
       to = to.trim()
-      if (to && !(one && to === names[0])) this.runOnSelection(side, ps.copyCmd(arg, dest(to), force, fs))
+      if (to && !(one && to === names[0])) this.runOnSelection(side, ps.copyCmd(arg, dest(to), force, fs), start)
     },
     onJob: fs
       ? (to, force) => {
           to = to.trim()
-          if (to && !(one && to === names[0])) this.runOnSelection(side, ps.jobCmd('Copy', arg, dest(to), force))
+          if (to && !(one && to === names[0])) this.runOnSelection(side, ps.jobCmd('Copy', arg, dest(to), force), start)
         }
       : undefined,
   })
@@ -234,7 +240,7 @@ export function dropFiles(this: Store, side: Side, paths: string[], intoName: st
   const arg = ps.pathsArg(plan.names, plan.paths, false, Infinity)
   this.transferDialog(move ? 'move' : 'copy', plan.names, arg, { provider: 'FileSystem' }, dest, p, (script) => {
     this.releaseIndex(move ? plan.paths : [], () => {
-      if (fromPanel) this.runOnSelection(fromPanel, script)
+      if (fromPanel) this.runOnSelection(fromPanel, script, this.startNow())
       else void this.run(script)
     })
   })
@@ -377,18 +383,20 @@ export function remove(this: Store, permanent: boolean): void {
   const connections = removeConnectionQuestion(this.panel(), names)
   if (connections) {
     const arg = this.pathsArg(names)
+    const start = this.startNow()
     return this.openDialog({
       kind: 'confirm',
       title: 'Remove connection',
       message: connections,
       confirmLabel: 'Remove',
       danger: false,
-      onConfirm: () => void this.runOnSelection(side, ps.deleteCmd(arg, true, false)),
+      onConfirm: () => void this.runOnSelection(side, ps.deleteCmd(arg, true, false), start),
     })
   }
   const paths = names.map((n) => joinPath(this.panel().path, n))
+  const start = this.startNow()
   this.removeDialog(permanent, names, this.pathsArg(names), this.panel().provider, (script) =>
-    this.releaseIndex(paths, () => this.runOnSelection(side, script)),
+    this.releaseIndex(paths, () => this.runOnSelection(side, script, start)),
   )
 }
 
@@ -420,6 +428,7 @@ export function pack(this: Store): void {
   const items = p.entries.filter((e) => e !== UP && names.includes(e.n))
   const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
   const arg = this.pathsArg(names)
+  const start = this.startNow()
   // A compressed file without a container holds one file.
   const file = items.length === 1 && !items[0].d ? items[0].n : undefined
   const formats = PACK_FORMATS.filter((f) => file !== undefined || !f.single)
@@ -450,11 +459,11 @@ export function pack(this: Store): void {
           break
         }
       }
-      this.runOnSelection(side, ps.packCmd(arg, to, force))
+      this.runOnSelection(side, ps.packCmd(arg, to, force), start)
     },
     onJob: (to, force) => {
       to = to.trim()
-      if (to) this.runOnSelection(side, ps.jobCmd('Pack', arg, to, force))
+      if (to) this.runOnSelection(side, ps.jobCmd('Pack', arg, to, force), start)
     },
   })
 }
@@ -470,6 +479,7 @@ export function unpack(this: Store): void {
   if (names.length === 0) return
   const dest = this.panel(other(side)).path
   const arg = this.pathsArg(names)
+  const start = this.startNow()
   if (p.provider === 'Archive') {
     const what = names.length === 1 ? `"${names[0]}"` : `${names.length} items`
     return this.openDialog({
@@ -478,8 +488,8 @@ export function unpack(this: Store): void {
       label: 'To folder',
       value: dest,
       option: { label: ps.OVERWRITE_OPTION, checked: false },
-      onSubmit: (to, force) => to.trim() && this.runOnSelection(side, ps.archiveCopyCmd(arg, to.trim(), false, force)),
-      onJob: (to, force) => to.trim() && this.runOnSelection(side, ps.jobCmd('Extract', arg, to.trim(), force)),
+      onSubmit: (to, force) => to.trim() && this.runOnSelection(side, ps.archiveCopyCmd(arg, to.trim(), false, force), start),
+      onJob: (to, force) => to.trim() && this.runOnSelection(side, ps.jobCmd('Extract', arg, to.trim(), force), start),
     })
   }
   const archives = names.filter(isArchiveName)
@@ -509,9 +519,9 @@ export function unpack(this: Store): void {
           }
         }
       }
-      this.runOnSelection(side, ps.unpackCmd(arg, to, force, sub))
+      this.runOnSelection(side, ps.unpackCmd(arg, to, force, sub), start)
     },
-    onJob: (to, force, sub) => to.trim() && this.runOnSelection(side, ps.jobCmd('Unpack', arg, to.trim(), force, sub)),
+    onJob: (to, force, sub) => to.trim() && this.runOnSelection(side, ps.jobCmd('Unpack', arg, to.trim(), force, sub), start),
   })
 }
 
@@ -523,6 +533,7 @@ export function find(this: Store): void {
   const side = this.state.active
   const p = this.state[side]
   if (p.provider !== 'FileSystem' && p.provider !== 'Archive') return this.flash('Find searches file-system folders and archives')
+  const start = this.startNow()
   this.openDialog({
     kind: 'find',
     title: 'Find files',
@@ -535,7 +546,7 @@ export function find(this: Store): void {
       // "Search in" takes several folders separated by ';'.
       const typed = o.paths.split(';').map((s) => s.trim()).filter(Boolean)
       const paths = onlySelected && p.selected.size > 0 ? '$selPaths' : typed.map(ps.q).join(',') || ps.q(p.path)
-      void this.run(ps.findAndShowCmd({ ...o, paths }))
+      void this.run(ps.findAndShowCmd({ ...o, paths }), { start })
     },
   })
 }

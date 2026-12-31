@@ -88,6 +88,19 @@ describe('a request with a folder', () => {
     expect((await loc).path).toBe(dir)
   }, 30000)
 
+  it('leaves cd - alone when the shell is already there', async () => {
+    const at = async (): Promise<string> => {
+      await s.request('run', { kind: 'silent', script: write('$PWD.Path') })
+      return read()
+    }
+    await s.request('run', { kind: 'silent', script: `Set-Location -LiteralPath ${q(dir)}` })
+    const before = await at()
+    await s.request('run', { kind: 'silent', script: `Set-Location -LiteralPath ${q(join(dir, 'sub'))}` })
+    await s.request('run', { kind: 'silent', script: '$null = 1', dir: await at() })
+    await s.request('run', { kind: 'silent', script: 'Set-Location -' })
+    expect(await at()).toBe(before)
+  }, 30000)
+
   it.each(kinds)('runs nothing when the folder is gone (%s)', async (kind) => {
     writeFileSync(out(), 'untouched')
     await expect(s.request('run', { kind, script: write("'ran'"), dir: join(dir, 'gone') })).rejects.toThrow(/gone/)
