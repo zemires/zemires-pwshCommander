@@ -517,11 +517,13 @@ public static class Engine
     }
 
     /// <param name="newestError">$global:Error[0] as the accepted line starts (errors after it are its own).</param>
-    public static void ExitReadLine(object? newestError = null)
+    /// <param name="line">The accepted line: the app names the running command by it.</param>
+    public static void ExitReadLine(object? newestError = null, string? line = null)
     {
         _inReadLine = false;
         _runMarker = newestError is PSObject p ? p.BaseObject : newestError;
-        _pipe?.TrySend(new { t = "busy" });
+        var command = (line ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+        _pipe?.TrySend(new { t = "busy", command = command.Length > 200 ? command[..200] : command });
     }
 
     /// <summary>Called at the start of the wake key handler.</summary>

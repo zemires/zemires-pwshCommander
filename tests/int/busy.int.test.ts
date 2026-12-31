@@ -59,6 +59,18 @@ describe('an action that waits', () => {
   }, 30000)
 })
 
+describe('the busy event', () => {
+  it.each([
+    ['Start-Sleep -Milliseconds 300', 'Start-Sleep -Milliseconds 300'],
+    ['$x = 1\n$x + 1', '$x = 1'],
+    [`$null = '${'y'.repeat(300)}'`, `$null = '${'y'.repeat(191)}`],
+  ])('names the command by its first line', async (script, command) => {
+    const busy = waitFor(s, 'busy')
+    await s.request('run', { kind: 'typed', script })
+    expect((await busy).command).toBe(command)
+  }, 30000)
+})
+
 describe('a request with a folder', () => {
   it.each(kinds)('runs there without a loc event (%s)', async (kind) => {
     const locs: string[] = []

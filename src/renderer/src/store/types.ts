@@ -272,6 +272,12 @@ export interface SessionInfo {
   location: string
   ready: boolean
   busy: boolean
+  /** The running command's first line ('' when idle or unknown). */
+  command: string
+  /** When the running command started (Date.now()); 0 when idle. */
+  busySince: number
+  /** Actions that wait for the running command to end (store/busy.ts). */
+  waiting: number
   psVersion: string
   admin: boolean
   jobs: JobInfo[]
@@ -314,6 +320,9 @@ export const newSessionInfo = (key: number, id: number, location = '', title = '
   location,
   ready: false,
   busy: false,
+  command: '',
+  busySince: 0,
+  waiting: 0,
   psVersion: '',
   admin: false,
   jobs: [],

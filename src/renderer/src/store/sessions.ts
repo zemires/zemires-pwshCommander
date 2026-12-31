@@ -134,7 +134,7 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       this.shells.set(id, e.location)
       // The command ended: bars it never completed (Ctrl+C, errors) go too.
       // A new error (or none) replaces the last one, and the terminal's "Ask agent" chip shows again.
-      this.updateSession(id, { busy: false, progress: [], location: e.location, lastError: e.lastError ?? null, errorAsked: false })
+      this.updateSession(id, { busy: false, command: '', busySince: 0, progress: [], location: e.location, lastError: e.lastError ?? null, errorAsked: false })
       // Location changes arrive as 'loc' events; here we only refresh what the command may have changed.
       void this.reload('left')
       void this.reload('right')
@@ -153,7 +153,7 @@ export function onEvent(this: Store, id: number, e: BridgeEvent): void {
       break
     case 'busy':
       if (isActive) this.cmdDirty = false
-      this.updateSession(id, { busy: true })
+      this.updateSession(id, { busy: true, command: e.command ?? '', busySince: Date.now() })
       break
     case 'loc': {
       // Our own cd (set optimistically) is no news; that matters inside an archive, where the shell

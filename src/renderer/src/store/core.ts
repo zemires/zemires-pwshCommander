@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR LicenseRef-Commercial
 // Copyright (c) zemires GmbH, CH-Baden
 
-import type { HotlistFolder, PanelSnapshot, PcBinding } from '@shared/protocol'
+import type { HotlistFolder, PanelSnapshot, PcBinding, SelectionPair } from '@shared/protocol'
 import { DEFAULT_CONFIG, LIMITS } from '@shared/config'
 import { type LastPaths, THUMB_DEFAULT } from '@shared/ipc'
 import { joinPath, samePath, selectedInOrder, UP } from '../lib/entries'
@@ -249,28 +249,34 @@ export class StoreCore {
     this.selectionScheduled = true
     requestAnimationFrame(() => {
       this.selectionScheduled = false
-      const snap = (s: Side): PanelSnapshot => {
-        const p = this.state[s]
-        const f = this.folderTarget
-        if (f?.side === s) return { dir: p.path, provider: f.panel.provider, selected: [], cursor: f.path }
-        const cur = p.entries[p.cursor]
-        return {
-          dir: p.path,
-          provider: p.provider,
-          selected: selectedInOrder(p.entries, p.selected).map((n) => joinPath(p.path, n)),
-          cursor: cur && cur !== UP ? joinPath(p.path, cur.n) : null,
-        }
-      }
-      // While the list popup is open, $sel/$selPaths/$cur are its items (its commands use $selPaths too).
-      const l = this.state.list
-      const active = snap(this.state.active)
-      if (l) {
-        const c = l.items[l.cursor]
-        active.selected = [...l.selected].sort((a, b) => a - b).map((i) => l.items[i]?.p).filter((p): p is string => !!p)
-        active.cursor = c?.p || null
-      }
-      window.pc.setSelection(active, snap(other(this.state.active)))
+      const sel = this.selectionNow()
+      window.pc.setSelection(sel.active, sel.other)
     })
+  }
+
+  /** What the selection variables ($sel, $selPaths, $cur, $other, $target…) stand for now. */
+  selectionNow(): SelectionPair {
+    const snap = (s: Side): PanelSnapshot => {
+      const p = this.state[s]
+      const f = this.folderTarget
+      if (f?.side === s) return { dir: p.path, provider: f.panel.provider, selected: [], cursor: f.path }
+      const cur = p.entries[p.cursor]
+      return {
+        dir: p.path,
+        provider: p.provider,
+        selected: selectedInOrder(p.entries, p.selected).map((n) => joinPath(p.path, n)),
+        cursor: cur && cur !== UP ? joinPath(p.path, cur.n) : null,
+      }
+    }
+    // While the list popup is open, $sel/$selPaths/$cur are its items (its commands use $selPaths too).
+    const l = this.state.list
+    const active = snap(this.state.active)
+    if (l) {
+      const c = l.items[l.cursor]
+      active.selected = [...l.selected].sort((a, b) => a - b).map((i) => l.items[i]?.p).filter((p): p is string => !!p)
+      active.cursor = c?.p || null
+    }
+    return { active, other: snap(other(this.state.active)) }
   }
 
   flash(message: string): void {
@@ -358,7 +364,7 @@ export class StoreCore {
       this.setFocus('terminal')
     }
     return window.pc
-      .request('run', { script, kind: opts.kind ?? 'typed' })
+      .request('run', { script, kind: opts.kind ?? 'typed', sel: this.selectionNow() })
       .then((r) => (r?.denied && !ps.isAdminCmd(script) ? this.offerAdmin(script) : r?.success !== false))
       .catch((e: Error) => {
         this.flash(e.message)

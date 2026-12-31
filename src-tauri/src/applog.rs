@@ -865,8 +865,8 @@ mod tests {
         assert_clean(&r[0].line(0));
         assert_eq!(r[0].fields[1..], [("area", "listing-pool".into()), ("error", "IOException".into()), ("code", "0x80070020".into())]);
         // What says nothing about errors is not logged at all.
-        for t in ["loc", "prompt", "jobs", "progress", "select", "view", "list", "overwrite"] {
-            assert!(bridge_records(1, &json!({ "t": t, "path": SECRETS[0] }), &shipped).is_empty(), "{t}");
+        for t in ["loc", "prompt", "busy", "jobs", "progress", "select", "view", "list", "overwrite"] {
+            assert!(bridge_records(1, &json!({ "t": t, "path": SECRETS[0], "command": SECRETS[0] }), &shipped).is_empty(), "{t}");
         }
     }
 

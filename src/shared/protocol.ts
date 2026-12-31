@@ -880,7 +880,8 @@ export type BridgeEvent =
   | { t: 'hello'; pid: number; psVersion: string; location: string; dateFormat?: DateFormat }
   /** lastError: the last command's newest error (none when it had none). */
   | { t: 'prompt'; location: string; success: boolean; lastError?: LastError | null }
-  | { t: 'busy' }
+  /** A command line was accepted; command: its first line (at most 200 characters). Never logged. */
+  | { t: 'busy'; command?: string }
   /** The 10 most recent jobs, sent whenever their state or progress changes. */
   | { t: 'jobs'; jobs: JobInfo[] }
   /** All active progress bars of the running command; [] when it completes or the prompt returns. */

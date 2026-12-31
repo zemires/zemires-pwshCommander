@@ -51,12 +51,14 @@ function global:PSConsoleHostReadLine {
     # The last history entry tells whether a command ran; with $global:Error it gives the agent the last error.
     $lastHistory = Microsoft.PowerShell.Core\Get-History -Count 1
     [PwshCommander.Bridge.Engine]::EnterReadLine($lastRunStatus, $ExecutionContext.SessionState.Path.CurrentLocation.Path, $global:Error, $lastHistory, $global:LASTEXITCODE)
+    $line = ''
     try {
-        [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($host.Runspace, $ExecutionContext, $lastRunStatus)
+        $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($host.Runspace, $ExecutionContext, $lastRunStatus)
     }
     finally {
-        [PwshCommander.Bridge.Engine]::ExitReadLine($(if ($global:Error.Count) { $global:Error[0] }))
+        [PwshCommander.Bridge.Engine]::ExitReadLine($(if ($global:Error.Count) { $global:Error[0] }), $line)
     }
+    $line
 }
 
 # Runs on the pipeline thread when the bridge injects the wake chord.
